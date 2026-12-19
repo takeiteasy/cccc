@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: negative (error=) tests
 // Consolidated suite: compile-error tests (parse-time, inside function bodies).
-// Ticket #615.
+//.
 #include <complex.h>
 
 #pragma cccc suite begin "compile_errors"
@@ -329,7 +329,7 @@ void test_complex_comparison_order(void) {
 }
 
 // --- Complex-integer (GNU extension) is unsupported ---
-// #1227: `_Complex long double` in any specifier order now parses, but a
+// `_Complex long double` in any specifier order now parses, but a
 // bare `_Complex long` with no `double` is GNU's complex-integer extension,
 // which cccc has no type for -- it must still be rejected, not silently
 // resolved as `long double _Complex`.
@@ -545,7 +545,7 @@ void test_undefined_x_assign(void) {
     x = 5;
 }
 
-// --- Fuzz regression: invalid pointer arithmetic (#143) ---
+// --- Fuzz regression: invalid pointer arithmetic ---
 
 [[cccc::test(expect_compile_error = true)]]
 void test_fuzz_regr_invalid_arith(void) {

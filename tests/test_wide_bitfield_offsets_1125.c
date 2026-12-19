@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// #1125: a bitfield whose declared type is a wide _BitInt (N > 64) used to
+// a bitfield whose declared type is a wide _BitInt (N > 64) used to
 // crash the VM outright -- emit_load_ex's wide-_BitInt arm hands back the
 // storage unit's *address* unchanged (wide values are address-based
 // everywhere else in this compiler), and the ordinary scalar bitfield
@@ -16,7 +16,7 @@
 // Kept standalone and local-variable-only (not folded into
 // tests/suites/test_suite_typesystem.c's own bit_offset>0 coverage, which
 // additionally checks a *global* of the same struct) so this file's own
-// #1125 codegen coverage stays isolated from that suite's broader surface.
+// codegen coverage stays isolated from that suite's broader surface.
 struct WideBitfieldOffsets1125 {
     _BitInt(128) a : 5;   // bit_offset 0
     _BitInt(128) b : 100; // bit_offset 5 -- straddles into word 1

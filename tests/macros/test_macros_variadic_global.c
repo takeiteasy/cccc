@@ -1,4 +1,4 @@
-// Test ticket #284: variadic global-generation macros receive string tails.
+// variadic global-generation macros receive string tails.
 
 [[cccc::comptime]]
 void gen_funcs(...) {

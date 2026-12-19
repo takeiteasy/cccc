@@ -11,7 +11,7 @@
 #include <stdarg.h>
 
 // [from test_assign_lhs_call]
-// Regression (#581): when the LHS of an assignment has a function call in its
+// Regression: when the LHS of an assignment has a function call in its
 // address/index expression, codegen evaluates the RHS first into a caller-saved
 // temp, then computes the LHS address. The call inside that address computation
 // clobbers every caller-saved temp at runtime, destroying the RHS value (and,
@@ -67,7 +67,7 @@ static int test(int a) {
 }
 
 // [from test_long_chain_add]
-// Regression test for ticket #295: long left-associative binary chains
+// long left-associative binary chains
 // exhausted the fixed temp-register pool (11 regs, T0-T10).
 
 static int one(void) {
@@ -111,7 +111,7 @@ static float long_float_add(float a, float b, float c, float d, float e,
 // Main file without errors
 
 // [from test_many_fixed_params]
-// Ticket #287: fixed parameters beyond the first 8 are stack-passed and
+// fixed parameters beyond the first 8 are stack-passed and
 // copied into callee local slots.
 
 static int sum9(int a, int b, int c, int d, int e, int f, int g, int h, int i) {
@@ -510,13 +510,13 @@ int test_negative(void) {
 // This file's own file-scope add() (from test_knr_funcdef, above) used to
 // collide with a nested `add` defined here -- this aggregated file merged
 // two originally-separate test files that each independently picked the
-// name `add`, and #1043's fix (K&R definitions now correctly set
+// name `add`, and fix (K&R definitions now correctly set
 // is_definition=true) turned that latent collision into a hard
 // "redefinition of add" compile error, worked around by renaming this
 // one to add_nested. The real underlying defect -- a nested function
 // *definition* incorrectly binding to a same-named outer file-scope
 // function instead of C block scope introducing a distinct declaration
-// (C17 6.2.1p4) -- is now fixed (#1075), so the rename is no longer
+// (C17 6.2.1p4) -- is now fixed, so the rename is no longer
 // needed.
 [[cccc::test(return = 42)]]
 int test_nested_func_basic(void) {
@@ -697,7 +697,7 @@ int test_static_assert(void) {
     return 42; // Success
 }
 
-// [from #1393] single-return static inline callees pass arguments by value
+// [from] single-return static inline callees pass arguments by value
 static inline int inline_sq(int x) {
     return x * x;
 }

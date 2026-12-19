@@ -6,7 +6,7 @@
 //               test_c23_keywords_pre_c23_idents, test_std_c17_constexpr_ok,
 //               test_std_c17_attributes_error
 //
-// Migrated (#612): test_std_c17_binary_literal_error (CCCC_EXPECT_STDERR not
+// Migrated: test_std_c17_binary_literal_error (CCCC_EXPECT_STDERR not
 //   preserved — suite framework has no per-test stderr matching)
 //
 // Migrated:
@@ -102,7 +102,7 @@ int test_std_c17_attributes(void) {
     return c17_nodiscard_fn();
 }
 
-// test_std_c17_binary_literal (#612): binary literals are a C23 extension;
+// test_std_c17_binary_literal: binary literals are a C23 extension;
 // should warn (not error) in --std=c17 -Wpedantic. Code returns 42.
 // CCCC_EXPECT_STDERR for the pedantic warning is not preserved in suite format.
 [[cccc::test(return = 42, flags = "-Wpedantic")]]

@@ -4,11 +4,11 @@
 // CCCC_EXPECT_STDOUT: struct DyGC1014 \*gc_open_1014\(void\)
 // CCCC_REJECT_STDOUT: DyGC1014__cccc_dup[0-9]+ \*g|struct DyGC1014 \{[\s\S]*\};\n\nstruct DyGC1014 \{
 //
-// #1014's third TU shape: fixtures/dup_tag_1014_pureuse.c includes the
+// third TU shape: fixtures/dup_tag_1014_pureuse.c includes the
 // shared header but never completes the tag itself -- its `DyGC1014 *g`
 // local stays typed by an *incomplete* struct DyGC1014. same_type_or_
 // origin() deliberately treats a tagged incomplete aggregate as equal to
-// *either* complete shape sharing its tag (#892), so naively this
+// *either* complete shape sharing its tag, so naively this
 // incomplete Type could resolve (via find_tag_name()'s plain first-match
 // scan) to whichever renamed group happens to be scanned first, spelling
 // `g` as `struct DyGC1014__cccc_dup0 *` and calling gc_open_1014 (which

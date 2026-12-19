@@ -1,6 +1,6 @@
 // CCCC_FLAGS: build
 //
-// #543: HaveTool(ctx, name) returns 1 when the named tool is found in PATH and
+// HaveTool(ctx, name) returns 1 when the named tool is found in PATH and
 // not blocked by the tool allowlist.  Since we call no Build* function, the
 // build entry's return value is used directly as the process exit code.
 //

@@ -19,35 +19,35 @@
 
 // Serialization: type-name provenance/dedup machinery, type
 // collection + definition ordering, struct/enum definitions,
-// typedef aliases, tag forward declarations (#1150).
+// typedef aliases, tag forward declarations.
 #include "./serialize_internal.h"
 
 // Forward declaration
-// #1124: serialize_expr's actual switch-on-node->kind body, renamed so the
+// serialize_expr's actual switch-on-node->kind body, renamed so the
 // public serialize_expr can wrap it with the _BitInt width-mask check below
 // without recursing into itself.
-// #1062/#1085: matches CCCC's own struct va_list structurally (defined
+// matches CCCC's own struct va_list structurally (defined
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
-// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// does `var` belong to `fn`'s own locals list? Defined near
 // serialize_nested_preamble() (with the rest of the nested-function-upvar
 // machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
 // (serialize_expr, above that machinery in file order) can reuse it.
-// #1136: defined near serialize_global_var (with the rest of the
+// defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
 // reuse it too.
-// #1103: defined near the other include-provenance predicates (with
+// defined near the other include-provenance predicates (with
 // global_is_header_supplied); forward-declared here so
 // rename_colliding_static_names() (above that machinery in file order) can
 // share the exact same "does this definition actually reach the output"
 // test the emitter itself uses, instead of a hand-rolled paraphrase that can
 // drift out of sync with it.
-// #964: mutually recursive with serialize_stmt -- see the comment on its
+// mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
-// #1233 / #1283: equirecursive-comparison support for same_type_or_origin().
+// equirecursive-comparison support for same_type_or_origin.
 //
 // Two things live here:
 //
@@ -56,7 +56,7 @@
 //     any mutually-referential group like cccc's own Type/Node/Obj) walks a
 //     member's type back to a pair already being compared higher up. The
 //     stack breaks that the standard co-inductive way: a pair already on it
-//     is assumed equal rather than re-derived. #1233 guarded only the
+//     is assumed equal rather than re-derived. guarded only the
 //     TY_PTR arm; at whole-program self-hosting scale the struct-member,
 //     function and array arms recurse through freshly-copied Type nodes the
 //     TY_PTR-only check never matched, so the guard is now applied uniformly
@@ -228,7 +228,7 @@ static void same_type_pair_push(Type *a, Type *b) {
 //  end()    the two cc_serialize_program() cleanup paths.
 //
 // Only complete<->complete results are ever stored (see the guarded layer):
-// an incomplete tagged aggregate is completed in place by the #1010
+// an incomplete tagged aggregate is completed in place by
 // swap during the same collect walk, which would otherwise stale a cached
 // comparison against it.
 void same_type_memo_begin(void) {
@@ -257,7 +257,7 @@ static bool type_is_incomplete_tagged(Type *t) {
     return false;
 }
 
-// #1283: env-gated cost instrumentation for same_type_or_origin(). This
+// env-gated cost instrumentation for same_type_or_origin. This
 // predicate became a whole-program-scale performance wall in the
 // self-hosting spike; `sample` could not distinguish "too many top-level
 // registry scans" (n^2) from "the recursion re-walks the same subgraphs"
@@ -360,7 +360,7 @@ static bool same_type_or_origin(Type *a, Type *b) {
     return r;
 }
 
-// #1283: reports the same_type_or_origin() call-cost counters (see their
+// reports the same_type_or_origin call-cost counters (see their
 // declaration above) to stderr at the end of the serialize pass when
 // CCCC_TYPE_STATS is set in the environment. Registry sizes come from the
 // caller since they live on SerializeContext.
@@ -386,7 +386,7 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
             if (pa == pb)
                 return true;
 
-    // #1233: two independently-parsed (e.g. per-TU) pointer types can never
+    // two independently-parsed (e.g. per-TU) pointer types can never
     // share an origin-chain node, so without a structural fallback here, any
     // aggregate with a pointer member -- true of nearly every non-trivial
     // runtime/ABI struct -- can never be proven structurally identical
@@ -404,7 +404,7 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
 
     if (a && b && a->kind == b->kind &&
         (a->kind == TY_STRUCT || a->kind == TY_UNION)) {
-        // #892: distinguish tagged aggregates by tag name before falling
+        // distinguish tagged aggregates by tag name before falling
         // back to structural (member-wise) comparison below. Without this,
         // two unrelated opaque (incomplete) structs -- which have no
         // members for the loop below to compare -- collapsed into "the
@@ -450,7 +450,7 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
         return ma == NULL && mb == NULL;
     }
 
-    // #1233: same gap as TY_PTR above, one level removed -- a struct member
+    // same gap as TY_PTR above, one level removed -- a struct member
     // whose type is a function pointer (e.g. a callback/closure slot, `LObj
     // *(*fn)(LObj *args, LObj *env)`) never structurally deduped across TUs
     // either, since nothing recursed into TY_FUNC's own return type/param
@@ -470,7 +470,7 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
         return pa == NULL && pb == NULL;
     }
 
-    // #1006: two command-line input files can each independently declare an
+    // two command-line input files can each independently declare an
     // identical `typedef enum { ... } Thing;` at file scope (record_type_name
     // no longer marks either from_include -- see the parse.c fix above), and
     // unlike TY_STRUCT/TY_UNION just above, this branch previously had no
@@ -481,18 +481,18 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
     // from the host compiler. Mirrors the TY_STRUCT/TY_UNION shape exactly:
     // tag mismatch is conclusive when both are tagged; otherwise (or when
     // tags match) fall back to comparing enumerators by name and value.
-    // #1046: an array member's element type (e.g. `char n[32]` inside a
+    // an array member's element type (e.g. `char n[32]` inside a
     // tagless struct) had no structural fallback at all -- only the
     // pointer-identity origin-chain check above applied, which two
     // independently-parsed occurrences of the same declaration (comptime's
     // re-parse of a `[[cccc::comptime]] gen()`-visible file-scope
-    // declaration, same mechanism #1006's TY_ENUM case above was added for)
+    // declaration, same mechanism TY_ENUM case above was added for)
     // never share. Without this, a duplicate anonymous struct/union whose
     // difference is buried inside an array member's dimension+base (as
     // opposed to a scalar member, which TY_ARRAY's own recursion into a
     // non-array base already reaches once THIS TY_ARRAY case exists) always
     // compared unequal, so callers relying on this function to dedup two
-    // structurally-identical re-parsed declarations (#1046's
+    // structurally-identical re-parsed declarations
     // ctx->emitted_defs) printed the same aggregate body twice -- a hard
     // "typedef redefinition with different types" from the host compiler
     // even though the two types are, by every measure other than pointer
@@ -534,7 +534,7 @@ bool type_vec_contains(TypeVec *vec, Type *ty) {
     return false;
 }
 
-// #1010 defect B: index-returning counterpart to type_vec_contains(), used
+// index-returning counterpart to type_vec_contains, used
 // by collect_type()'s incomplete-vs-complete swap below.
 static int type_vec_find(TypeVec *vec, Type *ty) {
     for (int i = 0; i < vec->len; i++)
@@ -602,11 +602,11 @@ void collect_scope_names(SerializeContext *ctx, VirtualMachine *vm) {
 }
 
 // ===========================================================================
-// #1283: type-name registry candidate index.
+// type-name registry candidate index.
 //
 // `ctx->tags` / `ctx->typedefs` are whole-program (not per-TU): at
 // self-hosting scale they hold thousands of entries, mostly the same
-// bundled-header tags/typedefs re-parsed once per input file under #1001's
+// bundled-header tags/typedefs re-parsed once per input file under
 // per-TU preprocessor isolation. Every provenance/dedup lookup below used to
 // linear-scan the whole array calling same_type_or_origin() per entry -- an
 // O(n) probe run O(n) times, the measured performance wall.
@@ -639,7 +639,7 @@ void collect_scope_names(SerializeContext *ctx, VirtualMachine *vm) {
 // (rename_colliding_type_tags, hoist_local_type_to_file_scope) rewrite only
 // name / name_len / owner_fn -- read fresh at match time, never index keys.
 // So the index is built incrementally on demand. One wrinkle:
-// serialize_typedef_alias() (#999) transiently blanks a registered
+// serialize_typedef_alias transiently blanks a registered
 // TypeName.ty to NULL while it prints that alias's own RHS; an ensure() that
 // runs inside that window records the entry as a "hole" and retries it on the
 // next ensure rather than skipping it forever.
@@ -884,7 +884,7 @@ static int ptr_index_first(PtrIndex *ix, TypeName *arr, int len, Type *ty) {
     return (int)(intptr_t)hashmap_get_int(&ix->head, (long long)(intptr_t)ty);
 }
 
-// #1283: called at the start (after the rename passes) and end of
+// called at the start (after the rename passes) and end of
 // cc_serialize_program() so a stale index from a prior program is never
 // carried over.
 void serialize_type_index_reset(void) {
@@ -1112,11 +1112,11 @@ static bool name_visible(TypeName *name, Obj *fn) {
     return name->owner_fn == NULL || name->owner_fn == fn;
 }
 
-// #1014: true when `ty` is a struct/union/enum with an actual body -- an
+// true when `ty` is a struct/union/enum with an actual body -- an
 // incomplete (forward-declared-only) tagged aggregate has no members/
 // enumerators for same_type_or_origin()'s structural fallback to compare, so
 // it deliberately compares equal to *any* complete aggregate sharing its tag
-// (#892, same_type_or_origin's `a->size < 0 || b->size < 0` branch above).
+// (same_type_or_origin's `a->size < 0 || b->size < 0` branch above).
 // That's the right call for provenance/dedup, but fatal for
 // same_type_strong() below: without excluding incomplete types, a pure-use
 // TU's incomplete record would match -- and vote for -- every differently-
@@ -1131,7 +1131,7 @@ bool type_is_complete_tagged(Type *ty) {
     return false;
 }
 
-// #1014: same_type_or_origin(), but additionally requires both sides to
+// same_type_or_origin, but additionally requires both sides to
 // agree on completeness. Used only where distinguishing two differently-
 // shaped *complete* aggregates sharing one tag actually matters
 // (rename_colliding_type_tags() and find_tag_name()'s post-rename lookup
@@ -1142,19 +1142,19 @@ bool same_type_strong(Type *a, Type *b) {
            same_type_or_origin(a, b);
 }
 
-// #1015: forward-declared here since serialize_enum_def() (below) needs it
+// forward-declared here since serialize_enum_def (below) needs it
 // but its definition, next to rename_colliding_enum_constants(), comes
 // much later in this file.
 
-// #1047: forward-declared here since serialize_global_var() (below) needs
+// forward-declared here since serialize_global_var (below) needs
 // it but its definition, next to function_is_header_supplied() (the
 // function-side counterpart it mirrors), comes much later in this file.
 
-// #1091: true when `ty` has no tag of its own but `cand` does -- spelling
+// true when `ty` has no tag of its own but `cand` does -- spelling
 // `ty` with `cand`'s tag would be wrong (a tagless aggregate is a distinct
 // type from a same-shaped tagged one; C only lets same_type_or_origin's
 // structural fallback treat them as interchangeable because it also backs
-// the #1006/#1046 same-declaration-reparsed dedup, which never needs to
+// same-declaration-reparsed dedup, which never needs to
 // distinguish the two). This can never reject a genuine origin-identity
 // match: two Type objects sharing a pointer necessarily agree on
 // struct_tag, since it's the same object -- so this only ever fires against
@@ -1167,7 +1167,7 @@ static bool tag_spelling_mismatch(Type *ty, Type *cand) {
 // A synthesized tag names a tagless aggregate, so a same-shaped type that has
 // a tag of its own must not resolve to it. Lookups that deliberately match a
 // tagless copy to its tagged record structurally (owner/hoist) check only
-// this; spelling lookups use tag_rec_mismatch(), which adds the #1091 rule.
+// this; spelling lookups use tag_rec_mismatch, which adds rule.
 static bool synth_rec_mismatch(Type *ty, TypeName *rec) {
     return rec->synth_tag && ty && type_agg(ty)->struct_tag;
 }
@@ -1180,7 +1180,7 @@ static TypeName *find_tag_name(SerializeContext *ctx, Type *ty) {
     if (!ctx || !ty)
         return NULL;
 
-    // #1014: once a collision has actually been renamed, prefer a
+    // once a collision has actually been renamed, prefer a
     // completeness-matched record first -- this is what routes a pure-use
     // TU's incomplete Type (e.g. a bare `DyGC *` parameter) to the record
     // that still carries the plain, header-exposed name, while each
@@ -1202,7 +1202,7 @@ static TypeName *find_tag_name(SerializeContext *ctx, Type *ty) {
     return NULL;
 }
 
-// #1010: like find_tag_name(), but for deciding *provenance* (whether a
+// like find_tag_name, but for deciding *provenance* (whether a
 // header supplies this type's definition) rather than spelling. ctx->tags
 // is in reverse record-creation order (collect_scope_names() walks
 // type_names head-first, and record_type_name() prepends), so
@@ -1211,9 +1211,9 @@ static TypeName *find_tag_name(SerializeContext *ctx, Type *ty) {
 // accurate one), but wrong when that later record is an unrelated forward
 // declaration of an already-completed tag: same_type_or_origin() treats a
 // tagged incomplete aggregate as equal to the tagged complete one
-// (deliberately -- see that function's #892 comment), so a from_include
+// (deliberately -- see that function's comment), so a from_include
 // forward declaration recorded after the real definition (e.g. a second
-// command-line input file re-parsing a shared header under #1001's per-TU
+// command-line input file re-parsing a shared header under per-TU
 // preprocessor isolation) would otherwise win and wrongly suppress the only
 // definition available. Prefers a defines_type record; falls back to the
 // first match (today's behavior) when no record actually defines the tag,
@@ -1239,7 +1239,7 @@ static TypeName *find_tag_name_for_provenance(SerializeContext *ctx, Type *ty) {
 static TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
                                              bool require_visible);
 
-// #1091: two tagless typedefs of structurally-identical aggregates (e.g.
+// two tagless typedefs of structurally-identical aggregates (e.g.
 // `typedef struct { long quot, rem; } ldiv_t;` / `... lldiv_t;`, byte-
 // identical on any 64-bit target CCCC's `long`/`long long` share a
 // representation on) used to collapse into one spelling here, since the
@@ -1299,7 +1299,7 @@ TypeName *find_fenv_t_typedef(SerializeContext *ctx, Type *ty) {
                : NULL;
 }
 
-// #999: pointer-identity counterpart to find_typedef_name's structural
+// pointer-identity counterpart to find_typedef_name's structural
 // same_type_or_origin match, used for a non-aggregate (scalar/pointer)
 // typedef -- struct/union/enum already spell by name via find_typedef_name
 // (structural matching there is required: a typedef and its tag are
@@ -1324,7 +1324,7 @@ static TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
     // handful of hops -- copy_type() chains built while parsing one
     // declarator are short; this is a safety margin against an unforeseen
     // cycle, not a realistic depth.
-    // #1283: probe once for `ty` (every origin-chain hop's candidate set is a
+    // probe once for `ty` (every origin-chain hop's candidate set is a
     // subset -- all chain nodes share an origin root), then iterate hop-major
     // over that fixed set to preserve "nearest hop wins" ordering.
     int hop = 0;
@@ -1352,7 +1352,7 @@ TypeName *find_typedef_name_exact(SerializeContext *ctx, Type *ty) {
     return find_typedef_name_exact_vis(ctx, ty, true);
 }
 
-// #1116: pointer-identity counterpart to find_tag_name()'s structural
+// pointer-identity counterpart to find_tag_name's structural
 // match, resolving whichever tag record names `ty` itself (via the same
 // ->origin-chain walk find_typedef_name_exact_vis() uses). Deliberately
 // UNFILTERED by name_visible(): nominal identity -- "which declaration
@@ -1387,7 +1387,7 @@ static bool tag_record_owner_exact(SerializeContext *ctx, Type *ty,
     return false;
 }
 
-// #1091: true when `a` and `b` are structurally identical (the caller has
+// true when `a` and `b` are structurally identical (the caller has
 // already checked same_type_or_origin) but each is its OWN tagless
 // typedef -- e.g. `typedef struct { long quot, rem; } ldiv_t;` next to
 // `typedef struct { long long quot, rem; } lldiv_t;`, byte-identical on any
@@ -1397,7 +1397,7 @@ static bool tag_record_owner_exact(SerializeContext *ctx, Type *ty,
 // already keeps two differently-tagged complete aggregates apart, so this
 // only needs to cover the tagless case that check can't reach. Falls back
 // to "not distinct" (today's behavior) whenever identity can't resolve
-// BOTH sides to their own typedef record -- e.g. the #1006/#1046 same-
+// BOTH sides to their own typedef record -- e.g. same-
 // declaration-reparsed case, which must keep deduping exactly as before.
 static bool nominally_distinct_typedefs(SerializeContext *ctx, Type *a,
                                         Type *b) {
@@ -1418,15 +1418,15 @@ static bool nominally_distinct_typedefs(SerializeContext *ctx, Type *a,
             if (pa == pb)
                 return false;
     // A tag identifies a type on its own; same_type_or_origin()'s own tag
-    // check (#892) already keeps two DIFFERENTLY-tagged complete aggregates
+    // check already keeps two DIFFERENTLY-tagged complete aggregates
     // from ever reaching here structurally-matched, so both sides tagged
-    // means either the same tag (a genuine re-parse, #1006/#1046 -- keep
+    // means either the same tag (a genuine re-parse, -- keep
     // deduping) or this path wasn't reached at all. The combination that
     // check can't see is one side tagged and the other not: a tagless
-    // aggregate is a distinct type from a same-shaped tagged one (#1091
+    // aggregate is a distinct type from a same-shaped tagged one
     // symptom 3) and must never share its printed definition.
     //
-    // #1116: EXCEPT when the same-tag pair is genuinely two declarations --
+    // EXCEPT when the same-tag pair is genuinely two declarations
     // a function-local `struct Point { ...; };` shadows a same-shaped
     // file-scope `struct Point` (C11 6.2.1p4), and two sibling functions'
     // locals shadow each other just as well. Both sides complete and both
@@ -1435,9 +1435,9 @@ static bool nominally_distinct_typedefs(SerializeContext *ctx, Type *a,
     // their own ctx->defs entry (the file-scope one emitted by the file-
     // scope pass, each local inside its own function -- legal shadowed
     // redefinition). Same owner on both sides covers every dedup contract
-    // this check exists to protect: the comptime re-parse (#1006/#1046)
+    // this check exists to protect: the comptime re-parse
     // re-records at the same scope, header-supplied types record at file
-    // scope (owner NULL), and #989's hoist_local_type_to_file_scope()
+    // scope (owner NULL), and hoist_local_type_to_file_scope
     // rewrites its capture type's records to owner NULL precisely so the
     // file-scope pass owns them.
     if (type_is_complete_tagged(a) && type_is_complete_tagged(b)) {
@@ -1452,7 +1452,7 @@ static bool nominally_distinct_typedefs(SerializeContext *ctx, Type *a,
     if (type_agg(a)->struct_tag || type_agg(b)->struct_tag)
         return true;
 
-    // #1116: resolve both sides through the UNFILTERED exact lookup (not
+    // resolve both sides through the UNFILTERED exact lookup (not
     // find_typedef_name_exact's name_visible gate). The global collection
     // pass runs with current_fn == NULL, where NO function-local alias is
     // visible, and each function's own emission pass sees only its own --
@@ -1471,13 +1471,13 @@ static bool nominally_distinct_typedefs(SerializeContext *ctx, Type *a,
            strncmp(na->name, nb->name, na->name_len) != 0;
 }
 
-// #1091: type_vec_contains()/type_vec_find()/type_vec_push(), but a
+// type_vec_contains/type_vec_find/type_vec_push, but a
 // structural match against a nominally-distinct tagless typedef (see just
 // above) doesn't count as "already present" -- used only at the two sites
 // that decide whether a struct/union/enum DEFINITION gets printed
 // (collect_type()'s ctx->seen/ctx->defs, and emit_typedef_and_deps()'s
 // ctx->emitted_defs), never at the many other type_vec_* call sites, whose
-// looser structural dedup (#1006/#1046) must stay untouched.
+// looser structural dedup must stay untouched.
 static bool type_vec_contains_nominal(SerializeContext *ctx, TypeVec *vec,
                                       Type *ty) {
     for (int i = 0; i < vec->len; i++) {
@@ -1514,7 +1514,7 @@ static void type_vec_push_nominal(SerializeContext *ctx, TypeVec *vec,
     vec->data[vec->len++] = ty;
 }
 
-// #952: matches a typedef that actually names `ty` itself, not merely a
+// matches a typedef that actually names `ty` itself, not merely a
 // same-kind tagless typedef -- e.g. `typedef struct { char *reg_ptr; ...; }
 // va_list;` (include/stdarg.h) used to win this lookup for *every* anonymous
 // struct in scope, since the loop below only compared ty->kind before
@@ -1543,7 +1543,7 @@ static TypeName *find_anonymous_typedef_name(SerializeContext *ctx, Type *ty) {
 }
 
 static Obj *type_decl_owner(SerializeContext *ctx, Type *ty) {
-    // #1116: resolve `ty`'s own record by pointer identity first. Once
+    // resolve `ty`'s own record by pointer identity first. Once
     // nominally_distinct_typedefs() splits two structurally identical
     // aggregates into separate ctx->defs entries, the structural scan below
     // can no longer tell them apart -- whichever record comes first in
@@ -1551,10 +1551,10 @@ static Obj *type_decl_owner(SerializeContext *ctx, Type *ty) {
     // owner and making serialize_type_defs_for_owner() skip this entry in
     // its own function's pass ("owner mismatch") even though it was just
     // split out precisely so that pass could emit it. The identity match is
-    // strictly more precise; the structural fallback keeps every pre-#1116
+    // strictly more precise; the structural fallback keeps every earlier
     // caller (use-site copies with no traceable record of their own)
     // behaving exactly as before.
-    // #1283: probe both registries once for `ty`; every origin-chain hop's
+    // probe both registries once for `ty`; every origin-chain hop's
     // candidate set is a subset. Iterate hop-major to keep "nearest hop wins".
     int hop = 0;
     for (Type *cur = ty; cur && hop < 8; cur = cur->origin, hop++) {
@@ -1594,27 +1594,27 @@ static Obj *type_decl_owner(SerializeContext *ctx, Type *ty) {
 }
 
 static void collect_type(SerializeContext *ctx, Type *ty);
-// #1167: forward-declared so collect_node_types()/collect_type() (both
+// forward-declared so collect_node_types/collect_type (both
 // defined here, well above their own definitions further down this file)
 // can share the exact same "will this layout constant actually be
 // re-materialized" gate serialize_layout_const() itself uses, rather than
 // a parallel copy that could drift out of sync with it.
 static bool type_has_printable_name(SerializeContext *ctx, Type *ty);
 
-// #1167: true when a folded sizeof/_Alignof of `ty` is a candidate for
+// true when a folded sizeof/_Alignof of `ty` is a candidate for
 // collect_node_types()/collect_type() to feed into ctx->defs -- mirrors
 // serialize_layout_const()'s own gate exactly (type_layout_is_host_owned()
 // + type_has_printable_name()), not a broader "collect it just in case"
 // test. Collecting unconditionally regressed test_suite_structs.c's own
 // `_Static_assert(sizeof(struct tc_bi1135_wide) == 32, ...)`: that struct
 // has a `_BitInt(129)` member, which back when serialize_type.c's TY_BITINT
-// case still hard-errored on N>128 (before #1123's __cccc_biK lowering) blew
-// up here even though it compiled fine pre-#1167 -- the struct was never
+// case still hard-errored on N>128 (before __cccc_biK lowering) blew
+// up here even though it compiled fine earlier -- the struct was never
 // collected (the assert stays folded; type_layout_is_host_owned() is false
 // for a plain non-from_include struct), so its body was never emitted.
 // Collecting it anyway, only to have serialize_layout_const() decline to
 // re-materialize the operator for the exact same reason, forced that
-// otherwise-never-emitted body into the output and hit the hard error. #1123
+// otherwise-never-emitted body into the output and hit the hard error.
 // removed that hard error (a wide-_BitInt member now prints its __cccc_biK
 // container like any other member type), so this is no longer a correctness
 // hazard -- kept as-is regardless, since the gate this function applies
@@ -1628,13 +1628,13 @@ static bool layout_type_needs_collecting(SerializeContext *ctx, Type *ty) {
            type_has_printable_name(ctx, ty);
 }
 
-// #1167: a struct/union/enum referenced ONLY inside sizeof/_Alignof/a
+// a struct/union/enum referenced ONLY inside sizeof/_Alignof/a
 // case label/an enum value/a _Static_assert is const-folded to a plain
 // integer literal at parse time, but the operand Type IS retained on the
 // fold site (Node.layout_ty/case_begin_layout_ty/case_end_layout_ty,
-// EnumConstant.layout_ty, Type.array_len_layout_ty -- see #1031/#1095/
-// #1098's own comments) so serialize_layout_const() can re-materialize the
-// operator textually when the type is host-owned (#1031). Without walking
+// EnumConstant.layout_ty, Type.array_len_layout_ty -- see/
+// own comments) so serialize_layout_const can re-materialize the
+// operator textually when the type is host-owned. Without walking
 // those stashes here too, that re-materialized `sizeof(T)`/`_Alignof(T)`
 // text is the only reference to T anywhere in the AST -- collect_type()
 // never visits it, no definition (not even a forward declaration) is
@@ -1651,7 +1651,7 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
         return;
 
     collect_type(ctx, node->ty);
-    // #1205: an enumerator reference's own node->ty is ty_int (C17/C23
+    // an enumerator reference's own node->ty is ty_int (C17/C23
     // 6.7.2.2p3), not the enum type -- without this, an enum referenced
     // only via its enumerators (never sizeof'd, never used as an object's
     // type) is never collected and its tag definition is silently dropped.
@@ -1663,7 +1663,7 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
         collect_type(ctx, node->member->ty);
     if (node->func_ty)
         collect_type(ctx, node->func_ty);
-    // #1167: see this function's own comment above -- these are the
+    // see this function's own comment above -- these are the
     // layout-provenance stashes a folded sizeof/_Alignof/case-label/
     // _Static_assert leaves behind; without collecting them, a
     // re-materialized `sizeof(T)`/`_Alignof(T)` (serialize_layout_const())
@@ -1674,7 +1674,7 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
         collect_type(ctx, node_ctl(node)->case_begin_layout_ty);
     if (layout_type_needs_collecting(ctx, node_ctl(node)->case_end_layout_ty))
         collect_type(ctx, node_ctl(node)->case_end_layout_ty);
-    // #1098: a block-scope _Static_assert's condition tree (stashed on an
+    // a block-scope _Static_assert's condition tree (stashed on an
     // otherwise-empty ND_BLOCK, see Node.static_assert_cond's own comment)
     // isn't reached by the generic ->lhs/->rhs/... walk below at all --
     // recurse into it explicitly so any layout_ty leaves inside it (an
@@ -1682,7 +1682,7 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
     // are collected too.
     collect_node_types(ctx, node_ctl(node)->static_assert_cond);
 
-    // #1005: no ND_SWITCH/ND_CASE special case here (there used to be one,
+    // no ND_SWITCH/ND_CASE special case here (there used to be one,
     // walking node->case_next/->default_case instead of node->then) -- that
     // walked only each case's *first* statement, so a type used later in a
     // case's body (after its first statement) was never collected, and its
@@ -1732,7 +1732,7 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
         return;
     }
 
-    // #1113(a): every type reachable from the program funnels through here
+    //(a): every type reachable from the program funnels through here
     // before any real output is written (collect_obj_types()'s obj->ty/
     // param->ty/local->ty walk, collect_node_types()'s node->ty walk for
     // every literal/expression, and this function's own member recursion
@@ -1744,8 +1744,8 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
         ctx->saw_decimal = true;
 
     if (ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA) {
-        // #1167: an array dimension folded from a bare sizeof/_Alignof
-        // (Type.array_len_layout_ty, #1095) can be re-materialized by
+        // an array dimension folded from a bare sizeof/_Alignof
+        // (Type.array_len_layout_ty) can be re-materialized by
         // serialize_type() the same way node->layout_ty is -- collect its
         // operand type too (gated identically to serialize_layout_const()'s
         // own check, see layout_type_needs_collecting()'s comment), or that
@@ -1779,7 +1779,7 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
         return;
     hashmap_put_int(&ctx->collected_aggs, (long long)(intptr_t)ty, (void *)1);
 
-    // #1091: type_vec_find_nominal() (not the plain, purely-structural
+    // type_vec_find_nominal (not the plain, purely-structural
     // type_vec_find()) so a tagless typedef that's structurally identical
     // to -- but nominally distinct from -- an already-collected one (e.g.
     // ldiv_t/lldiv_t) isn't treated as already seen here; it falls through
@@ -1787,10 +1787,10 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
     // unrelated shape.
     int seen_idx = type_vec_find_nominal(ctx, &ctx->seen, ty);
     if (seen_idx >= 0) {
-        // #1010 defect B: same_type_or_origin() deliberately treats a
+        // same_type_or_origin deliberately treats a
         // tagged *incomplete* struct/union as equal to the tagged
-        // *complete* one (#892) -- so a use-site TU that only ever sees a
-        // header's forward declaration can get here first (e.g. #1001's
+        // *complete* one -- so a use-site TU that only ever sees a
+        // header's forward declaration can get here first (e.g.
         // per-TU preprocessor isolation re-parsing a shared header from a
         // second command-line input file) and claim ctx->seen/ctx->defs'
         // slot for its member-less Type* before the completing TU's own
@@ -1827,9 +1827,9 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
     for (StaticAssertRecord *sa = type_agg(ty)->member_asserts; sa;
          sa                     = sa->next)
         collect_static_assert_types(ctx, sa->cond);
-    // #1167: TY_ENUM has no ty->members (the loop above is a no-op for it),
+    // TY_ENUM has no ty->members (the loop above is a no-op for it),
     // so an enumerator's own folded sizeof/_Alignof (EnumConstant.layout_ty,
-    // #1095), gated identically to serialize_layout_const()'s own check
+    //), gated identically to serialize_layout_const's own check
     // (layout_type_needs_collecting()), needs its own walk here -- otherwise
     // a re-materialized `sizeof(T)`/`_Alignof(T)` enum value
     // (serialize_enum_def()) can be the only reference to T left in the AST.
@@ -1852,8 +1852,8 @@ void collect_obj_types(SerializeContext *ctx, Obj *obj) {
     collect_node_types(ctx, obj_fn(obj)->body);
 }
 
-// #1167: a file-scope `_Static_assert`/`static_assert` (StaticAssertRecord,
-// #1098) has no Node of its own attached to any Obj -- static_asserts is a
+// a file-scope `_Static_assert`/`static_assert` (StaticAssertRecord,
+//) has no Node of its own attached to any Obj -- static_asserts is a
 // standalone list on the compiler (cccc.h) -- so collect_obj_types()'s walk
 // never reaches its condition tree. Exposed so serialize_program.c's own
 // cc_serialize_program() can collect it explicitly alongside the
@@ -1868,14 +1868,14 @@ void collect_static_assert_types(SerializeContext *ctx, Node *cond) {
     collect_node_types(ctx, cond);
 }
 
-// #1042(a): ctx->defs is populated in first-collected order -- a post-order
+//(a): ctx->defs is populated in first-collected order -- a post-order
 // walk per collect_type()'s member recursion -- which is a legal declaration
 // order UNLESS a struct/union's own body is first reached only through an
 // early POINTER reference (e.g. a function-pointer typedef parameter, the
 // minilua repro's `lua_CFunction` == `int (*)(struct lua_State *)`), pushing
 // its (then-incomplete) Type into ctx->defs at that early position, and a
 // BY-VALUE member of some other struct collected in between then needs the
-// full body before it's available. The #1010 swap in collect_type() above
+// full body before it's available. swap in collect_type above
 // repromotes the incomplete entry to the complete Type once collection
 // reaches it, but re-pushes at the TAIL of ctx->defs, after every entry
 // collected since -- including a later by-value user of the same type, e.g.
@@ -1898,7 +1898,7 @@ static bool member_needs_own_def(Type *mty) {
 
 // Resolve a by-value member's type to its ctx->defs index. same_type_or_
 // origin() deliberately treats an incomplete tagged aggregate as equal to
-// the complete one sharing its tag (#892/#1010) -- prefer a match passing
+// the complete one sharing its tag -- prefer a match passing
 // type_is_complete_tagged() (an incomplete entry prints a bare `struct X;`
 // and constrains nothing, so it's not a useful edge target); if only an
 // incomplete match exists, report no edge at all.
@@ -2006,7 +2006,7 @@ void reorder_defs_by_byval_deps(SerializeContext *ctx) {
     free(done);
 }
 
-// #956: --lowered support -- tracks which macro-generated functions
+// --lowered support -- tracks which macro-generated functions
 // already have a prototype in the output (either from a preceding
 // forward-declare or their own definition), so a function body that
 // references another generated function whose own emit event hasn't been
@@ -2042,7 +2042,7 @@ void collect_generated_call_targets(Node *node, ObjVec *out) {
         node->var->is_macro_generated)
         obj_vec_push(out, node->var);
 
-    // #995: a block literal's descriptor initializer references its lifted
+    // a block literal's descriptor initializer references its lifted
     // function through node->block_fn directly, not through an ND_VAR child
     // -- this pass would otherwise miss it entirely, since block_fn's
     // definition is emitted later in event order (the macro_globals drain
@@ -2053,7 +2053,7 @@ void collect_generated_call_targets(Node *node, ObjVec *out) {
         node_misc(node)->block_fn->is_macro_generated)
         obj_vec_push(out, node_misc(node)->block_fn);
 
-    // #1005: see the matching comment in collect_node_types() -- no
+    // see the matching comment in collect_node_types -- no
     // ND_SWITCH/ND_CASE special case needed; the generic traversal below
     // already reaches every case via node->then and each ND_CASE's own
     // ->lhs/->next.
@@ -2070,20 +2070,20 @@ void collect_generated_call_targets(Node *node, ObjVec *out) {
     collect_generated_call_targets(node->next, out);
 }
 
-// #1031: defined near serialize_type_defs_for_owner (which shares
+// defined near serialize_type_defs_for_owner (which shares
 // type_layout_is_host_owned's own from_include-suppression logic via
 // type_def_is_from_include_suppressed), forward-declared here so
 // serialize_expr's ND_NUM case -- much earlier in this file -- can call
 // them.
 static bool type_has_printable_name(SerializeContext *ctx, Type *ty);
-// #1095: factored out of serialize_expr's own ND_NUM arm below so array
+// factored out of serialize_expr's own ND_NUM arm below so array
 // dimensions/case labels/enum values (none of which have a Node to walk by
 // the time serialization runs -- see const_expr_layout(), parse_analysis.c)
 // can share the exact same host-owned/printable-name gate rather than a
 // parallel copy. Prints "sizeof(T)"/"_Alignof(T)" and returns true when
 // `layout_ty` qualifies; otherwise prints nothing and returns false, so
 // every caller's own fallback (the plain folded literal) still applies.
-// #1098: forward-declared for the same reason as the two above -- defined
+// forward-declared for the same reason as the two above -- defined
 // near type_layout_is_host_owned (which expr_has_host_owned_layout calls),
 // but serialize_stmt's ND_BLOCK case, much earlier in this file, needs to
 // call serialize_static_assert.
@@ -2098,7 +2098,7 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
 // suffix always lands on a valid floating-constant. inf/nan text
 // ("inf"/"-inf"/"nan") is left alone -- neither is a valid C floating
 // constant with an "f" suffix at all; that's a separate, pre-existing gap.
-// #1021: neither plain %g/%Lg text ("inf"/"-inf"/"nan") nor
+// neither plain %g/%Lg text ("inf"/"-inf"/"nan") nor
 // format_float_literal's own "always end in a valid float suffix" fixup
 // (immediately below -- its comment already flagged this exact gap) produce
 // a token real C accepts; a bare `nan`/`inf` identifier is undeclared and
@@ -2165,7 +2165,7 @@ void format_float_literal(char *buf, size_t cap, double v) {
     }
 }
 
-// #1038: long-double counterpart of format_float_literal, same "force a
+// long-double counterpart of format_float_literal, same "force a
 // decimal point before the suffix lands" reasoning -- %.21Lg of an
 // integral long double like 1.0L prints "1" with no '.'/'e', and "1"
 // followed directly by an "L" suffix is a valid (and wrong) *integer*
@@ -2181,7 +2181,7 @@ void format_ldouble_literal(char *buf, size_t cap, long double v) {
     }
 }
 
-// #1121: decode a wb/uwb literal's full-precision digit text (base 2/8/10/16,
+// decode a wb/uwb literal's full-precision digit text (base 2/8/10/16,
 // tokenize.c) into a 128-bit value. Mirrors __cccc_bitint_from_str's
 // shift-and-add algorithm (wide_bitint.c, the VM's own runtime copy of this
 // same conversion) but stays host-side and width-capped at 128 bits, since
@@ -2211,7 +2211,7 @@ unsigned __int128 decode_wide_digits(const char *digits, int base) {
 }
 
 // Forward declaration -- defined below (near type_layout_is_host_owned,
-// which shares its logic); serialize_type_decl's TY_PTR case (#1145 fix
+// which shares its logic); serialize_type_decl's TY_PTR case (fix
 // just below) needs it ahead of that definition.
 static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
                                                 Type             *ty);
@@ -2271,7 +2271,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 
     if (ty->kind == TY_ARRAY) {
         char buf[1024];
-        // #1095: re-materialize the dimension as "sizeof(T)"/"_Alignof(T)"
+        // re-materialize the dimension as "sizeof(T)"/"_Alignof(T)"
         // rather than the folded int, but only when the caller has opted
         // in (ctx->allow_layout_dims -- see its own comment) and this
         // dimension really was such a fold (array_len_layout_ty, set by
@@ -2306,7 +2306,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
     if (ty->kind == TY_VLA) {
         // `int v[n]` -- the length is an expression, not a constant, so it
         // has to go through serialize_expr rather than be printed straight
-        // into the declarator buffer like TY_ARRAY's constant length. #964:
+        // into the declarator buffer like TY_ARRAY's constant length.:
         // this used to emit the base type, then name, then `[len]` directly
         // -- correct for a single-dimension VLA, but a nested VLA-of-VLA (or
         // VLA-of-array) mis-spelled as `int[m] v[n]` instead of the correct
@@ -2346,7 +2346,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 
     if (ty->kind == TY_PTR) {
         char buf[1024];
-        // #1295: pointer-level const/volatile/restrict/_Atomic (`int
+        // pointer-level const/volatile/restrict/_Atomic (`int
         // *const p`, `int *restrict p`, as opposed to `const int *p`, whose
         // qualifier lives on the pointee's base type instead) live on this
         // TY_PTR Type itself and were never printed anywhere -- this is the
@@ -2368,7 +2368,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
             APPEND_QUALWORD("volatile");
         if (ty->is_restrict)
             APPEND_QUALWORD("restrict");
-        // #1295 follow-up: unlike const/volatile/restrict, `_Atomic` is
+        // unlike const/volatile/restrict, `_Atomic` is
         // ONLY printed here when a real name follows (a genuine
         // declaration) -- never in the abstract-declarator form an explicit
         // cast uses (`(int *_Atomic)expr`). A verified Apple clang 17
@@ -2380,7 +2380,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         // compile fine -- isolated by hand, not from any upstream bug
         // report). CCCC's own serializer inserts exactly such a cast on
         // every assignment to an atomic-pointer-typed variable (matching
-        // #1045's `*const`/#1291's `*volatile` cast-insertion behaviour),
+        // `*const`/ `*volatile` cast-insertion behaviour),
         // so emitting the qualifier there would crash a real, currently
         // shipping host toolchain on ordinary code. Dropping it from the
         // cast is safe: the cast's only job is re-asserting the pointer's
@@ -2390,7 +2390,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
             APPEND_QUALWORD("_Atomic");
 #undef APPEND_QUALWORD
         const char *sep = (has_name && qualwords[0]) ? " " : "";
-        // #971: TY_VLA is an array type for declarator-parenthesization
+        // TY_VLA is an array type for declarator-parenthesization
         // purposes, same as TY_ARRAY -- pointer-to-VLA (the row type of a
         // multi-dimensional VLA, `int (*)[m]`) needs the same `(*name)`
         // grouping a fixed-size array pointer gets, or the `*` binds to the
@@ -2467,7 +2467,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         fprintf(f, " %s", name);
 }
 
-// #1145: local-variable-declaration counterpart to serialize_type_decl,
+// local-variable-declaration counterpart to serialize_type_decl,
 // used only at the handful of call sites that declare a function-local
 // variable (serialize_stmt.c/serialize_decl.c) -- NOT a general
 // replacement for serialize_type_decl itself, which is also used to print
@@ -2496,12 +2496,12 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 // and is unaffected -- decomposition already produces identical,
 // correctly-sized C for those, so this only changes behavior for exactly
 // the divergent, from_include case.
-// #1296: factored out of serialize_local_var_type_decl (below) so
+// factored out of serialize_local_var_type_decl (below) so
 // serialize_function_signature (src/core/serialize_decl.c) can apply the exact
 // same alias-preservation rule to a bodiless declaration's parameter/return
 // types -- a from_include *pointer* typedef (e.g. nl_types.h's real
 // `nl_catd`, an opaque `struct __nl_cat_d *` on macOS) must be spelled by
-// its alias there too, not decomposed to `void *`: CCCC's own #1096
+// its alias there too, not decomposed to `void *`: CCCC's own
 // fallback prototype for `catclose`/`catgets`/`catopen` used to always
 // decompose, colliding with the real SDK's `nl_catd`-typed declaration
 // ("conflicting types for 'catclose'"). Returns true (and has already
@@ -2528,7 +2528,7 @@ void serialize_local_var_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
     serialize_type_decl(f, ctx, ty, name);
 }
 
-// #1023: a global whose type is (or contains, through TY_ARRAY/TY_PTR)
+// a global whose type is (or contains, through TY_ARRAY/TY_PTR)
 // an untagged, alias-less struct/union -- `static const struct { ... }
 // codes[74]` is exactly this -- has no name serialize_type_decl can spell
 // in a standalone forward declaration; each attempt instead falls through
@@ -2536,7 +2536,7 @@ void serialize_local_var_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 // verbatim, which the host compiler treats as a *structurally distinct*
 // anonymous type every time it's written out, even though the text is
 // identical (C has no notion of two anonymous struct spellings being "the
-// same" type). The #918/#928 forward-declaration pass emitting one before
+// same" type). forward-declaration pass emitting one before
 // the real definition therefore produces two non-identical types under one
 // name -- "redefinition of 'codes' with a different type". Such a global
 // is fundamentally unrepresentable as a forward declaration in C (there is
@@ -2692,7 +2692,7 @@ static void serialize_opaque_members(FILE *f, Type *ty) {
     free(slots.off);
 }
 
-// #1129/#1163: packed/aligned(N) were retained on Type (is_packed, align)
+// packed/aligned(N) were retained on Type (is_packed, align)
 // but never re-emitted, so a struct's native layout silently diverged from
 // the VM's -- see the admissibility-rule discussion in native.md. Shared
 // by both aggregate-body emitters below (tagged/typedef'd and anonymous)
@@ -2714,7 +2714,7 @@ static void serialize_opaque_members(FILE *f, Type *ty) {
 // never to lower alignment below the packed default, so it's always safe
 // to omit.
 //
-// #1165: a bit-field member never re-emits via the _Alignas(N) prefix
+// a bit-field member never re-emits via the _Alignas(N) prefix
 // above, packed or not -- gcc rejects _Alignas on a bit-field outright, and
 // cccc's own parser (struct_members(), parse_types.c) already rejects it
 // at parse time too, so a bit-field's m->explicit_align (when set) can only
@@ -2741,7 +2741,7 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
         int emit_align = ty->is_packed
                              ? (m->explicit_align > 1 ? m->explicit_align : 0)
                              : (m->align > m->ty->align ? m->align : 0);
-        // #1165: gcc rejects _Alignas(N)/alignas(N) on a bit-field outright
+        // gcc rejects _Alignas(N)/alignas(N) on a bit-field outright
         // ("alignment specified for bit-field") -- struct_members()
         // (parse_types.c) already enforces that at parse time, so a
         // bit-field here only ever carries alignment via m->explicit_align
@@ -2788,7 +2788,7 @@ static void serialize_alias_flags(FILE *f, Type *ty, bool with_align) {
         fprintf(f, " __attribute__((__aligned__(%d)))", ty->align);
 }
 
-// #1129/#1163: the type-level counterpart of serialize_aggregate_members --
+// the type-level counterpart of serialize_aggregate_members
 // __attribute__((packed)) and __attribute__((aligned(N))) applied to the
 // aggregate itself rather than to one member.
 //
@@ -2829,7 +2829,7 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
 // (e.g. `struct { int x; int y; } pt;`) inline at its point of use, since
 // there is no name to refer back to it by elsewhere.
 static void serialize_anon_aggregate(FILE *f, SerializeContext *ctx, Type *ty) {
-    // #1173: unlike __attribute__((packed))/aligned(N) (serialize_aggregate_
+    // unlike __attribute__((packed))/aligned(N) (serialize_aggregate_
     // attrs, embeddable anywhere a type can appear), #pragma pack(push, N)/
     // pop is a preprocessing directive -- it must sit on its own line, so it
     // cannot wrap an anonymous aggregate serialized inline in the middle of
@@ -2850,12 +2850,12 @@ static void serialize_anon_aggregate(FILE *f, SerializeContext *ctx, Type *ty) {
     serialize_aggregate_attrs(f, ty);
 }
 
-// #1109: is this alias the one bundled-header scalar typedef whose host
+// is this alias the one bundled-header scalar typedef whose host
 // meaning diverges structurally -- `atomic_flag`? CCCC's stdatomic.h spells
 // it as an integer-flavoured `typedef _Atomic _Bool atomic_flag;`, while a
 // real host <stdatomic.h> follows C11 7.17 and makes it a struct, so any
 // generated-C use resolved through the host header is a type error (see the
-// #1109 comment in serialize_type). Matched by name AND shape (kind +
+// comment in serialize_type). Matched by name AND shape (kind +
 // is_atomic): a user's own unrelated typedef that happens to reuse the name,
 // or an alias to any other underlying type, keeps its normal spelling.
 static bool is_host_divergent_atomic_flag_alias(Type *ty, TypeName *alias) {
@@ -2871,7 +2871,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         return;
     }
 
-    // #1045: a const-qualified *pointer* (`int *const p`, is_const lives on
+    // a const-qualified *pointer* (`int *const p`, is_const lives on
     // the TY_PTR Type itself, not its base) used to print this leading
     // `const ` unconditionally, then fall through to the switch's TY_PTR
     // case below, which recurses into serialize_type_decl() -- whose own
@@ -2882,7 +2882,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
     // int) -- a genuinely incompatible type the host compiler rejects
     // ("incompatible function pointer types") wherever a const-pointer
     // value is cast to or declared alongside its non-const-pointer
-    // counterpart. #1291 hit the identical hazard for is_volatile. #1295:
+    // counterpart. hit the identical hazard for is_volatile.:
     // rather than keep dropping the qualifier, serialize_type_decl()'s
     // TY_PTR branch now prints pointer-level const/volatile/restrict/
     // _Atomic in the correct declarator position -- so a bare
@@ -2898,16 +2898,16 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         ty->kind == TY_PTR && !find_typedef_name_exact(ctx, ty);
     if (ty->is_const && !suppress_ptr_qual)
         fprintf(f, "const ");
-    // #1291: was previously never emitted at all -- a header-declared
+    // was previously never emitted at all -- a header-declared
     // `extern volatile sig_atomic_t g;` re-declared by a native build/-m as plain
     // `sig_atomic_t g;` collides with the replayed header's own `volatile`
     // declaration ("redeclaration... with a different type") the moment
-    // that global is re-spelled anywhere (the #918 forward-declare-every-
+    // that global is re-spelled anywhere (the forward-declare-every-
     // global pass, and the definition site).
     if (ty->is_volatile && !suppress_ptr_qual)
         fprintf(f, "volatile ");
 
-    // #999: a scalar (non-aggregate) typedef -- e.g. `typedef unsigned long
+    // a scalar (non-aggregate) typedef -- e.g. `typedef unsigned long
     // DyValue;` -- previously always spelled as its canonical underlying
     // type below, losing the typedef entirely. That's a cosmetic gap on a
     // platform where the typedef and the canonical spelling denote the
@@ -2928,7 +2928,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         ty->kind != TY_FUNC) {
         TypeName *alias = find_typedef_name_exact(ctx, ty);
         if (alias) {
-            // #1109: atomic_flag is the one bundled-header typedef whose
+            // atomic_flag is the one bundled-header typedef whose
             // host spelling diverges structurally -- C11 7.17 makes it a
             // *struct* type (macOS SDK/glibc: `typedef struct atomic_flag
             // atomic_flag;`) while CCCC's own stdatomic.h spells it as an
@@ -2954,7 +2954,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             printed_atomic_via_alias = true;
         }
     }
-    // #1295: a bare (non-typedef'd) _Atomic-qualified scalar/aggregate --
+    // a bare (non-typedef'd) _Atomic-qualified scalar/aggregate
     // e.g. `_Atomic int`, previously spelled as plain `int` -- only survived
     // by accident when it happened to also have a typedef alias printed
     // above (`atomic_int` etc). Emitted structurally here, after the alias
@@ -3033,18 +3033,18 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             TypeName *alias = find_typedef_name(ctx, ty);
             if (serialize_lowered_alias(f, ctx, ty))
                 break;
-            // #1186: an opaque handle typedef -- `typedef struct __cccc_X
+            // an opaque handle typedef -- `typedef struct __cccc_X
             // X;` in a bundled header -- deliberately never completes its tag
             // (ty->members stays NULL forever; the guest only ever passes
             // the pointer back to host-backed functions, never dereferences
             // it). Under a native build the replayed #include hands the real
             // host header's own X to the compiled output (the
-            // #1143 -idirafter demotion lets the host header win the
+            // idirafter demotion lets the host header win the
             // search), so `struct __cccc_X` and the host's `X` are two
             // distinct, incompatible types by the time gcc/clang see them --
             // a declaration spelled by the tag (`struct __cccc_X *x;`)
             // disagrees with a cast spelled by the alias (`(X *)f(...)`,
-            // #1107's from_include cast re-spelling below) at every
+            // from_include cast re-spelling below) at every
             // assignment and call site, which newer GCC promotes from a
             // warning to a hard error. Prefer the alias here so every site
             // -- declaration, argument, assignment -- agrees and binds to
@@ -3114,7 +3114,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             // under the strict -std=cNN native_resolve_std_ladder passes,
             // and round-trips back through this compiler's own parser
             // (DK_INT128, parse_types.c).
-            // #1121: previously fell into the size==8 "long" arm below,
+            // previously fell into the size==8 "long" arm below,
             // silently truncating every 128-bit value/operation to 64 bits.
             if (ty->size == 1)
                 fprintf(f, ty->is_unsigned ? "unsigned char" : "signed char");
@@ -3127,23 +3127,23 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             else if (ty->size == 16)
                 fprintf(f, ty->is_unsigned ? "unsigned __int128" : "__int128");
             else
-                // #1123: multi-word lowering. ty->size is always a multiple
+                // multi-word lowering. ty->size is always a multiple
                 // of 8 above 16 bytes (bitint_type(), src/core/type.c), so
                 // ty->size/8 names one of the __cccc_biK containers
                 // serialize_wide_bitint_preamble() has already emitted into
                 // this TU's preamble (serialize_program.c) -- signedness
                 // makes no difference to the container's own spelling, only
                 // to which runtime helper a use of this type calls
-                // (serialize_expr.c). #1121 previously hard-errored here
+                // (serialize_expr.c). previously hard-errored here
                 // ("exceeds 128 bits, which has no native/-m lowering"); see
                 // docs/native.md for the divergence from clang's/gcc's own
                 // native _BitInt(N>128), which is unsupported at all widths
                 // this large by clang and layout-incompatible (align 16 vs
-                // this project's align 8, #1135) even where gcc accepts it.
+                // this project's align 8) even where gcc accepts it.
                 fprintf(f, "__cccc_bi%d", ty->size / 8);
             break;
         case TY_BLOCK:
-            // #965: on the default (non `-fblocks`) lowering path a block value
+            // on the default (non `-fblocks`) lowering path a block value
             // is always a pointer to the common-initial-sequence descriptor
             // struct emitted by serialize_block_preamble() -- see the "Blocks"
             // entry in native.md's serialized-output-divergences section.
@@ -3157,7 +3157,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
         case TY_ERROR:
         case TY_COMPTIME:
         case TY_AUTO:
-            // #963c: both are internal sentinels that must never survive to
+            //c: both are internal sentinels that must never survive to
             // serialization. TY_ERROR only exists after a compile error has
             // already been recorded (which bails out before this function is
             // ever reached); TY_AUTO (C23 `auto`) is resolved to the inferred
@@ -3173,7 +3173,7 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
                 cc_type_kind_name(ty->kind));
             break;
         default:
-            // #963c: every TypeKind is expected to have an explicit case above.
+            //c: every TypeKind is expected to have an explicit case above.
             // This used to emit "/* unknown type */" and keep going, producing
             // C the host compiler then rejected at the use site -- a delayed,
             // confusing failure. Fail immediately and name the kind instead, so
@@ -3197,7 +3197,7 @@ static void print_aggregate_head(FILE *f, Type *ty) {
         fprintf(f, " %s", o->text);
 }
 
-// #1172: defined below (near type_layout_is_host_owned, which it calls) --
+// defined below (near type_layout_is_host_owned, which it calls)
 // forward-declared here so serialize_struct_def/serialize_enum_def can call
 // it right after printing each definition's closing `;`.
 static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
@@ -3246,7 +3246,7 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
         return;
     }
 
-    // #1173: re-wrap the definition in the same #pragma pack(push, N)/pop
+    // re-wrap the definition in the same #pragma pack(push, N)/pop
     // CCCC's own parser honoured (src/core/parse_types.c) so the host compiler
     // reproduces CCCC's layout exactly, rather than the struct's own
     // members/attrs alone -- push/pop is supported by gcc, clang, and MSVC
@@ -3324,8 +3324,8 @@ static void serialize_enum_def(FILE *f, SerializeContext *ctx, Type *ty) {
     fprintf(f, " {\n");
     for (EnumConstant *ec = type_agg(ty)->enum_constants; ec; ec = ec->next) {
         fprintf(f, "    %s = ", enum_const_spelling(ctx, ty, ec->name));
-        // #1095: re-materialize a host-owned sizeof/_Alignof enumerator
-        // value the same way #1031's ND_NUM arm does -- see
+        // re-materialize a host-owned sizeof/_Alignof enumerator
+        // value the same way ND_NUM arm does -- see
         // serialize_layout_const()'s own comment. Every *use* of this
         // enumerator elsewhere in the TU carries the same provenance (see
         // parse_postfix.c's primary(), sc->enum_layout_ty), so the body and
@@ -3363,7 +3363,7 @@ static void serialize_enum_def(FILE *f, SerializeContext *ctx, Type *ty) {
 bool type_has_tag_for_owner(SerializeContext *ctx, Type *ty, Obj *owner_fn) {
     TYPE_CAND_FOR(i, type_cand_tags, ctx, ty, ctx->tags_len)
     if (ctx->tags[i].owner_fn == owner_fn &&
-        // #1091: same guard as find_tag_name() -- a tagless `ty`
+        // same guard as find_tag_name -- a tagless `ty`
         // structurally matching a *differently*-tagged record (e.g. a
         // tagless typedef next to a same-shaped tagged struct) does not
         // mean `ty` itself "has" that tag; without this,
@@ -3377,7 +3377,7 @@ bool type_has_tag_for_owner(SerializeContext *ctx, Type *ty, Obj *owner_fn) {
     return false;
 }
 
-// #989: true when `ty` already has a record (tag or typedef) with
+// true when `ty` already has a record (tag or typedef) with
 // owner_fn == NULL -- i.e. it's an ordinary file-scope type, not merely
 // unowned because it was never named at all (a tagless local aggregate has
 // no record either way, so type_decl_owner() alone can't tell the two
@@ -3395,7 +3395,7 @@ static bool type_has_file_scope_name(SerializeContext *ctx, Type *ty) {
     return false;
 }
 
-// #989: promotes a function-local struct/union/enum type (or one reachable
+// promotes a function-local struct/union/enum type (or one reachable
 // through a pointer/array/VLA/function-type chain) to file scope, so a block
 // literal's environment struct -- itself emitted at file scope, ahead of
 // the function that would otherwise bring the type's tag into scope -- can
@@ -3487,7 +3487,7 @@ static void promote_local_type(FILE *f, VirtualMachine *vm,
         chosen_len  = (int)strlen(chosen_name);
     }
 
-    // #989: two different functions each declaring an identical `struct P`
+    // two different functions each declaring an identical `struct P`
     // compare equal under same_type_or_origin's structural fallback, so
     // hoisting one makes the other resolve to this same file-scope name too
     // -- harmless (identical layout, one definition, consistent spelling)
@@ -3641,13 +3641,13 @@ void synthesize_anon_aggregate_tags(VirtualMachine *vm, SerializeContext *ctx) {
     free(excluded.data);
 }
 
-// #953: true when `path` (a type's declaring file, TypeName.file_path) is
+// true when `path` (a type's declaring file, TypeName.file_path) is
 // one of the resolved include paths auto-capture actually re-emitted into
 // generated_only (--lowered) output -- see the ctx->captured_paths
 // population in cc_serialize_program. A NULL path (no declaring token) or a
 // path not in the set means nothing else supplies this definition, so the
 // caller must still serialize it despite from_include being true.
-// #1003: true when `path`'s final path component is exactly `name` --
+// true when `path`'s final path component is exactly `name`
 // `path` may be a real filesystem path, a bare filename (no directory
 // found on disk), or a synthetic "<embedded>/name" key (embedded_header_key,
 // preprocess.c), so a suffix match on '/' is used rather than assuming any
@@ -3665,7 +3665,7 @@ bool path_basename_is(const char *path, const char *name) {
 bool path_is_captured(SerializeContext *ctx, const char *path) {
     if (!path)
         return false;
-    // #1292: canonicalize the query path the same way collect_captured_path()
+    // canonicalize the query path the same way collect_captured_path
     // canonicalized ctx->captured_paths' values -- otherwise two textual
     // spellings of one on-disk header (e.g. "./cccc.h" vs "cccc.h") compare
     // unequal here even though the #include really was replayed, and this
@@ -3678,37 +3678,37 @@ bool path_is_captured(SerializeContext *ctx, const char *path) {
     return false;
 }
 
-// #1031: true when `ty`'s own standalone definition is suppressed because
+// true when `ty`'s own standalone definition is suppressed because
 // a replayed `#include` (auto-capture) supplies it instead -- the single-
 // type predicate factored out of serialize_type_defs_for_owner's own
 // from_include check below, so that function and
 // type_layout_is_host_owned() (which recurses through it) can never
 // disagree by parallel edit -- same discipline
 // typedef_alias_header_suppressed() already applies for typedef aliases,
-// and the shape #892's AttrTarget regression showed a divergent copy here
+// and the shape AttrTarget regression showed a divergent copy here
 // can break.
-// #1290: does some OTHER typedef record spelling the exact same name say
+// does some OTHER typedef record spelling the exact same name say
 // this name is already supplied by a replayed #include? ctx->typedefs is a
 // whole-program registry (vm->compiler.type_names is one VM-wide list,
-// never reset between the per-TU preprocessor state #1001 resets --
+// never reset between the per-TU preprocessor state resets
 // record_type_name() just keeps prepending), so a header's own from_include
 // record and an unrelated command-line-input TU's independently-declared,
 // identically-shaped local typedef of the same name (e.g. two unconnected
 // `typedef struct {...} TypeVec;` -- src/core/serialize_internal.h's and
-// src/core/json.c's own, #1290's repro) both land in this one list. Matched by
+// src/core/json.c's own, repro) both land in this one list. Matched by
 // NAME, deliberately not by structure: a structural match here would
 // reintroduce the exact trap find_generated_uncaptured_typedef()'s own
-// #1168/#1169 comment documents -- a scalar typedef structurally matches
+// comment documents -- a scalar typedef structurally matches
 // any same-representation type, so a plain `int`/`long` alias would falsely
 // collide with the first same-width header typedef anywhere in the program.
 // The *name* is what actually collides in the emitted C text, so the name
 // is the right key. Shared by type_def_is_from_include_suppressed() below
 // (the ctx->defs standalone-definition loop) and typedef_alias_header_
 // suppressed() (the ctx->typedefs loop, serialize_type.c further down) --
-// #1290's repro hits whichever of the two actually reaches this type first,
+// repro hits whichever of the two actually reaches this type first,
 // so both must apply the same rule or the same collision reappears through
 // the other loop.
-// #1293: name match alone is not enough to justify SUPPRESSING td's body --
+// name match alone is not enough to justify SUPPRESSING td's body
 // it only tells us some from_include record spells the identical name, not
 // that it spells the identical *type*. Two unconnected tagless aggregate
 // typedefs sharing a name but disagreeing on members (e.g. one TU's
@@ -3717,10 +3717,10 @@ bool path_is_captured(SerializeContext *ctx, const char *path) {
 // here on name alone, so the non-header TU's body was dropped outright --
 // not a redefinition, a silently WRONG program (every member access on the
 // non-header TU's own value resolved against the header's unrelated
-// shape, "no member named 'x'"). same_type_strong() (#1014's own tag-
-// collision grouping key) gates the two outcomes #1290 and #1293 both
+// shape, "no member named 'x'"). same_type_strong (own tag-
+// collision grouping key) gates the two outcomes both
 // need: identical shape -> still suppress (the replayed #include really
-// does supply this exact body, #1290's original case); different shape ->
+// does supply this exact body, original case); different shape ->
 // return false here, so the caller falls through and emits td's own body,
 // which rename_colliding_typedef_names() (serialize_program.c) then gives
 // a distinct name so it doesn't collide with the header's copy under the
@@ -3734,21 +3734,21 @@ static bool typedef_name_is_header_supplied(SerializeContext *ctx,
         if (other->name_len != td->name_len ||
             strncmp(other->name, td->name, (size_t)td->name_len) != 0)
             continue;
-        // #1293: `other->ty` can be transiently NULL here -- emit_typedef_
+        // `other->ty` can be transiently NULL here -- emit_typedef_
         // and_deps()'s own self-hide trick (blank td->ty before chasing
         // this record's dependencies, restore after) blanks whichever
         // record is currently mid-emission, and with TWO OR MORE
         // structurally-identical from_include records for one name (one
         // per TU that #includes the shared header -- exactly this
-        // function's own #1290 scenario), find_anonymous_typedef_name()'s
+        // function's own scenario), find_anonymous_typedef_name's
         // structural match can chain through several of them before ever
         // reaching `td`, hiding more than one at once. A hidden record's
         // shape is unknowable here, but it was only ever reached BY a
         // structural match in the first place, so treat it the same way
-        // #1290's original (pre-#1293, name-only) check did: matching by
+        // original (earlier, name-only) check did: matching by
         // name is enough to suppress. Only a record whose shape is
         // actually VISIBLE gets the stricter same_type_strong() gate
-        // #1293 added.
+        // added.
         if (!other->ty || same_type_strong(other->ty, td->ty))
             return true;
     }
@@ -3765,7 +3765,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
         tag ? find_tag_name_for_provenance(ctx, ty) : alias;
     if (!provenance_source || provenance_source->always_emit)
         return false;
-    // #1290: a tagless aggregate's resolved provenance record may itself be
+    // a tagless aggregate's resolved provenance record may itself be
     // a non-header TU's own independently-declared typedef of the same name
     // (find_typedef_name()'s exact-identity match resolves to whichever
     // record's own Type this exact pointer is, which may not be the header's
@@ -3778,7 +3778,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
     // suppresses), and a NAMED SCALAR from_include typedef (size_t et al,
     // reached via find_typedef_name_exact()'s identity match at the callers
     // above) -- a user program's own same-named scalar typedef colliding
-    // with a comptime-synthesized one (e.g. #1057's own `typedef unsigned
+    // with a comptime-synthesized one (e.g. own `typedef unsigned
     // long size_t;` test) is a real, deliberately-supported redeclaration
     // has_colliding_user_typedef() already defers to; folding the name
     // check in here would suppress the user's own declaration and strand
@@ -3796,11 +3796,11 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
             path_is_captured(ctx, provenance_source->file_path));
 }
 
-// #1241: `--lowered` skips header typedefs unconditionally under
+// `--lowered` skips header typedefs unconditionally under
 // generated_only ("output is consumed alongside normal headers",
 // SerializeContext.generated_only's own comment) -- fine when the header
 // really is replayed into the output (an include in a shared block reaches
-// cc_serialize_program's leading directive replay, see the #1241 comment
+// cc_serialize_program's leading directive replay, see comment
 // there), but silent when it isn't: a typedef reached only via a
 // never-captured route (`an include in a comptime block`) has nothing anywhere
 // in the generated file that declares it, yet nothing previously noticed. Tags
@@ -3810,11 +3810,11 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
 // type_def_is_from_include_suppressed()'s own tag-priority ordering just
 // above is the reason a tagged type doesn't hit this at all. Only checked
 // under generated_only: the !generated_only path (a native build, plain -m) has
-// no equivalent gap -- #993 already guarantees any header a type is
+// no equivalent gap already guarantees any header a type is
 // actually reachable through is replayed ahead of everything that could
 // use it.
 //
-// #1168/#1169: deliberately uses find_typedef_name_exact()'s pointer-
+// deliberately uses find_typedef_name_exact's pointer-
 // identity walk, NOT find_typedef_name()'s structural fallback -- the same
 // trap type_layout_is_host_owned()/type_contains_compiler_owned_layout()
 // already document and guard against. A bare scalar global's element type
@@ -3843,7 +3843,7 @@ TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx, Type *ty) {
     return alias;
 }
 
-// #1031: true when `ty`'s from_include-suppressed definition is owned by
+// true when `ty`'s from_include-suppressed definition is owned by
 // one of is_compiler_owned_header()'s fixed list (stdarg.h/setjmp.h/etc,
 // src/core/preprocess.c) -- excluded from type_layout_is_host_owned() below
 // even though its body IS suppressed the same way an ordinary from_include
@@ -3856,7 +3856,7 @@ TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx, Type *ty) {
 // on purpose -- re-materializing the operator would replace that safe
 // padded literal with whatever the real host's own (possibly smaller, via
 // the header's own #include_next hand-off) va_list/jmp_buf size happens
-// to be, defeating the padding #1054/#1059 built specifically to avoid
+// to be, defeating the padding built specifically to avoid
 // depending on that. (Found via tests/test_serialize_va_list_size_1059_m.c
 // regressing when this exclusion was missing -- its "-m folds
 // sizeof(va_list) to exactly 64" assertion is exactly this invariant.)
@@ -3876,7 +3876,7 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
     return is_compiler_owned_header(base ? base + 1 : path);
 }
 
-// #1031: true when a folded `sizeof`/`_Alignof` of `ty` can no longer be
+// true when a folded `sizeof`/`_Alignof` of `ty` can no longer be
 // trusted under a native build -- either `ty` itself is a from_include struct/
 // union/enum whose body serialize_type_defs_for_owner() suppresses (member
 // access re-resolves correctly against the replayed #include's real host
@@ -3889,7 +3889,7 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
 // self-referential struct. depth guards against a pathological type
 // graph; the real-world nesting this addresses is at most a few levels.
 //
-// #1168: a bare scalar member/operand, e.g. plain `long`, can spuriously
+// a bare scalar member/operand, e.g. plain `long`, can spuriously
 // match an unrelated from_include *typedef* of the same builtin (e.g.
 // sys/types.h's __int32_t, reached merely by including <stdio.h>) via
 // type_def_is_from_include_suppressed()'s find_typedef_name() fallback,
@@ -3900,18 +3900,18 @@ static bool type_header_is_compiler_owned(SerializeContext *ctx, Type *ty) {
 // an ordinary, entirely user-defined aggregate with a scalar member (or a
 // bare `sizeof(int)`) get judged host-owned, re-materializing
 // `sizeof(struct Loc)` textually under a native build/-m instead of folding to a
-// plain literal -- cosmetic once #1167 landed (the definition is emitted
+// plain literal -- cosmetic once landed (the definition is emitted
 // either way), but needlessly verbose/fragile-looking output, and the one
-// *unguarded* consumer of this function (serialize_expr.c's ND_COMMA #1103
+// *unguarded* consumer of this function (serialize_expr.c's ND_COMMA
 // zero-init-chain arm) could hard-error on a store it can't classify as
-// redundant once an ordinary struct was wrongly judged host-owned. #1168's
+// redundant once an ordinary struct was wrongly judged host-owned.
 // own fix restricted this whole function to TY_STRUCT/TY_UNION/TY_ENUM,
 // which sidestepped the spurious match but also stopped a *genuinely*
 // from_include scalar typedef -- e.g. sigset_t, `unsigned int`/4 bytes in
 // include/signal.h but 128 bytes in glibc -- from ever re-materializing,
-// reintroducing the #1031 hazard for it (filed as #1169).
+// reintroducing hazard for it (filed as).
 //
-// #1169: the structural fallback was never actually necessary for a
+// the structural fallback was never actually necessary for a
 // scalar. parse_typedef() (parse_decl.c) copy_type()s every non-aggregate
 // typedef specifically so it gets a Type object of its own -- `typedef
 // unsigned int sigset_t;` does NOT share the plain `unsigned int`
@@ -3938,10 +3938,10 @@ bool type_layout_is_host_owned(SerializeContext *ctx, Type *ty, int depth) {
         return false;
     bool is_aggregate =
         ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM;
-    // #1169: a non-aggregate only ever gets here as a *named* from_include
+    // a non-aggregate only ever gets here as a *named* from_include
     // typedef -- find_typedef_name_exact()'s identity walk (see the block
     // comment above) can't match a bare builtin, only the typedef that
-    // really was declared from_include, so this can't reopen #1168's
+    // really was declared from_include, so this can't reopen
     // spurious-scalar-member bug.
     if (!is_aggregate && !find_typedef_name_exact(ctx, ty))
         return false;
@@ -3955,14 +3955,14 @@ bool type_layout_is_host_owned(SerializeContext *ctx, Type *ty, int depth) {
     return false;
 }
 
-// #1172: true when `ty` is, or transitively contains, a from_include type
+// true when `ty` is, or transitively contains, a from_include type
 // whose body is suppressed *because* it's compiler-owned (stdarg.h's
 // va_list, setjmp.h's jmp_buf -- type_header_is_compiler_owned() above).
 // This is deliberately the complement of type_layout_is_host_owned(), which
 // returns false for exactly these types: per that function's own doc
 // comment (block above type_header_is_compiler_owned), CCCC's va_list/
 // jmp_buf layout is *deliberately widened* to a safe upper bound covering
-// every supported host (#1054/#1059), so the folded sizeof/_Alignof CCCC
+// every supported host, so the folded sizeof/_Alignof CCCC
 // emits for one is correct-by-construction and intentionally NOT equal to
 // the real host's own (possibly smaller) size. A layout guard is a
 // cross-check against the real host size, so emitting one for a struct
@@ -3979,7 +3979,7 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
                                                 int depth) {
     if (!ty || depth > 32)
         return false;
-    // #1172: checked BEFORE descending into an array's element type (unlike
+    // checked BEFORE descending into an array's element type (unlike
     // type_layout_is_host_owned()'s own TY_ARRAY arm, which recurses first)
     // -- jmp_buf is itself `typedef long long jmp_buf[40]` (include/
     // setjmp.h), an array typedef, not a struct. Recursing to the element
@@ -3990,7 +3990,7 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
     // (e.g. va_list) at this same point is equally correct since the guard
     // this function feeds is per-aggregate-type, not per-array-element.
     //
-    // #1168/#1169: a bare scalar member (e.g. plain `int`) must NOT be
+    // a bare scalar member (e.g. plain `int`) must NOT be
     // handed to type_def_is_from_include_suppressed() unless
     // find_typedef_name_exact()'s pointer-identity walk actually resolves
     // it to a named from_include typedef -- that function's own
@@ -3998,7 +3998,7 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
     // origin) for a scalar, which spuriously matches ANY from_include
     // typedef sharing the same underlying representation (e.g. a plain
     // `int` member matching stdint.h's `int32_t`, merely because some
-    // other #include reached stdint.h) -- exactly #1168's own bug, in the
+    // other #include reached stdint.h) -- exactly own bug, in the
     // sibling predicate type_layout_is_host_owned(), whose fix
     // (restricting the non-aggregate arm to find_typedef_name_exact()) is
     // mirrored here verbatim. Without this guard, an entirely ordinary
@@ -4026,14 +4026,14 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
     return false;
 }
 
-// #1172: emits `_Static_assert(sizeof(<spelling>) == N, ...)`,
+// emits `_Static_assert(sizeof(<spelling>) == N,...)`,
 // `_Static_assert(_Alignof(<spelling>) == N, ...)`, and (for a struct/union,
 // one per named non-bitfield member) `_Static_assert(__builtin_offsetof(
 // <spelling>, <member>) == N, ...)` immediately after `ty`'s own definition
-// -- the systematic detector #1170 asked for: any layout disagreement
+// -- the systematic detector asked for: any layout disagreement
 // between CCCC's own const-folding and the host compiler that will actually
 // consume this output becomes a host compile error naming the type, instead
-// of a silent out-of-bounds write (#1170's own evidence table). `tag`/
+// of a silent out-of-bounds write (own evidence table). `tag`/
 // `alias` are the exact TypeName pointers the caller already resolved
 // (serialize_struct_def/serialize_enum_def) -- reused rather than
 // re-derived so the guard's spelling can never diverge from what was
@@ -4060,12 +4060,12 @@ static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
 
     char spelling[320];
     if (tag)
-        // #1172: aggregate_keyword() only distinguishes struct/union -- it
+        // aggregate_keyword only distinguishes struct/union -- it
         // returns "struct" for a TY_ENUM (there is no third branch), which
         // silently spelled every enum guard as "struct <tag>" instead of
         // "enum <tag>". Harmless when the name is unique, but a real bug
         // once two same-named-but-distinct enum tags exist in one TU (the
-        // #1015 dup-enum-tag-rename corpus case): both got spelled as the
+        // dup-enum-tag-rename corpus case): both got spelled as the
         // same bogus "struct <tag>", which the host cc then rejected as a
         // tag-kind mismatch against the real (correctly spelled) enum
         // definition, an outright compile failure -- not merely a
@@ -4118,7 +4118,7 @@ static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
     }
 }
 
-// #1031: true when serialize_type() can spell `ty` by a real name (tag,
+// true when serialize_type can spell `ty` by a real name (tag,
 // typedef alias, or anonymous-typedef alias) rather than falling through
 // to serialize_anon_aggregate() and printing a re-derived *body* -- which
 // for a from_include type would reinstate CCCC's own (possibly wrong)
@@ -4139,9 +4139,9 @@ static bool type_has_printable_name(SerializeContext *ctx, Type *ty) {
            find_anonymous_typedef_name(ctx, ty);
 }
 
-// #1095: the gate + emission serialize_expr's own ND_NUM arm used before
-// this was factored out (see #1031's own comment there, and this
-// function's callers for the three sites #1095 added: array dimensions,
+// the gate + emission serialize_expr's own ND_NUM arm used before
+// this was factored out (see own comment there, and this
+// function's callers for the three sites added: array dimensions,
 // case labels, enum values). Prints "sizeof(T)"/"_Alignof(T)" and returns
 // true when `layout_ty`'s own definition is from_include-suppressed
 // (type_layout_is_host_owned()) and nameable (type_has_printable_name());
@@ -4174,9 +4174,9 @@ bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
     return true;
 }
 
-// #1098: true when `node` (a `_Static_assert` condition tree) contains, at
+// true when `node` (a `_Static_assert` condition tree) contains, at
 // any depth, a bare sizeof/_Alignof-of-a-from_include-type leaf
-// (node_layout_const(), parse_analysis.c -- the same #1031/#1095 stash
+// (node_layout_const, parse_analysis.c -- the same stash
 // used by serialize_expr's own ND_NUM arm) whose type is a from_include
 // struct/union (or an array thereof) that is host-owned
 // (type_layout_is_host_owned()) and nameable (type_has_printable_name()).
@@ -4186,11 +4186,11 @@ bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
 // re-check. This function's own TY_STRUCT/TY_UNION check below (base_ty's
 // kind, just above the type_layout_is_host_owned() call) is narrower than
 // that shared helper -- it excludes both TY_ENUM and any from_include
-// *scalar* typedef type_layout_is_host_owned() recognizes as of #1169 (see
-// its own comment) -- kept for #1098's original reason, matching every
+// *scalar* typedef type_layout_is_host_owned recognizes as of (see
+// its own comment) -- kept for original reason, matching every
 // real-world case in that batch's own tickets (e.g. struct statfs); an
 // enum-typed or scalar-typedef-typed _Static_assert condition gets no
-// redundant host-side re-check either, since #1098's own tickets never
+// redundant host-side re-check either, since own tickets never
 // needed one. Plain recursion over lhs/rhs/cond/then/els covers every
 // shape a constant-expression tree can take (unary: lhs only; binary: lhs+rhs;
 // ternary: cond/then/els; cast: lhs) -- this walks a single expression
@@ -4221,13 +4221,13 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
            expr_has_host_owned_layout(ctx, node_ctl(node)->els, depth + 1);
 }
 
-// #1098: emits `_Static_assert(cond, "msg");` (always the two-arg
+// emits `_Static_assert(cond, "msg");` (always the two-arg
 // spelling, even for a C23 single-arg `static_assert` source -- valid
 // C11-and-later on any supported host, needs no <assert.h>) so the host
 // compiler re-checks an assertion whose condition depends on a
 // from_include type's real layout, which CCCC only ever checked against
 // its own (possibly wrong-for-this-host) projection at parse time. Two
-// gates, both required, mirroring the #901/#1096 bodiless-declaration
+// gates, both required, mirroring bodiless-declaration
 // provenance gate (serialize_program.c's function-prototype loop) so this can
 // never fire on one of CCCC's own bundled headers' own layout asserts
 // (include/signal.h and any other bundled header can carry
@@ -4237,7 +4237,7 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
 //   1. expr_has_host_owned_layout(cond) -- the condition actually depends
 //      on a host-owned layout, not just an ordinary compile-time fact.
 //   2. `tok` is from a command-line input file (the same
-//      file_is_command_line_input()/cc_file_is_cccc_only() test #901/#1096
+//      file_is_command_line_input/cc_file_is_cccc_only test
 //      use) -- a header-sourced assert (bundled OR a real host header
 //      reached via a replayed #include) is left unemitted.
 // Prints nothing when either gate fails.
@@ -4269,28 +4269,28 @@ static bool aggregate_typedef_is_definition(SerializeContext *ctx,
     return !type_has_tag_for_owner(ctx, alias->ty, alias->owner_fn);
 }
 
-// #891: in !generated_only mode (a native build, -m without --lowered), a
+// in !generated_only mode (a native build, -m without --lowered), a
 // header-sourced typedef would collide with the consumer's own #include of
 // the same header (auto-capture re-emits that #include verbatim) -- e.g.
 // `typedef void FILE;` from CCCC's own stdio.h polyfill alongside a real
 // `#include <stdio.h>`. Comptime/reflection-synthesized aliases
 // (always_emit) are exempt: they have no header of their own to collide
 // with, and dropping them would silently delete macro-generated typedefs
-// from the output. Shared by serialize_typedef_alias and (#1046)
+// from the output. Shared by serialize_typedef_alias and
 // emit_typedef_and_deps's own aggregate-body emission, so both places gate
-// on the exact same rule -- a divergent copy here is how #892's AttrTarget
+// on the exact same rule -- a divergent copy here is how AttrTarget
 // regression happened.
 bool typedef_alias_header_suppressed(SerializeContext *ctx, TypeName *alias) {
     if (ctx->generated_only || alias->always_emit)
         return false;
     if (alias->from_include)
         return true;
-    // #1290: restricted to a tagless AGGREGATE alias -- see
+    // restricted to a tagless AGGREGATE alias -- see
     // type_def_is_from_include_suppressed()'s matching comment for why a
     // scalar typedef (size_t et al) must not take this fallback: a user
     // program's own same-named scalar typedef colliding with a comptime-
     // synthesized one is a real, deliberately-supported redeclaration
-    // (#1057's own collision test), not a #1290-shaped hazard.
+    // (own collision test), not a-shaped hazard.
     Type *ty = alias->ty;
     if (ty &&
         (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM))
@@ -4312,7 +4312,7 @@ static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
     memcpy(name, alias->name, len);
     name[len] = '\0';
 
-    // #999: printing a typedef's own RHS must not resolve back to the
+    // printing a typedef's own RHS must not resolve back to the
     // typedef itself. find_typedef_name_exact() (used by serialize_type
     // for a non-aggregate kind -- struct/union/enum avoid this because
     // find_tag_name takes priority over find_typedef_name for them) would
@@ -4336,7 +4336,7 @@ static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
 static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
                                   Obj *owner_fn, bool *typedef_done);
 
-// #1027: walks the same PTR/ARRAY/VLA/FUNC declarator shape collect_type()
+// walks the same PTR/ARRAY/VLA/FUNC declarator shape collect_type
 // peels, but instead of collecting aggregate completeness dependencies
 // (already correctly ordered by collect_type's own post-order into
 // ctx->defs), looks for a scalar typedef alias serialize_type() would
@@ -4392,14 +4392,14 @@ static void ensure_typedef_for_type_emitted(FILE *f, SerializeContext *ctx,
         }
     }
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
-        // #1046: `ty` may itself be an untagged aggregate whose only
+        // `ty` may itself be an untagged aggregate whose only
         // spelling is a typedef alias (e.g. `typedef struct { int a[2]; }
         // P, *Pp;`, `ty` here being the anonymous struct behind `Pp`'s
         // pointee) -- find_typedef_name() below would already match that
         // alias, so the "chase into members" branch further down never
         // runs for it, but nothing had ever chased forward to make sure the
         // alias's own aggregate BODY (not just its name) gets emitted before
-        // this one. Do that explicitly: find_anonymous_typedef_name (#952,
+        // this one. Do that explicitly: find_anonymous_typedef_name
         // not the broader find_typedef_name, so an unrelated same-shape
         // tagless typedef like va_list can't be matched instead) resolves
         // the defining record, and emit_typedef_and_deps prints its
@@ -4429,7 +4429,7 @@ static void ensure_typedef_for_type_emitted(FILE *f, SerializeContext *ctx,
         return;
     }
     if (ty->kind == TY_ENUM) {
-        // #1046: same reasoning as the TY_STRUCT/TY_UNION case just above --
+        // same reasoning as the TY_STRUCT/TY_UNION case just above
         // a tagless `typedef enum { ... } E;` reached only via some other
         // typedef's dependency chase (an enum has no member types of its
         // own to chase further, so this is the whole fix for TY_ENUM).
@@ -4465,7 +4465,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     if (td->owner_fn != owner_fn)
         return;
 
-    // #999-style self-hide (see serialize_typedef_alias's own matching
+    // style self-hide (see serialize_typedef_alias's own matching
     // comment): temporarily blank this record so a typedef-of-typedef's own
     // right-hand-side lookup (below) can't match itself, then pull in
     // whatever OTHER typedef this one's own spelling depends on (a chain
@@ -4475,7 +4475,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     ensure_typedef_for_type_emitted(f, ctx, real_ty, owner_fn, typedef_done);
     td->ty = real_ty;
 
-    // #1046: when `td` is itself the defining alias of an anonymous
+    // when `td` is itself the defining alias of an anonymous
     // struct/union/enum (aggregate_typedef_is_definition -- the combined
     // `typedef struct {...} P;` shape), serialize_typedef_alias() below
     // deliberately does NOT print it, on the assumption that
@@ -4504,7 +4504,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     serialize_typedef_alias(f, ctx, td);
 }
 
-// Side discovery filing #1042(c)'s minilua audit: a struct/union member
+// Side discovery filing(c)'s minilua audit: a struct/union member
 // declaring a function-pointer parameter of another tag (e.g.
 // `int (*f)(struct lua_State *);` inside `union Value`, minilua's own repro)
 // gives that parameter's `struct lua_State` PROTOTYPE SCOPE (C11 6.2.1p4) --
@@ -4524,7 +4524,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
 // introduce prototype scope, it declares the tag at the SAME (enclosing,
 // typically file) scope as the containing struct itself (C11 6.7.2.3p11), so
 // a forward declaration ahead of it is pure unwanted noise that test's own
-// #1010 regression guard is right to reject. Only a struct/union pointer
+// regression guard is right to reject. Only a struct/union pointer
 // reached through a nested FUNCTION TYPE's parameter-type-list or return
 // type is the actual C11 6.2.1p4 hazard -- so only those tags are collected.
 static void collect_proto_scope_targets(SerializeContext *ctx, Type *mty,
@@ -4581,7 +4581,7 @@ static void serialize_tag_forward_decls(FILE *f, SerializeContext *ctx) {
             continue; // no real file-scope definition to disambiguate against
         Type *def_ty = ctx->defs.data[idx];
         if (type_decl_owner(ctx, def_ty) != NULL ||
-            type_vec_contains(&ctx->hoisted, def_ty)) // #989: printed elsewhere
+            type_vec_contains(&ctx->hoisted, def_ty)) // printed elsewhere
             continue;
         TypeName *tag = find_tag_name(ctx, def_ty);
         if (!tag)
@@ -4646,7 +4646,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         Type *ty = ctx->defs.data[i];
         if (type_decl_owner(ctx, ty) != owner_fn)
             continue;
-        // #989: hoist_local_type_to_file_scope() rewrites a hoisted type's
+        // hoist_local_type_to_file_scope rewrites a hoisted type's
         // tag/typedef record(s) to owner_fn = NULL, so on the file-scope
         // pass (owner_fn == NULL here) the check above no longer excludes
         // it -- without this, serialize_block_preamble's already-emitted
@@ -4661,7 +4661,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         TypeName *alias = find_typedef_name(ctx, ty);
         if (!tag && !alias && !find_anonymous_typedef_name(ctx, ty))
             continue;
-        // #891: same reasoning as serialize_typedef_alias -- in
+        // same reasoning as serialize_typedef_alias -- in
         // !generated_only mode, a header-sourced struct/enum tag (e.g.
         // `struct tm` from `#include <time.h>`) would collide with the
         // consumer's own #include of that header, whether it's named by a
@@ -4670,7 +4670,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // (find_tag_name/find_typedef_name above are unaffected); only the
         // standalone definition is suppressed.
         //
-        // #953: generated_only (--lowered) output can ALSO already
+        // generated_only (--lowered) output can ALSO already
         // contain this definition via an auto-captured `#include` -- the
         // capture (preprocess.c) records source text into emit_events_head
         // regardless of generated_only, and cc_serialize_program's
@@ -4683,7 +4683,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // re-derived. path_is_captured() distinguishes the two by checking
         // whether provenance_source's declaring file is one of the
         // resolved paths auto-capture actually emitted for this program.
-        // #1010: use find_tag_name_for_provenance() rather than plain `tag`
+        // use find_tag_name_for_provenance rather than plain `tag`
         // when a tag exists -- see that function's comment. A tagless
         // typedef alias has exactly one record and no such ambiguity, so
         // `alias` (from find_typedef_name() above) is used unchanged.
@@ -4692,7 +4692,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // can never disagree by parallel edit) folds in exactly this same
         // tag/alias/provenance/generated_only logic.
         //
-        // #1031: suppressing this body is correct for member *access* --
+        // suppressing this body is correct for member *access*
         // the replayed `#include` (auto-capture, preprocess.c) hands
         // member resolution to the host header's real layout, which is
         // often more accurate than CCCC's own minimal projection (e.g.
@@ -4713,7 +4713,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // constant-folding note in native_accessor_shims below.
         if (type_def_is_from_include_suppressed(ctx, ty))
             continue;
-        // #1027: pull forward any scalar typedef this type's own direct
+        // pull forward any scalar typedef this type's own direct
         // members (or, for an enum, its C23 underlying type) will spell by
         // name, before printing the body that references it -- see
         // ensure_typedef_for_type_emitted's comment. generated_only mode
@@ -4730,7 +4730,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
                     ensure_typedef_for_type_emitted(f, ctx, m->ty, owner_fn,
                                                     typedef_done);
         }
-        // #1046: the ensure_typedef_for_type_emitted() calls just above can,
+        // the ensure_typedef_for_type_emitted calls just above can,
         // via emit_typedef_and_deps(), already have printed THIS type's own
         // body -- e.g. `ty` is a tagless aggregate also reachable as some
         // other member's typedef dependency, chased and printed ahead of

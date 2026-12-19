@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build --out-dir=build/test_out
 // CCCC_EXPECT_STDERR: target 'core' failed
 //
-// Regression test (#825): a target whose source file doesn't exist must
+// Regression test: a target whose source file doesn't exist must
 // fail the build cleanly (non-zero exit, diagnostic on stderr), not crash.
 //
 // Root cause was a double-free in build_target() (src/cccc/build.c): when

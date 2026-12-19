@@ -20,7 +20,7 @@
 
 // [from test_blocks_copy]
 /*
- * Test: Block_copy and Block_release (#424)
+ * Test: Block_copy and Block_release
  *
  * Block_copy heap-duplicates a block descriptor so the block can outlive the
  * stack frame it was created in; Block_release frees that heap copy.  A copied
@@ -30,7 +30,7 @@
 
 typedef int (^IntBlock)(void);
 
-/* Returns a heap block that escapes this frame -- the core #424 scenario. */
+/* Returns a heap block that escapes this frame -- the core scenario. */
 
 static IntBlock make_adder(int base) {
     IntBlock b = ^{
@@ -47,7 +47,7 @@ static IntBlock make_adder(int base) {
 
 // [from test_blocks_nested]
 /*
- * Regression test: nested block literals (#423)
+ * Regression test: nested block literals
  *
  * A block literal defined inside another block literal must be able to capture
  * variables from both the enclosing block's frame and the enclosing function's
@@ -60,7 +60,7 @@ static IntBlock make_adder(int base) {
  * different slot of inner's descriptor.  A regression would cause inner to read
  * p from the wrong descriptor slot.
  *
- * Tests 6 and 7 cover three- and four-block-deep nesting (#427): each level
+ * Tests 6 and 7 cover three- and four-block-deep nesting: each level
  * re-snapshots a grandparent-scope variable through the enclosing block's
  * descriptor (transitive capture), so a deep chain must thread the value down
  * one descriptor at a time.
@@ -68,7 +68,7 @@ static IntBlock make_adder(int base) {
 
 // [from test_blocks_release_no_stdlib]
 /*
- * Regression test: Block_release works without <stdlib.h> (#458)
+ * Regression test: Block_release works without <stdlib.h>
  *
  * Block_release previously searched compiler.globals for a "free" prototype.
  * If the TU did not include <stdlib.h>, the search failed and Block_release
@@ -93,7 +93,7 @@ static IB _blocks_release_no_stdlib_make_adder(int base) {
 // [from test_blocks_large_capture]
 /*
  * Regression test: block capture of a by-value aggregate larger than 8
- * bytes (#994).
+ * bytes.
  *
  * The block descriptor used to be a flat one-8-byte-word-per-capture
  * array, and the capture-copy loop always did exactly one 8-byte
@@ -399,7 +399,7 @@ int test_blocks_nested(void) {
     if (counter != 10)
         return 5;
 
-    /* Test 6: three-block-deep nesting (#427) -- lv3 reaches v (main) and w
+    /* Test 6: three-block-deep nesting -- lv3 reaches v (main) and w
      * (lv1) transitively through lv2's descriptor. */
     int v            = 100;
     int (^lv1)(void) = ^{
@@ -461,7 +461,7 @@ int test_blocks_release_no_stdlib(void) {
 // test_blocks_large_capture
 [[cccc::test(return = 42)]]
 int test_blocks_large_capture(void) {
-    // Test 1: two-long struct capture -- exactly the #994 ticket repro,
+    // Test 1: two-long struct capture -- exactly ticket repro,
     // one word over the old flat 8-byte-per-capture slot.
     struct BigS t1;
     t1.a            = 1;
@@ -521,7 +521,7 @@ int test_blocks_large_capture(void) {
 
     // Test 6: escape via Block_copy with a large struct *parameter*
     // capture -- params passed by value larger than one register are
-    // themselves passed by pointer (a second, independent ABI gap #994
+    // themselves passed by pointer (a second, independent ABI gap
     // uncovered: the capture-copy loop must dereference that pointer
     // before it becomes the MCPY source, not treat the frame slot's own
     // address as the data).
@@ -549,7 +549,7 @@ int test_blocks_large_capture(void) {
         return 7;
 
     // Test 8: a wide _BitInt(128) capture (address-based storage, the
-    // other #994 kind that used to store a dangling pointer instead of a
+    // other kind that used to store a dangling pointer instead of a
     // value) escaping its frame via Block_copy.
     _BitInt(128) t8 = 42;
     IntBlock2 b8    = ^{

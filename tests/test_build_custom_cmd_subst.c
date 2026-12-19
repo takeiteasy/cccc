@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: subok
 // CCCC_EXPECT_STDOUT: parity-ok
 //
-// #1311: `$(...)` command substitution. Previously unsupported and
+// `$(...)` command substitution. Previously unsupported and
 // silently mis-lexed -- `$(cmd)` split into two literal words at the space,
 // so `[ "$(a)" = "$(b)" ]`-style parity checks in build scripts passed
 // vacuously no matter what `a`/`b` printed (the ticket's own concern), and

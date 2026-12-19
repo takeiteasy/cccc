@@ -1,4 +1,4 @@
-// Ticket #235: OffsetofChain for (possibly nested) member chains.
+// OffsetofChain for (possibly nested) member chains.
 
 #include <stddef.h>
 

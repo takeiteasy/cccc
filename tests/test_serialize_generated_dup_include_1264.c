@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: #include <stdio\.h>
 // CCCC_REJECT_STDOUT: #include <stdio\.h>[\s\S]*#include <stdio\.h>
 //
-// Ticket #1264: top-level preprocessor directives were recorded into two
+// top-level preprocessor directives were recorded into two
 // parallel channels -- `push_emit_directive` -> `emit_directives` (the
 // -c=native / -m replay, which dedups identical `#include` lines) and
 // `cc_record_emit_source` -> `emit_events` (the -c=generated replay, which

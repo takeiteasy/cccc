@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1325: a shell builtin (cd/pwd/exit) honours the stage's redirect and pipe
+// a shell builtin (cd/pwd/exit) honours the stage's redirect and pipe
 // fds and reports a real exit status, instead of always running in the parent
 // (writing to the shell's own stdout) and always "succeeding".
 //   - `pwd > f`      : f gets the working directory, not the shell's stdout.

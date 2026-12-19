@@ -1,4 +1,4 @@
-// Ticket #1045: a const-qualified *pointer* (`int *const p` -- is_const
+// a const-qualified *pointer* (`int *const p` -- is_const
 // lives on the TY_PTR Type itself, not its base) used to serialize with its
 // leading `const` misplaced onto the pointee: serialize_type() (src/
 // serialize.c) printed `const ` unconditionally before recursing into the

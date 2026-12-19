@@ -4,7 +4,7 @@
 // retained only for the -c=native round-trip leg (the host cc needs an
 // optimising -O to collapse the deep recursion these tests drive).
 //
-// #718: follow-up to #716's CALLT frame-reuse guard (can_emit_tail_call /
+// follow-up to CALLT frame-reuse guard (can_emit_tail_call /
 // tail_arg_carries_frame_addr in codegen.c). That guard's second leg treats
 // any local already marked Obj->addr_escapes (set by mark_addr_escapes /
 // find_and_mark_escaping_addr in parse.c) as unsafe to tail-call with. But
@@ -19,7 +19,7 @@
 //                        // "not an address" and returned without marking
 //
 // left `buf`'s escaping-ness unmarked, so the tail call into `use` was
-// wrongly still eligible. `q` itself isn't recognized by #716's per-argument
+// wrongly still eligible. `q` itself isn't recognized by per-argument
 // walk either (it's just a bare pointer variable, not a literal &-chain at
 // the call site), so this depended entirely on the addr_escapes net -- and
 // that net had a hole. Fixed by adding an ND_ADD/ND_SUB case to
@@ -28,7 +28,7 @@
 //
 // Each unsafe `use_*` clobbers its own (potentially reused) frame directly
 // in its body before dereferencing -- a nested helper call doesn't reliably
-// land on the same memory the caller's escaped local occupied (see #716's
+// land on the same memory the caller's escaped local occupied (see
 // test file), so an in-body write is required to make corruption
 // deterministic rather than layout-dependent.
 

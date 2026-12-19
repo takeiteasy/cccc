@@ -2,7 +2,7 @@
 // CCCC_FLAGS: --testing
 // Not run natively: __builtin_pc_function_name/__builtin_pc_source_location
 // resolve a VM bytecode offset via the VM's own symbol table, which does not
-// exist natively; the serializer rejects them outright (#969)
+// exist natively; the serializer rejects them outright
 // Tests for __builtin_pc_function_name and __builtin_pc_source_location.
 //
 // __builtin_pc_function_name(pc) maps a VM bytecode offset (void*) — such as
@@ -22,7 +22,7 @@
 //   const char *file; int line;
 //   __builtin_pc_source_location(ra, &file, &line);
 //
-// The level-1 lookup through a three-deep tail-call chain (#835) lives in
+// The level-1 lookup through a three-deep tail-call chain lives in
 // test_builtin_return_address_notco.c instead, pinned to -O0 — see that
 // file's header for why.
 
@@ -52,7 +52,7 @@ static const char *name_of_caller(void) {
 
 // The level-1 three-deep chain (test_fn → outer_calls_name_inner →
 // name_inner_ra1) lives in test_builtin_return_address_notco.c instead
-// (#835): `return name_inner_ra1();` there is a tail call at -O1+, and CALLT
+//: `return name_inner_ra1;` there is a tail call at -O1+, and CALLT
 // elides the intermediate frame that a level-1 lookup depends on walking.
 
 // ─── Type acceptance ───────────────────────────────────────────────────────

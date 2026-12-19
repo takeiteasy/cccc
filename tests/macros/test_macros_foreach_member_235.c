@@ -1,4 +1,4 @@
-// Ticket #235: ForeachMember host-side iteration over struct members.
+// ForeachMember host-side iteration over struct members.
 
 struct Point3D {
     int x;

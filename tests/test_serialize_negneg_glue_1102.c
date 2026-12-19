@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \? -\(-5\) : .*= -\(-v\);
 // CCCC_REJECT_STDOUT: --5|--v
 //
-// #1102: `-(-5)` -- ND_NEG over ND_NEG, typically from a macro like
+// `-(-5)` -- ND_NEG over ND_NEG, typically from a macro like
 // `#define abs(x) ((x) < 0 ? -(x) : (x))` expanded on -5 -- used to
 // serialize flat as `--5`, which a real compiler re-lexes as pre-decrement
 // of a literal ("expression is not assignable"). The inner operand now

@@ -4,7 +4,7 @@
 // C constant expression, even when the source global is itself
 // constant-initialized -- verified against real GCC/clang, both reject this
 // with "initializer element is not a compile-time constant". CCCC's
-// write_gvar_data gates its #720 splice-in path on Obj.is_compound_literal
+// write_gvar_data gates its splice-in path on Obj.is_compound_literal
 // specifically to avoid silently (and incorrectly) accepting this case.
 
 struct P {

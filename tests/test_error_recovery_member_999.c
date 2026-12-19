@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: not a struct nor a union
 //
-// #999: struct_ref()'s error-recovery paths (src/parse.c) return a bare
+// struct_ref's error-recovery paths (src/parse.c) return a bare
 // ND_MEMBER node with lhs left NULL and ty = ty_error when the base
 // expression isn't a struct/union -- a placeholder standing in for "this
 // already failed to typecheck", not a real member access. to_assign()'s

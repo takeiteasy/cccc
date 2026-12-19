@@ -1,4 +1,4 @@
-// Ticket #1248's original repro shape: a $@N list-splice chain spliced into
+// original repro shape: a $@N list-splice chain spliced into
 // a for-loop body, where the OUTER template is itself multi-statement (it
 // declares `int i;` ahead of the loop, forcing quote_core's brace-auto-wrap
 // path in src/cccc/reflection.c). The ticket suspected this combination itself

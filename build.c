@@ -23,14 +23,14 @@
 //   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
 //   test_serialize / test_build_mode / test_macros / test_misc /
 //   test_native_loose (the loose tests as native builds) docs Doxygen HTML API
-//   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke #1198
+//   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke
 //   regression guard (same-arch, different-compiler-family --cache reuse;
 //   skips if only one compiler family is on PATH) linux_amd64_build /
 //   linux_aarch64_build    build the Colima container image linux_amd64_smoke /
 //   linux_aarch64_smoke    + container arch/exit-42 sanity check
 //   linux_amd64_test / linux_aarch64_test      + the suites
 //   linux_amd64_msan_test                      + cccc-msan build + the suites
-//   (#844 known-noise)
+//   (known-noise)
 //
 // Not covered here: cross-compiling for a 4th Colima profile or other
 // architectures not listed above.
@@ -117,17 +117,17 @@ static void maybe_add_curl(Builder *ctx, BuildTarget *t) {
 // from the submodule. An uninitialised submodule builds without libbacktrace,
 // like CCCC_HAS_BACKTRACE=0.
 //
-// CCCC_HAS_BACKTRACE=0 opt-out (#850): returns NULL instead of declaring the
+// CCCC_HAS_BACKTRACE=0 opt-out: returns NULL instead of declaring the
 // "backtrace" target at all. add_cccc_flags() already treats a NULL `bt` as
 // "no libbacktrace" (skips the CCCC_HAS_BACKTRACE define, the include path,
 // and the LinkWith) -- every one of the ~25 call sites that thread `bt`
-// through was already written against that contract from #842 onward, so
+// through was already written against that contract from onward, so
 // this opt-out needed no changes anywhere else.
 
 #define LIBBACKTRACE_DIR "vendor/libbacktrace"
 
-// Named variant (#850): lets a graph that needs two libbacktrace archives at
-// once avoid the duplicate-target-name check (#842 Step 1).
+// Named variant: lets a graph that needs two libbacktrace archives at
+// once avoid the duplicate-target-name check (Step 1).
 // make_libbacktrace(ctx) below is the common case: same body, fixed name.
 static BuildTarget *make_libbacktrace_named(Builder *ctx, const char *name) {
     const char *has_bt = GetEnv(ctx, "CCCC_HAS_BACKTRACE");
@@ -157,7 +157,7 @@ static BuildTarget *make_libbacktrace_named(Builder *ctx, const char *name) {
         // struct dl_phdr_info from <link.h>, only visible under
         // _GNU_SOURCE on glibc. Without this every build.c target that
         // links libbacktrace fails to compile on Linux (Makefile:176 has
-        // always had this; build.c never did until #842 Step 5 actually
+        // always had this; build.c never did until Step 5 actually
         // exercised a Linux build).
         AddDefine(bt, "_GNU_SOURCE", (const char *)0);
     AddInclude(bt, "src/backtrace");
@@ -191,7 +191,7 @@ static BuildTarget *make_libbacktrace(Builder *ctx) {
 // add_cccc_flags_opt() takes an explicit host-compiler optimization flag so
 // callers can pick a build mode:
 //   - "-O0" (debug, the default): safety checks + fast iteration, what every
-//     existing target used before build modes existed (#883).
+//     existing target used before build modes existed.
 //   - "-O2" (release): what tools/release.sh and the `release` target below
 //     build with, plus -DNDEBUG. This is the *host* compiler optimizing the
 //     cccc binary itself -- unrelated to CCCC's own guest-side `--optimize`
@@ -282,7 +282,7 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
     }
     if (!building_embed_lib)
         LinkWith(t, embed_lib(ctx, bt));
-    // Git describe stamping for --version (#883). Absent in release
+    // Git describe stamping for --version. Absent in release
     // tarballs (no .git) -- CCCC_GIT_DESC then falls back to "" (see
     // src/internal.h) and --version shows CCCC_RELEASE_VERSION alone.
     if (FileExists(ctx, ".git")) {
@@ -366,7 +366,7 @@ static BuildTarget *make_cccc_exe_named(Builder *ctx, BuildTarget *bt,
 // (which must build all four in ONE graph, so it passes in a single shared
 // `bt` -- calling make_libbacktrace() once per factory, as each did
 // standalone, would declare four "backtrace" targets in the same graph and
-// trip the duplicate-name check added in #842 Step 1).
+// trip the duplicate-name check added in Step 1).
 #define UBSAN_FLAG "-fsanitize=undefined"
 
 // Wall-clock cap per suite step under test_tsan, matching testcheck's own
@@ -441,7 +441,7 @@ BuildTarget *libcccc(Builder *ctx) {
     return t;
 }
 
-// ---- release build mode (#883) ---------------------------------------------
+// ---- release build mode ---------------------------------------------
 // -O2 -g -DNDEBUG, as a first-class target rather than an ad-hoc flag
 // override -- what tools/release.sh builds and packages. Output is named
 // cccc-release (not cccc) so it never collides with a debug build sitting in
@@ -560,7 +560,7 @@ static BuildTarget *make_test_step(Builder *ctx, BuildTarget *cccc,
     return make_test_step_timed(ctx, cccc, prefix, 0);
 }
 
-// ---- opt_test_O1 / O2 / O3 (#883) ------------------------------------------
+// ---- opt_test_O1 / O2 / O3 ------------------------------------------
 // Build cccc at a given host optimization level and run the full suite
 // against it. Not shipped -- these exist purely to catch UB the interpreter
 // gets away with at -O0 (aliasing, uninitialized reads, signed overflow)
@@ -641,7 +641,7 @@ BuildTarget *clean(Builder *ctx) {
     return RunCustom(ctx, "clean", "true");
 }
 
-// ---- host-tests (Makefile:261-279, #707) -----------------------------------
+// ---- host-tests (Makefile:261-279) -----------------------------------
 // Links the compiler sources directly into each tests/host/test_*.c,
 // bypassing the guest-.c suites, for tests that need
 // multiple VirtualMachines or threads in one host process.
@@ -1194,7 +1194,7 @@ BuildTarget *afl_asan(Builder *ctx) {
     return t;
 }
 
-// #1198 regression guard: reusing the same --cache across two DIFFERENT
+// regression guard: reusing the same --cache across two DIFFERENT
 // COMPILER FAMILIES (not architectures) must not serve the wrong family's
 // objects to the link step off the Level 1 mtime fast path. Builds
 // tests/test_build_cache.c into a shared --cache dir three times --
@@ -1249,7 +1249,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 // Orchestration around `colima -p <profile> nerdctl -- run ...`, run from
 // the host (these do not build anything themselves -- the container image
 // already has its own toolchain, built from the repo's own Dockerfile).
-// #850 splits the previous single-shot linux_amd64_test/linux_aarch64_test
+// splits the previous single-shot linux_amd64_test/linux_aarch64_test
 // into the Makefile's staged -build/-smoke/-test workflow, plus the MSan
 // in-container test target. The smoke recipe needs $(...) substitution and
 // $? capture, which the vendored build shell doesn't support, so the
@@ -1315,7 +1315,7 @@ BuildTarget *linux_aarch64_test(Builder *ctx) {
 
 // MSan build + full in-container test run (Makefile:523-526). Expected to
 // report failures: an uninstrumented libc/libffi MSan blind spot
-// (documented in docs/test-infrastructure.md, #844) accounts for ~262/700 of them --
+// (documented in docs/test-infrastructure.md) accounts for ~262/700 of them
 // not a regression on its own, compare against that documented baseline.
 @build
 BuildTarget *linux_amd64_msan_test(Builder *ctx) {

@@ -16,7 +16,7 @@
 //   level 1 → 0        (test fn's sentinel ret_addr)
 //
 // Level-1+ lookups through a two-deep test_fn → outer() → inner() helper
-// chain (#835) live in test_builtin_return_address_notco.c instead: each
+// chain live in test_builtin_return_address_notco.c instead: each
 // `return inner();` there is a tail call at -O1+, and CALLT elides the
 // intermediate frame that those tests' level-1/level-2 lookups depend on
 // walking. This file's tests are unaffected by that (no tail-position helper

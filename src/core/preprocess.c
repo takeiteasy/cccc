@@ -46,11 +46,11 @@
 
 #include "./internal.h"
 #include "./parse_internal.h"
-#include <fenv.h>  // host <fenv.h>, for init_fenv_macros() (#771)
-#include <errno.h> // host <errno.h>, for init_errno_macros() (#813)
+#include <fenv.h>  // host <fenv.h>, for init_fenv_macros
+#include <errno.h> // host <errno.h>, for init_errno_macros
 #include <stdio.h> // host <stdio.h>, for init_stdio_macros()
 #if !defined(_WIN32) && !defined(_WIN64)
-#include <dlfcn.h> // host <dlfcn.h>, for init_dlfcn_macros() (#1152)
+#include <dlfcn.h> // host <dlfcn.h>, for init_dlfcn_macros
 #endif
 
 #define MAX_PP_NESTING 1000
@@ -186,7 +186,7 @@ static void suite_pop(VirtualMachine *vm) {
 
 // Stack of vm->compiler.macros snapshots used to isolate #define/#undef
 // directives inside individual [[cccc::comptime]] function bodies from each
-// other (#283). Pushed/popped by TK_MACRO_SCOPE_PUSH/POP marker tokens
+// other. Pushed/popped by TK_MACRO_SCOPE_PUSH/POP marker tokens
 // synthesized in build_combined_macro_tokens.
 static void macro_scope_push(VirtualMachine *vm, HashMap snap) {
     if (vm->compiler.macro_scope_stack_len ==
@@ -204,7 +204,7 @@ static void macro_scope_push(VirtualMachine *vm, HashMap snap) {
 
 static HashMap macro_scope_pop(VirtualMachine *vm) {
     // Underflow means a TK_MACRO_SCOPE_PUSH/POP pair went unbalanced
-    // upstream -- e.g. #884's extraction-swallow bug jumped a later
+    // upstream -- e.g. extraction-swallow bug jumped a later
     // extraction pass over a PUSH marker. That bug is fixed at the source,
     // but this guard turns any future imbalance into a diagnostic instead
     // of a NULL-based read.
@@ -235,7 +235,7 @@ static Token *skip_line(VirtualMachine *vm, Token *tok) {
     return tok ? tok : last;
 }
 
-// #1155: a captured `#include` line's operand can carry incidental internal
+// a captured `#include` line's operand can carry incidental internal
 // whitespace CCCC's own tokenizer tolerates (`#include < glob.h>` compiles
 // fine under CCCC -- read_include_filename()/join_tokens() skip the
 // separator before the *first* filename token, so the resolved path is
@@ -309,7 +309,7 @@ static char *copy_raw_directive_line(VirtualMachine *vm, Token *start) {
     return line;
 }
 
-// #1287: a `{`/`}` seen while streaming ordinary tokens through preprocess2()
+// a `{`/`}` seen while streaming ordinary tokens through preprocess2
 // bumps/drops *depth (a local to preprocess2(), threaded through every
 // token-append site so it stays valid across an #include's spliced-in
 // tokens too -- there is no recursive call to unwind). The decrement is
@@ -328,7 +328,7 @@ static void track_brace_depth(int *depth, Token *tok) {
         (*depth)--;
 }
 
-// #1304: true if `line` (a raw captured directive line, `#...`) is a
+// true if `line` (a raw captured directive line, `#...`) is a
 // `#define` or `#undef` -- the same two-keyword textual test
 // serialize_program.c's line_macro_name_is_non_ascii()/
 // line_is_threads_h_private_alias_directive() already apply to a flattened
@@ -361,7 +361,7 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
         for (int i = 0; i < arr->len; i++) {
             if (strcmp(arr->data[i], line) != 0)
                 continue;
-            // #1304: a later TU capturing the identical #include line text
+            // a later TU capturing the identical #include line text
             // (e.g. a vendored single-header library's own `#include
             // "lib.h"`, re-included by a second TU that never repeats any
             // other directive) used to be a pure no-op here -- the first
@@ -379,7 +379,7 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
             // with nothing but ordinary lines in between is unaffected --
             // moving it would be observable for no reason, so it stays put.
             //
-            // #1305: the search for that #define/#undef used to scan the
+            // the search for that #define/#undef used to scan the
             // WHOLE array from i+1 onward, so a totally unrelated #define
             // captured by some other file processed between the two
             // occurrences -- nothing to do with configuring this header --
@@ -394,14 +394,14 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
             // position, past format_printf.c's own use of format.h's
             // macros).
             //
-            // #1307: scoping the search to THIS TU's own captured range
-            // (#1305's own fix) still isn't precise enough: ANY #define
+            // scoping the search to THIS TU's own captured range
+            // (own fix) still isn't precise enough: ANY #define
             // that TU happens to capture anywhere ahead of its own
             // #include -- not just one that actually configures THIS
             // header -- still wrongly wins. src/stdlib/stdio.c is a THIRD
             // includer of format.h, with its own, wholly unrelated
             // `#define CCCC_HAVE_NATIVE_PCT_B 1` guarding an unrelated
-            // feature probe earlier in the same file; #1305's scoped scan
+            // feature probe earlier in the same file; scoped scan
             // still found it and relocated format.h's #include to stdio.c's
             // position -- later than format_printf.c's own need for it,
             // reproducing the exact same "undeclared identifier" this
@@ -413,7 +413,7 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
             // relocate when the single directive captured right before
             // THIS occurrence is itself a #define/#undef, not merely
             // "some define exists somewhere earlier in this TU". A
-            // conditional-group shell (#1064 -- #if/#ifdef/.../#endif) is
+            // conditional-group shell (#if/#ifdef/.../#endif) is
             // captured too but is never itself a #define/#undef, so
             // stdio.c's `#endif` closing its own __GLIBC_PREREQ guard
             // right before `#include "format.h"` correctly fails this
@@ -438,7 +438,7 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
     strarray_push(arr, strdup(line));
 }
 
-// #1048: true for one of tokenize_private_header()'s own synthetic file
+// true for one of tokenize_private_header's own synthetic file
 // tags (reflection.h/testing.h/building.h, injected under
 // "<implicit-reflection.h>"/"<testing.h>"/"<building.h>" -- see
 // src/cccc/macros.c, src/cccc/testing.c, src/cccc/build.c) or reflect.c's own
@@ -450,8 +450,8 @@ static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
 // marking would wrongly flip an internal reflection-API type (Obj, Node,
 // ...) to "must be re-derived", producing output that references
 // CCCC-internal comptime-only constructs with no host equivalent (the
-// exact #1034/#892 regression this exact exclusion list was written to
-// prevent -- ticket #1034's own investigation found a broader "<...>"
+// exact regression this exact exclusion list was written to
+// prevent's own investigation found a broader "<...>"
 // prefix match caught these too). Exact match, matching that precedent,
 // not a prefix.
 static bool is_private_header_tag(const char *filename) {
@@ -476,7 +476,7 @@ bool cc_file_is_own_header(VirtualMachine *vm, const char *filename) {
            (is_private_header_tag(filename) && strcmp(filename, "<quote>"));
 }
 
-// #896: mark `filename` as containing cccc-only syntax (pragma blocks, comptime
+// mark `filename` as containing cccc-only syntax (pragma blocks, comptime
 // attributes) -- never valid to hand to a downstream
 // system compiler as raw text. See cc_native_build's re-emission filter
 // (main.c) and cc_file_is_cccc_only below.
@@ -487,7 +487,7 @@ static void mark_cccc_only_file(VirtualMachine *vm, const char *filename) {
     hashmap_deinit(&vm->compiler.cccc_only_cache);
 }
 
-// #896: record that `parent` contains a plain #include resolving to
+// record that `parent` contains a plain #include resolving to
 // `child_path`. Used to find a file that, when opened directly by a
 // downstream compiler (because cccc auto-re-emitted a raw #include of it),
 // would itself open a file containing cccc-only routing syntax -- the
@@ -509,7 +509,7 @@ static void record_include_edge(VirtualMachine *vm, const char *parent,
         hashmap_deinit(&vm->compiler.cccc_only_cache);
 }
 
-// #896: true if `filename` itself uses cccc-only routing, or plain-
+// true if `filename` itself uses cccc-only routing, or plain-
 // #includes (directly or transitively) a file that does. `visited` guards
 // against pathological include cycles -- ordinary #include guards normally
 // prevent an edge from ever being recorded for a cycle, but this is cheap
@@ -549,7 +549,7 @@ bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename) {
     return result;
 }
 
-// #1096: mark `filename` (an embedded-header key or an on-disk path) as
+// mark `filename` (an embedded-header key or an on-disk path) as
 // resolving to one of CCCC's own bundled headers -- see
 // Compiler.cccc_bundled_files' own comment (src/cccc.h) for why this is a
 // distinct question from cc_file_is_cccc_only() above. No transitive
@@ -568,7 +568,7 @@ bool cc_file_is_cccc_bundled(VirtualMachine *vm, const char *filename) {
            hashmap_get(&vm->compiler.cccc_bundled_files, filename) != NULL;
 }
 
-// #1297: mark `path` (any of the resolved-include-target key shapes the
+// mark `path` (any of the resolved-include-target key shapes the
 // PP_INCLUDE handler below produces -- an on-disk path or an
 // "<embedded>/name" synthetic key) as captured -- i.e. its text really will
 // reach the host compiler, either because it is a directly auto-captured
@@ -586,7 +586,7 @@ static void mark_include_target_captured(VirtualMachine *vm, const char *path) {
                 cc_canonical_path_key(vm, path), (void *)1);
 }
 
-// #1299: same suffix-match contract as path_basename_is() (serialize_type.c)
+// same suffix-match contract as path_basename_is (serialize_type.c)
 // -- duplicated locally (this file has no other reason to depend on the
 // serializer) rather than shared.
 static bool path_ends_in_setjmp_h(const char *path) {
@@ -599,9 +599,9 @@ static bool path_ends_in_setjmp_h(const char *path) {
     return plen == slen || path[plen - slen - 1] == '/';
 }
 
-// #1299: wraps mark_include_target_captured() for the four ac_transitive_
+// wraps mark_include_target_captured for the four ac_transitive_
 // capture call sites below only -- deliberately NOT the ac_include_line
-// (top-level, #896) ones. Both call the same underlying mark, which just
+// (top-level) ones. Both call the same underlying mark, which just
 // records "this file's text really reaches the host compiler" with no
 // record of *how* -- insufficient for serialize_synth_setjmp_decls()
 // (serialize_program.c), which needs to know specifically whether a real
@@ -609,7 +609,7 @@ static bool path_ends_in_setjmp_h(const char *path) {
 // suppression (cc_serialize_program's own directive-replay loop) does NOT
 // cover: a captured, ordinary project header that itself contains
 // `#include <setjmp.h>` (src/cccc.h is exactly this shape, found via
-// #1299) -- that header's own #include is replayed as
+//) -- that header's own #include is replayed as
 // ONE line, and the host re-reads its real, unmodified content straight off
 // disk, following its nested #include <setjmp.h> with no chance for CCCC's
 // per-line suppression to intervene. A *top-level* `#include <setjmp.h>`
@@ -648,17 +648,17 @@ bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm, const char *dir) {
     return own;
 }
 
-// #1006 (investigation, filed as part of #1005/#1006's fix): true when
+// (investigation, filed as part of fix): true when
 // `name` is the exact path of one of the files the user listed on the
 // command line, as opposed to a header any of them #included. This used to
 // be serialize_program.c's file_is_command_line_input() (added by
-// #1002's investigation); promoted to a shared, exported helper so
+// investigation); promoted to a shared, exported helper so
 // record_type_name() (parse.c) and the preprocessor's auto-capture gate
 // (below in this file) can use the exact same test serialize_program.c's
 // function passes already use, instead of each comparing against
 // vm->compiler.primary_file (pinned to input_files[0] forever,
 // cc_preprocess/linker.c) the way they did before -- that mismatch is what
-// #1006 was about: a type or #include written in input_files[1..N] was
+// was about: a type or #include written in input_files[1..N] was
 // treated as "not written by the user" and dropped from a native build/-m
 // output. Keyed by File.name, which new_file() (tokenize.c) sets to the
 // exact string main.c passed to cc_preprocess(), so a straight lookup is
@@ -668,13 +668,13 @@ bool cc_file_is_command_line_input(VirtualMachine *vm, const char *name) {
     return name && hashmap_get(&vm->compiler.command_line_inputs, name) != NULL;
 }
 
-// #1001: reset every bit of per-TU preprocessor state before preprocessing
+// reset every bit of per-TU preprocessor state before preprocessing
 // the *next* command-line input file (main.c's per-TU loop calls this
 // between iterations, never before the first). Without this, #define/
 // #undef and #pragma once/include-guard bookkeeping from one .c input
 // leaked into every later one sharing this cccc invocation's single
 // VirtualMachine -- non-conforming (each translation unit's preprocessing
-// is independent per the standard) and the direct cause of #1001's own
+// is independent per the standard) and the direct cause of own
 // repro (a #define in one file, with no #include at all, silently visible
 // in another).
 //
@@ -824,7 +824,7 @@ static bool is_pragma_cccc(Token *hash) {
 }
 
 // Returns true for `#pragma pack(...)`. Used to exclude it from the
-// auto-capture-and-replay path (#1173) once CCCC honours it directly --
+// auto-capture-and-replay path once CCCC honours it directly
 // replaying the raw line would apply it a second time on top of an already
 // pack(N)-correct emitted layout, and the auto-capture hoists directives to
 // the top of the file, ahead of the structs they were meant to scope.
@@ -1152,7 +1152,7 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     }
 
     // Now find the opening brace. Stop at a bodyless declaration's ";"
-    // instead of walking past it into whatever follows (#884) -- without
+    // instead of walking past it into whatever follows -- without
     // this, a forward declaration silently swallows the next top-level
     // construct into this function's captured body.
     while (tok && tok->kind != TK_EOF && !equal(tok, "{") && !equal(tok, ";"))
@@ -1318,7 +1318,7 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     }
 
     // Reject pointer/string comptime vars: these create relocations which
-    // the macro program's data segment does not support (ticket #188 scope).
+    // the macro program's data segment does not support (scope).
     // Check for '*' at depth 0 before the variable name.
     {
         Token *probe = tok;
@@ -1845,7 +1845,7 @@ static int eval_has_include(VirtualMachine *vm, Token **rest, Token *tok) {
         resolve_include_probe(vm, start, filename, filename_len, is_dquote);
     if (path && file_exists(path))
         return 1;
-    // #1194: resolve_include_probe's own current-file-relative branch never
+    // resolve_include_probe's own current-file-relative branch never
     // resolves a quoted include written inside an embedded header (its
     // base path is the synthetic "<embedded>/..." key, never real on
     // disk) -- without this, __has_include("../stddef.h") from inside
@@ -1917,7 +1917,7 @@ static int eval_has_name(VirtualMachine *vm, Token **rest, Token *tok,
     if (!strcmp(kind, "__has_c_attribute"))
         return is_has_c_attribute_supported(vm, name, vendor);
     if (!strcmp(kind, "__has_declspec_attribute"))
-        // #1323: CCCC is not MSVC/clang-cl and supports no __declspec
+        // CCCC is not MSVC/clang-cl and supports no __declspec
         // attributes -- always 0, but recognised so real SDK headers using
         // it (seen in the macOS SDK) parse instead of hitting the generic
         // identifier->"0" fallback and corrupting into a bogus function
@@ -2041,7 +2041,7 @@ static bool eval_pp_operator(VirtualMachine *vm, Token **rest, Token *tok,
 // / `__has_embed(...)` / `__has_declspec_attribute(...)` /
 // `__has_warning(...)` / `__has_include_next(...)` into number tokens.
 // Shared by read_const_expr() (the pre-expansion pass) and
-// eval_const_expr()'s post-expansion pass (#1319, #1318): a macro invoked
+// eval_const_expr's post-expansion pass: a macro invoked
 // inside a #if/#elif expression can itself expand *to* one of these
 // operators (e.g. Apple SDK headers wrapping
 // `defined(__DRIVERKIT_VERSION_MIN_REQUIRED)` inside their own compat
@@ -2057,7 +2057,7 @@ static bool eval_pp_operator(VirtualMachine *vm, Token **rest, Token *tok,
 // from expansion mid-stream (see pp_operand_protect below) so it survives
 // intact for the post-expansion call to consume.
 //
-// #1323: an operator that is `__has_*`-shaped but not one CCCC recognises
+// an operator that is `__has_*`-shaped but not one CCCC recognises
 // (real SDK headers use __has_declspec_attribute/__has_warning/
 // __has_include_next, none known before this ticket) fell through the same
 // generic identifier -> "0" rule as an ordinary unrecognised identifier,
@@ -2097,7 +2097,7 @@ static Token *rewrite_pp_operators(VirtualMachine *vm, Token *tok) {
             continue;
         }
 
-        // #1323: an operator-shaped identifier none of the arms above
+        // an operator-shaped identifier none of the arms above
         // recognised (e.g. __has_frobnicate -- not a real name, but the
         // same shape as one). Consume its balanced-paren argument (same
         // walk as pp_operand_protect's macro-revealed case below) and
@@ -2142,7 +2142,7 @@ static long eval_const_expr(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
     Token *expr  = read_const_expr(vm, rest, tok->next);
     release_skipped(vm, start, start->next, *rest);
-    // #889: defined(...) / __has_include(...) inside expr are rewritten by
+    // defined(...) / __has_include(...) inside expr are rewritten by
     // read_const_expr into synthetic tokens minted via new_num_token(), which
     // allocates a fresh File*. The recursive preprocess2() below must not let
     // comptime/emit block interception see those tokens as "the block's file
@@ -2153,7 +2153,7 @@ static long eval_const_expr(VirtualMachine *vm, Token **rest, Token *tok) {
     expr                             = preprocess2(vm, expr);
     vm->compiler.pp_const_expr_depth = saved_depth;
 
-    // #1319/#1318: a macro expanded by the preprocess2() call above may
+    // a macro expanded by the preprocess2 call above may
     // itself have introduced a fresh `defined`/`__has_*` operator (one that
     // wasn't there for read_const_expr()'s pre-expansion pass to rewrite).
     // preprocess2() is asked, via pp_const_expr_depth, to leave such an
@@ -2252,7 +2252,7 @@ static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
                         bool is_objlike, Token *body, Token *define_tok) {
     Macro *m = arena_alloc(&vm->compiler.parser_arena, sizeof(Macro));
     memset(m, 0, sizeof(Macro));
-    // #1097: pre-existing bug found (not introduced) while verifying #1044
+    // pre-existing bug found (not introduced) while verifying
     // against tests/test_minilua.c's own `-DLUA_USE_JUMPTABLE=0`
     // CCCC_FLAGS: every other caller passes a `name` backed by arena/token
     // storage that outlives this Macro, but define_macro() (below) is
@@ -2263,7 +2263,7 @@ static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
     // caller freed it. Confirmed via AddressSanitizer (heap-use-after-free,
     // preprocess.c:hideset_union) against unmodified trunk, not just this
     // branch -- a nondeterministic, heap-layout-dependent bug, silent until
-    // something else's allocation pattern (here, #1044's own new serializer
+    // something else's allocation pattern (here, own new serializer
     // arrays) shifted enough to land on freed memory. A copy here is safe
     // for every caller (the arena never frees), so always duplicate rather
     // than special-case the one caller that doesn't already own long-lived
@@ -2828,7 +2828,7 @@ static char *format_relative_path(VirtualMachine *vm, const char *base_file,
                         filename);
 }
 
-// #1194: lexically join `dir` with `filename`, collapsing "." and ".."
+// lexically join `dir` with `filename`, collapsing "." and ".."
 // components as plain string operations -- no filesystem access, since an
 // embedded header's synthetic "<embedded>/..." path never exists on disk
 // for realpath()/stat() to resolve. Used only to chase a quoted #include's
@@ -2863,7 +2863,7 @@ static char *lexical_path_join(VirtualMachine *vm, const char *dir,
     return out;
 }
 
-// #1194: resolve a quoted #include written inside an EMBEDDED header
+// resolve a quoted #include written inside an EMBEDDED header
 // (base_file spelled "<embedded>/some/path.h", the synthetic key
 // embedded_header_key() gives such a header -- never a real path on disk).
 // The ordinary current-file-relative branch always misses for these (the
@@ -2911,7 +2911,7 @@ static char *resolve_embedded_relative_header(VirtualMachine *vm,
 //
 // These are never overridden even when --use-system-headers is active.
 //
-// #1031: not static -- src/core/serialize_type.c's type_layout_is_host_owned() also
+// not static -- src/core/serialize_type.c's type_layout_is_host_owned also
 // needs this list, to exclude stdarg.h's va_list/setjmp.h's jmp_buf from
 // a native build's general sizeof/_Alignof re-materialization. Those two
 // deliberately use the opposite strategy from an ordinary from_include
@@ -2932,7 +2932,7 @@ bool is_compiler_owned_header(const char *name) {
     return false;
 }
 
-// #1003: standard headers whose CCCC copy is not merely *preferred* (like
+// standard headers whose CCCC copy is not merely *preferred* (like
 // is_compiler_owned_header's ABI-coupled list above) but is the **only**
 // implementation likely to exist at all on a typical host -- a C23/C11
 // header some platforms haven't shipped yet (stdbit.h, stdckdint.h,
@@ -2944,7 +2944,7 @@ bool is_compiler_owned_header(const char *name) {
 // unresolvable "file not found" from the downstream compiler even though
 // CCCC itself compiled the program fine. The PP_INCLUDE handler below marks
 // such a header cccc-only (mark_cccc_only_file) the moment it resolves,
-// reusing the #896/#999 machinery wholesale: the replay is suppressed
+// reusing machinery wholesale: the replay is suppressed
 // (cc_file_is_cccc_only, serialize_program.c's #include loop) and the header's
 // own content is re-derived into the output instead (record_type_name's
 // from_include check, parse.c; function_is_header_supplied,
@@ -2999,7 +2999,7 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
         return cached;
 
     bool is_std = get_std_header(filename) != NULL;
-    // `owned` must NOT be gated on is_std (#842): is_std reflects whatever
+    // `owned` must NOT be gated on is_std: is_std reflects whatever
     // subset of headers happens to be in the embedded get_std_header table
     // (e.g. a near-empty stage0 seed table), but is_compiler_owned_header()
     // is a fixed, VM-ABI-driven list (stdarg.h, stdint.h, ...) that must
@@ -3062,7 +3062,7 @@ Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag) {
     return NULL;
 }
 
-// #1272: cheap pre-parse scan deciding whether a TU that did NOT ask for
+// cheap pre-parse scan deciding whether a TU that did NOT ask for
 // --testing/cccc build should still get testing.h/building.h auto-injected,
 // because it carries its own [[cccc::test]]/[[cccc::build]] (or
 // __attribute__((test))/((build))) attribute. Deliberately a raw
@@ -3361,12 +3361,12 @@ static void register_stdlib_for_header(VirtualMachine *vm,
 // "src/././internal.h". Two different strings, one file. A real host cc
 // doesn't hit this because its own path keys (`#pragma once`, include
 // guards) are inode/realpath-based. Canonicalize the same way
-// files_are_same() (serialize_program.c, #1032) does: realpath() when it
+// files_are_same (serialize_program.c) does: realpath when it
 // resolves, the literal string otherwise (synthetic/embedded paths such as
 // "<embedded>/foo.h" have no file on disk and are already self-
 // consistent). Must be applied on *every* get and put of a map keyed this
 // way or the two sides drift -- originally written for the `#pragma once` /
-// include-guard maps below, and reused by #1292 for
+// include-guard maps below, and reused by for
 // vm->compiler.emit_include_paths / SerializeContext.captured_paths
 // (serialize_type.c/serialize_program.c), which have the identical
 // two-spellings-one-file hazard: `path_is_captured()`'s plain strcmp()
@@ -3538,7 +3538,7 @@ static bool is_private_embedded_header(const char *name) {
            !strcmp(name, "building.h") || !strcmp(name, "driver.h");
 }
 
-// #891: the embedded src/core/std_table.c table's fallback for a standard
+// the embedded src/core/std_table.c table's fallback for a standard
 // header not found on disk (foreign CWD with no ./include alongside the cccc
 // binary, or a copied binary with no repo at all). Only tried once
 // search_include_paths() has already come up empty (both the -I search and the
@@ -3555,7 +3555,7 @@ static const char *try_embedded_std_header(VirtualMachine *vm,
     return src;
 }
 
-// #998: the synthetic path an embedded standard header (served from the
+// the synthetic path an embedded standard header (served from the
 // src/core/std_table.c table, no real file on disk) is keyed and recorded under
 // -- shared between include_embedded_header()'s own #pragma once/include-guard
 // bookkeeping and the PP_INCLUDE handler's emit_include_paths registration,
@@ -4120,9 +4120,9 @@ typedef struct {
     double      ret_epsilon_val;
     int         exit_code_val; // -1 = not set
     bool
-        expect_compile_error; // true = any compile error passes the test (#615)
+        expect_compile_error; // true = any compile error passes the test
     const char *flags; // flags = "..." per-test CLI-flag string; NULL if unset
-    // Per-test output assertions (#614)
+    // Per-test output assertions
     const char *expect_stderr;
     const char *reject_stderr;
     const char *expect_stdout;
@@ -4626,11 +4626,11 @@ static void parse_test_setup_args(Token **p_ptr, TestSetupArgs *out) {
 // If the attribute block contains no macro/comptime marker (e.g. [[nodiscard]],
 // __attribute__((unused))), *tok_ptr is left unchanged and the function returns
 // false so the token flows to the parser as normal.
-// #886: a declaration inside comptime-executed code (whether marked with
+// a declaration inside comptime-executed code (whether marked with
 // [[cccc::comptime]] or written inside a `#pragma cccc comptime begin/end`
 // region) that starts with `typedef` is a type declaration, never a comptime
 // function or a comptime variable -- it declares no object, so neither the
-// function/variable dispatch heuristics below nor the ticket #188
+// function/variable dispatch heuristics below nor
 // pointer/string-variable check apply to it. Keywords are still TK_IDENT at
 // this point in preprocessing (convert_pp_tokens hasn't run yet), so this is
 // a plain identifier-text comparison.
@@ -5234,12 +5234,12 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
         !attr_end)
         return false;
 
-    // #1048: a `[[cccc::comptime]]`/`__attribute__((comptime))` declaration
+    // a `[[cccc::comptime]]`/`__attribute__((comptime))` declaration
     // (function or variable, body or bodyless) is cccc-only syntax -- its
     // extraction below removes it from the normal token stream entirely,
     // and any comptime *body* can reference reflection-API constructs
     // (Obj/MakeFunction/GetType/...) with no meaning to a host compiler.
-    // Unlike #896's block-level marking (an include in a comptime block,
+    // Unlike block-level marking (an include in a comptime block,
     // marked where the *directive* is written), there was previously no
     // marking at all for this attribute form, so a header reached only via
     // a plain `#include` -- never routed -- but containing its own
@@ -5251,12 +5251,12 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // the attribute itself is stripped elsewhere), so replaying their
     // header verbatim is safe. tok->file, not attr_end->file: the
     // attribute's own opening token is where this declaration was
-    // *written*, same granularity #896 already uses.
+    // *written*, same granularity already uses.
     if (is_comptime_kind && tok->file &&
         !is_private_header_tag(tok->file->name))
         mark_cccc_only_file(vm, tok->file->name);
 
-    // #886: [[cccc::comptime]] typedef ...; -- a typedef is neither a
+    // [[cccc::comptime]] typedef...; -- a typedef is neither a
     // function nor a variable. Drop the attribute and let the typedef
     // itself flow through unchanged; it needs no comptime handling at all.
     // Must run before the function/variable probe below: that probe matches
@@ -5278,7 +5278,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // Probe what follows attr_end: function or variable?
     Token *comptime_decl_name_tok = declared_function_name(attr_end);
     bool   looks_like_function    = comptime_decl_name_tok != NULL;
-    // #884: a bodyless declaration (`ident (...)` reaches ";" with no "{")
+    // a bodyless declaration (`ident (...)` reaches ";" with no "{")
     // must not be routed into extract_macro_function -- that scans forward
     // past the ";" hunting for a "{", swallowing whatever follows and
     // corrupting downstream prototype extraction (the original crash). It's
@@ -5862,7 +5862,7 @@ static Token *handle_pragma_config(VirtualMachine *vm, Token *sub) {
 }
 
 // Parses `link ( "name" (, "name")* )` and queues each string for FFI
-// library resolution alongside -l/--library (#357). `sub` is the "link" token.
+// library resolution alongside -l/--library. `sub` is the "link" token.
 static Token *handle_pragma_link(VirtualMachine *vm, Token *sub) {
     Token *p = sub->next;
     if (!p || p->at_bol || !equal(p, "("))
@@ -5907,7 +5907,7 @@ static char *dup_tok_text(Token *tok) {
 // Reads and validates a `#pragma pack` alignment argument: an integer power
 // of two in [1,16], matching GCC/MSVC's own accepted range. error_tok's on
 // anything else -- silently clamping or ignoring an out-of-range value would
-// recreate the exact "accepted, not honoured" bug class #1173 exists to fix.
+// recreate the exact "accepted, not honoured" bug class exists to fix.
 static int read_pack_align(VirtualMachine *vm, Token *tok) {
     long v;
     if (!pragma_config_read_int(tok, &v) || v <= 0 || v > 16 ||
@@ -5920,7 +5920,7 @@ static int read_pack_align(VirtualMachine *vm, Token *tok) {
 
 
 // Parses `pack(N)`, `pack()`, `pack(push[, ident][, N])`, and
-// `pack(pop[, ident])` -- the GCC/MSVC-compatible subset (#1173). `tok` is
+// `pack(pop[, ident])` -- the GCC/MSVC-compatible subset. `tok` is
 // the "pack" token itself. Unlike the previous behavior (accepted, parsed,
 // silently never honoured -- native.md's own prior claim), any other form
 // is a hard error rather than a silent fallthrough to "unknown pragma
@@ -6643,7 +6643,7 @@ static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
         char *rel = format_relative_path(vm, start_tok->file->name, filename);
         if (file_exists(rel))
             resolved = rel;
-        // #1194: same embedded-header gap as the other two resolution
+        // same embedded-header gap as the other two resolution
         // sites -- a quoted include written inside an embedded header
         // never matches the on-disk relative branch above. Returning the
         // normalized short name here (not the "<embedded>/..." key) is
@@ -6669,7 +6669,7 @@ static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
 static Token *preprocess2(VirtualMachine *vm, Token *tok) {
     Token  head = {};
     Token *cur  = &head;
-    // #1287: brace depth over every ordinary (non-directive) token this
+    // brace depth over every ordinary (non-directive) token this
     // function streams to the output, kept as a plain local -- an #include's
     // tokens are spliced directly into `tok`'s stream rather than reached by
     // a recursive call, so depth naturally carries across a file boundary
@@ -6760,7 +6760,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             continue;
         }
 
-        // #1319/#1318: while evaluating a #if/#elif constant expression
+        // while evaluating a #if/#elif constant expression
         // (pp_const_expr_depth > 0), don't macro-expand the operand of a
         // `defined`/`__has_*` operator that only exists here because an
         // outer macro expanded *to* it (e.g. Apple SDK headers wrapping
@@ -6878,7 +6878,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
             // Inside a #pragma cccc comptime begin...end block: intercept
             // unannotated function definitions and variable declarations.
-            // #889: skip this entirely while evaluating a #if/#elif constant
+            // skip this entirely while evaluating a #if/#elif constant
             // expression (pp_const_expr_depth > 0) -- defined(...)/
             // __has_include(...) mint synthetic tokens under a fresh File*,
             // which must not be mistaken by the check below for "the file
@@ -6978,7 +6978,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // Skip during the macro-compilation preprocessing pass (in_macro_mode)
         // since those token streams re-use primary_file pointers but are not
         // part of the user-visible source.
-        // #1006: was `vm->compiler.primary_file && start->file ==
+        // was `vm->compiler.primary_file && start->file ==
         // vm->compiler.primary_file` -- primary_file only ever names
         // input_files[0] (cc_preprocess/linker.c pin it to the *first* input
         // file forever), so a non-primary translation unit's own #includes
@@ -6986,22 +6986,22 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // replayed -- the host compiler then rejected size_t/malloc/free/
         // puts as undeclared even though tu2.c alone compiled fine. Widened
         // to cc_file_is_command_line_input() (preprocess.c), the same test
-        // #1002/#1006 already established for
+        // already established for
         // serialize_program.c's/parse_types.c's own primary_file-keyed drops.
         // One residual: directives from more than one TU can now collide in the
         // replayed output (e.g. two TUs each #define-ing the same macro to
         // different values) -- harmless, since by the time this text is
         // replayed every TU has already been fully parsed into AST using its
-        // own, now-per-TU (#1001) macro state; the replayed text exists only to
+        // own, now-per-TU macro state; the replayed text exists only to
         // bring types/library declarations into scope for the host compiler, so
         // a colliding #define is at worst a host redefinition warning, not a
         // semantic change. See docs/headers.md.
-        char *ac_include_line = NULL; // #896: set below when this directive
+        char *ac_include_line = NULL; // set below when this directive
                                       // is a captured #include that got
                                       // auto-captured, so the PP_INCLUDE
                                       // case can pair it with its resolved
                                       // path once that's known
-        // #1297: set below when this directive is a PP_INCLUDE whose
+        // set below when this directive is a PP_INCLUDE whose
         // *includer* (start->file) is itself already a captured,
         // non-bundled, non-cccc-only file -- so whatever this directive
         // resolves to, if it turns out to be one of CCCC's own bundled
@@ -7015,15 +7015,15 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         bool ac_transitive_capture = false;
         {
             ComptimeCtxEntry *_ac = dir_ctx;
-            // #1262: under --lowered, an unrouted directive from a
+            // under --lowered, an unrouted directive from a
             // *non-primary* command-line input is not replayed. Additional
             // inputs there are comptime-support modules (their bodies are
-            // forwarded into the comptime program by #1243, on demand) --
+            // forwarded into the comptime program by, on demand)
             // none of their runtime code reaches the serialized output, so
             // their own #include/#define scaffolding has no business in it
             // either, and a downstream `cc` should not need the extra -I to
             // resolve a leaked quoted include. a native build/-m are unaffected
-            // (the whole program is emitted there, so #1006's widening still
+            // (the whole program is emitted there, so widening still
             // applies); a shared block still opts a directive in
             // from any file.
             bool _ac_generated_nonprimary =
@@ -7031,12 +7031,12 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 start->file != vm->compiler.primary_file &&
                 cc_file_is_command_line_input(vm, start->file->name) &&
                 !cc_file_is_cccc_only(vm, start->file->name);
-            // #1022 (found closing #1022's own pthread.h work): a
+            // (found closing own pthread.h work): a
             // cccc-only header's (is_cccc_supplied_only_header --
             // stdbit.h/uchar.h/threads.h)
             // #include line is deliberately suppressed by serialize_program.c's
             // replay loop (cc_file_is_cccc_only), and its own type/function
-            // definitions are re-derived to compensate (#896) -- but a
+            // definitions are re-derived to compensate -- but a
             // *plain, non-cccc-only* header that IT #includes (threads.h's
             // own `#include "pthread.h"`/`"time.h"`) was neither replayed
             // (this gate only fired for a command-line input file) nor
@@ -7050,7 +7050,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             // file->name) is already true here for a directive nested
             // inside one -- widen the gate to also auto-capture from a
             // cccc-only includer, not just a command-line input file.
-            // #1287: an #include written inside a function body (brace_
+            // an #include written inside a function body (brace_
             // depth > 0) is not replayable at file scope -- its own tokens
             // are already parsed and serialized in place inside whatever
             // function encloses it, so hoisting the directive line too
@@ -7095,7 +7095,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                        !_ac_in_function_include &&
                        pp_directive(tok) == PP_INCLUDE && start->file &&
                        !(_ac && _ac->type == CTX_COMPTIME) &&
-                       // #1297: the includer itself must not be one of
+                       // the includer itself must not be one of
                        // CCCC's own bundled/cccc-only headers -- `#include
                        // <uchar.h>` replays to the *host's* uchar.h under
                        // a native build, whose own include graph is not CCCC's
@@ -7127,7 +7127,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // the runtime TU. Resolve the absolute path before queueing so
                 // that quoted relative includes like #include "local.h"
                 // in a comptime block can be found from the synthetic comptime
-                // preprocessing context (ticket #684).
+                // preprocessing context.
                 if (dir_ctx && dir_ctx->type == CTX_COMPTIME) {
                     tok            = skip_line(vm, tok);
                     char *resolved = resolve_comptime_include_path(
@@ -7198,7 +7198,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // Track URL -> cache path mapping for error reporting
                     hashmap_put(&vm->compiler.url_to_path, cache_path,
                                 (void *)filename);
-                    // #1313: register the fetched cache path so the
+                    // register the fetched cache path so the
                     // a native build/-m/--lowered replay loop
                     // (cc_serialize_program, serialize_program.c) can rewrite
                     // this directive to the on-disk cache entry instead of
@@ -7223,19 +7223,19 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     if (file_exists(path)) {
                         record_include_edge(
                             vm, start->file ? start->file->name : NULL,
-                            path);                                  // #896
-                        if (ac_include_line) {                      // #896
+                            path);
+                        if (ac_include_line) {
                             hashmap_put(&vm->compiler.emit_include_paths,
                                         ac_include_line, path);
-                            mark_include_target_captured(vm, path); // #1297
+                            mark_include_target_captured(vm, path);
                         }
-                        // #1096: a bundled header quote-#including another
+                        // a bundled header quote-#including another
                         // bundled header by relative path (uchar.h's own
                         // `#include "wchar.h"`) takes this early branch,
                         // not the general search_include_paths() branch
                         // further down that also marks bundled headers --
                         // without this, `mbrtowc()`'s Obj.tok would still
-                        // point at wchar.h and the #901 gate below would
+                        // point at wchar.h and gate below would
                         // still treat it as "supplied by the replayed
                         // #include" even though it isn't (real bug this
                         // ticket is about: `#include <uchar.h>` replays to
@@ -7244,8 +7244,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // by name, same test the on-disk branch below uses.
                         if (path_is_cccc_copy(filename, path))
                             mark_cccc_bundled_file(vm, path);
-                        // #1288: the mark below used to sit inside the
-                        // get_std_header() branch above (#1297), so the
+                        // the mark below used to sit inside the
+                        // get_std_header branch above, so the
                         // transitive-capture closure only ever grew one
                         // bundled hop past a captured includer -- a
                         // *non-bundled* target reached this way (e.g. a
@@ -7255,11 +7255,11 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // header goes on to #include (e.g. cccc.h's own
                         // `#include <string.h>`) never saw
                         // ac_transitive_capture set for its own directive
-                        // and stayed uncaptured -- the #901/#1151
+                        // and stayed uncaptured
                         // fallback-prototype pass then re-declared
                         // memcpy/memset/strlen/etc even though the
                         // replayed #include chain already supplies them
-                        // (#1288). Marking every transitively-reached
+                        //. Marking every transitively-reached
                         // target here, bundled or not, lets the closure
                         // continue through an arbitrary run of ordinary
                         // headers before it reaches a bundled one; the
@@ -7278,7 +7278,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                 }
 
-                // #1194: a quoted include written INSIDE an embedded header
+                // a quoted include written INSIDE an embedded header
                 // (e.g. an embedded header's own `#include "../stddef.h"`) --
                 // the on-disk relative branch just above always misses (the
                 // synthetic "<embedded>/..." base path never exists on
@@ -7298,7 +7298,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                 hashmap_put(&vm->compiler.emit_include_paths,
                                             ac_include_line,
                                             embedded_header_key(vm, resolved));
-                                mark_include_target_captured( // #1297
+                                mark_include_target_captured(
                                     vm, embedded_header_key(vm, resolved));
                             }
                             if (is_cccc_supplied_only_header(resolved))
@@ -7306,7 +7306,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                     vm, embedded_header_key(vm, resolved));
                             mark_cccc_bundled_file(
                                 vm, embedded_header_key(vm, resolved));
-                            if (ac_transitive_capture) // #1297
+                            if (ac_transitive_capture)
                                 mark_transitive_include_target(
                                     vm, embedded_header_key(vm, resolved));
                             tok = include_embedded_header(vm, tok, resolved,
@@ -7336,10 +7336,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // tokenize_private_header() already uses for reflection.h
                     // et al. This is what makes standard headers resolve with
                     // zero configuration regardless of process CWD
-                    // (#891).
+                    //.
                     const char *embedded_src = try_embedded_std_header(vm, filename);
                     if (embedded_src) {
-                        // #998: register this include's provenance BEFORE the
+                        // register this include's provenance BEFORE the
                         // splice below -- the same header may already have been
                         // seen once (e.g. in a comptime block earlier in this
                         // same TU), in which case include_embedded_header()
@@ -7351,7 +7351,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // needs to know this key is supplied by it -- otherwise
                         // serialize_type_defs_for_owner() re-derives the type's
                         // definition on top of the replayed #include, a
-                        // redefinition the host compiler rejects (#998).
+                        // redefinition the host compiler rejects.
                         //
                         // Deliberately NOT paired with a record_include_edge()
                         // call the way the two on-disk branches above are:
@@ -7365,14 +7365,14 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                             hashmap_put(&vm->compiler.emit_include_paths,
                                         ac_include_line,
                                         embedded_header_key(vm, filename));
-                            mark_include_target_captured( // #1297
+                            mark_include_target_captured(
                                 vm, embedded_header_key(vm, filename));
                         }
-                        // #1003: a header whose CCCC copy is the only
+                        // a header whose CCCC copy is the only
                         // implementation likely to exist on a typical host
                         // (see is_cccc_supplied_only_header's comment above)
                         // must never be replayed as a raw #include the host
-                        // compiler can't resolve -- reuse the #896/#999
+                        // compiler can't resolve -- reuse
                         // cccc-only machinery wholesale by marking this exact
                         // key (the same one just registered above) cccc-only,
                         // so serialize_program.c's #include-replay loop
@@ -7387,17 +7387,17 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                 vm, start->file ? start->file->name : NULL,
                                 embedded_header_key(vm, filename));
                         }
-                        // #1096: this whole branch is CCCC's own embedded
+                        // this whole branch is CCCC's own embedded
                         // header table (try_embedded_std_header, above) --
                         // unconditionally mark it bundled so a bodiless
                         // declaration sourced from it (e.g. bundled
                         // uchar.h's own `#include "wchar.h"` declaring
                         // mbrtowc()) isn't mistaken for "supplied by the
-                        // user's own replayed #include" by the #901
+                        // user's own replayed #include" by
                         // prototype-suppression gate in serialize_program.c.
                         mark_cccc_bundled_file(
                             vm, embedded_header_key(vm, filename));
-                        if (ac_transitive_capture) // #1297
+                        if (ac_transitive_capture)
                             mark_transitive_include_target(
                                 vm, embedded_header_key(vm, filename));
                         tok = include_embedded_header(
@@ -7407,33 +7407,33 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
 
                 record_include_edge(vm, start->file ? start->file->name : NULL,
-                                    path ? path : filename); // #896
-                if (ac_include_line) {                       // #896
+                                    path ? path : filename);
+                if (ac_include_line) {
                     hashmap_put(&vm->compiler.emit_include_paths,
                                 ac_include_line, path ? path : filename);
-                    mark_include_target_captured(            // #1297
+                    mark_include_target_captured(
                         vm, path ? path : filename);
                 }
-                // #1003: same reasoning as the embedded branch above -- this is
+                // same reasoning as the embedded branch above -- this is
                 // the branch a polyfill header resolves through when found on
                 // disk (e.g. under the test targets' -I./include), which
-                // #1003's own investigation found is not merely the
+                // own investigation found is not merely the
                 // embedded-table case the ticket described.
                 if (is_cccc_supplied_only_header(filename) &&
                     path_is_cccc_copy(filename, path))
                     mark_cccc_only_file(vm, path ? path : filename);
-                // #1096: an on-disk hit (e.g. `-I./include`) for a name
+                // an on-disk hit (e.g. `-I./include`) for a name
                 // CCCC also bundles (get_std_header() != NULL, independent
                 // of wants_builtin_header()'s "prefer host" policy) is
                 // CCCC's own copy, not a real host header -- mark it the
-                // same way the embedded branch above does, so the #901
+                // same way the embedded branch above does, so
                 // prototype-suppression gate can tell the two apart
                 // regardless of which of the two resolution paths a given
                 // invocation took (this on-disk path is what the test
                 // harness's standard -I./include invocation always uses).
                 if (path_is_cccc_copy(filename, path))
                     mark_cccc_bundled_file(vm, path ? path : filename);
-                // #1288: same widening as the quote-relative on-disk branch
+                // same widening as the quote-relative on-disk branch
                 // above -- mark every transitively-reached target, not just
                 // a bundled one, so the capture closure can pass through an
                 // arbitrary run of ordinary (non-bundled) `-I`-resolved
@@ -7470,7 +7470,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     break;
                 }
                 record_include_edge(vm, start->file ? start->file->name : NULL,
-                                    path ? path : filename); // #896
+                                    path ? path : filename);
                 tok = include_file(vm, tok, path ? path : filename,
                                    start->next->next, filename, !ignore);
                 break;
@@ -7769,7 +7769,7 @@ static char *format_time(VirtualMachine *vm, struct tm *tm) {
 // the guest header's constants MUST match whatever <fenv.h> this binary was
 // actually compiled against on this machine -- they cannot be baked into
 // the bundled include/fenv.h and expected to be correct on every platform
-// (#771).
+//.
 static void init_fenv_macros(VirtualMachine *vm) {
     define_macro(vm, "__CCCC_FE_INVALID__", arena_format(vm, "%d", FE_INVALID));
     define_macro(vm, "__CCCC_FE_DIVBYZERO__",
@@ -7823,27 +7823,27 @@ static void init_stdio_macros(VirtualMachine *vm) {
 
 // Inject the real host <dlfcn.h> RTLD_* values, so include/dlfcn.h (which
 // guest programs see) can define these in terms of __CCCC_RTLD_*__ instead
-// of a hand-maintained #ifdef __APPLE__ / #else table. #1152 was exactly
+// of a hand-maintained #ifdef __APPLE__ / #else table. was exactly
 // this failure mode: RTLD_LOCAL/RTLD_GLOBAL were hardcoded at glibc's values
 // unconditionally, so on macOS a guest asking for RTLD_GLOBAL (glibc 0x100)
 // actually passed RTLD_FIRST (Darwin's own 0x100) to the real host
 // dlopen() -- a different flag entirely, not just a different number for
 // the same flag. Same reasoning as init_errno_macros/init_fenv_macros
-// above (#779/#813/#771): deriving every value from this binary's own
+// above: deriving every value from this binary's own
 // compile-time <dlfcn.h> makes hand-transcription errors structurally
 // impossible.
 //
 // Flags with no equivalent on the host libdl (RTLD_FIRST on Linux,
 // RTLD_DEEPBIND/RTLD_BINDING_MASK on macOS) are simply never injected, so
 // the guest macro stays undefined and using it is a compile error -- the
-// #824 no-lossy-emulation policy, not a silently wrong integer.
+// no-lossy-emulation policy, not a silently wrong integer.
 //
 // Deliberately NOT injected: the dlsym() pseudo-handles (RTLD_NEXT,
 // RTLD_DEFAULT, RTLD_SELF, RTLD_MAIN_ONLY). cccc_rt_dlsym (src/core/vm.c)
 // resolves its first argument through the VM's own dynamic-library
 // registry token table, not a raw host handle, so a pseudo-handle would
 // fail there ("invalid dynamic library handle") while working natively --
-// a new VM/native divergence, exactly what #1105 removed for dlclose.
+// a new VM/native divergence, exactly what removed for dlclose.
 static void init_dlfcn_macros(VirtualMachine *vm) {
 #if !defined(_WIN32) && !defined(_WIN64)
 #define D(name)                                                                \
@@ -8079,7 +8079,7 @@ void init_macros(VirtualMachine *vm) {
     define_macro(vm, "__SIZEOF_FLOAT__", "4");
     define_macro(vm, "__SIZEOF_INT__", "4");
     define_macro(vm, "__SIZEOF_INT128__", "16");
-    // #1174: this used to be hardcoded "8" unconditionally -- already
+    // this used to be hardcoded "8" unconditionally -- already
     // inconsistent with sizeof(long double) (then hardcoded 16 in
     // src/core/type.c's ty_ldouble) on every platform before that fix, found
     // incidentally while fixing it. Now mirrors ty_ldouble's own platform
@@ -8518,8 +8518,8 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
 // recompilation.  Supports:
 //   optimisation levels (-O/-On/--optimize=N)
 //   individual CCCCFlags runtime flags (-fthread-safety, -V, -g, etc.)
-//   warning flags (-W*, -Wno-*, -Werror, -Werror=*, -Wno-error=*)   [#612]
-//   optimisation-pass flags (-f<pass>, -fno-<pass>)                  [#612]
+//   warning flags (-W*, -Wno-*, -Werror, -Werror=*, -Wno-error=*)
+//   optimisation-pass flags (-f<pass>, -fno-<pass>)
 //
 // Unknown or malformed flags are reported via error_tok() at src_tok's
 // source location and terminate compilation.
@@ -8600,7 +8600,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
             }
 #undef SET_FLAG
 
-            // --- warning flags (#612): -W*, -Wno-*, -Werror, -Werror=*,
+            // --- warning flags: -W*, -Wno-*, -Werror, -Werror=*,
             // -Wno-error=* ---
         } else if (strncmp(tok, "-W", 2) == 0) {
             const char *arg = tok + 2; // everything after "-W"

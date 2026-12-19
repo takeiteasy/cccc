@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build --out-dir=build/test_par_out --jobs=2
 // CCCC_EXPECT_STDOUT: build succeeded \(3 targets, 0 errors\)
 //
-// Verify target-level DAG parallelism (#557): two independent static libs
+// Verify target-level DAG parallelism: two independent static libs
 // (par_sum and par_greet) build simultaneously, then the executable that
 // links both.  Uses build_demo sources to stay self-contained.
 

@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(void \*\)0.*\(void \*\)np != \(void \*\)0
 // CCCC_REJECT_STDOUT: \((nullptr_t|typeof\(nullptr\))\)
 //
-// #1111: casting TO nullptr_t is not valid C23 syntax even where assignment
+// casting TO nullptr_t is not valid C23 syntax even where assignment
 // or conversion would be -- real clang rejects every such cast ("cannot cast
 // an object of type 'int' to 'nullptr_t'"). The implicit ND_CASTs the type
 // checker inserts wherever nullptr meets an assignment or comparison used to

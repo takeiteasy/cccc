@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1322: eval_pipeline() forked and waited on one stage at a time --
+// eval_pipeline forked and waited on one stage at a time
 // command_execute() forks *and* waitpid()s before the next stage is even
 // forked. A stage writing more than one pipe buffer's worth of output
 // (~16KB macOS / 64KB Linux) blocks in write() with nobody yet forked to

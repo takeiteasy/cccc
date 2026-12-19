@@ -1,4 +1,4 @@
-// Ticket #1286: a file-scope pointer initialized from a compound literal
+// a file-scope pointer initialized from a compound literal
 // (`T *x = &(T){...};`) whose type T is declared in an *included* header,
 // not the primary file, lost its anonymous backing global entirely under
 // -c=native -- the compound literal's synthesized storage
@@ -17,7 +17,7 @@
 // type_needs_anon_aggregate()'s own forward-declaration path, checked
 // ahead of the fix's gate). This test carries no special CCCC_FLAGS --
 // the VM path never touched src/serialize*.c and so could never have
-// caught this; the ambient -c=native round-trip suite (#1157, on by
+// caught this; the ambient -c=native round-trip suite (on by
 // default) is what actually exercises the fix.
 #include "fixtures/compound_literal_header_type_1286.h"
 

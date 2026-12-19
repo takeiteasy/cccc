@@ -1,15 +1,15 @@
-// Ticket #1295: pointer-level restrict/volatile and a bare (non-typedef'd)
+// pointer-level restrict/volatile and a bare (non-typedef'd)
 // _Atomic-qualified declaration were never serialized at all -- split out
-// of #1291, whose part (a) fixed the identical hazard for pointer-level
+// of, whose part (a) fixed the identical hazard for pointer-level
 // const/volatile at the *base* position (serialize_type()) but left
 // serialize_type_decl()'s TY_PTR branch never printing `*const`/
 // `*volatile`/`*restrict name`, and left `_Atomic` unemitted outside the
-// one atomic_flag alias special case (#1109).
+// one atomic_flag alias special case.
 //
 // Four shapes:
 //   (a) a `restrict`-qualified pointer parameter, with both a separate
 //       prototype and a definition -- must serialize identically, or the
-//       host compiler sees "conflicting types" (the same hazard #1045's
+//       host compiler sees "conflicting types" (the same hazard
 //       own test pins for `*const`).
 //   (b) a `volatile`-qualified pointer global.
 //   (c) a bare (non-typedef'd) `_Atomic int` global -- previously spelled
@@ -17,7 +17,7 @@
 //   (d) an `_Atomic`-qualified pointer (`_Atomic(int *) p` -- CCCC's parser
 //       only accepts the type-specifier form here, not a trailing `*_Atomic
 //       p` declarator; that gap is a pre-existing, unrelated parser
-//       limitation, not something #1295 touches) -- the pointer itself is
+//       limitation, not something touches) -- the pointer itself is
 //       atomic, not its pointee; exercises both the new declarator-position
 //       emission and its suppress_ptr_qual gate at the same time.
 //

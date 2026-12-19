@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDERR: no \[\[cccc::test\]\] functions found
 //
-// #1007 (secondary issue): --testing exited 0 when zero [[cccc::test]]
+// (secondary issue): --testing exited 0 when zero [[cccc::test]]
 // functions were collected -- a bare "TAP version 13 / 1..0" reads as a
 // clean pass, so a mis-ordered multi-file invocation whose test file's
 // declarations never reached the parser looked identical to a genuinely

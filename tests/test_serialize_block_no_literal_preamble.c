@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: struct __cccc_block \{
 //
-// #990/#993: serialize_block_preamble() used to bail out entirely (no
+// serialize_block_preamble used to bail out entirely (no
 // `struct __cccc_block` definition, no __cccc_block_copy_impl, no free()
 // declaration) whenever the TU declared no block *literal* -- even when a
 // block *type* was reachable through a parameter and Block_copy/

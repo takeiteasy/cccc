@@ -1,4 +1,4 @@
-// Ticket #1255: a function label whose only goto is spliced in from a Quote()
+// a function label whose only goto is spliced in from a Quote
 // template was reported by -Wunused as "unused label", because the warning
 // fired at parse time, before macro expansion bound the template's free
 // `goto done;` to it. The warning is now deferred until after that binding;

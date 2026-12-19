@@ -46,7 +46,7 @@ static int outer(int count, ...) {
 
 // [from test_varargs_builtin_va]
 /*
- * Test __builtin_va_* macros (ticket #513)
+ * Test __builtin_va_* macros
  *
  * These are aliases defined in <stdarg.h> that forward to the va_* macros.
  */
@@ -1081,7 +1081,7 @@ int test_varargs_struct(void) {
 
     // sum_all_types(4, 10, 100, 5.5, &a) - max 8 args for register-based
     // calling
-    // #1192: the 2nd vararg (type index 1) is read back with
+    // the 2nd vararg (type index 1) is read back with
     // va_arg(args, long) in sum_all_types below -- it must be passed as a
     // long, not an int. Apple's arm64 variadic ABI packs each slot to its
     // argument's own natural size rather than the VM's uniform 8-byte

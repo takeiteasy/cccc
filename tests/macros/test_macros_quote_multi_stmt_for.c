@@ -1,4 +1,4 @@
-// Ticket #955: an unbraced multi-statement template containing a `for (a; b;
+// an unbraced multi-statement template containing a `for (a; b;
 // c)` header must only treat the top-level ';' as a statement separator --
 // the ones inside the for-header's parens must not trip multi-statement
 // detection on their own, and the real top-level ';'s must still be kept.

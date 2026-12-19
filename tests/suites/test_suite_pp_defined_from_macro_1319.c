@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// #1319 / #1318: a macro invoked inside a #if/#elif constant expression can
+// a macro invoked inside a #if/#elif constant expression can
 // itself expand *to* `defined(...)` or a `__has_*(...)` operator -- e.g.
 // Apple SDK headers wrap `defined(__DRIVERKIT_VERSION_MIN_REQUIRED)` inside
 // their own compat macros (pthread.h's
@@ -20,7 +20,7 @@
 //
 // This file must actually compile (a #error below would abort compilation)
 // -- that IS the assertion, mirroring the mechanism test_suite_macros.c
-// uses for the #584 macro-table regression.
+// uses for macro-table regression.
 
 // --- Minimal repro from the ticket investigation: a function-like macro
 // whose body is a `defined`/`!defined` chain, invoked from #if. ---
@@ -38,7 +38,7 @@
 // --- Same shape, but one operand names a macro that IS defined -- guards
 // against expanding the operand instead of just testing its definedness
 // (that would corrupt `defined(FOO)` into `defined(1)`, a different bug
-// than #1319/#1318 but a natural thing for a naive fix to introduce). ---
+// than but a natural thing for a naive fix to introduce). ---
 #define PP_1319_DEFINED_VAL 42
 #define PP_1319_COMPAT2()   defined(PP_1319_DEFINED_VAL)
 #if PP_1319_COMPAT2()

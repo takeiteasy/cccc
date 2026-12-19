@@ -429,7 +429,7 @@ int __builtin_tok_kind(Token *tokens);
 bool __builtin_tok_is(Token *tokens, const char *text);
 
 // ============================================================================
-// Generated Node Source Locations (ticket #173)
+// Generated Node Source Locations
 // ============================================================================
 
 /*! @brief Return the token for the macro invocation currently being executed.
@@ -487,7 +487,7 @@ Node *__builtin_ast_copy_location(Node *dst, Node *src);
 Node *__builtin_ast_copy_node(Node *n);
 
 // ============================================================================
-// Macro Diagnostics (ticket #78)
+// Macro Diagnostics
 // ============================================================================
 
 /*! @brief Emit a compiler error pointing at the source location of a node.
@@ -522,7 +522,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...)
  *     - `$$` sequential (left-to-right); cannot be mixed with `$N`.
  *
  *   **List splices** — expand a statement-position placeholder into a chain
- *   of N statements (ticket #172):
+ *   of N statements:
  *     - `$@1`, `$@2`, ... positional list splice.  The argument must be a
  *       `->next`-linked node chain (see `NodeList` / `__builtin_node_list`).
  *       Each `$@k;` in the template is replaced by the entire chain.
@@ -726,7 +726,7 @@ Type *__builtin_ast_make_array(Type *base, int length);
 Type *__builtin_ast_make_func_ptr_type(Type *return_ty, Type **param_types,
                                        int nparams);
 
-// Ticket #171: qualified type constructors
+// qualified type constructors
 /*! @brief Return a const-qualified copy of ty.
  * @param ty The type to qualify.
  * @return A const-qualified Type*, or NULL on error.
@@ -1549,7 +1549,7 @@ Node *__builtin_ast_unary(NodeKind op, Node *operand);
  */
 Node *__builtin_ast_cast(Node *expr, Type *target_type);
 
-// Ticket #171: new expression builders
+// new expression builders
 
 /*! @brief Build a ternary conditional expression node (cond ? then : else).
  * @param cond The condition expression.
@@ -1672,7 +1672,7 @@ void __builtin_ast_switch_set_default(Node *switch_node, Node *body);
 Node *__builtin_ast_expr_stmt(Node *expr);
 
 // ============================================================================
-// AST Node Construction - Local Variable Injection (ticket #77)
+// AST Node Construction - Local Variable Injection
 // ============================================================================
 
 /*! @brief Declare a named local variable in the current function scope
@@ -1789,7 +1789,7 @@ Node *__builtin_ast_for(Node *init, Node *cond, Node *inc, Node *body);
 Node *__builtin_ast_do_while(Node *body, Node *cond);
 
 // ============================================================================
-// Loop-building context (ticket #1249)
+// Loop-building context
 // ============================================================================
 
 /*! @brief Establish loop as the current loop context, so an eagerly-parsed
@@ -1902,7 +1902,7 @@ void __builtin_ast_function_set_inline(Obj *fn, bool is_inline);
  */
 void __builtin_ast_function_set_variadic(Obj *fn, bool is_variadic);
 
-// Ticket #171: function prototype (forward declaration only, no body)
+// function prototype (forward declaration only, no body)
 /*! @brief Create a function forward declaration (prototype) without a body.
  * @param name The function name.
  * @param return_type The return type.
@@ -1916,7 +1916,7 @@ void __builtin_ast_function_set_variadic(Obj *fn, bool is_variadic);
 Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
 
 // ============================================================================
-// Programmatic Attribute Application — ticket #619
+// Programmatic Attribute Application
 // ============================================================================
 
 /*! @brief Apply an attribute string to a programmatically created function.
@@ -1935,7 +1935,7 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type);
  */
 void __builtin_ast_add_attribute(Obj *fn, const char *attr_text);
 
-// Ticket #171: struct/union/enum/typedef type builders
+// struct/union/enum/typedef type builders
 
 /*! @brief Create and expose a new named struct type.
  * @param name The struct tag name.
@@ -1996,7 +1996,7 @@ void __builtin_ast_enum_add_constant(Type *ty, const char *name, int64_t value);
 Type *__builtin_ast_make_typedef(const char *name, Type *underlying);
 
 // ============================================================================
-// Global Variable Generation (ticket #152)
+// Global Variable Generation
 // ============================================================================
 
 /*! @brief Create a new named global variable definition.
@@ -2029,7 +2029,7 @@ void __builtin_ast_global_var_set_init_data(Obj *var, const char *data,
 void __builtin_ast_global_var_set_static(Obj *var, bool is_static);
 
 // ============================================================================
-// Function-building context (ticket #148)
+// Function-building context
 // ============================================================================
 
 /*! @brief Establish fn as the "function currently being built" so that
@@ -2052,7 +2052,7 @@ void __builtin_ast_push_fn(Obj *fn);
 void __builtin_ast_pop_fn(void);
 
 // ============================================================================
-// AST Dump Functions (ticket #58) — Nim-style dumpTree / dumpAstGen
+// AST Dump Functions — Nim-style dumpTree / dumpAstGen
 // ============================================================================
 
 /*! @brief Print a human-readable tree representation of a node to stdout.
@@ -2089,7 +2089,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 // Convenience Macros (automatically pass VM)
 // ============================================================================
 
-// Quasi-quoting helpers (ticket #1, #172)
+// Quasi-quoting helpers (ticket #1)
 /*! @def Quote
  * @brief Parse a C code template string into an AST node, substituting `$N` /
  * `$@N` splice points with the given argument nodes.
@@ -2125,7 +2125,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param count Number of elements in the array. */
 #define NodeList(nodes, count) __builtin_node_list(nodes, count)
 
-// Diagnostic helpers (ticket #78) — note: variadic macros require C99+
+// Diagnostic helpers — note: variadic macros require C99+
 /*! @def MacroErrorAt
  * @brief Emit a compiler error pointing at @a node's source location.
  * @param node A node whose tok field provides file/line/col, or NULL.
@@ -2138,7 +2138,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param ... printf-style format string, followed by format arguments. */
 #define MacroWarningAt(node, ...) __builtin_macro_warning_at(node, __VA_ARGS__)
 
-// AST dump helpers (ticket #58)
+// AST dump helpers
 /*! @def DumpTree
  * @brief Print a human-readable tree representation of @a node to stdout.
  * @param node The root node to print. */
@@ -2422,7 +2422,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param ty The type to cast to. */
 #define MakeCast(expr, ty) __builtin_ast_cast(expr, ty)
 
-// Ticket #171: new expression builders
+// new expression builders
 // Ternary conditional: cond ? then_expr : else_expr
 /*! @def MakeCond
  * @brief Build a ternary conditional expression node (@c c @c ? @c t @c : @c
@@ -2612,7 +2612,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define MakeFuncPtrType(ret, params, n)                                        \
     __builtin_ast_make_func_ptr_type(ret, params, n)
 
-// Ticket #171: qualified type constructors
+// qualified type constructors
 /*! @def MakeConst
  * @brief Return a const-qualified copy of @a ty.
  * @param ty The type to qualify. */
@@ -3206,7 +3206,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define FnSetVariadic(fn, is_variadic)                                         \
     __builtin_ast_function_set_variadic(fn, is_variadic)
 
-// Ticket #171: function forward declaration / prototype builder
+// function forward declaration / prototype builder
 // Creates a declaration-only Obj (no body); use FnAddParam for
 // parameters and PublishNode to make it visible in scope.
 /*! @def FnPrototype
@@ -3219,7 +3219,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define FnPrototype(name, ret) __builtin_ast_function_prototype(name, ret)
 
 // Mode attribute registration for AST-generated functions.
-// Ticket #619: generic attribute application and convenience shorthands.
+// generic attribute application and convenience shorthands.
 // Use AddAttribute(fn, "cccc::test(suite=\"s\", timeout=5000)") for
 // fine-grained control.
 /*! @def AddAttribute
@@ -3237,7 +3237,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @param fn The function object. */
 #define MarkAsBuild(fn) AddAttribute(fn, "cccc::build")
 
-// Ticket #171: struct/union/enum/typedef type builders
+// struct/union/enum/typedef type builders
 // Build a new named aggregate and expose it so GetType(name) resolves it.
 //
 //   Type *s = MakeStruct("Point");
@@ -3283,7 +3283,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 #define MakeTypedef(name, underlying)                                          \
     __builtin_ast_make_typedef(name, underlying)
 
-// Comptime variable access (ticket #188)
+// Comptime variable access
 /*! @brief Read an integer-typed @c \#pragma comptime variable's value at
  *           compile time.
  * @param name The comptime variable's name.
@@ -3350,7 +3350,7 @@ Node *__builtin_get_comptime_member(const char *var_name, const char *field);
  * @param field The field name to look up. */
 #define GetComptimeMember(var, field) __builtin_get_comptime_member(var, field)
 
-// Constexpr variable access (ticket #189)
+// Constexpr variable access
 /*! @brief Read the evaluated initializer of a global @c constexpr variable
  *           as an AST literal node.
  * @param name The constexpr variable's name.
@@ -3371,7 +3371,7 @@ Node *__builtin_get_constexpr_value(const char *name);
 #define ConstexprValue(name) __builtin_get_constexpr_value(name)
 
 // ============================================================================
-// Initializer Builders (ticket #296)
+// Initializer Builders
 // ============================================================================
 
 /**
@@ -3430,7 +3430,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
 #define InitStruct(ty, fields, values, n)                                      \
     __builtin_ast_init_struct(ty, fields, values, n)
 
-// Global variable generation (ticket #152)
+// Global variable generation
 /*! @def GlobalVar
  * @brief Create a new named global variable definition.
  * @param name The variable name (must be unique among globals).
@@ -3450,7 +3450,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
 #define GlobalVarSetStatic(var, is_static)                                     \
     __builtin_ast_global_var_set_static(var, is_static)
 
-// Function-building context (ticket #148)
+// Function-building context
 // Usage:
 //   WithFn(fn) {
 //       FnSetBody(fn, Quote("return 42;"));

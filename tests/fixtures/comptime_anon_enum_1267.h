@@ -1,4 +1,4 @@
-// #1267 fixture: a header holding an *anonymous* `typedef enum { ... } Name;`
+// fixture: a header holding an *anonymous* `typedef enum {... } Name;`
 // alongside a declaration-only helper. It is pulled into the comptime program
 // two ways at once by test_comptime_anon_enum_typedef_1267.c -- textually via
 // `#include [[cccc::comptime]]`, and (its helper's body) forwarded on demand

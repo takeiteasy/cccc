@@ -1,4 +1,4 @@
-// Ticket #344: verify --test-suite= selects exactly a sub-suite.
+// verify --test-suite= selects exactly a sub-suite.
 // --test-suite=outer/inner should include only "outer/inner" tests,
 // NOT "outer" tests and NOT "unrelated" tests.
 // CCCC_FLAGS: --testing --list-tests --test-suite=outer/inner

@@ -1,4 +1,4 @@
-// #894 fixture: a header full of declarations a comptime body never
+// fixture: a header full of declarations a comptime body never
 // references by name. None of these should ever be spliced -- the
 // demand-driven index only resolves a name on an actual lookup miss, so an
 // unused declaration costs nothing and is never even parsed into the

@@ -1,4 +1,4 @@
-// Fixture for tests/test_serialize_generated_secondary_1262.c (#1262).
+// Fixture for tests/test_serialize_generated_secondary_1262.c.
 //
 // The PRIMARY input (input_files[0]). It carries the comptime emitter and
 // one plain #include of its own; that #include MUST survive into

@@ -169,7 +169,7 @@ static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
     node->val  = (int64_t)result;
     node->ty   = ty_ulong;
 
-    // #642: constant malloc-family allocation tracking. A bare pointer
+    // constant malloc-family allocation tracking. A bare pointer
     // variable (through casts) whose declaration initializer was
     // recognized as `malloc(const)`/`calloc(const,const)`/etc. gets its
     // size resolved *after* the whole function is parsed, not here — a
@@ -191,10 +191,10 @@ static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
     // is exactly what a same-function query would fall back to anyway
     // once reassigned.
     if (ptr->kind != ND_COND) {
-        // #697/#700: peel casts *and* constant-offset ND_ADDs (interior
+        // peel casts *and* constant-offset ND_ADDs (interior
         // pointers, e.g. `p + 32`, written inline in the builtin's
         // argument) down to the base tracked var, accumulating the byte
-        // delta. `base` may itself be a derived var (#700's `q = p +
+        // delta. `base` may itself be a derived var (`q = p +
         // const`), in which case objsize_effective_remaining follows the
         // chain at resolve time. A non-constant offset (or an
         // unresolvable/untracked base) simply skips registration,
@@ -740,7 +740,7 @@ static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
         return rmw;
     Node *cast = new_cast(vm, new_add(vm, rmw, new_num(vm, -addend, tok), tok),
                           unqualified(vm, node->ty));
-    // #1235: let the a native build serializer recognise this shape and drop the
+    // let the a native build serializer recognise this shape and drop the
     // dead `+ -addend` value-reconstruction term in a discard context.
     cast->is_inc_dec_result = true;
     return cast;
@@ -927,7 +927,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         // `static struct P b = (struct P){5,6};` inside a function) --
         // in_const_gvar_init forces the anonymous-constant-global path here
         // instead of materializing a real (nonsensical) auto-storage local
-        // (#720).
+        //.
         if (vm->compiler.scope->next == NULL || attr.is_static ||
             attr.is_constexpr || attr.is_tls ||
             vm->compiler.in_const_gvar_init) {
@@ -955,7 +955,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             node = new_binary(vm, ND_COMMA, lhs, new_var_node(vm, var, start),
                               start);
         }
-        // #1112: a compound literal is a postfix-expression like any other
+        // a compound literal is a postfix-expression like any other
         // -- `.member` / `[index]` / `->member` bind tighter than any unary
         // operator above it (C99 6.5.2p5), so it must run through the same
         // tail loop primary()-based expressions get. This used to return
@@ -1103,14 +1103,14 @@ enum {
     FMT_EXPECT_SHORT_PTR,   // scanf %hd → short *
     FMT_EXPECT_SCHAR_PTR,   // scanf %hhd → char *
     FMT_EXPECT_LDOUBLE_PTR, // scanf %Lf → long double *
-    // #829: decimal length-modifier variants (%Hf/%Df/%DDf)
+    // decimal length-modifier variants (%Hf/%Df/%DDf)
     FMT_EXPECT_DECIMAL32,      // %Hf
     FMT_EXPECT_DECIMAL64,      // %Df
     FMT_EXPECT_DECIMAL128,     // %DDf
     FMT_EXPECT_DECIMAL32_PTR,  // scanf %Hf → _Decimal32 *
     FMT_EXPECT_DECIMAL64_PTR,  // scanf %Df → _Decimal64 *
     FMT_EXPECT_DECIMAL128_PTR, // scanf %DDf → _Decimal128 *
-    // #1230: %ln/%lln/%Ln/%jn/%zn/%tn -- an 8-byte integer pointer of either
+    // %ln/%lln/%Ln/%jn/%zn/%tn -- an 8-byte integer pointer of either
     // signedness. `%n` has no signed/unsigned conversion split (it just
     // writes the byte count), and gcc/clang -Wformat accept `long *` and
     // `unsigned long *` interchangeably here, rejecting only a narrower
@@ -1215,7 +1215,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                 }
             }
             // Capture length modifier (h, hh, l, ll, L, z, j, t, and the
-            // #829 decimal modifiers H, D, DD)
+            // decimal modifiers H, D, DD)
             const char *mod_start = p;
             while (*p == 'h' || *p == 'l' || *p == 'L' || *p == 'z' ||
                    *p == 'j' || *p == 't' || *p == 'H' || *p == 'D')
@@ -1269,7 +1269,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                         case 'i':
                         case 'c':
                             // l/ll/j/t → long; h/hh/none → int (promoted).
-                            // #1228: L on an integer conversion is the GNU
+                            // L on an integer conversion is the GNU
                             // pre-C99 spelling of ll (glibc accepts %Ld), so
                             // it expects `long` too -- %Lc is nonsense glibc
                             // rejects, an over-approximation in a warning path
@@ -1285,7 +1285,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                         case 'x':
                         case 'X':
                             // l/ll/z/j → unsigned long; h/hh/none → unsigned
-                            // int (promoted). #1228: L == ll here too.
+                            // int (promoted).: L == ll here too.
                             if (mod == 3 || mod == 4 || mod == 5 || mod == 6 ||
                                 mod == 7)
                                 expected[num_expected++] = FMT_EXPECT_ULONG;
@@ -1321,13 +1321,13 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                             expected[num_expected++] = FMT_EXPECT_POINTER;
                             break;
                         case 'n':
-                            // #1230: %n honours the length modifier -- but
+                            // %n honours the length modifier -- but
                             // unlike %d/%u it has no signed/unsigned split, so
                             // an 8-byte target of either signedness passes,
                             // matching gcc/clang -Wformat. %hhn→char*,
                             // %hn→short* (both already sign-agnostic),
                             // %ln/%lln/%Ln/%jn/%zn/%tn→long*-or-unsigned-long*.
-                            // %Ln == %lln (the GNU #1228 rule). Bare %n stays
+                            // %Ln == %lln (the GNU rule). Bare %n stays
                             // lenient (int*/char*/short*/long* all pass).
                             if (mod == 1)
                                 expected[num_expected++] = FMT_EXPECT_SCHAR_PTR;
@@ -1348,7 +1348,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                     switch (c) {
                         case 'd':
                         case 'i':
-                            // #1228: L == ll here too (scanf %Ld → long long*,
+                            // L == ll here too (scanf %Ld → long long*,
                             // matching glibc; this checker doesn't distinguish
                             // long from long long, same as mod == 4).
                             if (mod == 3 || mod == 4 || mod == 5 || mod == 7 ||
@@ -1402,7 +1402,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                             expected[num_expected++] = FMT_EXPECT_POINTER;
                             break;
                         case 'n':
-                            // #1230: mirror the printf-side %n arm above (and
+                            // mirror the printf-side %n arm above (and
                             // the scanf runtime's store_int(), already
                             // modifier-aware). Sign-agnostic 8-byte target for
                             // the wide modifiers, same as gcc/clang -Wformat.
@@ -1501,7 +1501,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                           arg_ty->kind == TY_SHORT || arg_ty->kind == TY_LONG);
                     break;
                 case FMT_EXPECT_DOUBLE:
-                    // #1180: a `long double` handed to a plain %f/%e/%g is a
+                    // a `long double` handed to a plain %f/%e/%g is a
                     // width mismatch, not a promotion -- CCCC now marshals a
                     // variadic `long double` as a real ffi_type_longdouble,
                     // so passing one where the conversion reads a `double`
@@ -1903,7 +1903,7 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     return node;
 }
 
-// #1224: whether two _Generic association type-names collide under C23
+// whether two _Generic association type-names collide under C23
 // 6.7.11p2 ("no two ... shall specify compatible types"). Two caveats over
 // a bare is_compatible():
 //  - is_compatible() is deliberately lax about qualifiers -- it treats
@@ -1951,7 +1951,7 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     t1->is_atomic   = false;
     // These strips are the lvalue conversion of the controlling expression
     // (C23 6.7.11p3): the top-level cvr qualifiers AND `_Atomic` are dropped
-    // before any arm is matched. Since #1225 the arm match compares
+    // before any arm is matched. Since the arm match compares
     // qualifiers, so an association naming a top-level-qualified type
     // (`const int:`, `_Atomic int:`) can now never be selected by an
     // unqualified controlling expression -- matching gcc/clang, both of
@@ -1959,15 +1959,15 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     // strips `_Atomic` from a non-lvalue cast like `(_Atomic int)0`; clang
     // keeps it there. CCCC has no general lvalue predicate and that cast
     // shape is pathological -- strip unconditionally, i.e. follow gcc; see
-    // docs/types.md and #1271.) origin is deliberately kept: it is the only link
+    // docs/types.md and.) origin is deliberately kept: it is the only link
     // back to the original Type*, so an association naming a tagged type
     // (`struct S`, `enum G`) still matches its own controlling expression by
-    // identity (#1223).
+    // identity.
 
     Node *match        = NULL;
     Node *default_node = NULL;
 
-    // #1224: C23 6.7.11p2 -- a generic selection has at most one `default`
+    // C23 6.7.11p2 -- a generic selection has at most one `default`
     // association, and no two associations may specify mutually compatible
     // types. gcc and clang both hard-error on a violation; track the
     // associations seen so far (Level 1 has no parser recovery, so a single
@@ -1993,7 +1993,7 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
             continue;
         }
 
-        // #1223: inside an association the next `:` is always the
+        // inside an association the next `:` is always the
         // association colon -- a C23 `enum E : T` underlying type may not
         // be spelled here (matching gcc/clang). enum_specifier() consults
         // this flag; save/restore so nested _Generic composes.
@@ -2063,7 +2063,7 @@ static uint8_t atomic_load_order(uint8_t mo) {
                      : mo; // acq_rel -> acquire, release -> relaxed
 }
 
-// #1282: shared CAS-retry-loop desugar for the __atomic_fetch_* builtin
+// shared CAS-retry-loop desugar for the __atomic_fetch_* builtin
 // family (primary()'s "__atomic_fetch_{add,sub,and,or,xor}" arm below). Same
 // shape as to_assign()'s `_Atomic x op= y` desugar (src/core/parse_expr.c),
 // minus that desugar's lvalue handling -- `obj` is a plain pointer expression.
@@ -2257,7 +2257,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
         Node *sn               = new_ulong(vm, ty->size, start);
         sn->is_sizeof_ptr_expr = (ty->kind == TY_PTR);
-        node_misc_mut(vm, sn)->layout_ty = ty; // #1031
+        node_misc_mut(vm, sn)->layout_ty = ty;
         return sn;
     }
 
@@ -2280,7 +2280,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         }
         Node *sn               = new_ulong(vm, operand->size, tok);
         sn->is_sizeof_ptr_expr = (operand->kind == TY_PTR);
-        node_misc_mut(vm, sn)->layout_ty = operand; // #1031
+        node_misc_mut(vm, sn)->layout_ty = operand;
         return sn;
     }
 
@@ -2295,7 +2295,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *sn = new_ulong(vm, operand_alignof(ty), tok);
         // The host's compiler may align functions differently.
         if (ty->kind != TY_FUNC) {
-            node_misc_mut(vm, sn)->layout_ty = ty; // #1031
+            node_misc_mut(vm, sn)->layout_ty = ty;
             node_misc_mut(vm, sn)->layout_is_align =
                 is_gnu_alignof ? LAYOUT_ALIGN_GNU : LAYOUT_ALIGN;
         }
@@ -2321,7 +2321,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // Only a type's own alignment can be re-materialized from the host.
         // The operand is an expression, so gcc does not cap it.
         if (operand->kind != TY_FUNC && align == operand->align) {
-            node_misc_mut(vm, sn)->layout_ty       = operand; // #1031
+            node_misc_mut(vm, sn)->layout_ty       = operand;
             node_misc_mut(vm, sn)->layout_is_align = LAYOUT_ALIGN_GNU;
         }
         return sn;
@@ -2343,7 +2343,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok      = skip(vm, tok, ",");
         Type *t2 = typename(vm, &tok, tok);
         *rest    = skip(vm, tok, ")");
-        // #1225: honors pointee (and deeper) qualifiers -- `char *` and
+        // honors pointee (and deeper) qualifiers -- `char *` and
         // `const char *` are not compatible -- but ignores top-level cvr
         // qualifiers, matching gcc/clang. Top-level `_Atomic` and an array
         // element's `_Atomic` are significant, as in clang (see
@@ -2387,7 +2387,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     // __cccc_va_start(ap, last, impl) / __cccc_va_arg(ap, type, impl) /
     // __cccc_va_copy(dest, src, impl) / __cccc_va_end(ap, impl) (ticket
-    // #1018): internal-only builtins <stdarg.h>'s va_start/va_arg/va_copy/
+    //): internal-only builtins <stdarg.h>'s va_start/va_arg/va_copy/
     // va_end macros desugar to, alongside their existing VM-ABI expansion
     // (now passed as the trailing `impl` argument, unchanged from before
     // this ticket -- still the sole thing VM codegen/comptime/reflection
@@ -2512,7 +2512,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 
     // __builtin_atomic_thread_fence(order) / __builtin_atomic_signal_fence
-    // (#1188) — order is not required to be a constant expression (C11
+    // — order is not required to be a constant expression (C11
     // specifies these as functions), so it's parsed as a full assignment
     // expression like every other atomic builtin's operands, not const_expr.
     if (equal(tok, "__builtin_atomic_thread_fence") ||
@@ -2526,7 +2526,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // #1282: GCC/Clang __atomic_* builtin family, added to let cccc's own
+    // GCC/Clang __atomic_* builtin family, added to let cccc's own
     // src/stdlib/threads.c self-host (it calls __atomic_compare_exchange_n
     // directly, not through <stdatomic.h>'s __builtin_* spellings above).
     // Every memory-order argument is parsed as a full assignment expression
@@ -3062,7 +3062,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // #1144: __builtin_memset/memcpy/memmove/memcmp -> forward to libc, same
+    // __builtin_memset/memcpy/memmove/memcmp -> forward to libc, same
     // pattern as __builtin_strlen/__builtin_strcmp above (a private stub Obj,
     // not in global scope, so this doesn't need -- or conflict with -- the
     // user's own <string.h> declaration on the VM path). Built as an ordinary
@@ -3148,7 +3148,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // ND_BITOP: integer bit-manipulation builtins (#212)
+    // ND_BITOP: integer bit-manipulation builtins
     // val encoding: (op_selector << 8) | bit_width
     //   op: 0=CLZ 1=CTZ 2=POPCOUNT 3=PARITY 4=FFS 5=BSWAP
     if (equal(tok, "__builtin_clz") || equal(tok, "__builtin_clzll")) {
@@ -3225,7 +3225,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // ND_OVERFLOW_ARITH: checked arithmetic builtins (#213)
+    // ND_OVERFLOW_ARITH: checked arithmetic builtins
     // val: 0=add 1=sub 2=mul; lhs=a, rhs=b, cas_addr=result_ptr
     if (equal(tok, "__builtin_add_overflow") ||
         equal(tok, "__builtin_sub_overflow") ||
@@ -3243,7 +3243,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, a);
         add_type(vm, b);
         add_type(vm, ptr);
-        // #964: gcc/clang require a pointer to a non-const integer here --
+        // gcc/clang require a pointer to a non-const integer here
         // tightened from the previous bare "must be a pointer" check so a
         // mistyped third argument (e.g. `float *`, `const int *`) is
         // rejected at parse time instead of reaching the serializer and
@@ -3350,7 +3350,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
         // Prefer a user-declared free() prototype (e.g. from <stdlib.h>);
         // fall back to the builtin_free prototype so Block_release always
-        // works even when <stdlib.h> is not included (#458).
+        // works even when <stdlib.h> is not included.
         Obj *free_fn = NULL;
         for (Obj *g = vm->compiler.globals; g; g = g->next)
             if (g->name && strcmp(g->name, "free") == 0) {
@@ -3379,7 +3379,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         VarScope *sc = find_var(vm, tok);
         *rest        = tok->next;
 
-        // #887 repro 2: compile_macro_program isolates the comptime compile
+        // repro 2: compile_macro_program isolates the comptime compile
         // by nulling vm->compiler.globals, but never resets vm->compiler.scope
         // -- so if this comptime program is compiled lazily, after cc_parse has
         // already registered some of the runtime TU's own globals (e.g. a
@@ -3409,7 +3409,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 sc = NULL;
         }
 
-        // #1250: the mirror image of the #887 guard above. A comptime
+        // the mirror image of guard above. A comptime
         // body's *own source* referencing a demand-driven-spliceable
         // file-scope global (e.g. `int probe = gx;`) causes
         // comptime_index_splice's CDK_OBJECT branch to splice that global
@@ -3428,9 +3428,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         if (!vm->compiler.in_macro_mode && sc && sc->var &&
             !sc->var->is_local && !sc->var->is_function &&
             sc->var->is_macro_program_global && sc->var->is_definition) {
-            // #1258: only hide a global the comptime program actually
+            // only hide a global the comptime program actually
             // *defines* (storage in its own data segment) -- that is the
-            // shadowing hazard #1250 guards against. A declaration-only
+            // shadowing hazard guards against. A declaration-only
             // extern brought in via `an include in a shared block` (e.g.
             // `extern LObj *ccccl_nil;`) has no storage of its own in either
             // program; codegen emits a plain symbol reference the system linker
@@ -3457,15 +3457,15 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             sc->var->is_macro_program_global && !sc->var->is_definition)
             sc = declare_runtime_extern(vm, sc->var);
 
-        // #894: on a miss during the comptime parse, ask the demand-driven
+        // on a miss during the comptime parse, ask the demand-driven
         // declaration index to splice a matching object/function/enum
-        // constant in, then retry once. Deliberately placed AFTER the #887
+        // constant in, then retry once. Deliberately placed AFTER
         // guard above, not before it: find_var() can resolve a *stale*
         // runtime-TU Obj through the surviving scope chain (exactly what
-        // #887 rejects), and checking "sc == NULL" before that guard runs
+        // rejects), and checking "sc == NULL" before that guard runs
         // would wrongly treat that stale hit as "already resolved, don't
         // bother splicing" and skip straight to the same undefined-variable
-        // error #887 was trying to avoid. A freshly spliced object -- which
+        // error was trying to avoid. A freshly spliced object -- which
         // new_gvar prepends to vm->compiler.globals, this compile's own list
         // -- needs no re-check: it is by construction part of
         // "in_macro_program".
@@ -3497,7 +3497,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 Node *num = new_num(vm, sc->enum_val, tok);
                 // Use the enum's own type so size/signedness are correct for
                 // enums with a C23 underlying type (e.g. unsigned long).
-                // #1205: except when the enum has no fixed underlying type
+                // except when the enum has no fixed underlying type
                 // and every enumerator fit `int` -- the enum type itself is
                 // `unsigned int` there (matching gcc-16/clang), but
                 // C17/C23 6.7.2.2p3 still types each enumerator identifier
@@ -3514,13 +3514,13 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                     num->ty = open_ec->body_ty;
                 } else if (sc->enum_ty->enum_members_are_int) {
                     num->ty             = ty_int;
-                    num->enum_source_ty = sc->enum_ty; // #1205, see cccc.h
+                    num->enum_source_ty = sc->enum_ty; // see cccc.h
                 } else {
                     num->ty = sc->enum_ty;
                 }
                 // A reference to an EARLIER enumerator of an enum whose body
                 // is still being parsed sees that enum's Type before the
-                // underlying-type selection (#1175/#1205, end of
+                // underlying-type selection (end of
                 // enum_specifier) has widened it past the default `int` --
                 // so `enum { A = 1ULL<<40, B = 1ULL<<2, ALL = A|B }` typed
                 // the `A` reference `int`, usual_arith_conv() then folded
@@ -3539,10 +3539,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                         num->ty = ty_long;
                     }
                 }
-                // #1095: propagate layout provenance from the enumerator's
+                // propagate layout provenance from the enumerator's
                 // own `= sizeof(T)` (see VarScope.enum_layout_ty's own
                 // comment) so this USE, not just the enum body, flows
-                // through #1031's ND_NUM re-materialization in
+                // through ND_NUM re-materialization in
                 // serialize_expr -- without this the body would print
                 // "N = sizeof(struct statfs)" while every reference to N
                 // printed the guest-folded literal.
@@ -3585,7 +3585,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         }
 
         if (equal(tok->next, "(")) {
-            // #1144: implicit function declaration was removed from the
+            // implicit function declaration was removed from the
             // language in C99 (ISO C99 6.5.2.2p1's constraint requires a
             // visible declaration) and every real host compiler treats it as
             // an error at C99 and later -- verified against both Apple
@@ -3653,8 +3653,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         char *msg;
         if (vm->compiler.in_macro_mode &&
             cc_is_dropped_comptime_global(vm, tok->loc, tok->len)) {
-            // #893: an initialized global that the demand-driven declaration
-            // index (src/cccc/macros.c, #894) declined to splice in -- either
+            // an initialized global that the demand-driven declaration
+            // index (src/cccc/macros.c) declined to splice in -- either
             // its initializer isn't a self-contained constant, or it isn't
             // declared in the primary source file.
             msg = arena_format(
@@ -3666,7 +3666,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 "(see #188), or route its value through a #define)",
                 tok->len, tok->loc);
         } else if (hid_macro_program_global) {
-            // #1250: see the guard's own comment above.
+            // see the guard's own comment above.
             msg = arena_format(
                 vm,
                 "undefined variable '%.*s' (this comptime body already read "

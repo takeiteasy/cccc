@@ -19,7 +19,7 @@
 
 // Standalone analysis passes that run over an already-parsed function body:
 // constant evaluation (eval/const_expr), __builtin_object_size escape and
-// allocation tracking, and the flow-sensitive nonnull checker (#679/#689).
+// allocation tracking, and the flow-sensitive nonnull checker.
 
 #include "./parse_internal.h"
 
@@ -71,7 +71,7 @@ static int64_t relocate_to_global(VirtualMachine *vm, Node *node,
 }
 static bool    is_offsetof_chain(VirtualMachine *vm, Node *node);
 
-// ========== Wide (>8-byte) compile-time constant folding (#1122) ==========
+// ========== Wide (>8-byte) compile-time constant folding ==========
 //
 // eval2 above is int64_t end-to-end, so it has no channel for a value wider
 // than 64 bits. That's fine for everyday constant expressions, but two
@@ -353,7 +353,7 @@ void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst) {
     }
 }
 
-// #1122: compare two (possibly mixed narrow/wide) operands at their common
+// compare two (possibly mixed narrow/wide) operands at their common
 // width, for eval2's EQ/NE/LT/LE arms when either side is a wide _BitInt.
 // Signedness is keyed off the left operand only, matching the pre-existing
 // (imperfect, but unchanged here) convention already used by ND_LT/ND_LE
@@ -415,12 +415,12 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         // A bare "return eval_double(...)" here implicitly truncates a
         // double to int64_t via a plain C cast -- UB in the host
         // compiler for NaN/out-of-range values, same as F2I3/F2I3_F32 in
-        // ops.c (#775). This fires when a float/double-typed constant
+        // ops.c. This fires when a float/double-typed constant
         // subexpression needs folding into an integer-typed constant
         // context (e.g. under an outer ND_CAST to an integer type).
         return cccc_f64_to_i64(eval_double(vm, node));
 
-    // #1122: a node whose own type (after usual arithmetic conversions) is
+    // a node whose own type (after usual arithmetic conversions) is
     // a wide _BitInt/__int128 can't be folded by this function's plain
     // int64_t arithmetic below without silently discarding everything past
     // bit 63 -- e.g. `(unsigned long long)(((unsigned __int128)1<<64|7)/3)`
@@ -476,7 +476,7 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
             if (node->ty->is_unsigned && node->ty->size == 8)
                 return (uint64_t)eval(vm, node->lhs) >> eval(vm, node->rhs);
             return eval(vm, node->lhs) >> eval(vm, node->rhs);
-        // #1122: EQ/NE/LT/LE produce an `int` result, so the wide
+        // EQ/NE/LT/LE produce an `int` result, so the wide
         // interception above (keyed on node->ty) doesn't apply here even
         // when the *operands* are wide -- fold those through
         // __cccc_bitint_cmp instead of a truncating eval(), which could
@@ -523,7 +523,7 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                 return eval_truthy(vm, node->lhs);
             if (is_flonum(node->lhs->ty) && is_integer(node->ty) &&
                 node->ty->is_unsigned && node->ty->size == 8)
-                // #780: an unsigned 64-bit destination saturates against
+                // an unsigned 64-bit destination saturates against
                 // [0, 2^64), not the signed [-2^63, 2^63) rule eval2 applies
                 // to a bare flonum node above (which doesn't see this cast's
                 // destination type once we've recursed past it).
@@ -533,7 +533,7 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         case ND_ADDR:
             return eval_rval(vm, node->lhs, label);
         case ND_LABEL_VAL:
-            // #1122: same NULL-`label` hazard as eval_rval's ND_VAR arm --
+            // same NULL-`label` hazard as eval_rval's ND_VAR arm
             // a caller with no relocation channel (eval()/eval_wide_operand's
             // narrow fallback) reaching a label-as-value here used to
             // dereference NULL unconditionally.
@@ -582,12 +582,12 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
 }
 
 static int64_t eval_rval(VirtualMachine *vm, Node *node, char ***label) {
-    // #1122: a caller with no way to carry a relocation (eval()/eval() via
+    // a caller with no way to carry a relocation (eval/eval via
     // eval_wide_operand's narrow fallback, both of which pass label==NULL)
     // reaching an address-of-global here used to dereference that NULL
     // unconditionally at `*label = ...` below -- e.g. `(int)&global` inside
     // a bitfield initializer, or `(__int128)&global`, both pre-existing
-    // crashes (the latter newly reachable through eval_wide as of #1122).
+    // crashes (the latter newly reachable through eval_wide as of).
     // Reject with the same diagnostic eval2's own ND_VAR arm uses for a
     // non-constant reference, instead of segfaulting. ND_MEMBER must NOT be
     // included here even though it also writes nothing to `*label` itself
@@ -703,16 +703,16 @@ int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok) {
     return eval(vm, node);
 }
 
-// #1095: true when `node` is (possibly wrapped in one or more ND_CAST, the
+// true when `node` is (possibly wrapped in one or more ND_CAST, the
 // same tolerance serialize_expr's own recursive tree walk gets for free
 // when a sizeof/_Alignof survives as a bare ND_NUM elsewhere in an
 // expression, e.g. `(int)sizeof(struct statfs)`) a bare sizeof/_Alignof
 // fold of a from_include type -- i.e. an ND_NUM carrying Node.layout_ty
-// (set at the four fold sites in src/core/parse_postfix.c, #1031). A compound
+// (set at the four fold sites in src/core/parse_postfix.c). A compound
 // expression (`sizeof(T) + 1`) does not qualify -- eval() has already
 // combined it with something else by the time any of this batch's callers
 // would use this, and there is no single Type left to re-materialize
-// against. Mirrors #1031's own limitation for the bare-expression path;
+// against. Mirrors own limitation for the bare-expression path;
 // the const_expr()/eval() consumers this feeds (array dimensions, case
 // labels, enum values -- see const_expr_layout() below) inherit it rather
 // than attempting anything broader.
@@ -728,7 +728,7 @@ bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align) {
     return true;
 }
 
-// #1095: const_expr()'s own body, but keeping the parsed Node around long
+// const_expr's own body, but keeping the parsed Node around long
 // enough to test node_layout_const() on it before eval() discards it --
 // every const_expr()/eval() consumer that wants to re-materialize a
 // sizeof/_Alignof of a from_include type (array dimensions, case labels,
@@ -854,7 +854,7 @@ int static_branch_value(VirtualMachine *vm, Node *cond) {
 // base object and nearest surrounding subobject.
 static bool objsize_resolve_lvalue(VirtualMachine *vm, Node *node,
                                    ObjSizeInfo *r) {
-    // #999: unlike this function's siblings (mark_escaping_root,
+    // unlike this function's siblings (mark_escaping_root,
     // constexpr_init_for_node), nothing upstream NULL-checks before
     // recursing here -- the ND_MEMBER case below passes node->lhs straight
     // through, and cc_member_ref()'s error-recovery paths can leave that NULL
@@ -1027,7 +1027,7 @@ bool objsize_resolve_subobject(VirtualMachine *vm, Node *node, Member **mem,
 }
 
 // ---------------------------------------------------------------------------
-// #649: attribute-driven allocation-size tracking (generalizes #642).
+// attribute-driven allocation-size tracking (generalizes).
 //
 // Recognizes `rhs` (a pointer initializer expression, casts already peeled by
 // the caller) as a call to a function declared __attribute__((alloc_size(n)))
@@ -1088,7 +1088,7 @@ bool objsize_alloc_from_call(VirtualMachine *vm, Node *rhs, int *out) {
     return true;
 }
 
-// #697/#700/#701: peel casts and constant-offset ND_ADD/ND_SUBs off `node`,
+// peel casts and constant-offset ND_ADD/ND_SUBs off `node`,
 // accumulating the total byte delta (rhs is already byte-scaled by
 // new_add()/new_sub()), down to a bare ND_VAR. `*out_offset` is the offset of
 // `node`'s pointer value *relative to `*out_base`*, and may legitimately be
@@ -1101,8 +1101,8 @@ bool objsize_alloc_from_call(VirtualMachine *vm, Node *rhs, int *out) {
 // the narrowing to `int`. `p->ty->base` (ND_SUB only) excludes `ptr - ptr`
 // (element-count subtraction, node->ty == ty_long) from being misread as a
 // pointer offset. Callers additionally check `objsize_has_alloc` on
-// *out_base; shared by the #697 inline-interior-pointer builtin-argument case
-// and the #700/#701 `q = p +/- const` derived-declaration case.
+// *out_base; shared by inline-interior-pointer builtin-argument case
+// and `q = p +/- const` derived-declaration case.
 bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
                                int *out_offset, int member_type) {
     Node   *p      = node;
@@ -1156,7 +1156,7 @@ bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
     return true;
 }
 
-// #642: post-parse pass resolving deferred __builtin_object_size queries on
+// post-parse pass resolving deferred __builtin_object_size queries on
 // malloc-tracked pointers. Must run after the whole function body has been
 // parsed (mirrors resolve_goto_labels) so that a reassignment or address-of
 // appearing anywhere in the function — including textually after the query,
@@ -1214,7 +1214,7 @@ static void objsize_poison_scan(Node *node) {
     }
 }
 
-// #676/#1008: walk an addressed-lvalue chain rooted at an explicit `&expr`,
+// walk an addressed-lvalue chain rooted at an explicit `&expr`,
 // finding the local Obj whose own frame-relative storage the resulting
 // LEA3 actually materializes, and mark it addr_taken (always) and
 // addr_escapes (only when `escaping` is true). Interior-aware: &arr[i] and
@@ -1260,7 +1260,7 @@ static void mark_root_var(Node *n, bool escaping) {
     }
 }
 
-// #676: thin wrapper over mark_root_var for the existing escaping call
+// thin wrapper over mark_root_var for the existing escaping call
 // sites in find_and_mark_escaping_addr() below -- unchanged behaviour.
 static void mark_escaping_root(Node *n) {
     mark_root_var(n, true);
@@ -1275,7 +1275,7 @@ static void mark_escaping_root(Node *n) {
 // wrapper shapes; an `&expr` that reaches an escaping sink through some
 // other wrapper this doesn't unwrap will be under-marked (left recorded
 // only if some OTHER occurrence of the same var already marked it) --
-// no false positive risk (see #669), but if this turns out to miss real
+// no false positive risk, but if this turns out to miss real
 // code, extend the wrapper list here.
 static void find_and_mark_escaping_addr(Node *n) {
     while (n) {
@@ -1302,7 +1302,7 @@ static void find_and_mark_escaping_addr(Node *n) {
                 return;
             case ND_ADD:
             case ND_SUB:
-                // #718: pointer arithmetic on a frame-local base (`buf + i`) is
+                // pointer arithmetic on a frame-local base (`buf + i`) is
                 // itself an address -- an array's implicit decay already needs
                 // no explicit `&`, and offsetting that decayed pointer doesn't
                 // change what it points into. mark_escaping_root already knows
@@ -1327,7 +1327,7 @@ static void find_and_mark_escaping_addr(Node *n) {
     }
 }
 
-// #676: post-parse pass marking which locals' addresses provably escape
+// post-parse pass marking which locals' addresses provably escape
 // their creating frame (call argument, return operand, or stored into a
 // pointer/aggregate lvalue), so CALLT and -Wnonnull can tell which `&local`
 // sites stay in their own frame. Mirrors objsize_poison_scan's structure:
@@ -1341,7 +1341,7 @@ extern bool param_slot_holds_pointer(Type *ty); // codegen_emit.c
 // own plain locals (or a member or array element of one): the access through
 // `tmp` is then a known frame-local one, so the address needs no recording.
 // TODO: var_in_fn_locals walks fn->locals, O(locals) per RMW; an owner field
-// on Obj makes it O(1) (#1527)
+// on Obj makes it O(1)
 static bool rmw_store_stays_in_frame(Node *assign, Obj *fn) {
     Node *addr = assign->rhs;
     while (addr && addr->kind == ND_CAST)
@@ -1400,7 +1400,7 @@ void mark_addr_escapes(Node *node, Obj *fn) {
                     find_and_mark_escaping_addr(node->rhs);
                 break;
             case ND_ADDR:
-                // #1008: every explicit `&expr`, not just ones reaching a
+                // every explicit `&expr`, not just ones reaching a
                 // proven-escaping sink, marks its root var addr_taken (but not
                 // addr_escapes -- that's still decided by the cases above).
                 // Consumed by codegen_expr.c's CHKI guard to stop precisely
@@ -1432,7 +1432,7 @@ void mark_addr_escapes(Node *node, Obj *fn) {
     }
 }
 
-// #836: does `var` belong to `fn`'s own locals list? Used by
+// does `var` belong to `fn`'s own locals list? Used by
 // mark_nested_captures to tell "this function's own local" apart from
 // "reaches an enclosing frame through the static link".
 static bool var_in_fn_locals(Obj *fn, Obj *var) {
@@ -1442,14 +1442,14 @@ static bool var_in_fn_locals(Obj *fn, Obj *var) {
     return false;
 }
 
-// #836: mark_addr_escapes/collect_captures_in_node's counterpart for GNU
+// mark_addr_escapes/collect_captures_in_node's counterpart for GNU
 // nested functions. A nested function's body can read/write an enclosing
 // function's local directly (through the static-link chain and that local's
 // stack slot) without ever taking its address -- collect_captures_in_node
 // only marks is_captured for Apple block literals, so a plain nested
 // function's captures went unmarked, leaving downstream analyses (e.g.
 // escape analysis) with an incomplete picture of which of an
-// enclosing function's locals a nested function mutates (#836). Any is_local
+// enclosing function's locals a nested function mutates. Any is_local
 // ND_VAR reached from `fn`'s body
 // that is not in `fn`'s own locals list must belong to some enclosing
 // frame -- depth-agnostic, so a multi-level nest (main -> mid -> inner) is
@@ -1478,7 +1478,7 @@ void mark_nested_captures(Obj *fn, Node *node) {
     }
 }
 
-// #700/#701: resolve `var`'s effective remaining byte count `offset` bytes
+// resolve `var`'s effective remaining byte count `offset` bytes
 // into its tracked allocation, following the objsize_derived_from chain (`q =
 // p +/- k` initializers, possibly nested). Returns -1 if `var` itself is
 // unsafe, or any ancestor in the chain is unsafe -- a reassignment/address-of
@@ -1494,7 +1494,7 @@ void mark_nested_captures(Obj *fn, Node *node) {
 // offset -- e.g. `q - 16` where `q = p + 64` peels to offset -16 relative to
 // `q` itself, but +48 relative to the true root -- cannot be mistaken for a
 // before-the-object address until the *total*, root-relative offset is known.
-// Composing via subtraction at each level instead (the #700 original scheme)
+// Composing via subtraction at each level instead (the original scheme)
 // is unsound here: it only ever range-checks the final `rem`, and a
 // sufficiently negative root-relative offset makes `rem` come out larger
 // than the object (e.g. `root_size - (-36) = root_size + 36`), which reads as
@@ -1513,7 +1513,7 @@ static int64_t objsize_effective_remaining(Obj *var, int64_t offset,
     // where the check is finally meaningful.
     if (offset < 0)
         return -1;
-    // #701: a root can be a statically-sized array base (rather than a
+    // a root can be a statically-sized array base (rather than a
     // malloc-family allocation) once the derived-tracking site below also
     // accepts an array Obj as a base.
     int64_t root_size = (var->ty && var->ty->kind == TY_ARRAY &&
@@ -1523,7 +1523,7 @@ static int64_t objsize_effective_remaining(Obj *var, int64_t offset,
     return root_size - offset;
 }
 
-// --- #1253: post-expansion label resolution for Quote() templates.
+// -: post-expansion label resolution for Quote templates.
 //
 // quote_core()'s hygienic pass binds a template's label references to labels
 // the *same template* defines. A `goto host_label;` written in a template and
@@ -1587,7 +1587,7 @@ static void bind_free_label_refs(VirtualMachine *vm, Node *node, HashMap *map) {
                 node_ctl(target)->unique_label;
             // Suppresses the -Wunused "unused label" warning, which
             // resolve_goto_labels() defers to cc_flush_deferred_unused_labels()
-            // whenever comptime macros exist (#1255).
+            // whenever comptime macros exist.
             target->label_used = true;
             // A cleanup chain recorded while parsing the template is
             // meaningless at this splice site. Do not attempt to compute the
@@ -1642,7 +1642,7 @@ void resolve_objsize_queries(VirtualMachine *vm, Node *body) {
     objsize_poison_scan(body);
     for (struct ObjSizeQuery *q = vm->compiler.objsize_queries; q;
          q                      = q->next) {
-        // #697/#700: subtract the interior-pointer offset (0 for a bare
+        // subtract the interior-pointer offset (0 for a bare
         // tracked var) and follow any derived-from chain. Past-the-end or
         // unsafe (rem <= 0) leaves the node's pre-set conservative fallback
         // untouched, rather than clamping to 0 like the statically-known
@@ -1684,25 +1684,25 @@ bool node_int_const_fits(VirtualMachine *vm, Node *expr, Type *to) {
 #undef MAX_FMT_ARGS
 
 // ---------------------------------------------------------------------
-// Flow-sensitive nonnull tracking (#679, follow-up to #655; loop/switch
-// precision from #689, follow-up to #687)
+// Flow-sensitive nonnull tracking (follow-up to; loop/switch
+// precision from, follow-up to)
 //
 // validate_nonnull_call() below only catches literal/constant-folded null
 // arguments. This post-parse pass extends that with a forward dataflow walk
 // over each function body that tracks simple local pointer null-state
-// through the function, catching the case named in #679:
+// through the function, catching the case named in:
 //
 //     int *p = 0;
 //     f(p);          // p flows from a null initializer -- now warns
 //
-// Deliberately conservative to avoid false positives (matches #655's design
+// Deliberately conservative to avoid false positives (matches design
 // and GCC/Clang -Wnonnull): under plain -Wnonnull only *provably*-null
 // values warn. A pointer that is merely *maybe* null after a branch --
 //     int *p = 0; if (cond) p = &x; f(p);
-// -- warns separately under the opt-in -Wmaybe-nonnull (#687), which has a
+// -- warns separately under the opt-in -Wmaybe-nonnull, which has a
 // higher false-positive risk on real code and so is never folded into -Wall
 // or -Wextra. No interprocedural analysis beyond the whole-TU may-return-null
-// summary below (#688).
+// summary below.
 //
 // Implementation: at ND_IF/ND_COND, short-circuit &&/||, ND_FOR/ND_DO, and
 // ND_SWITCH the env is cloned per live branch/iteration/case and *merged*
@@ -1821,12 +1821,12 @@ static NNState nn_state_of_expr(VirtualMachine *vm, NNEnv *env, Node *node) {
         return eval(vm, node) == 0 ? NN_NULL : NN_NONNULL;
     if (node->kind == ND_VAR && nn_trackable(node->var))
         return nn_env_get(env, node->var);
-    // #688/#692: a direct call to a function flagged by the whole-TU
+    // a direct call to a function flagged by the whole-TU
     // may-return-null summary (check_may_return_null_summaries()) is "maybe
     // null" evidence -- unless the summary also proved the callee returns
     // null on *every* path (always_returns_null), in which case it's
     // definite, mirroring the intra-function NN_NULL vs NN_MAYBE distinction
-    // #687 makes for local variables. An indirect call (through a function
+    // makes for local variables. An indirect call (through a function
     // pointer, node->lhs->kind != ND_VAR) has no known callee and stays
     // NN_UNKNOWN, matching the "unknown callee => no evidence" rule.
     if (node->kind == ND_FUNCALL && node->lhs && node->lhs->kind == ND_VAR &&
@@ -1840,7 +1840,7 @@ static NNState nn_state_of_expr(VirtualMachine *vm, NNEnv *env, Node *node) {
 }
 
 // Join two null-states at a control-flow merge point (branch/short-circuit
-// join, #687). NN_MAYBE means "definitely null on at least one live
+// join). NN_MAYBE means "definitely null on at least one live
 // predecessor path, and not definitely null on all of them" -- it is the
 // only state -Wmaybe-nonnull warns on; NN_NULL still means "definitely null
 // on every live path" and keeps warning under plain -Wnonnull.
@@ -1894,7 +1894,7 @@ static void nn_collect_assigned(Node *node, NNEnv *env) {
 // pool all need to reach the same call sites.
 typedef struct NNJumpTarget NNJumpTarget;
 
-// #689: a bounded pool of NNEnv scratch buffers, allocated in chunks from
+// a bounded pool of NNEnv scratch buffers, allocated in chunks from
 // the function's own parser_arena entry (never freed individually -- the
 // whole arena is bump-only -- but reused via nn_env_alloc/nn_env_release's
 // stack discipline within one check_nonnull_flow() call). Each NNEnv is
@@ -1977,8 +1977,8 @@ static void nn_charge(NNCtx *ctx, long cost) {
         ctx->exhausted = true;
 }
 
-// Pointwise join of two full branch-end envs into `dst` (#687, extended by
-// #689 to handle BOTTOM): dst[v] := join(a[v], b[v]) for every var known to
+// Pointwise join of two full branch-end envs into `dst` (extended by
+// to handle BOTTOM): dst[v] := join(a[v], b[v]) for every var known to
 // either side, where "known to a side" that never touched v (absent from its
 // entries) reads as whatever that side's snapshot already had for v -- which
 // for `a`/`b` produced by `NNEnv x = *env; nn_walk(..., &x)` is exactly the
@@ -2080,9 +2080,9 @@ static void nn_check_call_args(NNCtx *ctx, NNEnv *env, Node *call) {
         // Skip const-null args entirely -- validate_nonnull_call() already
         // warned on those at parse time; don't double-warn.
         Node *stripped = nn_strip_cast(arg);
-        // #690: route through nn_state_of_expr() rather than only handling
+        // route through nn_state_of_expr rather than only handling
         // ND_VAR directly, so a call used inline as the argument
-        // (handle(maybe_null())) also picks up the ND_FUNCALL case #688 added
+        // (handle(maybe_null)) also picks up the ND_FUNCALL case added
         // there -- ND_VAR/non-trackable behaviour is unchanged since
         // nn_state_of_expr() falls back to nn_env_get()/NN_UNKNOWN the same
         // way.
@@ -2116,7 +2116,7 @@ static void nn_check_return(NNCtx *ctx, NNEnv *env, Node *ret_expr) {
     Node *stripped = nn_strip_cast(ret_expr);
     if (!stripped || is_const_expr(vm, stripped))
         return;
-    // #690: same nn_state_of_expr() routing as nn_check_call_args() above, so
+    // same nn_state_of_expr routing as nn_check_call_args above, so
     // `return maybe_null();` (a bare ND_FUNCALL return expression) is also
     // covered, not just `int *p = maybe_null(); return p;`.
     NNState state = nn_state_of_expr(vm, env, ret_expr);
@@ -2244,7 +2244,7 @@ static void nn_walk_switch_barrier(NNCtx *ctx, Node *node, NNEnv *env) {
 #define NN_LOOP_ITER_CAP                                                       \
     5 // lattice height (3) + a round to observe stability + slack
 
-// Bounded back-edge fixpoint for ND_FOR/ND_DO (#689). `is_do` selects
+// Bounded back-edge fixpoint for ND_FOR/ND_DO. `is_do` selects
 // do-while semantics: the body always runs at least once, so (unlike
 // ND_FOR/while) the pre-loop state does not flow directly into the exit env.
 // Caller has already walked node->init (it runs exactly once regardless of
@@ -2432,7 +2432,7 @@ static bool nn_walk_switch_precise(NNCtx *ctx, Node *node, NNEnv *env) {
     return true;
 }
 
-// Real per-branch merge dataflow (#687): each live branch is walked with its
+// Real per-branch merge dataflow: each live branch is walked with its
 // own full copy of env, then the live branches' end-states are joined back
 // into `env` via nn_env_join_into(). A statically-dead branch (per
 // static_branch_value) contributes nothing, matching the dead-branch
@@ -2518,7 +2518,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
                 continue;
 
             case ND_CASE: {
-                // #689: precise per-case merge -- join the switch's entry env
+                // precise per-case merge -- join the switch's entry env
                 // into the fall-through env, replacing the old "reset to
                 // UNKNOWN" treatment. In barrier mode (no enclosing switch
                 // frame
@@ -2629,7 +2629,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
             case ND_LOGAND:
             case ND_LOGOR:
                 // rhs is conditionally evaluated (short-circuit) -- same
-                // clone-then-join merge as an ND_IF/ND_COND branch (#687): the
+                // clone-then-join merge as an ND_IF/ND_COND branch: the
                 // "rhs evaluated" path and the "short-circuited, rhs skipped"
                 // path (env right after lhs, unchanged) are joined back in.
                 nn_walk(ctx, node->lhs, env);
@@ -2676,7 +2676,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
 }
 
 // ---------------------------------------------------------------------
-// Interprocedural "may return null" summaries (#688, follow-up to #687)
+// Interprocedural "may return null" summaries (follow-up to)
 //
 // A whole-translation-unit pass, run once after every function has been
 // parsed (see the post-parse loop in parse()), that flags each
@@ -2684,7 +2684,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
 // null-returning path (a `return 0;`/`return NULL;` reachable per
 // static_branch_value dead-branch pruning). The fact is consumed at call
 // sites by nn_state_of_expr() below, which reports NN_MAYBE for a call to
-// a flagged function -- never NN_NULL, matching #688's framing that a
+// a flagged function -- never NN_NULL, matching framing that a
 // callee-may-return-null fact "naturally produces a MAYBE state." This
 // keeps the interprocedural extension entirely behind the opt-in
 // -Wmaybe-nonnull flag; plain -Wnonnull is completely unaffected.
@@ -2695,7 +2695,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
 // all, e.g. an extern-only declaration -- leaves may_return_null false,
 // which callers read as "no evidence" (NN_UNKNOWN). This is what keeps
 // unknown/external callees from flooding every f(g()) call site with a
-// warning, per #688's explicit constraint.
+// warning, per explicit constraint.
 //
 // Only a literal-null return is detected here, not a call to another
 // flagged function (`return g();` where g may return null) -- transitive
@@ -2723,7 +2723,7 @@ static bool nn_expr_may_be_null(VirtualMachine *vm, Node *expr) {
         if (bv != 1 && nn_expr_may_be_null(vm, node_ctl(expr)->els))
             return true;
     }
-    // #693: a return expression that is itself a direct call to an
+    // a return expression that is itself a direct call to an
     // already-flagged function is transitive null-returning evidence too
     // (`return other_maybe_null_fn();`). check_may_return_null_summaries()
     // runs this to a fixpoint so chains of any depth/source order converge.
@@ -2773,7 +2773,7 @@ static bool nn_returns_null_walk(VirtualMachine *vm, Node *node) {
     return false;
 }
 
-// #692: the "definitely" counterpart to nn_expr_may_be_null() above -- true
+// the "definitely" counterpart to nn_expr_may_be_null above -- true
 // only when every live arm of the expression is provably null (a literal, or
 // a ternary whose live then/els arms are all provably null, or a direct call
 // to a function already proved to always return null). Used by
@@ -2801,7 +2801,7 @@ static bool nn_expr_is_null(VirtualMachine *vm, Node *expr) {
     return false;
 }
 
-// #692: true when every reachable return statement in `node`'s subtree is
+// true when every reachable return statement in `node`'s subtree is
 // provably null via nn_expr_is_null() -- the "for all" counterpart to
 // nn_returns_null_walk()'s "there exists" search. Soundness relies on
 // append_implicit_return() having already materialized a real `return
@@ -2854,12 +2854,12 @@ static bool nn_all_returns_null_walk(VirtualMachine *vm, Node *node) {
 // Entry point for the summary pass: called once from parse() after every
 // top-level function has been parsed, so a caller anywhere in the
 // translation unit sees a complete summary for every callee, regardless of
-// source order (the #688 fix for check_nonnull_flow's forward-reference
+// source order (the fix for check_nonnull_flow's forward-reference
 // gap -- see the post-parse loop in parse()).
 void check_may_return_null_summaries(VirtualMachine *vm) {
     if (!(vm->compiler.warnings & CCCC_WARN_MAYBE_NONNULL))
         return; // fact is only ever consumed under -Wmaybe-nonnull
-    // #693/#692: iterate both facts to a fixpoint together so a transitive
+    // iterate both facts to a fixpoint together so a transitive
     // chain (relay() whose only null-returning path is `return
     // maybe_null();`, or whose every path is `return always_null_fn();`)
     // converges regardless of how many hops deep it is or which function is
@@ -2935,7 +2935,7 @@ void validate_nonnull_call(VirtualMachine *vm, Type *func_ty, Node *args) {
 
 // Warn when a call to a function marked __attribute__((sentinel)) /
 // __attribute__((sentinel(N))) / [[gnu::sentinel]] does not terminate its
-// variadic arguments with a literal NULL (#658). `sentinel_pos` counts
+// variadic arguments with a literal NULL. `sentinel_pos` counts
 // trailing non-sentinel arguments allowed before the NULL (0 = last arg),
 // so the target argument is counted from the END of the call's argument
 // list, unlike the format-string validator which counts from the front.
@@ -2945,7 +2945,7 @@ void validate_sentinel_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                             Node *args) {
     if (!func_ty->is_sentinel)
         return;
-    // #696: sentinel on a non-variadic function is misapplied; that is
+    // sentinel on a non-variadic function is misapplied; that is
     // already flagged at the declaration (check_sentinel_variadic()), so
     // don't also trip the "not enough variable arguments" guard on every
     // call -- there being no variadic args at all is the real problem, not
@@ -2978,7 +2978,7 @@ void validate_sentinel_call(VirtualMachine *vm, Token *tok, Type *func_ty,
         warn_tok(vm, arg->tok, CCCC_WARN_SENTINEL,
                  "missing sentinel in function call");
     } else if (arg->ty->kind != TY_PTR && arg->ty->kind != TY_NULLPTR_T) {
-        // #695: a literal 0 that is not pointer-typed (bare "int 0" rather
+        // a literal 0 that is not pointer-typed (bare "int 0" rather
         // than NULL/(void*)0/nullptr) still warns, matching GCC's stricter
         // -Wsentinel: an untyped 0 is not guaranteed to zero-fill a
         // pointer-sized va_list slot.

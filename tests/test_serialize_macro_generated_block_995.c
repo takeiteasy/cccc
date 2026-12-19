@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: int use_block\(void\);\s*\n\s*\nstatic int __cccc_block_0\(void \*__static_link\);
 // CCCC_EXPECT_STDOUT: static int __cccc_block_0\(void \*__static_link\) \{
 //
-// Ticket #995: a block literal lifted while building a macro-generated
+// a block literal lifted while building a macro-generated
 // function body (FnSetBody(fn, Quote(...)) without WithFn(fn)) never
 // got is_macro_generated set on its own synthesized function -- that flag
 // gates cc_record_emit_object (macros.c) and the emit-events replay loop
@@ -12,7 +12,7 @@
 // link. -m runs the same (!generated_only) serializer path as -c=native,
 // which was already correct -- this file asserts the -c=generated shape
 // directly: __cccc_block_0 is forward-declared ahead of use_block's body
-// (the #956 on-demand forward-decl scan needed a new ND_BLOCK_LITERAL arm,
+// (the on-demand forward-decl scan needed a new ND_BLOCK_LITERAL arm,
 // since a block descriptor references its function through node->block_fn,
 // not an ND_VAR child) and its definition is present at all.
 //

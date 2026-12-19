@@ -1,4 +1,4 @@
-// #1305: found via #1132's self-hosting spike (stage (c) -- the linked
+// found via self-hosting spike (stage (c) -- the linked
 // self-hosted `cccc` SIGABRT'd on the first hashmap rehash during
 // cc_init()). serialize_expr.c's ND_COND (ternary) case serialized all
 // three operands with parent precedence 0, so `serialize_expr` never

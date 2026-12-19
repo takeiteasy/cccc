@@ -2,7 +2,7 @@
 // CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDERR: GetType: unknown type name 'NoSuchType1265'
 //
-// Ticket #1265: an unresolved GetType() name used to return NULL, which
+// an unresolved GetType name used to return NULL, which
 // then flowed silently through MakeConst/MakeArray/GlobalVar (each just
 // returns NULL on a NULL input) into malformed emitted C with no
 // diagnostic. GetType() now hard-errors on an unknown name, naming the

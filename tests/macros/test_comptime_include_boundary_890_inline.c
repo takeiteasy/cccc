@@ -1,4 +1,4 @@
-// Positive control for #890: the same fixture body as
+// Positive control for: the same fixture body as
 // test_comptime_include_boundary_890.c, but inlined into a single file
 // instead of arriving via #include. Guards against "fixing" the include
 // case by accidentally breaking the same-file case.

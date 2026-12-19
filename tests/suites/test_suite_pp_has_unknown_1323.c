@@ -1,12 +1,12 @@
 // CCCC_FLAGS: --testing
 //
-// #1323: rewrite_pp_operators() (src/core/preprocess.c) only recognised a fixed,
+// rewrite_pp_operators (src/core/preprocess.c) only recognised a fixed,
 // named set of preprocessor operators (defined, __has_include,
 // __has_feature, __has_extension, __has_attribute, __has_builtin,
 // __has_c_attribute, __has_cpp_attribute, __has_embed). An operator-shaped
 // identifier CCCC didn't recognize -- __has_declspec_attribute and
 // __has_warning are real ones seen in the macOS SDK -- fell through the
-// generic identifier -> "0" rule the same way #1319/#1318 did, producing a
+// generic identifier -> "0" rule the same way did, producing a
 // bogus `0(...)` function call and the unhelpful "not a function"
 // diagnostic instead of a real answer.
 //
@@ -68,7 +68,7 @@
 // Same shape, reached through a macro expansion rather than literally --
 // exercises rewrite_pp_operators()'s post-expansion pass and
 // pp_operand_protect's generic __has_*-prefix guard (both in
-// src/core/preprocess.c), same as #1319/#1318 did for the named operators.
+// src/core/preprocess.c), same as did for the named operators.
 #define PP_1323_PROBE() __has_another_unknown_1323(y)
 #if PP_1323_PROBE()
 #define PP_1323_TAKEN_5 1

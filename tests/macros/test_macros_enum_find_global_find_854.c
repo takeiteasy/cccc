@@ -1,4 +1,4 @@
-// Ticket #854: exercises EnumFind/EnumName/EnumValueCount/EnumValueName/
+// exercises EnumFind/EnumName/EnumValueCount/EnumValueName/
 // EnumValue and FindGlobal -- all six are registered as FFI now, so their
 // convenience macros are reachable from comptime code.
 

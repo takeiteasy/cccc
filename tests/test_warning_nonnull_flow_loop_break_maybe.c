@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: unlike the no-cond infinite loop in
+// unlike the no-cond infinite loop in
 // test_warning_nonnull_flow_loop_break.c, this loop has a real `cond`, so
 // falling out normally (p left null by the last iteration) is a genuine
 // second predecessor of the exit alongside the break (p non-null) --

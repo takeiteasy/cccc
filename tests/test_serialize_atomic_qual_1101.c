@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: __atomic_store_n\(\(int \*\)&x, 7.*__atomic_load_n\(\(int \*\)&x.*__atomic_compare_exchange_n\(\(int \*\)&x, &e.*__atomic_store_n\(\(long \*\)&l.*__atomic_exchange_n\(\(_Bool \*\)&f, 1
 // CCCC_REJECT_STDOUT: __atomic_[a-z_]+_n\(&(x|e|l|f)
 //
-// #1101: clang rejects an &_Atomic-qualified lvalue handed straight to the
+// clang rejects an &_Atomic-qualified lvalue handed straight to the
 // host __atomic_* builtins ("address argument to atomic operation must be a
 // pointer to integer or pointer"), because declarations serialize through
 // the host typedef names (atomic_int -> real <stdatomic.h> _Atomic int) and

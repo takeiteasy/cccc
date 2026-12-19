@@ -1,4 +1,4 @@
-// Ticket #892: opaque-handle typedefs (`typedef struct Foo Foo;`) in a
+// opaque-handle typedefs (`typedef struct Foo Foo;`) in a
 // @shared header must not collide with cccc's internally synthesized
 // opaque tags (e.g. reflection.h's AttrTarget) once a [[cccc::comptime]]
 // function is present in the same file. This exercises the VM path end to

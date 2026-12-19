@@ -1,4 +1,4 @@
-// #1243 fixture: the definition for comptime_cross_file_1243_helper.h. Passed
+// fixture: the definition for comptime_cross_file_1243_helper.h. Passed
 // to cccc as a separate command-line input; its body is forwarded into the
 // comptime program on demand because comptime code below calls it.
 #include "comptime_cross_file_1243_helper.h"

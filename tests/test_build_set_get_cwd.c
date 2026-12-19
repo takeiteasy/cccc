@@ -1,6 +1,6 @@
 // CCCC_FLAGS: build
 //
-// #569: SetCwd / GetCwd build API helpers.
+// SetCwd / GetCwd build API helpers.
 
 #include <string.h>
 

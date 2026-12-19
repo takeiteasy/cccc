@@ -1,4 +1,4 @@
-// #1300: found via #1132's round-13 self-hosting spike (src/stdlib/pthread.c's
+// found via round-13 self-hosting spike (src/stdlib/pthread.c's
 // own wrap_pthread_once(): `(int *)((char *)once_control + offsetof(pthread_
 // once_t, __opaque))`, `once_control` a `long long` parameter). serialize_
 // expr.c's strip_casts() (peeling past usual_arith_conv()'s own bogus

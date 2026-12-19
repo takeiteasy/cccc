@@ -1,7 +1,7 @@
-// #1306 (sibling to #1305): cc_serialize_program()'s (src/core/serialize_program.c)
-// own #1292 canonical-path dedup -- which collapses TWO DIFFERENT literal
+// (sibling to): cc_serialize_program's (src/core/serialize_program.c)
+// own canonical-path dedup -- which collapses TWO DIFFERENT literal
 // spellings of one on-disk header to a single replayed #include -- had the
-// identical flaw #1305 fixed in push_emit_directive()'s sibling (identical-
+// identical flaw fixed in push_emit_directive's sibling (identical-
 // text) dedup, but worse: it tracked a single `last_define_idx` watermark
 // across the WHOLE captured-directive array, so at any real multi-TU scale
 // (dozens of files, thousands of intervening #define/#undef for entirely
@@ -9,7 +9,7 @@
 // almost always looked "newer" than the running candidate and won,
 // regardless of any actual configuring relationship.
 //
-// Found via #1132's self-hosting spike round 14, right after #1305 landed:
+// Found via self-hosting spike round 14, right after landed:
 // src/internal.h is reached under three different spellings --
 // "internal.h" (src/core/arena.c and others), "./internal.h" (most of
 // src/*.c, including src/cccc/macros.c and src/cccc/reflection.c, both of which
@@ -35,10 +35,10 @@
 //
 // Fix: the candidate-index forward pass now resets its own
 // `local_last_define` watermark at every TU boundary
-// (vm->compiler.emit_directives_tu_starts, shared with #1305's fix) --
+// (vm->compiler.emit_directives_tu_starts, shared with fix)
 // only a #define/#undef the CURRENT occurrence's own TU captured ahead of
-// it can win, mirroring push_emit_directive()'s #1305 scoping exactly.
-// #1304's own spelling-variant scenario (the configuring #define IS within
+// it can win, mirroring push_emit_directive's scoping exactly.
+// own spelling-variant scenario (the configuring #define IS within
 // the second spelling's own TU) still relocates correctly -- see
 // tests/test_serialize_vendored_multi_tu_include_1304.c's spelling variant,
 // re-verified green by this fix.

@@ -1,4 +1,4 @@
-// #1016: an enum whose three enumerators each collide with a differently-
+// an enum whose three enumerators each collide with a differently-
 // shaped ordinary file-scope identifier declared in dup_enum_obj_1016_a.c
 // (a static, an extern global, and a function respectively). Fixed by
 // widening rename_colliding_enum_constants() (src/serialize.c) to also

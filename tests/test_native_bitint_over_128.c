@@ -1,9 +1,9 @@
 // CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
-// #1121 previously made -c=native/-m hard-error on any _BitInt(N>128)
+// previously made -c=native/-m hard-error on any _BitInt(N>128)
 // ("exceeds 128 bits, which has no native/-m lowering") rather than silently
-// truncate into the wrong-width container (the #824 no-lossy-emulation
+// truncate into the wrong-width container (the no-lossy-emulation
 // policy) -- this file used to pin that refusal as a compile-error case
-// asserting on that stderr text. #1123 replaced the refusal with a real
+// asserting on that stderr text. replaced the refusal with a real
 // multi-word lowering (an emitted __cccc_biK container plus the
 // src/stdlib/wide_bitint.c runtime, shared verbatim with the VM), so this is
 // now a positive round-trip instead: the same construct the refusal used to

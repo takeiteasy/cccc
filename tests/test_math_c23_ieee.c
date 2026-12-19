@@ -1,4 +1,4 @@
-// Regression test for #774: C23 IEC 60559:2020 interchange/classification
+// C23 IEC 60559:2020 interchange/classification
 // functions (fmaximum/fminimum family, totalorder, canonicalize,
 // getpayload/setpayload, llogb, fromfp/ufromfp, issignaling/iseqsig)
 // were missing entirely. Implemented in software in
@@ -114,7 +114,7 @@ int main(void) {
     if (setpayloadsig(&ssig, 0.0) == 0)
         return 29; // payload 0 -> would be Inf, must fail
     if (ssig != 0.0)
-        return 53; // #1079: failure must zero the destination
+        return 53; // failure must zero the destination
                    // (glibc-conforming)
     if (setpayloadsig(&ssig, 7.0) != 0)
         return 54; // re-establish a signaling NaN for iseqsig below
@@ -133,7 +133,7 @@ int main(void) {
     // representable in `width` bits the return is an *implementation-
     // defined* value with FE_INVALID raised -- NOT specifically 0. CCCC's
     // VM chooses 0; measured directly against real glibc (x86_64/aarch64,
-    // #1066), it instead saturates to the widest representable magnitude
+    //), it instead saturates to the widest representable magnitude
     // (127 for fromfp(1e10, ..., 8)). Both are conforming, so only the
     // FE_INVALID guarantee is asserted below -- don't tighten this back to
     // a specific value, it was tried and is host-dependent by design.

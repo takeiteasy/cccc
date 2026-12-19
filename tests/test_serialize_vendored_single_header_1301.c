@@ -1,4 +1,4 @@
-// #1301 (follow-up to #1298's own residual, shape 2 -- deliberately left
+// (follow-up to own residual, shape 2 -- deliberately left
 // out of that fix): function_is_header_supplied() (src/core/serialize_program.c)
 // keyed its external-linkage arm on a plain `.c`-extension check, gated
 // narrowly to the textual-amalgamation shape (src/core/vm.c's `#include

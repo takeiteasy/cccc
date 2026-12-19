@@ -1,4 +1,4 @@
-// Ticket #900: TypeName()/TypeCName()/EnumName() must report a tagged
+// TypeName/TypeCName/EnumName must report a tagged
 // aggregate's real tag, not the last declarator name that happened to
 // reuse the shared Type object.
 //
@@ -7,7 +7,7 @@
 // (e.g. a second function parameter of the same struct type) returns the
 // canonical, shared Type found by find_tag -- and declarator() then
 // overwrites that shared type's ->name with the declarator's own
-// identifier (the parameter/variable name), not the tag. #892 already
+// identifier (the parameter/variable name), not the tag. already
 // added Type.struct_tag/Type.enum_tag to survive this exact hazard for the
 // serializer (see src/cccc.h); __builtin_ast_type_name/type_c_name
 // (src/cccc/reflection.c) now prefer the same fields.

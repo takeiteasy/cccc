@@ -1,4 +1,4 @@
-// Ticket #235: Memcpy/Strlen/Strcmp thin AST wrappers over <string.h>.
+// Memcpy/Strlen/Strcmp thin AST wrappers over <string.h>.
 
 [[cccc::comptime]]
 void generate_stdlib_wrappers(void) {

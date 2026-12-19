@@ -1,7 +1,7 @@
-// Ticket #886: a typedef declared inside comptime-executed code (whether
+// a typedef declared inside comptime-executed code (whether
 // inside a #pragma cccc comptime begin/end region, or annotated directly
 // with [[cccc::comptime]]) is a type declaration, not a comptime variable --
-// it must not be rejected by the ticket #188 pointer/string-variable check.
+// it must not be rejected by pointer/string-variable check.
 
 #pragma cccc comptime begin
 #include <dlfcn.h>

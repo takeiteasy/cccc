@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: gen_extra\.c
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #851: AddSourcesGlobDeferred expands at build_target() time, after this
+// AddSourcesGlobDeferred expands at build_target time, after this
 // target's RunCustom codegen dependency has already run -- so it can pick up
 // a file the dependency creates during this same build. AddSourcesGlob (the
 // immediate variant) expands at declaration time and cannot see such a file.

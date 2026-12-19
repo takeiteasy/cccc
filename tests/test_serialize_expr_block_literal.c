@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: struct __cccc_block_env_0 \{[\s\S]*__cccc_tmp0.__cap0 = a
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //
-// #965: ND_BLOCK_LITERAL (49) had no serializer case at all -- `^{ ... }`
+// ND_BLOCK_LITERAL (49) had no serializer case at all -- `^{... }`
 // printed `/* unsupported expr kind 49 */` in its place. The default
 // lowering (lift + explicit env struct, resolved on the ticket) emits one
 // `struct __cccc_block_env_N` per block literal (its captures, in

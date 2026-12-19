@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// #689: same as switch_no_default.c, but every path (including `default`)
+// same as switch_no_default.c, but every path (including `default`)
 // assigns a non-null value -- the switch can no longer be skipped with a
 // null result, so the exit stays NONNULL and nothing warns.
 void foo(int *p) __attribute__((nonnull));

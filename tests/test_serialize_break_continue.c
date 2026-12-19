@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: [^[:alnum:]_]continue;
 // CCCC_REJECT_STDOUT: goto \(null\)|goto \.L
 //
-// #1005: break/continue lower to an ND_GOTO node that sets only
+// break/continue lower to an ND_GOTO node that sets only
 // ->unique_label (a ".L..N" string, not a valid C identifier -- parse.c's
 // new_unique_name()), leaving ->label NULL; a source-level `goto` sets
 // ->label instead. serialize_stmt's ND_GOTO arm printed node->label

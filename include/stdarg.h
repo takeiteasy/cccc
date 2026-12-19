@@ -46,7 +46,7 @@ struct __cccc_va_list {
     char *reg_ptr;        /* Current position in register spill area */
     char *stack_ptr;      /* Current position in stack overflow area */
     int   reg_count;      /* Remaining slots in register spill area */
-    char  __reserved[40]; /* #1059: headroom for the real host va_list size */
+    char  __reserved[40]; /* headroom for the real host va_list size */
 };
 typedef struct __cccc_va_list va_list;
 
@@ -127,7 +127,7 @@ typedef struct __cccc_va_list va_list;
  * a pointer and derefs it, one extra level of indirection versus the scalar
  * arms.
  *
- * #1018: __cccc_va_arg() (src/core/parse_postfix.c) parses `ap` and `type` a
+ * __cccc_va_arg (src/core/parse_postfix.c) parses `ap` and `type` a
  * second, independent time to stamp them as serializer annotation onto
  * the returned impl node -- the __builtin_choose_expr chain below is
  * parsed and returned completely unchanged (already reduced to a single
@@ -167,7 +167,7 @@ typedef struct __cccc_va_list va_list;
  *
  * No-op in this implementation. Included for C standard compliance.
  *
- * #1018: still a no-op VM-side (__cccc_va_end() just stamps the
+ * still a no-op VM-side (__cccc_va_end just stamps the
  * annotation and returns ((void)0) unchanged) -- the real host va_end()
  * is also a no-op on every supported host, but the serializer prints it
  * anyway for source fidelity, in case a future host ever needs it to do
@@ -182,7 +182,7 @@ typedef struct __cccc_va_list va_list;
  *
  * Struct assignment copies all fields.
  *
- * #1018: __cccc_va_copy() stamps the annotation; the struct assignment
+ * __cccc_va_copy stamps the annotation; the struct assignment
  * itself is unchanged.
  */
 #define va_copy(dest, src) __cccc_va_copy(dest, src, ((dest) = (src)))

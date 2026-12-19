@@ -113,7 +113,7 @@ static char **merge_env(char *const extra_env[]) {
 // Like run_argv, but with an optional NULL-terminated "NAME=VALUE" array of
 // environment overrides applied on top of the process environment (envp may
 // be NULL for "inherit environment unmodified", identical to run_argv).
-// Used by the build.c SetTargetEnv() API (#842) — e.g. AFL_USE_ASAN=1 for the
+// Used by the build.c SetTargetEnv API — e.g. AFL_USE_ASAN=1 for the
 // afl-asan target — since neither RunCustom's vendored shell nor run_argv's
 // plain execvp gives a target's compiler child its own environment.
 pid_t (*cc_run_fork)(void) = NULL;
@@ -167,7 +167,7 @@ int run_argv(char *const argv[]) {
     return run_argv_env(argv, NULL);
 }
 
-// #1053: used to probe a host cc for which -std= spelling it accepts,
+// used to probe a host cc for which -std= spelling it accepts,
 // without spilling the (expected, often-rejected) diagnostic from a
 // rejected rung onto the user's terminal -- stdout/stderr are redirected
 // to /dev/null in the child before exec, unlike run_argv_env(). A probe
@@ -216,7 +216,7 @@ int run_argv_quiet(char *const argv[]) {
 }
 
 // ============================================================================
-// Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274)
+// Host `-std=` ladder
 // ============================================================================
 //
 // Shared by a native build (cc_native_build(), src/cccc/native.c) and cccc build
@@ -233,22 +233,22 @@ int run_argv_quiet(char *const argv[]) {
 // initializers) that CCCC's own `--std=c89` only pedantic-warns on -- the
 // identical guest program that compiled and ran fine under the VM would then
 // fail to compile natively for a dialect reason CCCC itself never enforced.
-// CCCC_STD_PROBE_PREFER_GNU (a native build only, #1187) tries "gnu<NN>" before
+// CCCC_STD_PROBE_PREFER_GNU (a native build only) tries "gnu<NN>" before
 // "c<NN>", falling back to "c<NN>" only if the host rejects it, restoring
 // "VM passes => native passes" without weakening anything: a host that
 // accepts neither spelling still gets nothing forwarded. cccc build targets
 // compile the user's own source rather than serializer output, so that
 // rationale does not transfer -- omitting the flag keeps the ladder to
-// alias spellings of the user's own prefix (#1274).
+// alias spellings of the user's own prefix.
 //
-// CCCC_STD_PROBE_EXPLICIT (#1073): when the user passes --std= explicitly,
+// CCCC_STD_PROBE_EXPLICIT: when the user passes --std= explicitly,
 // only the equivalent-spelling rungs of THAT standard are tried (e.g.
 // "23"/"2x", both CCCC_STD_C23) -- the ladder never descends to an older
 // standard. Omitting it selects the full best-effort descend-to-older ladder
 // the implicit-default path uses (nothing was named, so falling back is
 // fine).
 //
-// CCCC_STD_PROBE_C11_FLOOR (a native build only, #1273): the serializer's fixed
+// CCCC_STD_PROBE_C11_FLOOR (a native build only): the serializer's fixed
 // GNU C11 floor (_Atomic, _Thread_local, _Alignas/_Alignof, _Static_assert,
 // _Complex) is emitted unconditionally regardless of --std=, so forwarding a
 // pre-C11 spelling (e.g. -std=gnu99) mis-describes the file to the host --
@@ -314,7 +314,7 @@ static int build_std_candidates(VirtualMachine *vm, int flags, char out[][16],
             break;
     }
 
-    // Prefix-major, not suffix-major (#1218): try every "gnu<suffix>" rung
+    // Prefix-major, not suffix-major: try every "gnu<suffix>" rung
     // before any "c<suffix>" one, so a host that accepts a strict ISO `c23`
     // but also `gnu2x` gets the GNU spelling. The "c" prefix is only in the
     // list at all when PREFER_GNU is set and the user explicitly typed
@@ -342,7 +342,7 @@ void cccc_host_std_spellings(VirtualMachine *vm, int flags, char *buf,
     }
 }
 
-// #1274: a native build can call this at most a handful of times per process with
+// a native build can call this at most a handful of times per process with
 // a small, fixed set of (cc, flags) pairs; cccc build can call it once per
 // target, each potentially resolving a different compiler
 // (effective_cc_for_target()) -- unlike the single-cc, single-flags memo
@@ -409,7 +409,7 @@ const char *cccc_resolve_host_std(VirtualMachine *vm, const char *cc,
     return found ? overflow_resolved : NULL;
 }
 
-// #1273: even with no --std= forwarded at all (implicit path, ladder found
+// even with no --std= forwarded at all (implicit path, ladder found
 // nothing), the serializer's fixed GNU C11 floor still has to land on
 // something the host's own DEFAULT dialect accepts. One -fsyntax-only probe
 // against a tiny TU exercising exactly that floor (_Static_assert,

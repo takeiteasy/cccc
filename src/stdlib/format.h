@@ -1,4 +1,4 @@
-// Internal declarations for the custom printf/scanf %b/%B engines (#394).
+// Internal declarations for the custom printf/scanf %b/%B engines.
 // Used on platforms where the host libc lacks %b/%B support (macOS,
 // glibc < 2.35). See format_printf.c and format_scanf.c.
 #ifndef CCCC_STDLIB_FORMAT_H

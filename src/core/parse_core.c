@@ -756,7 +756,7 @@ void reject_stray_param_attrs(VirtualMachine *vm) {
               "function declaration at file scope");
 }
 
-// Ticket #619: generic programmatic attribute application for AST-generated
+// generic programmatic attribute application for AST-generated
 // Objs. Parses attr_text as though it appeared in [[attr_text]] in source and
 // applies it to fn. Handles mode attrs (test/build/…), standard
 // C23/GNU attrs, and custom @attrs.
@@ -861,7 +861,7 @@ Type *find_tag(VirtualMachine *vm, Token *tok) {
     if (ty)
         return ty;
 
-    // #894: on a miss during the comptime parse, ask the demand-driven
+    // on a miss during the comptime parse, ask the demand-driven
     // declaration index to splice a matching struct/union/enum tag in, then
     // retry once. Note find_tag_in_current_scope (below) -- the redefinition
     // check -- is deliberately NOT hooked; splicing must never make a fresh
@@ -1125,10 +1125,10 @@ Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty) {
     return node;
 }
 
-// #1155: VarScope (parse_internal.h) is a prefix-layout view of
+// VarScope (parse_internal.h) is a prefix-layout view of
 // VarScopeNode (cccc.h) -- every allocation below allocates a VarScopeNode
 // and hands back a VarScope* cast of it. This pins that invariant at
-// compile time so the two can never drift again the way #1095 let them
+// compile time so the two can never drift again the way let them
 // (see VarScopeNode's own doc comment for what that corrupted).
 static_assert(offsetof(VarScopeNode, name) == sizeof(VarScope),
               "VarScope must be a layout prefix of VarScopeNode (they are "
@@ -1174,13 +1174,13 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     rec->name_len = name_len;
     rec->owner_fn = vm->compiler.current_fn;
     rec->is_tag   = is_tag;
-    // #896: a type declared in a file whose contents (directly or
+    // a type declared in a file whose contents (directly or
     // transitively) use cccc-only routing syntax is never treated as
     // from_include -- serialize_program.c's native-backend re-emission filter
     // suppresses the raw #include of such a file, so its own definition
     // has to be serialized normally instead of relying on that #include
     // to supply it to the downstream compiler.
-    // #1006: was `decl_tok->file != vm->compiler.primary_file`, which only
+    // was `decl_tok->file != vm->compiler.primary_file`, which only
     // ever names input_files[0] (cc_preprocess/linker.c pin primary_file to
     // the *first* input file forever) -- so a typedef/struct/enum written
     // in input_files[1..N] (a non-primary translation unit) was wrongly
@@ -1188,8 +1188,8 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     // a native build/-m output, even though nothing actually supplies it (its
     // own TU's directives were never replayed either -- see the matching
     // preprocess.c fix). cc_file_is_command_line_input() is the same test
-    // #1002 already established for serialize_program.c's function passes.
-    // #1034: __builtin_quote's Quote() wrapper (reflection.c) tokenizes its
+    // already established for serialize_program.c's function passes.
+    // __builtin_quote's Quote wrapper (reflection.c) tokenizes its
     // template string under the fixed pseudo-filename "<quote>" -- unlike
     // tokenize_private_header()'s "<implicit-reflection.h>"/"<building.h>"/
     // "<testing.h>" (a real on-disk header, just re-tokenized under a tag
@@ -1202,7 +1202,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     // suppressed entirely, leaving every reference to the tag an
     // incomplete-type error. Matched by exact name, not a "<...>" prefix
     // (tried first; wrongly caught tokenize_private_header's real headers
-    // too and undid #892's AttrTarget/opaque-handle-collision fix).
+    // too and undid AttrTarget/opaque-handle-collision fix).
     rec->from_include = token_is_from_include(vm, decl_tok);
     rec->file_path = decl_tok && decl_tok->file ? decl_tok->file->name : NULL;
     rec->in_system_header =
@@ -1211,7 +1211,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     vm->compiler.type_names = rec;
 }
 
-// #1010: marks the most-recently-created TypeNameRecord for `ty` as having
+// marks the most-recently-created TypeNameRecord for `ty` as having
 // been recorded at a real definition (see TypeNameRecord.defines_type,
 // cccc.h). Only meaningful called immediately after the record_type_name()
 // call it's marking -- a no-op if type_names' head isn't that record (e.g.
@@ -1391,7 +1391,7 @@ void link_gvar(VirtualMachine *vm, Obj *var) {
     var->next          = vm->compiler.globals;
     var->is_static     = true;
     var->is_definition = true;
-    // #1250: every global built while compiling the comptime program (in
+    // every global built while compiling the comptime program (in
     // particular one spliced in on demand by comptime_index_splice's
     // CDK_OBJECT branch, src/cccc/macros.c) lands storage in the comptime
     // program's own data segment, not the runtime translation unit's -- see
@@ -1434,7 +1434,7 @@ Node *clone_expr_node(VirtualMachine *vm, Node *n) {
 // True when evaluating `n` has side effects. Recurses through every
 // expression-level node kind; flags assignment (compound assignment and ++/--
 // both lower to ND_ASSIGN, see to_assign()), function calls, and the atomic op
-// kinds. Also recurses into ->then/->els (#949): ND_COND (the ternary `cond ?
+// kinds. Also recurses into ->then/->els: ND_COND (the ternary `cond ?
 // then : els`) stores its two branches there, separately from ->lhs/->rhs, so
 // `c ? f() : g()` was missed entirely before this and reported
 // side-effect-free even though evaluating it can call f() or g(). Every

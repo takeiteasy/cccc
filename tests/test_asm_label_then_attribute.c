@@ -1,7 +1,7 @@
-// Regression test for #1329's own follow-up: a trailing __attribute__ after
+// Regression test for own follow-up: a trailing __attribute__ after
 // a declarator's asm-label was rejected ("expected '{'"), even though the
 // reverse order (attribute then asm-label) already worked. Found verifying
-// #1329 on the cccc-linux-amd64 Colima container -- real glibc's
+// on the cccc-linux-amd64 Colima container -- real glibc's
 // <sys/cdefs.h> __REDIRECT_NTH macro (reached via <string.h>'s strerror_r,
 // pulled in transitively by the comptime reflection pass on any
 // __attribute__-bearing declaration under --use-system-headers) expands to

@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build --cache=build/test_header_dep_cache --out-dir=build/test_header_dep_out
 // CCCC_EXPECT_STDOUT: header_dep_ok
 //
-// #851: header-dependency (-MMD) tracking, and the CAS soundness rule that
+// header-dependency (-MMD) tracking, and the CAS soundness rule that
 // must accompany it. Runs three phases against the SAME target inside one
 // build_main, via direct Build(ctx, target) calls (the serial dispatch path
 // in run_graph() re-invokes build_target() unconditionally on each call, so

@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: int \(abs\)\(int
 //
-// #1303 (bodyless_decl_from_input_or_bundled() counterpart to #1301's
+// (bodyless_decl_from_input_or_bundled counterpart to
 // function fix): a captured header's macro that only *declares* (never
 // defines) a function when invoked --
 // fixtures/macro_declared_fn_1303_shared.h's V1303_MK_NAME(x) expands to

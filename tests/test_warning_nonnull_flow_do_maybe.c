@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: a conditional null assignment inside a do-while body still merges
+// a conditional null assignment inside a do-while body still merges
 // against the pre-loop non-null state via the back edge, producing MAYBE.
 void foo(int *p) __attribute__((nonnull));
 void foo(int *p) {}

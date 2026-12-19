@@ -1,4 +1,4 @@
-// Ticket #188: [[cccc::comptime]] function declarations still work alongside
+// [[cccc::comptime]] function declarations still work alongside
 // comptime variable declarations — regression guard.
 
 [[cccc::comptime]]

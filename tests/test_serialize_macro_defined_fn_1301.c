@@ -1,4 +1,4 @@
-// #1301 (negative guard): a captured header's macro that *produces* a
+// (negative guard): a captured header's macro that *produces* a
 // function definition when invoked, rather than writing the function
 // itself -- fixtures/macro_defined_fn_1301_shared.h's V1301_DEFINE_THING(T)
 // expands to `int thing_##T(void) { return 21; }`. Invoked here (a
@@ -6,7 +6,7 @@
 // declarator name's *spelling* location is the header (where the macro is
 // defined), but its *expansion* location -- what function_is_header_
 // supplied() must actually key its decision on -- is this file. Getting
-// this wrong reintroduces the exact pthread_once-class failure #1298 hit:
+// this wrong reintroduces the exact pthread_once-class failure hit:
 // thing_int()'s body would be silently dropped as "already header-
 // supplied", an "undeclared identifier" at fixtures/
 // macro_defined_fn_1301_b.c's own call site. This is the test that

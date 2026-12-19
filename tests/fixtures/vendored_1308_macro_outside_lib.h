@@ -1,5 +1,5 @@
 // Fixture for tests/test_serialize_vendored_macro_defined_outside_1308.c
-// (#1308). A vendored-single-header-library-shaped body whose token-pasted
+//. A vendored-single-header-library-shaped body whose token-pasted
 // declarator macro (DECORATE_1308) is invoked here but declared OUTSIDE
 // this header entirely -- in the includer .c file -- unlike fixtures/
 // vendored_1301_lib.h, whose own V1301_DECORATE is defined inside the

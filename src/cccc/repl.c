@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Interactive top-level read-eval-print loop (ticket #661), distinct from
+// Interactive top-level read-eval-print loop, distinct from
 // the breakpoint-time debugger REPL in src/cccc/debugger.c.
 //
 // Architecture summary (see docs/repl.md for the
@@ -447,7 +447,7 @@ static char *repl_read_unit(LineSource *src, bool interactive,
 }
 
 // ---------------------------------------------------------------------
-// Persistent global-scope snapshot / rollback (ticket #661).
+// Persistent global-scope snapshot / rollback.
 //
 // CcExprSnapshot/cc_expr_snapshot*/cc_expr_exec_wrapper are declared in
 // cccc.h and shared with the debugger's conditional breakpoint evaluator
@@ -1060,7 +1060,7 @@ void cc_repl_init(VirtualMachine *vm) {
     cc_repl_compile_new(vm, NULL);
     repl_init_stack(vm);
 
-    // #1041: reset getopt() state once for the whole REPL session, not per
+    // reset getopt state once for the whole REPL session, not per
     // statement (cc_expr_exec_wrapper below runs once per input line) --
     // same "once per program run" reasoning as cc_run()'s own call.
     cccc_reset_run_state(vm);

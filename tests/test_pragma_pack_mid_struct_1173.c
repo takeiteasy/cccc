@@ -4,7 +4,7 @@
 // A #pragma pack directive between two members of one struct is not
 // supported (GCC applies it per-member mid-declaration; this implementation
 // applies one value to the whole aggregate) -- reject it explicitly rather
-// than silently applying the wrong value to some members (#1173).
+// than silently applying the wrong value to some members.
 
 struct MidStructPack1173 {
     char c;

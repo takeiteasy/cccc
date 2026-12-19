@@ -18,7 +18,7 @@
 */
 
 // Serialization: native-accessor/threads/uchar/posix-compat/
-// canonical-const accessor shims for a native build output (#1150).
+// canonical-const accessor shims for a native build output.
 #include "serialize_internal.h"
 
 // a native build support-shim text: one `CCCC_SHIM_<group>_<name>` string per chunk
@@ -27,17 +27,17 @@
 #include "shims.h"
 
 // Public API: Serialize entire program to C source
-// #904: CCCC's own polyfill headers (stdio.h/errno.h in src/core/std_table.c)
+// CCCC's own polyfill headers (stdio.h/errno.h in src/core/std_table.c)
 // define stdout/stderr/stdin/errno as macros
 // that expand to a call into an internal accessor shim (__cccc_stdout(),
 // etc -- see src/stdlib/stdio.c) so they reflect
 // the real host state instead of being inert, always-zero/NULL guest
-// globals (#736). That macro expansion happens during preprocessing,
+// globals. That macro expansion happens during preprocessing,
 // before this backend ever runs, so the AST already contains a call to
 // e.g. __cccc_stdout() with no record that it started life as `stdout`.
-// Under a native build the #901 fix correctly declines to serialize a
+// Under a native build fix correctly declines to serialize a
 // prototype for these (they're declared in CCCC's own header, not the
-// primary file, so #901's from_include check excludes them) -- but with
+// primary file, so from_include check excludes them) -- but with
 // no prototype AND no definition, the generated call is entirely
 // undeclared and the downstream compiler rejects it outright. Define each
 // shim actually used in terms of the real symbol instead: the auto-capture
@@ -69,7 +69,7 @@ static const struct {
     {"__cccc_fpclassify_f", CCCC_SHIM_native_accessor___cccc_fpclassify_f},
     {"__cccc_fpclassify_d", CCCC_SHIM_native_accessor___cccc_fpclassify_d},
     {"__cccc_fpclassify_l", CCCC_SHIM_native_accessor___cccc_fpclassify_l},
-    // #1021: include/float.h:73 defines `FLT_ROUNDS` itself as a call to
+    // include/float.h:73 defines `FLT_ROUNDS` itself as a call to
     // this shim (`#define FLT_ROUNDS (__cccc_flt_rounds())`) -- so a body
     // reading FLT_ROUNDS would textually expand right back into a call to
     // itself (infinite recursion) once float.h's replayed #include is in
@@ -77,7 +77,7 @@ static const struct {
     // `extern int __cccc_flt_rounds(void);` (:72), not src/stdlib/fenv.c's
     // VM-side long long version.
     //
-    // #1071: this used to call __builtin_flt_rounds(), which clang
+    // this used to call __builtin_flt_rounds, which clang
     // implements but GCC 13 does not ("implicit declaration of function
     // '__builtin_flt_rounds'", an undefined-symbol link error) -- not "the
     // portable clang/gcc intrinsic" it was previously documented as.
@@ -90,7 +90,7 @@ static const struct {
     // GCC too (angle-bracket #include from this synthetic shim body, found
     // at -I position 0, so include/fenv.h's own #include_next hand-off
     // resumes the search at position 1 and reaches /usr/include/fenv.h;
-    // this is a different shape from #1070's still-open gap, which is a
+    // this is a different shape from still-open gap, which is a
     // *quoted* #include issued from another CCCC-owned header). The
     // switch is over the *host's* FE_* (host compiler, host header); the
     // returned 0/1/2/3/-1 are CCCC's own fixed encoding, spelled as bare
@@ -107,7 +107,7 @@ static const struct {
     {"__cccc_iseqsig_d", CCCC_SHIM_native_accessor___cccc_iseqsig_d},
     {"__cccc_issignaling_l", CCCC_SHIM_native_accessor___cccc_issignaling_l},
     {"__cccc_iseqsig_l", CCCC_SHIM_native_accessor___cccc_iseqsig_l},
-    // #1069: include/stdlib.h defines MB_CUR_MAX itself as a call to this
+    // include/stdlib.h defines MB_CUR_MAX itself as a call to this
     // shim (`#define MB_CUR_MAX (__cccc_mb_cur_max())`) -- same
     // infinite-recursion trap as FLT_ROUNDS/isnan/etc above, since a
     // replayed `#include <stdlib.h>` is what brings that macro into scope
@@ -116,7 +116,7 @@ static const struct {
     // exactly that (giving stdlib.h its own #include_next hand-off, same
     // shape as stdio.h/errno.h/fenv.h/math.h) chased the real host's own
     // <stdlib.h> chain deep enough to hit an unrelated, pre-existing class
-    // of the SAME -I./include shadowing hazard #1054 first documented for
+    // of the SAME -I./include shadowing hazard first documented for
     // setjmp.h -- e.g. real macOS's own <_stdlib.h> pulls in <sys/time.h>,
     // and CCCC's own bundled (non-hand-off) copy of THAT header
     // unconditionally #includes CCCC's own top-level time.h, defining a
@@ -227,7 +227,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog) {
 // own host mutex and lock two different ones, so
 // __cccc_ensure_mtx/__cccc_ensure_cnd use an atomic compare-exchange on the
 // ->__handle field: one allocation wins and every other caller adopts it.
-// #1141 generalized this from a threads.h-only helper (originally
+// generalized this from a threads.h-only helper (originally
 // threads_shim_fn_is_used) to also serve serialize_uchar_shims below --
 // same "declared-only, cccc-only-header-sourced, actually used" test,
 // just parameterized on which header's declaration it must trace back to.
@@ -249,7 +249,7 @@ static bool shim_fn_is_used(VirtualMachine *vm, Obj *prog, const char *name,
     return false;
 }
 
-// #1140: sibling to shim_fn_is_used above for headers that are real host
+// sibling to shim_fn_is_used above for headers that are real host
 // headers CCCC merely bundles a copy of (locale.h/dlfcn.h/math.h), not
 // cccc-only ones -- cc_file_is_cccc_only() is false for those (the host
 // genuinely has the file), so the declaration's provenance is checked via
@@ -275,7 +275,7 @@ static bool bundled_shim_fn_is_used(VirtualMachine *vm, Obj *prog,
     return false;
 }
 
-// #1146: sibling to bundled_shim_fn_is_used() above with a rename
+// sibling to bundled_shim_fn_is_used above with a rename
 // side-effect -- finds the guest program's bodiless declaration of `name`
 // from CCCC's bundled `header_basename` (same provenance check) and renames
 // every reference to `__cccc_native_<name>` so a translating shim (emitted
@@ -284,7 +284,7 @@ static bool bundled_shim_fn_is_used(VirtualMachine *vm, Obj *prog,
 // an Obj safely renames every call site through it -- every reference
 // resolves through the same Obj*, exactly the invariant
 // rename_colliding_static_names() (this file) relies on; unlike that pass's
-// own #1103 hazard (renaming an Obj whose *definition* is only ever
+// own hazard (renaming an Obj whose *definition* is only ever
 // supplied by a replayed #include), this is the safe direction: the
 // renamed Obj's definition is supplied right here, and the real host
 // symbol under the original name is left completely untouched for the
@@ -357,7 +357,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     bool any_tss =
         use_tss_create || use_tss_get || use_tss_set || use_tss_delete;
 
-    // #1184-adjacent: the guest-visible name "call_once" is macro-aliased
+    // adjacent: the guest-visible name "call_once" is macro-aliased
     // to "__cccc_call_once" by include/threads.h, expanded away before the
     // AST is built -- the Obj this program actually parsed is already
     // named __cccc_call_once, so that's what shim_fn_is_used must match.
@@ -457,7 +457,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_mtx_trylock)
         fprintf(f, "%s", CCCC_SHIM_threads_mtx_trylock);
     if (use_mtx_timedlock)
-        // #824 note: this is not new lossy emulation -- it is byte-for-byte
+        // note: this is not new lossy emulation -- it is byte-for-byte
         // the same __linux__ / trylock-poll split the VM's own
         // wrap_mtx_timedlock already ships (threads.c), matching
         // existing CCCC behaviour rather than inventing a new one. macOS has
@@ -502,7 +502,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     if (use_tss_delete)
         fprintf(f, "%s", CCCC_SHIM_threads_tss_delete);
 
-    // ---- call_once (#1088; see include/threads.h's own comment on why
+    // ---- call_once (see include/threads.h's own comment on why
     // this is a real function now, not a macro) ----
     //
     // Three states, not a plain two-state CAS: 0 (not started) -> 1 (in
@@ -529,7 +529,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     fprintf(f, "\n");
 }
 
-// #1141: real definitions for the C11/C23 <uchar.h> multibyte<->UTF-16/32/8
+// real definitions for the C11/C23 <uchar.h> multibyte<->UTF-16/32/8
 // conversions (mbrtoc16/c16rtomb/mbrtoc32/c32rtomb, mbrtoc8/c8rtomb).
 // uchar.h is on is_cccc_supplied_only_header() (preprocess.c) like
 // threads.h -- its declarations are re-derived from CCCC's own
@@ -538,7 +538,7 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // (src/stdlib/wide.c) with nothing for a native binary to link against.
 //
 // Unlike threads.h, glibc's real libc HAS shipped these since 2.16
-// (2.36 for the c8 pair) -- #1141's own repro is Darwin-only
+// (2.36 for the c8 pair)'s own repro is Darwin-only
 // ("Undefined symbols ... _c16rtomb"; confirmed test_suite_strings.c is
 // otherwise clean under --testing=native on Linux/glibc). On a host new
 // enough, the re-derived extern declaration alone is already sufficient
@@ -558,12 +558,12 @@ void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // separately rather than attempted here.
 //
 // Like serialize_threads_shims above, deliberately does NOT #include
-// <string.h>/<stdint.h> (same #1054-class shadowing hazard as
+// <string.h>/<stdint.h> (same-class shadowing hazard as
 // string.h there) -- __builtin_memcpy/__builtin_memset replace memcpy/
 // memset, and internal accumulator fields use plain `unsigned` instead of
 // uint32_t. mbrtowc/wcrtomb/mbstate_t/char16_t/char32_t/char8_t/wchar_t
 // need no header of their own here: uchar.h's own `#include "wchar.h"` is
-// auto-captured from a cccc-only includer (preprocess.c's #1103-era
+// auto-captured from a cccc-only includer (preprocess.c's-era
 // widened gate) whenever any of these six functions is used at all, so
 // their declarations/typedefs are already visible in the output by the
 // time this runs.
@@ -635,14 +635,14 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s\n", CCCC_SHIM_canonical_const_setlocale);
 }
 
-// #1105: dlopen/dlsym/dlclose/dlerror shims that reproduce the VM's own
+// dlopen/dlsym/dlclose/dlerror shims that reproduce the VM's own
 // dynamic-library registry (cccc_rt_dlopen/dlsym/dlclose/dlerror,
 // src/core/vm.c) instead of forwarding straight to the host libdl. Ported
 // deliberately, not incidentally: the VM's dlclose refuses to close a handle
 // with any still-"live" dlsym'd symbol (`live_symbol_count > 0`, and that count
 // is never decremented -- there is no "un-dlsym" in the VM's own model), which
 // a bare host dlclose() does not enforce. Reproducing that refusal natively
-// is a deliberate policy choice (ticket #1105, user sign-off) that trades
+// is a deliberate policy choice (user sign-off) that trades
 // away otherwise-valid POSIX code (`h=dlopen(); f=dlsym(h,...);
 // dlclose(h);` succeeds on every real libdl but fails here, exactly as it
 // already does on the VM) for exact VM-vs-native parity of test_dlfcn
@@ -683,7 +683,7 @@ void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
 // the guest's RTLD_* macros (include/dlfcn.h) are derived from the real
 // host <dlfcn.h> this cccc binary was built against (init_dlfcn_macros(),
 // src/core/preprocess.c), not hand-transcribed, so `mode` already carries
-// values the host's own dlopen() understands (#1152).
+// values the host's own dlopen understands.
 void serialize_dlfcn_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
     bool use_dlopen  = bundled_shim_fn_is_used(vm, prog, "dlopen", "dlfcn.h");
     bool use_dlsym   = bundled_shim_fn_is_used(vm, prog, "dlsym", "dlfcn.h");
@@ -832,7 +832,7 @@ void serialize_c23_wcstol_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s\n", CCCC_SHIM_c23_wcstol_runtime);
 }
 
-// ---------- #1123: wide _BitInt (N>128) multi-word lowering ----------
+// --------: wide _BitInt (N>128) multi-word lowering ----------
 
 // A visited-set of Type pointers, threaded through the scans below. A depth
 // cap alone is not enough to bound this walk: a forward-declared struct

@@ -4,7 +4,7 @@
 // that stayed live while gen_cond_expr recursed into the operands — O(depth)
 // register pressure. At depth 12 (> the 11-entry temp pool) compilation
 // aborted with "out of temporary registers". Fix: reuse dest_reg as the
-// condition scratch, matching the spill-path approach from ticket #587.
+// condition scratch, matching the spill-path approach from.
 #include <stdbool.h>
 
 // 15-deep && chain (well past the old depth-11 limit)

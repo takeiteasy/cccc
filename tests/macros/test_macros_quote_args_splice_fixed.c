@@ -1,4 +1,4 @@
-// Test ticket #286: $@k unquote-splicing into fixed-arity (non-variadic)
+// $@k unquote-splicing into fixed-arity (non-variadic)
 // callees. main() returns 42 on success.
 
 // ---- Helper fixed-arity functions

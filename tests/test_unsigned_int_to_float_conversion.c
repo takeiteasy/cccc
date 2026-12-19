@@ -1,4 +1,4 @@
-// Regression test for #780 (follow-up to #775): unsigned int -> float
+// Regression test for (follow-up to): unsigned int -> float
 // conversion in the *other* direction from test_float_to_int_conversion.c.
 //
 // I2F3/I2F3_F32 (the int->float opcodes) always treat the source register

@@ -2,13 +2,13 @@
 //
 // The VM eliminates eligible tail calls unconditionally, so the VM leg
 // ignores the -O2 above. It is retained for the -c=native round-trip leg:
-// -O<n> is forwarded verbatim to the host cc (#1159) and
+// -O<n> is forwarded verbatim to the host cc and
 // test_716_pure_recursion_still_correct's 500k-deep tail recursion needs an
 // optimising host -O to not overflow the native stack. -O2 (not -O1) so both
 // gcc-16 and clang eliminate the call (gcc's -O1 heuristic does not; see the
 // sibling test_tail_call_narrowing_cast_762.c).
 //
-// #716: CALLT reuses the caller's frame (op_CALLT_fn does `sp = bp`), so a
+// CALLT reuses the caller's frame (op_CALLT_fn does `sp = bp`), so a
 // tail call that hands the callee a pointer into the caller's own frame
 // dangles the moment the callee's prologue/body overwrites that stack slot.
 //

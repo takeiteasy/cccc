@@ -1,6 +1,6 @@
-// Ticket #1069: include/stdlib.h had no MB_CUR_MAX at all (C17 7.22.1
+// include/stdlib.h had no MB_CUR_MAX at all (C17 7.22.1
 // requires it), leaving the standard `char buf[MB_LEN_MAX]` +
-// `mbtowc()`/`wctomb()` idiom unusable, even after #1067 added MB_LEN_MAX
+// `mbtowc`/`wctomb` idiom unusable, even after added MB_LEN_MAX
 // to limits.h. Unlike MB_LEN_MAX (a compile-time upper bound), MB_CUR_MAX
 // is genuinely locale-dependent at runtime -- glibc implements it as a
 // function call (__ctype_get_mb_cur_max()), macOS as a plain global
@@ -20,7 +20,7 @@
 // "C" locale) is checked. Buffers use MB_LEN_MAX (a compile-time constant),
 // not MB_CUR_MAX (a runtime value -- sizing an array with it would be a
 // VLA, and VLA-length expressions are a separate, known-shaky area under
-// -c=native, #1042(d); not what this test is checking).
+// -c=native,(d); not what this test is checking).
 
 #include <limits.h>
 #include <locale.h>

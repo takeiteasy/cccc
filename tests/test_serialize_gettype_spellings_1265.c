@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: long long get_ll_1265\(void\)
 // CCCC_EXPECT_STDOUT: unsigned int get_ui_1265\(void\)
 //
-// Ticket #1265: GetType() resolved single-keyword base types from a small
+// GetType resolved single-keyword base types from a small
 // table but returned NULL for any multi-word spelling ("unsigned char",
 // "long long", "unsigned int", ...). NULL then flowed silently through
 // MakeConst/MakeArray/GlobalVar into malformed emitted C with no

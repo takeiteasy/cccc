@@ -1,5 +1,5 @@
-// Regression for #1155: VarScope (parse_internal.h) and VarScopeNode
-// (cccc.h) had silently diverged in layout -- #1095 added
+// VarScope (parse_internal.h) and VarScopeNode
+// (cccc.h) had silently diverged in layout added
 // enum_layout_ty/enum_layout_is_align to the end of VarScope but never to
 // VarScopeNode, so every allocation (push_scope() casting a VarScopeNode*
 // to VarScope*) aliased those two fields onto VarScopeNode's own

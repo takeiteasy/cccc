@@ -52,7 +52,7 @@ static void gen_operands_to_arg_regs(VirtualMachine *vm, Node **ops, int n) {
     }
 }
 
-// #1122: `1ULL << 64` is UB (and, observed on this host, evaluates to 0), so a
+// `1ULL << 64` is UB (and, observed on this host, evaluates to 0), so a
 // `T f : 64` bit-field would read and write as if it were `f : 0`.
 static long long bitfield_mask(const Member *mem) {
     return mem->bit_width >= 64 ? -1LL
@@ -176,7 +176,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     if (gen_folded_constant(vm, node, dest_reg))
         return;
 
-    // #916: REG_ZERO (a discarded-value expression -- `*p;`, `(void)*p`,
+    // REG_ZERO (a discarded-value expression -- `*p;`, `(void)*p`,
     // a comma-operator LHS) is hardwired to 0 and discards writes. The
     // ND_DEREF/ND_MEMBER cases below use dest_reg as scratch for the address
     // before loading through it, so a REG_ZERO dest silently turns every such
@@ -364,7 +364,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // not emit a data load; the register already holds the callable
             // address.
             //
-            // TY_VLA (#971): a deref that *yields* a VLA sub-object (the inner
+            // TY_VLA: a deref that *yields* a VLA sub-object (the inner
             // row of `v[i]` in a multi-dimensional VLA, e.g. `int v[n][m]`) is
             // address-based, same as TY_ARRAY -- the just-computed row address
             // IS the value. This is the opposite rule from ND_VAR/TY_VLA below
@@ -382,7 +382,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_ADDR:
-            // #973: for a VLA operand the array's base address IS its value,
+            // for a VLA operand the array's base address IS its value,
             // not the address of the thing holding it. A VLA *variable*'s frame
             // slot holds the alloca'd data pointer -- gen_addr's ND_VAR case
             // would hand back the slot's own address (wrong: `(*p)[i]` through
@@ -503,7 +503,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // before returning, so the pool is empty after LHS completes. This
             // keeps peak usage at O(1) per level instead of O(chain-depth),
             // fixing register exhaustion on long left-associative chains
-            // (ticket #295).
+            //.
             if (is_flonum(node->lhs->ty)) {
                 // Float operations
                 gen_expr(vm, node->lhs,
@@ -516,7 +516,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
 
                 // Operands fed to the final float op, and the temp to release
                 // after. Fast path: LHS stays in dest_reg (float), RHS goes to
-                // a fresh float temp. Spill path (#587): under register
+                // a fresh float temp. Spill path: under register
                 // pressure, save the LHS float bits to the stack and reuse
                 // dest_reg for the RHS so no temp stays live across the RHS
                 // recursion. PSH3/POP3 operate on integer regs, so the bits go
@@ -641,7 +641,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 }
 
                 // ND_ADD/SUB/MUL/DIV/MOD/SHL/SHR dispatch to dedicated WIDE_*
-                // opcodes (#456) instead of a CALLF into the runtime helper —
+                // opcodes instead of a CALLF into the runtime helper —
                 // AND/OR/XOR/comparisons stay on the CALLF/emit_wide_helper
                 // path.
                 int wide_opcode = 0;
@@ -790,7 +790,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
 
                 // Operands fed to the final op, and the temp to release
                 // afterwards. Fast path: LHS stays in dest_reg, RHS goes to a
-                // fresh temp. Spill path (#587): under register pressure, save
+                // fresh temp. Spill path: under register pressure, save
                 // LHS to the stack and reuse dest_reg for the RHS so no temp
                 // stays live across the RHS recursion — bounds peak register
                 // use on deeply nested trees. The spill path also subsumes the
@@ -968,7 +968,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // If RHS is a function call, it will clobber temp registers.
             // Computing LHS address after ensures we get a fresh temp reg.
 
-            // #1125: a wide _BitInt *bitfield* (node->ty is_wide_bitint via
+            // a wide _BitInt *bitfield* (node->ty is_wide_bitint via
             // node->lhs->ty == mem->ty) would otherwise fall into the plain
             // MCPY path just below, which copies node->ty->size bytes -- the
             // full declared-type width -- at node->lhs's address. That's
@@ -988,7 +988,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 gen_expr(vm, node->rhs, r_src); // RHS is address (wide _BitInt)
                 mark_temp_reg_used(r_src);
 
-                // #581: gen_addr(node->lhs) below may itself contain a
+                // gen_addr(node->lhs) below may itself contain a
                 // function call (e.g. a pointer sub-expression with side
                 // effects), and emit_wide_helper's own CALLF always clobbers
                 // every caller-saved temp register regardless -- spill r_src
@@ -1044,7 +1044,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // will clobber every caller-saved temp at runtime, destroying
                 // the RHS address held in r_src (e.g. `arr[f()] =
                 // some_struct;`). Spill it across the address computation and
-                // reload afterwards. (#581)
+                // reload afterwards.
                 bool      src_has_call = contains_funcall(node->lhs);
                 long long r_src_spill  = 0;
                 if (src_has_call) {
@@ -1129,7 +1129,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // the already-evaluated RHS in r_val. (reset_temp_regs() inside the
             // call's codegen mirrors this real clobber.) Spill r_val to a
             // one-word stack slot across the address computation and reload it
-            // afterwards so the store sees the correct value. (#581)
+            // afterwards so the store sees the correct value.
             bool      lhs_has_call = !lhs_fused && contains_funcall(node->lhs);
             long long r_val_spill  = 0;
             if (lhs_has_call) {
@@ -1217,7 +1217,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_COND: {
             // Ternary: cond ? then : else.
             // Reuse dest_reg for the condition scratch to avoid O(depth)
-            // register accumulation on deeply nested && / || conditions (#587
+            // register accumulation on deeply nested && / || conditions
             // gap). Guard: dest_reg may be REG_ZERO (discarded expression
             // statement) — the zero register silently discards writes, so the
             // condition is always read back as 0, making the branch always take
@@ -1263,7 +1263,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->member->is_bitfield) {
                 Member *mem = node->member;
                 if (is_wide_bitint(mem->ty)) {
-                    // #1125: mem->ty is wide, so emit_load's wide-_BitInt
+                    // mem->ty is wide, so emit_load's wide-_BitInt
                     // arm would just hand back r_addr unchanged (wide values
                     // are address-based, not register-based) -- the scalar
                     // SHR3/AND3/SHL3 shift/mask code below would then run on
@@ -1498,7 +1498,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             } else if (!is_flonum(dst_ty) && !is_flonum(src_ty)) {
                 // Integer conversion - handle truncation/extension
                 //
-                // #1175: TY_ENUM was never checked here at all before this
+                // TY_ENUM was never checked here at all before this
                 // fix -- every enum (whether a plain `enum E {...}` or a
                 // C23 `enum E : T`) is TY_ENUM, never TY_CHAR/TY_SHORT/
                 // TY_INT, so a cast whose *target* is an enum type fell
@@ -1512,14 +1512,14 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // this cast), so it never showed up as a wrong stored
                 // value. It DOES show up in any register-level use that
                 // doesn't go through a narrow store first -- e.g. `(enum E)
-                // -1 < 0` for an unsigned `enum E`, which #1175 can now
+                // -1 < 0` for an unsigned `enum E`, which can now
                 // produce (an enum with no explicit underlying type widens
                 // to unsigned when every enumerator is non-negative but one
                 // exceeds INT32_MAX): the comparison's SLT3/ULT3 choice
                 // (codegen_expr.c's is_u64_cmp) relies on a ≤32-bit
                 // unsigned value already being zero-extended in its 64-bit
                 // register, which never happened for TY_ENUM. Also latent
-                // (found, not newly introduced) for a pre-#1175 `enum E :
+                // (found, not newly introduced) for a earlier `enum E :
                 // unsigned char`/`unsigned short` in the same
                 // register-level shape -- fixed here too since it's the
                 // same missing arm, not a separate change.
@@ -1570,7 +1570,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->lhs->kind == ND_VAR &&
                 node->lhs->var->is_builtin_alloca) {
                 // Special handling for alloca: uses the ALCA/ALCV opcode pair
-                // (#979/#981 -- alloca and VLA backing storage is automatic
+                // (alloca and VLA backing storage is automatic
                 // storage, not a user allocation, so it must never show up in
                 // a leak report; both have MALC's exact register shape, just
                 // tagged with a different AllocKind). Which
@@ -1578,7 +1578,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // node->is_vla_alloca_call is set only by parse.c's
                 // new_alloca(), reached only through a VLA declaration's
                 // lowering -- an explicit __builtin_alloca call never sets it.
-                // The two are NOT interchangeable for #981's reclamation: a
+                // The two are NOT interchangeable for reclamation: a
                 // VLA's storage dies at the end of its declaring *block*
                 // (ALCV/ALLOC_KIND_FRAME, swept by HREL below), a bare
                 // alloca's storage lives until the *function* returns (ALCA/
@@ -1763,7 +1763,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // size/alignment arguments are only evaluated for side effects
                 // and otherwise discarded. Without this, a VM-heap malloc()
                 // paired with free_sized() would hand a VM-heap pointer
-                // straight to the host's free_sized() via FFI and abort (#665
+                // straight to the host's free_sized via FFI and abort
                 // fallout: VM heap is on by default now).
                 if (is_extern_func_name(node->lhs, "free_sized")) {
                     if (!node->args || !node->args->next)
@@ -1823,7 +1823,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // mirroring malloc/calloc/realloc/free above. Before this, they
                 // fell through to the host allocator via FFI: not a crash (MFRE
                 // already falls back to host free() for non-VM-heap pointers),
-                // but heap safety silently didn't apply to them (#668).
+                // but heap safety silently didn't apply to them.
                 if (is_extern_func_name(node->lhs, "aligned_alloc")) {
                     if (!node->args || !node->args->next)
                         error_tok(vm, node->tok,
@@ -1876,7 +1876,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                             float_arg_mask |= (1ULL << nargs);
                         } else if (arg->ty->kind == TY_LDOUBLE &&
                                    ffi_arg_is_vararg) {
-                            // #1180: a `long double` in the variadic tail is
+                            // a `long double` in the variadic tail is
                             // marshalled as a real host `long double`
                             // (ffi_type_longdouble in
                             // cccc_call_native_function) so a variadic host
@@ -1888,7 +1888,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                             // in a FIXED parameter position deliberately keeps
                             // plain double marshalling: every ...l libc binding
                             // (sqrtl -> sqrt, ...) is a double-precision shim
-                            // (#491), so widening there would hand a host
+                            //, so widening there would hand a host
                             // function 16 bytes where it expects 8.
                             float_arg_mask  |= (1ULL << nargs);
                             double_arg_mask |= (1ULL << nargs);
@@ -2111,7 +2111,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         call_float_arg_mask |= (1ULL << nargs);
                     } else if (a->ty->kind == TY_LDOUBLE &&
                                call_arg_is_vararg) {
-                        // #1180: BOTH bits set == `long double` variadic tail
+                        // BOTH bits set == `long double` variadic tail
                         // arg -- widened to a real host `long double` at the
                         // FFI boundary. See the CALLF emitter above for the
                         // full rationale (fixed params stay double).
@@ -2138,7 +2138,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // Calculate how many args go on stack (args 8+)
             int num_stack_args = (nargs > 8) ? (nargs - 8) : 0;
 
-            // #885: for an indirect call whose callee expression itself
+            // for an indirect call whose callee expression itself
             // contains a call (e.g. `((int(*)(int,int))dlsym(h,"f"))(a,b)`),
             // evaluating the callee AFTER staging args into REG_A0-A7 (the old
             // order, below) lets the nested call clobber those registers --
@@ -2168,7 +2168,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_psh3(vm, REG_T0);
                     } else if (is_flonum(arg->ty)) {
                         // Float arg: evaluate to a temp-numbered float scratch
-                        // (not FREG_A0 -- see gen_flonum_arg_to_scratch, #712),
+                        // (not FREG_A0 -- see gen_flonum_arg_to_scratch),
                         // move bits to int reg, push
                         int freg = gen_flonum_arg_to_scratch(vm, arg);
                         emit_rr(vm, fop_for_type(arg->ty, FR2R), REG_T0,
@@ -2186,7 +2186,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 }
             }
 
-            // #885: spill the callee now -- after the overflow-arg pushes
+            // spill the callee now -- after the overflow-arg pushes
             // (which op_CALLN_fn reads via vm->sp[i-8], so nothing may
             // intervene between them and CALLN except a strictly-balanced
             // push/pop) but before the register-arg staging loop the callee's
@@ -2256,7 +2256,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         if (int_arg_idx < 8) {
                             // Generate double value into a temp-numbered float
                             // scratch (not FREG_A0 -- see
-                            // gen_flonum_arg_to_scratch, #712), then move bits
+                            // gen_flonum_arg_to_scratch), then move bits
                             // to int reg
                             int freg = gen_flonum_arg_to_scratch(vm, arg);
                             // Move double bits from freg to int reg
@@ -2267,7 +2267,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         }
                     } else {
                         // Fixed param double: evaluate into a temp-numbered
-                        // float scratch (#712), then move into place with FMOV3
+                        // float scratch, then move into place with FMOV3
                         // (writes only fregs[], can never clobber a live int
                         // arg register).
                         if (float_arg_idx < 8) {
@@ -2327,7 +2327,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
 
                 // Determine the static link value based on relationship
                 // Static-link/bp passing for nested calls is compiler-internal
-                // ABI plumbing, not a user-visible &local (#676): skip
+                // ABI plumbing, not a user-visible &local: skip
                 // recording.
                 if (callee_parent == current_fn) {
                     // Calling our own nested function - pass our bp
@@ -2345,7 +2345,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                         int hop = static_link_hop_bytes(vm);
                         for (Obj *fn = obj_fn(current_fn)->parent_fn;
                              fn && fn != callee_parent; fn = obj_fn(fn)->parent_fn) {
-                            // #1081 residual (tracked separately, not fixed
+                            // residual (tracked separately, not fixed
                             // here): this hop reads `fn`'s own __static_link
                             // slot expecting the next ancestor's bp -- true
                             // for a genuine nested function, but a block's
@@ -2419,7 +2419,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 // result is unused.
                 int r_fn = alloc_temp_reg();
                 if (hoist_callee) {
-                    // #885: already evaluated and spilled above, before any arg
+                    // already evaluated and spilled above, before any arg
                     // register was staged -- pop it back now instead of
                     // re-evaluating (which would run its side effects, e.g. the
                     // dlsym() call, a second time).
@@ -2436,7 +2436,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     // register, passed to a host as a float),
                     // bit 16 returns_double, bit 17 returns_float, bit 18
                     // is_variadic, bits 19-31 fixed_param_count (13 bits, up to
-                    // 8191 fixed params) (#874/#875 -- lets op_CALLN_fn tell
+                    // 8191 fixed params) (lets op_CALLN_fn tell
                     // fixed flonum params (FREG_A0+) from variadic-tail doubles
                     // (bit-pattern in REG_A0+, matching the internal-call ABI
                     // above) and select ffi_prep_cif_var for the callee).
@@ -2501,7 +2501,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         // ND_MEMZERO: zero-clear a local variable's storage region.
         // Emitted as the first operand of the ND_COMMA produced by
         // lvar_initializer for partial aggregate initialisers (e.g. `T arr[N] =
-        // {0}`), and (#982) by var_definition's VLA initializer path for a
+        // {0}`), and by var_definition's VLA initializer path for a
         // partial VLA brace initializer.  The MSET opcode mirrors MCPY:
         // dest=REG_A0, count=REG_A2.
         //
@@ -2513,7 +2513,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         // that `__block T arr[N] = {partial}` correctly zeroes the unspecified
         // elements in the heap cell.
         //
-        // TY_VLA (#982, defect D): the frame slot holds the alloca'd data
+        // TY_VLA (defect D): the frame slot holds the alloca'd data
         // pointer, same shape as the __block case above, so it's dereferenced
         // the same way. A VLA and a __block variable can't currently coincide
         // (no __block VLA is reachable through the parser), so the two arms are
@@ -2526,7 +2526,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_MEMZERO:
             // Compiler-internal zero-init of the var's own storage: the address
             // is consumed synchronously by the MSET below and never survives
-            // beyond it (#676).
+            // beyond it.
             // A __block VLA is not reachable through the parser today, so the
             // is_block_var and TY_VLA slot-dereference paths below have never
             // been decided against each other -- hard-error rather than
@@ -2559,7 +2559,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_LOGAND:
         case ND_LOGOR: {
             // Reuse dest_reg as the branch scratch to avoid O(depth) register
-            // accumulation for deeply nested chains (#587 gap). The zero
+            // accumulation for deeply nested chains (gap). The zero
             // register discards writes, so a discarded value needs a real temp
             // for the tests to read back.
             int r_cond = (dest_reg == REG_ZERO) ? alloc_temp_reg() : dest_reg;
@@ -2776,7 +2776,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_FENCE:
-            // atomic_thread_fence/atomic_signal_fence (#1188): no barrier
+            // atomic_thread_fence/atomic_signal_fence: no barrier
             // opcode is emitted, deliberately. The VM's GIL is a plain
             // pthread_mutex held for the *entire* vm_eval and released only
             // at explicit blocking cfunc points (save_and_release_gil,
@@ -2855,7 +2855,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // VLAs are implemented by storing a pointer to dynamically
             // allocated memory The pointer itself is a local variable
             if (node->var->is_local) {
-                // Slot address only feeds the immediate load below (#676).
+                // Slot address only feeds the immediate load below.
                 emit_lea3(vm, dest_reg,
                           node->var->offset);          // Address of pointer
                 emit_rr(vm, LDR_D, dest_reg,
@@ -2893,7 +2893,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             //   cc_block_capture_offset(block_fn,1)-th
             //          byte = second captured value, ...
             //
-            // #994: capture slots are no longer a flat one-word-each array -- a
+            // capture slots are no longer a flat one-word-each array -- a
             // by-value aggregate capture wider than 8 bytes gets a wider slot
             // (cc_block_capture_offset, shared with parse.c so the two files
             // can't drift apart on the layout).
@@ -2946,7 +2946,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // enclosing function's capture list first so we read from the right
             // source.
             //
-            // #994: an is_block_var/TY_VLA capture always copies a fixed 8-byte
+            // an is_block_var/TY_VLA capture always copies a fixed 8-byte
             // pointer, as before. Any other capture whose type needs more than
             // one word (block_capture_needs_mcpy) has r_val left holding its
             // source *address* instead of its loaded value, and is copied via
@@ -2959,7 +2959,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 int  enc_cap_idx = (enc_fn && enc_fn->is_block)
                                        ? find_capture_index(enc_fn, cap)
                                        : -1;
-                // #1076: when the enclosing function is itself genuinely nested
+                // when the enclosing function is itself genuinely nested
                 // (not a block -- a block ancestor's own transitive captures
                 // are already covered by enc_cap_idx above), this capture may
                 // be owned by one of *its* ancestors rather than living
@@ -2981,7 +2981,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     // via
                     // __static_link so we don't use a stale stack offset from
                     // an outer function's frame. Compiler-internal chase
-                    // (#676): every intermediate address here feeds an
+                    //: every intermediate address here feeds an
                     // immediate load.
                     Obj *static_link = find_static_link_var(enc_fn);
                     emit_lea3(vm, r_val, static_link->offset);
@@ -3002,7 +3002,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 } else if (cap->is_block_var) {
                     // __block var: copy heap pointer. Either directly in the
                     // enclosing frame (slot address only feeds the immediate
-                    // load, #676) or, per #1076, owned by one of enc_fn's own
+                    // load) or owned by one of enc_fn's own
                     // ancestors -- reached via the static-link chase instead.
                     if (outer_owner) {
                         emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
@@ -3014,8 +3014,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                 } else if (cap->is_local) {
                     // Regular local: copy value. Either directly in the
                     // enclosing stack (slot address only feeds the immediate
-                    // load, #676, unless it's the MCPY source address itself,
-                    // wide_copy) or, per #1076, owned by one of enc_fn's own
+                    // load, unless it's the MCPY source address itself,
+                    // wide_copy) or, per, owned by one of enc_fn's own
                     // ancestors -- reached via the static-link chase instead.
                     if (outer_owner) {
                         emit_static_chain_var_addr(vm, enc_fn, outer_owner, cap,
@@ -3108,7 +3108,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // here) puts float args in the wrong FREG_A* slot as soon as a
             // block takes both an int and a float parameter, or a float
             // parameter at all, since ENT3 counts int and float params
-            // separately. Pre-existing bug, found and fixed alongside #712.
+            // separately. Pre-existing bug, found and fixed alongside.
             int int_arg_idx   = 1;
             int float_arg_idx = 0;
             // A prototyped variadic block takes its tail in integer registers;
@@ -3150,7 +3150,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     }
                     // Evaluate into a temp-numbered float scratch, not
                     // FREG_A0+float_arg_idx directly -- see
-                    // gen_flonum_arg_to_scratch (#712): a leading integer arg
+                    // gen_flonum_arg_to_scratch: a leading integer arg
                     // already placed in REG_A1+k could otherwise be clobbered
                     // by an integer scratch this expression's own codegen
                     // reuses (e.g. deref address, int->float cast source).

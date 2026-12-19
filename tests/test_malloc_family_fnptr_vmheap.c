@@ -1,5 +1,5 @@
 // Expected return: 42
-// #865: malloc/free/calloc/realloc taken as function-pointer VALUES (rather
+// malloc/free/calloc/realloc taken as function-pointer VALUES (rather
 // than called directly by name) used to bypass codegen's VM-heap opcode
 // routing (is_extern_func_name's special-casing in codegen.c only matches
 // the literal `free(...)` call syntax) and fall through to the raw host
@@ -36,7 +36,7 @@ int main(void) {
     *a = 1;
     free(a);
 
-    // direct alloc, indirect free -- the crash reported in #865
+    // direct alloc, indirect free -- the crash reported in
     int *b = malloc(sizeof(int));
     if (!b)
         return 2;
@@ -72,9 +72,9 @@ int main(void) {
         return 8;
     fp(e);
 
-    // The idiom that motivated #865: passing free itself (not a wrapper) as
+    // The idiom that motivated: passing free itself (not a wrapper) as
     // a TSS destructor -- tss_create(&key, free), fully valid, idiomatic C11.
-    // The destructor fires on the worker thread's exit via #861's
+    // The destructor fires on the worker thread's exit via
     // run_tss_destructors -> cccc_call_guest_callback path, landing on
     // exactly the indirect-call route this test exercises above.
     if (tss_create(&g_key, free) != thrd_success)

@@ -1,10 +1,10 @@
-// Ticket #1209 (#1074 residual): a genuinely nested function (Obj.is_nested,
+// (residual): a genuinely nested function (Obj.is_nested,
 // not an Apple block) reading a VLA local -- or a pointer-to-VLA local whose
 // own declarator reads a runtime variable -- owned by one of its ancestors
 // used to be rejected outright: `record_nested_upvar()`
 // (src/core/serialize_program.c) had no way to take `&var`'s address at the top
 // of the owning function, where every other upvar's env-struct field is
-// filled, because a VLA's own declaration can't be hoisted there (#964) --
+// filled, because a VLA's own declaration can't be hoisted there
 // its declarator re-reads the original length expression, which isn't in
 // scope yet.
 //
@@ -20,7 +20,7 @@
 // v[n][m]`) still can't be captured this way -- the field would need to be
 // `int (*)[][m]`, a pointer to an array of incomplete element type, which
 // is illegal C. See test_serialize_nested_fn_vla_multidim_1221.c for that
-// residual (#1221).
+// residual.
 
 // (a): 1-D VLA local, read only.
 static int outer_1d_read(void) {

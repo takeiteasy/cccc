@@ -1,4 +1,4 @@
-// Ticket #739: patching ENT3's frame-epoch masks for a function with an
+// patching ENT3's frame-epoch masks for a function with an
 // escaping local used to compute the packed mask in a *signed* long long,
 // which triggered UBSan's signed-left-shift-into-sign-bit check on every
 // function taking the address of a local scalar/array. Fixed by packing the

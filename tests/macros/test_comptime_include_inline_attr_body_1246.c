@@ -1,4 +1,4 @@
-// Test #1246: a routed comptime include followed by a [[cccc::comptime]]
+// a routed comptime include followed by a [[cccc::comptime]]
 // function whose attribute+signature share a line but whose body starts on
 // the next line, alongside a sibling comptime function that #defines a
 // macro. Previously the missing line boundary after the injected #include

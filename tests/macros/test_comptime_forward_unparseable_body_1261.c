@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: no body is available to the comptime pass
 //
-// #1261 companion to test_comptime_no_speculative_forward_1261.c: when
+// companion to test_comptime_no_speculative_forward_1261.c: when
 // comptime code *does* call a forwarded function whose body genuinely cannot
 // be compiled in the isolated comptime context (rt_log calls into <stdio.h>,
 // which is never routed to comptime), the failed splice must rewind cleanly

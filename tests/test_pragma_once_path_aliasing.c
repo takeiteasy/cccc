@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -I./tests/fixtures
 //
-// #1277: CCCC's `#pragma once` (and include-guard) suppression was keyed on
+// CCCC's `#pragma once` (and include-guard) suppression was keyed on
 // the raw resolved path *string*, so one physical header reached under two
 // spellings in a single TU was included twice and every `static inline`
 // helper in it was redefined ("redefinition of ..."). A real host cc does

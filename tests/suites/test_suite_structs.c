@@ -30,12 +30,12 @@ struct tc_bitfields_mixed {
     unsigned int more : 7;
 };
 
-// #1127: a named bitfield member now reserves its declared type's full
+// a named bitfield member now reserves its declared type's full
 // storage unit (size/alignment), matching clang/gcc, instead of cccc's
 // previous compact-only layout (offsets/bit-packing within the container
 // were always correct; only this struct-level rounding was missing). Each
 // struct below pins one row of the divergence this fixed, verified against
-// real clang/gcc output. #1176 later reversed #1127's claim that an
+// real clang/gcc output. later reversed claim that an
 // *unnamed* bitfield never contributes -- see the tc_bf1176_* structs below.
 struct tc_bf1127_single {
     int f : 5;
@@ -61,7 +61,7 @@ struct tc_bf1127_after_array {
     int  f : 5;
 }; // clang: sizeof 8, _Alignof 4 (was 6/1)
 
-// #1176 follow-up: a nonzero-width *unnamed* bitfield's storage-unit
+// a nonzero-width *unnamed* bitfield's storage-unit
 // rounding is not a gcc-vs-clang split -- it is the real AAPCS64 rule
 // (true on AArch64 everywhere except Darwin, false on x86_64 and
 // Darwin/arm64 clang; macOS/arm64 gcc-16 is a WONT_FIX outlier that
@@ -78,7 +78,7 @@ struct tc_bf1127_packed {
     int f : 5;
 } __attribute__((packed)); // clang/gcc: sizeof 1, _Alignof 1
 
-// #1176 follow-up: a width-0 unnamed bitfield is NOT the same rule as a
+// a width-0 unnamed bitfield is NOT the same rule as a
 // nonzero-width one above -- under real AAPCS64 it raises the struct's
 // alignment to its declared type's unconditionally, surviving BOTH
 // `packed` and `#pragma pack(N)`; under x86_64/Darwin-clang it never
@@ -146,7 +146,7 @@ union tc_bf1176_union_unnamed {
     int : 3;
 }; // AAPCS64: sizeof 4, _Alignof 4; x86_64/Darwin-clang: sizeof 1, _Alignof 1
 
-// #1135: every 16-byte _BitInt container (whether spelled _BitInt(65..128)
+// every 16-byte _BitInt container (whether spelled _BitInt(65..128)
 // or __int128) now gets _Alignof 16, matching the __int128 host container
 // -c=native/-m always lowers it to. This is deliberately NOT what clang's
 // own native _BitInt(65..128) does on x86_64 (align 8 there) -- see
@@ -167,7 +167,7 @@ struct tc_bi1135_bitint_member {
 struct tc_bi1135_bitfield {
     _BitInt(128) f : 100;
 }; // aarch64 clang: sizeof 16, _Alignof 16; x86_64 clang: 16/8 (cccc: 16/16
-   // everywhere -- the #1135 ticket's own repro, only reproduced on arm64)
+   // everywhere -- ticket's own repro, only reproduced on arm64)
 
 struct tc_bi1135_wide {
     char c;
@@ -1092,7 +1092,7 @@ int test_union_advanced(void) {
 }
 
 // test_bitfield_storage_unit_layout
-// #1127: bitfield struct size/alignment now match clang/gcc's storage-unit
+// bitfield struct size/alignment now match clang/gcc's storage-unit
 // rounding. See the tc_bf1127_* struct definitions above for the layout this
 // pins.
 [[cccc::test(return = 42)]]
@@ -1112,8 +1112,8 @@ int test_bitfield_storage_unit_layout(void) {
     _Static_assert(sizeof(struct tc_bf1127_after_array) == 8, "cccc");
     _Static_assert(_Alignof(struct tc_bf1127_after_array) == 4, "cccc");
 
-    // #1176 follow-up: whether an unnamed bit-field contributes alignment
-    // (and, for a union, size) is not a gcc-vs-clang split as #1176
+    // whether an unnamed bit-field contributes alignment
+    // (and, for a union, size) is not a gcc-vs-clang split as
     // originally concluded -- it is the real AAPCS64 rule, true on AArch64
     // everywhere except Darwin (see the CCCC_ALIGN_ANON_BITFIELDS comment,
     // src/core/parse_types.c). macOS/arm64 gcc-16 is the one WONT_FIX outlier
@@ -1213,7 +1213,7 @@ int test_bitfield_storage_unit_layout(void) {
 }
 
 // test_bitint128_alignment
-// #1135: 16-byte _BitInt containers (_BitInt(65..128) and __int128) are now
+// 16-byte _BitInt containers (_BitInt(65..128) and __int128) are now
 // aligned 16, matching the __int128 host container -c=native/-m always
 // lowers them to. See the tc_bi1135_* struct definitions above for the
 // layout this pins.

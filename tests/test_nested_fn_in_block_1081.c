@@ -1,11 +1,11 @@
-// #1081: a nested function defined *inside a block*, reading a variable
+// a nested function defined *inside a block*, reading a variable
 // owned by the block's own enclosing function, is a distinct VM miscompile
-// from #1076/#1080 (the mirror nesting order) -- broken on BOTH back-ends,
+// from (the mirror nesting order) -- broken on BOTH back-ends,
 // not just -c=native.
 //
 // Root cause: belongs_to_outer_function() already resolves ownership
 // correctly (a normal nested-function static-link lookup, not a block
-// capture-list walk -- #1076's own parse-time gap doesn't apply here). The
+// capture-list walk's own parse-time gap doesn't apply here). The
 // bug is in the static-link CHASE itself (emit_static_chain_var_addr,
 // codegen_addr.c): every intermediate ancestor's own __static_link slot is
 // assumed to hold a plain frame bp, and the chase hops through it uniformly.
@@ -43,14 +43,14 @@
 // a block first -- a call, not a variable read) is a distinct, pre-existing
 // bug this fix does NOT cover: it needs the block's *enclosing frame*, which
 // a heap-copyable block's descriptor deliberately never stores. Both back
-// ends now reject that shape with a diagnostic ("#1081 residual") rather
-// than silently miscompiling -- #1100, closed WONT_FIX (a real fix would
+// ends now reject that shape with a diagnostic (" residual") rather
+// than silently miscompiling, closed WONT_FIX (a real fix would
 // reverse the "a block must never retain a live pointer back to its
 // creating frame" invariant this fix was decided on). The refusal is pinned
 // on both back ends by tests/test_nested_fn_call_beyond_block_1100.c.
 //
 // -c=native was ALSO independently broken for this whole shape (not merely
-// rejected like #1080's mirror case) -- it compiled clean and segfaulted at
+// rejected like mirror case) -- it compiled clean and segfaulted at
 // runtime, since serialize.c's own nested-function-upvar machinery
 // (NestedEnvEntry/__cccc_nenv_*) was, before this fix, applied uniformly to
 // a block ancestor as if it were a real nested function's env, chasing a

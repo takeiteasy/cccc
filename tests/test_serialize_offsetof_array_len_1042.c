@@ -1,4 +1,4 @@
-// Ticket #1042(d): include/stddef.h's own offsetof expansion,
+//(d): include/stddef.h's own offsetof expansion,
 // `(size_t)&(((type *)0)->member)`, is a compile-time integer constant
 // expression per C11 6.6p9 -- but is_const_expr() (src/core/parse_analysis.c)
 // had no ND_ADDR/ND_DEREF arm at all, so array_dimensions()
@@ -58,7 +58,7 @@ typedef struct {
 
 int main(void) {
     // sizeof must reflect the REAL offset, not vla_of()'s hard-coded 8 --
-    // this is the live VM bug #1042(d) also fixes, independent of
+    // this is the live VM(d) also fixes, independent of
     // -c=native entirely. On every target this project supports, `int a`
     // then `long b` pads `c` out past 8 bytes (int, then alignment padding,
     // then an 8-byte long), so this offset is > 8 and a stale hard-coded-8

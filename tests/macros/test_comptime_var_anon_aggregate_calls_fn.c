@@ -1,4 +1,4 @@
-// Ticket #193: anonymous aggregate comptime vars with non-constant
+// anonymous aggregate comptime vars with non-constant
 // initializers use a typeof(var) compound-literal assignment.
 
 [[cccc::comptime]]

@@ -1,4 +1,4 @@
-// Ticket #344: --test-suite prefix match must not collide with names sharing
+// --test-suite prefix match must not collide with names sharing
 // the prefix string but not the '/' boundary.
 // e.g. --test-suite=outer must NOT match suite "outerspace".
 // CCCC_FLAGS: --testing --list-tests --test-suite=outer

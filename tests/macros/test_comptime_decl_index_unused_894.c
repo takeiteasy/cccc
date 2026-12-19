@@ -1,4 +1,4 @@
-// Ticket #894: a header carries several declarations a comptime body never
+// a header carries several declarations a comptime body never
 // names -- a struct, an enum, a function prototype, and an object with a
 // dependent initializer. Only "UsedOnly894" is ever referenced. None of the
 // unused declarations should be examined or spliced; this must compile

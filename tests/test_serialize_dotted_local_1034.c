@@ -1,4 +1,4 @@
-// Ticket #1034 (cluster A): a local created via __builtin_ast_local_var_unique
+// (cluster A): a local created via __builtin_ast_local_var_unique
 // (parse_core.c's new_unique_name(), the same ".L..N" dotted scheme an
 // anonymous *global* uses -- rename_anon_globals()) was never renamed to a
 // legal C identifier before -c=native printed it, at either its declaration

@@ -1,7 +1,7 @@
-// Ticket #1057: a comptime builder that folds a standard scalar typedef
+// a comptime builder that folds a standard scalar typedef
 // name -- GetType("size_t")/"ptrdiff_t"/"wchar_t" -- into a generated
 // function's signature has no #include reaching -c=native output for it,
-// split off from #1050's own investigation (that ticket covered the *call*
+// split off from own investigation (that ticket covered the *call*
 // half -- memcpy/strlen/strcmp resolving with no #include of their own;
 // this is the *type-name* half, a different mechanism).
 //
@@ -16,7 +16,7 @@
 // ever does, so the host compiler sees a bare, undeclared "size_t".
 //
 // Fixed by serialize_synth_typedef_includes() (src/serialize.c), the type-
-// name sibling of #1050's serialize_synth_libc_includes(): a small
+// name sibling of serialize_synth_libc_includes: a small
 // {name, header} table (size_t/ptrdiff_t/wchar_t -> <stddef.h>, the trio
 // verified to match the real host's own typedef on every supported combo)
 // plus a usage walk (obj_needs_synth_typedef_header, mirroring collect_

@@ -1,4 +1,4 @@
-// #738 regression: atexit() handlers used to be a raw passthrough to the
+// regression: atexit handlers used to be a raw passthrough to the
 // real host atexit(), which crashed the moment the host's real libc exit
 // sequence invoked a guest function-pointer value as machine code. Handlers
 // are now VM-owned and drained explicitly. ISO C requires them to run on

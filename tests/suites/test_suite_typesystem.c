@@ -398,10 +398,10 @@ int test_generic(void) {
     return 42; // Success
 }
 
-// #1223: a _Generic controlling expression of enumerated type matches an
+// a _Generic controlling expression of enumerated type matches an
 // association naming its implementation-defined underlying integer type
 // (and vice versa), exactly as gcc/clang do. An all-non-negative enum that
-// fits `int` has underlying type `unsigned int` (#1205); a negative
+// fits `int` has underlying type `unsigned int`; a negative
 // enumerator keeps it `int`; a value past UINT32_MAX widens it to 8 bytes;
 // a C23 fixed `enum E : T` base wins outright. enum-vs-enum stays a
 // distinct-type mismatch. The same fix also gave _Bool and tagged
@@ -450,7 +450,7 @@ int test_generic_enum(void) {
     return 42;
 }
 
-// #1224: C23 6.7.11p2 forbids two associations with compatible types, and
+// C23 6.7.11p2 forbids two associations with compatible types, and
 // CCCC now diagnoses it (see the tests/test_generic_*_fail.c negatives).
 // This pins the pairs that must NOT be flagged as a collision: `long` /
 // `long long` (CCCC models both as one type, and the stdlib headers pair
@@ -474,7 +474,7 @@ int test_generic_no_false_collision(void) {
     return 42;
 }
 
-// #1225: _Generic *selection* (not just the collision diagnostic) honors
+// _Generic *selection* (not just the collision diagnostic) honors
 // pointee qualifiers, so the matched arm no longer depends on arm order for
 // a `char *` / `const char *` pair -- this is what makes <string.h>'s
 // const-correct dispatch macros pick the right return type. A top-level
@@ -589,7 +589,7 @@ int test_compat_unanimous(void) {
     return 42;
 }
 
-// #1122: file-scope initializers wider than 8 bytes (__int128,
+// file-scope initializers wider than 8 bytes (__int128,
 // _BitInt(65..128), long double, _Complex) used to crash write_gvar_data
 // (`internal error at src/core/parse_init.c:1601`) at parse time -- and, for the
 // scalar tail specifically, would have silently truncated to 64 bits even
@@ -607,7 +607,7 @@ static _BitInt(128) g_bi128 = -((_BitInt(128))1 << 100);
 static long double     g_ld = 12345.6789L;
 static _Complex double g_cd = 3.5;
 static _Complex float  g_cf = 2.5f;
-// #1208: a complex global with a *non-zero* imaginary part -- `I`/`CMPLX()`
+// a complex global with a *non-zero* imaginary part -- `I`/`CMPLX`
 // and complex arithmetic now fold at compile time (eval_complex), and
 // serialize_init_bytes emits `__builtin_complex(re, im)` under -c=native/-m
 // for these. All three element widths, since the imaginary part's byte
@@ -615,19 +615,19 @@ static _Complex float  g_cf = 2.5f;
 static _Complex double g_cd_i = 3.0 + 4.0 * I;
 static _Complex float  g_cf_i = 1.5f + 2.5f * I;
 // `long double _Complex`, not `_Complex long double` -- the latter spelling
-// hits a pre-existing declspec quirk ("invalid type") unrelated to #1208.
+// hits a pre-existing declspec quirk ("invalid type") unrelated to.
 static long double _Complex g_cl_i = 5.0L + 6.0L * I;
 static _Complex double g_cd_mul    = (2.0 + 1.0 * I) * (3.0 + 4.0 * I);
 static _Complex double g_cd_conj   = conj(7.0 + 8.0 * I);
 static _Complex double g_cd_bnot   = ~(7.0 + 8.0 * I);
-// #1122: a *narrow* global whose initializer merely contains wide
+// a *narrow* global whose initializer merely contains wide
 // arithmetic used to silently fold wrong -- eval2 evaluated the division in
 // 64 bits and got 2 instead of the correct value below.
 static unsigned long long g_narrow =
     (unsigned long long)((((unsigned __int128)1 << 64) | 7) / 3);
 
 struct WideBitfield1122 {
-    // #1122: a `T f : 64` bitfield's mask was computed as `1ULL <<
+    // a `T f : 64` bitfield's mask was computed as `1ULL <<
     // mem->bit_width` for bit_width==64 -- UB, observed to evaluate to 0 on
     // this host, silently discarding the entire field on both the global-
     // initializer RMW path (src/core/parse_init.c) and ordinary runtime bitfield
@@ -682,11 +682,11 @@ int test_wide_global_init(void) {
     // (`internal error at src/core/parse_init.c:1587`) rather than working the
     // way it already did for a local of the same type.
     //
-    // #1126 (RESOLVED): serialize_init_bytes's own global-initializer
+    // (RESOLVED): serialize_init_bytes's own global-initializer
     // re-extraction (a completely different code path from the
     // write_gvar_data fold this comment is about) used to silently drop
     // bit 90 of gb's value under -c=native/-m, found while adding native
-    // coverage for #1125. Fixed with a byte-granular extract -- this
+    // coverage for. Fixed with a byte-granular extract -- this
     // assertion is now clean on both backends; dedicated native-corpus
     // coverage lives in tests/test_wide_bitfield_global_init_1126.c.
     struct WideBox1122 {
@@ -698,7 +698,7 @@ int test_wide_global_init(void) {
     if (gb.f != lb.f)
         return 12;
 
-    // #1208: non-zero-imaginary complex globals, each checked against the
+    // non-zero-imaginary complex globals, each checked against the
     // identical expression folded in a local (the folder must match
     // gen_complex_expr bit-for-bit, not just "not crash").
     _Complex double l_cd_i = 3.0 + 4.0 * I;
@@ -782,7 +782,7 @@ int test_int128(void) {
     if (iters != 1)
         return 12; // for-condition truthiness
 
-    // #1121: a wb/uwb literal beyond 64 bits (full precision carried
+    // a wb/uwb literal beyond 64 bits (full precision carried
     // out-of-band as digit text, not the truncated node->val) previously
     // serialized truncated to 64 bits under -c=native.
     unsigned __int128 w = 123456789012345678901234567890uwb;
@@ -1684,7 +1684,7 @@ int test_typedef_comprehensive(void) {
     return x + b; // 10+32=42
 }
 
-// #1125: a bitfield whose declared type is a wide _BitInt (N > 64) used to
+// a bitfield whose declared type is a wide _BitInt (N > 64) used to
 // crash (VM) or silently corrupt/overrun (parse-time global-init RMW). The
 // runtime read/write codegen coverage (bit_offset > 0, two narrow fields
 // sharing one wide container) lives in the standalone
@@ -1692,7 +1692,7 @@ int test_typedef_comprehensive(void) {
 // only the piece that was inherently VM-only when written: a
 // nonzero-bit_offset *global* initializer compared against the identical
 // local, extending test_wide_global_init's case 12 (bit_offset == 0 only)
-// -- see this comment's own note there. Native-side too since #1126 landed
+// -- see this comment's own note there. Native-side too since landed
 // (this file is back on the native corpus).
 struct WideBitfieldGlobalOffset1125 {
     _BitInt(128) a : 5;   // bit_offset 0
@@ -1764,7 +1764,7 @@ typedef enum { E_ONE = 1, E_TWO = 2 } WrapE;
     AssertEq((long long)~e, 4294967293LL);
 }
 
-// #1124's own width-masking coverage lives in the standalone
+// own width-masking coverage lives in the standalone
 // tests/test_bitint_width_semantics_1124.c instead of here.
 
 #pragma cccc suite end

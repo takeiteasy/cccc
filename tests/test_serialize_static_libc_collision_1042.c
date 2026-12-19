@@ -1,4 +1,4 @@
-// Ticket #1042(c): tests/test_minilua.c defines `static int getmode(...)`
+//(c): tests/test_minilua.c defines `static int getmode(...)`
 // (colliding, under -c=native, with macOS libc's real `mode_t
 // getmode(const void *, mode_t)` from <unistd.h>) well BEFORE its own
 // source's `#include <unistd.h>` -- legal C (a later, weaker declaration
@@ -11,7 +11,7 @@
 // the user's program never actually has.
 //
 // Fixed with a host-symbol probe added to rename_colliding_static_names()
-// (src/serialize.c, #1002): any static, defining Obj whose name resolves
+// (src/serialize.c): any static, defining Obj whose name resolves
 // in the host libc's own symbol namespace (via dlsym on the SAME handle
 // cc_load_libc()/find_libc() already use -- never RTLD_DEFAULT/
 // dlopen(NULL), which would also see the compiler's OWN process and make

@@ -1,4 +1,4 @@
-// Ticket #889 (__has_include variant). __has_include(...) inside a #if
+// (__has_include variant). __has_include(...) inside a #if
 // expression goes through the same synthetic-token substitution in
 // read_const_expr/eval_const_expr as defined(...) does, so it hit the same
 // comptime-block auto-close bug.

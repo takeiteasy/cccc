@@ -1,13 +1,13 @@
 // printf-family core engine for platforms whose host libc lacks the C23
 // %b/%B (binary integer) conversion specifier (macOS, glibc < 2.35).
 // Built on a vendored fork of stb_sprintf (stb_sprintf.h), which already
-// implements %b/%B with full flag/width/precision/# support. See #394.
+// implements %b/%B with full flag/width/precision/# support. See.
 #include "format.h"
 
 
 #define STB_SPRINTF_IMPLEMENTATION
 #define STB_SPRINTF_DECORATE(name) cccc_stbsp_##name
-// Local patch (#577): force aligned accesses. The vendored fast paths store a
+// Local patch: force aligned accesses. The vendored fast paths store a
 // 32-bit word straight into the output buffer (`*(stbsp__uint32*)bf = v`),
 // which is misaligned-UB when bf is not 4-byte aligned (UBSan flagged
 // stb_sprintf.h:434). This vendor-provided knob routes those through byte
@@ -76,7 +76,7 @@ int cccc_snprintf(char *buf, size_t count, const char *fmt, ...) {
 // V* variant wrappers — extract args from cccc's va_list and re-dispatch
 // via ffi_prep_cif_var to the matching non-v* variadic function. This builds
 // a genuine host variadic frame so the callee's own va_start/va_arg work
-// correctly for all arguments, not just the first. (#407)
+// correctly for all arguments, not just the first.
 #include "va_ffi_helper.h"
 
 long long wrap_cccc_vprintf(const char *fmt, long long va_ptr) {

@@ -1,4 +1,4 @@
-// Ticket #1044: a function-local `static` whose initializer takes a
+// a function-local `static` whose initializer takes a
 // label's address ([GNU] labels-as-values, `&&label`) constant-folds to a
 // Relocation whose target is the label's own `.L..N` unique_label, not an
 // Obj -- serialize_find_global() can never resolve that, since no Obj is

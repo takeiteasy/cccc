@@ -2,7 +2,7 @@
 // Converts AST nodes back to C source text for -M pragma macro expansion output
 //
 // Shared declarations for the src/serialize_*.c translation units (ticket
-// #1150 split of the former monolithic src/serialize.c). Nothing in here is
+// split of the former monolithic src/serialize.c). Nothing in here is
 // public API; it exists only to let the split files call into each other.
 #ifndef CCCC_SERIALIZE_INTERNAL_H
 #define CCCC_SERIALIZE_INTERNAL_H
@@ -26,16 +26,16 @@ typedef struct {
     char *name;
     int   name_len;
     Obj  *owner_fn;
-    // #891: mirrors TypeNameRecord.from_include/always_emit (cccc.h) -- used
+    // mirrors TypeNameRecord.from_include/always_emit (cccc.h) -- used
     // in !generated_only mode (a native build, -m without --lowered) to avoid
     // re-emitting a definition the consumer's own #include already provides.
     bool from_include;
     bool always_emit;
-    // #953: mirrors TypeNameRecord.file_path -- used in generated_only mode
+    // mirrors TypeNameRecord.file_path -- used in generated_only mode
     // to tell whether this type's declaring header was actually captured
     // into the output.
     const char *file_path;
-    // #1010: mirrors TypeNameRecord.defines_type -- see that field's comment
+    // mirrors TypeNameRecord.defines_type -- see that field's comment
     // (cccc.h) and find_tag_name_for_provenance() below.
     bool defines_type;
     // Synthesized tag for a tagless aggregate (synthesize_anon_aggregate_tags,
@@ -44,7 +44,7 @@ typedef struct {
     bool synth_tag;
 } TypeName;
 
-// #965: pairs a lifted block function (Obj.is_block) with the name of the
+// pairs a lifted block function (Obj.is_block) with the name of the
 // environment struct serialize_block_preamble() emitted for it, so
 // serialize_expr's ND_BLOCK_LITERAL/ND_BLOCK_CALL cases and ND_VAR's
 // captured-variable lookup can find it again without re-deriving it. Built
@@ -54,7 +54,7 @@ typedef struct {
     char *env_struct_name; // includes the leading "struct " keyword
 } BlockEnvEntry;
 
-// #1074: the native-serializer mirror of a GNU nested function's static
+// the native-serializer mirror of a GNU nested function's static
 // link. One entry per function that directly parents at least one
 // Obj.is_nested function -- even a function whose own locals are never
 // referenced by a descendant still needs an entry (with an empty upvars
@@ -73,7 +73,7 @@ typedef struct {
     int   upvars_cap;
 } NestedEnvEntry;
 
-// #1044: one function-local `static` (or block-scope compound literal)
+// one function-local `static` (or block-scope compound literal)
 // whose initializer takes a label's address (`&&label`, GNU labels-as-
 // values) and so cannot be hoisted to file scope the way rename_anon_
 // globals() ordinarily hoists an anonymous global -- labels-as-values are
@@ -86,7 +86,7 @@ typedef struct {
     Obj *owner_fn;
 } DeferredStaticLabel;
 
-// #1044: one `ND_LABEL` reachable from some function's body, recording both
+// one `ND_LABEL` reachable from some function's body, recording both
 // spellings a Relocation might need to resolve against: `unique_label` (a
 // `.L..N` string, matched by pointer identity -- resolve_goto_labels(),
 // parse_decl.c, hands the identical pointer to a label and to every
@@ -99,7 +99,7 @@ typedef struct {
     Obj  *owner_fn;
 } LabelOwner;
 
-// #1005: break/continue lower to an ND_GOTO with only `unique_label` set (a
+// break/continue lower to an ND_GOTO with only `unique_label` set (a
 // non-C-identifier ".L..N" string, parse.c's new_unique_name()) -- a source
 // `goto` sets `label` instead. Serializing such an ND_GOTO back to a literal
 // `break;`/`continue;` needs to know, at the point it's printed, which
@@ -117,7 +117,7 @@ typedef struct SerJumpFrame {
                       // over the switch frame and resolve to the loop.
 } SerJumpFrame;
 
-// #1015: one renamed enumerator, keyed by the enum Type it belongs to (via
+// one renamed enumerator, keyed by the enum Type it belongs to (via
 // same_type_strong()) plus its original spelling -- see the ctx->
 // enum_renames doc comment on SerializeContext for why this is a table
 // rather than an in-place EnumConstant.name mutation.
@@ -147,9 +147,9 @@ typedef struct {
                          // normal headers
     int  anon_local_counter; // names compiler-synthesized temps (e.g. ++/--
                              // desugaring)
-    int anon_global_counter; // names non-string-literal `.L..N` globals (#925)
+    int anon_global_counter; // names non-string-literal `.L..N` globals
     int anon_tag_counter; // names synthesized `__cccc_anon<N>` aggregate tags
-    // #953: resolved paths of headers actually auto-captured into
+    // resolved paths of headers actually auto-captured into
     // generated_only (--lowered) output -- built once in
     // cc_serialize_program from vm->compiler.emit_include_paths. Only
     // consulted in generated_only mode; see serialize_type_defs_for_owner.
@@ -167,28 +167,28 @@ typedef struct {
     // from the records scanned so far (a hoist only clears an owner).
     HashMap record_owners;
     int     owners_seen_tags, owners_seen_typedefs;
-    // #1302: name -> Obj* for every entry of vm->compiler.globals, and
+    // name -> Obj* for every entry of vm->compiler.globals, and
     // name -> 1 for every file-scope (owner_fn == NULL) ctx->typedefs
     // entry -- both lazily built on first use (built_global_names /
     // built_typedef_names guard a one-time populate, see
     // ensure_global_name_index()/ensure_file_typedef_name_index() in
     // serialize_decl.c) so a program that hits neither collision class
     // pays nothing beyond the guard check. Consulted by serialize_
-    // function()'s hoisted-local collision loop (the #926 do-while) to
+    // function's hoisted-local collision loop (the do-while) to
     // catch a hoisted local's name colliding with a global or file-scope
     // typedef that the same function still references outside the
     // local's original (narrower, pre-hoist) scope -- see that loop's own
-    // #1302 comment.
+    // comment.
     HashMap global_names;
     HashMap file_typedef_names;
     bool    built_global_names;
     bool    built_file_typedef_names;
-    // #965: block-literal env structs -- see BlockEnvEntry and
+    // block-literal env structs -- see BlockEnvEntry and
     // serialize_block_preamble().
     BlockEnvEntry *block_envs;
     int            block_envs_len;
     int            block_envs_cap;
-    // #1074: nested-function env structs -- see NestedEnvEntry and
+    // nested-function env structs -- see NestedEnvEntry and
     // serialize_nested_preamble(). Built (and every illegal non-call
     // reference to a nested function rejected) entirely during that one
     // preamble pass, before any function body is actually emitted -- so
@@ -198,7 +198,7 @@ typedef struct {
     NestedEnvEntry *nested_envs;
     int             nested_envs_len;
     int             nested_envs_cap;
-    // #1044: every ND_LABEL reachable from any function's body (built by
+    // every ND_LABEL reachable from any function's body (built by
     // collect_deferred_static_labels()), and the anonymous globals whose
     // relocations resolve against that table -- see DeferredStaticLabel/
     // LabelOwner's own comments.
@@ -208,7 +208,7 @@ typedef struct {
     DeferredStaticLabel *deferred_label_statics;
     int                  deferred_label_statics_len;
     int                  deferred_label_statics_cap;
-    // #989: types promoted from function-local to file scope (a block
+    // types promoted from function-local to file scope (a block
     // capture's own struct/union/enum type declared inside a function,
     // needed because its lifted environment struct is emitted at file
     // scope). Doubles as the post-order seen-set during promotion and as
@@ -217,7 +217,7 @@ typedef struct {
     TypeVec hoisted;
     int     hoisted_type_counter; // names renamed/synthesized hoisted tags,
                                   // parallel to anon_global_counter
-    // #1046: struct/union/enum bodies actually printed so far, across BOTH
+    // struct/union/enum bodies actually printed so far, across BOTH
     // emitters that can print one -- the usage-driven ctx->defs loop in
     // serialize_type_defs_for_owner() and the typedef-dependency-driven
     // emit_typedef_and_deps() below (an anonymous aggregate whose only
@@ -231,7 +231,7 @@ typedef struct {
     // typedef hoisted ahead of a replayed #include is not printed again).
     bool *file_typedef_done;
     int   file_typedef_done_len;
-    // #1005: current break/continue target stack (innermost first) and the
+    // current break/continue target stack (innermost first) and the
     // innermost enclosing ND_SWITCH (for ND_CASE to test default_case
     // against) -- both NULL outside any loop/switch, pushed/popped around
     // ND_FOR/ND_DO/ND_SWITCH bodies in serialize_stmt.
@@ -243,12 +243,12 @@ typedef struct {
     // keyword would bind to the wrong construct. Filled per function by
     // serialize_collect_outer_jumps().
     HashMap outer_jumps;
-    // #1014: set by rename_colliding_type_tags() iff it actually renamed a
+    // set by rename_colliding_type_tags iff it actually renamed a
     // colliding struct/union/enum tag -- gates find_tag_name()'s extra
     // completeness-preferring scan so a program with no collision is
     // unaffected (byte-identical output).
     bool tag_renamed;
-    // #1015: colliding-enumerator rename table, built by
+    // colliding-enumerator rename table, built by
     // rename_colliding_enum_constants() (right after rename_colliding_
     // type_tags()). Deliberately a print-time lookup table, not a mutation
     // of EnumConstant.name -- same_type_or_origin()'s TY_ENUM arm compares
@@ -261,14 +261,14 @@ typedef struct {
     EnumConstRename *enum_renames;
     int              enum_renames_len;
     int              enum_renames_cap;
-    // #1085: bumped once per va_list-forwarding call-site shim emitted (see
+    // bumped once per va_list-forwarding call-site shim emitted (see
     // ND_FUNCALL below) so nested/repeated occurrences in one TU each get
     // their own __cccc_va_fwd_N local instead of shadowing.
     int va_fwd_seq;
     int seq_seq; // names the `__cccc_sN` evaluation-order temporaries
     int seq_pure; // >0 while printing a subtree with no side effects
     HashMap seq_effects; // Node * -> 1 (no side effects) or 2 (has them)
-    // #1095: true only while serialize_type_decl() is emitting the
+    // true only while serialize_type_decl is emitting the
     // declarator for a local, or a global with no byte-image initializer
     // (var->init_data == NULL) -- the two shapes where re-materializing a
     // host-owned sizeof/_Alignof array dimension (Type.array_len_layout_ty)
@@ -289,7 +289,7 @@ typedef struct {
     // other. Everywhere else it is a `void *`.
     bool name_proto_params;
     int  proto_depth; // >0 while spelling a parameter list
-    // #1113(a): set by collect_type() the moment any TY_DECIMAL32/64/128
+    //(a): set by collect_type the moment any TY_DECIMAL32/64/128
     // is reached during the pre-emission collection walk (cc_serialize_
     // program's collect_obj_types()/collect_static_assert_types() loop) --
     // a global/local declaration, a struct member, or a decimal literal's
@@ -303,7 +303,7 @@ typedef struct {
     // every constructor/destructor is spelled through the __CCCC_CTOR/_DTOR
     // macros and called by a dispatcher where the host cc has no priorities.
     bool init_dispatch;
-    // #1123: bumped once per wide-_BitInt (N>128) statement-expression
+    // bumped once per wide-_BitInt (N>128) statement-expression
     // lowering emitted (serialize_expr.c) so nested/repeated occurrences in
     // one TU each get their own __cccc_bi_<n> temporaries instead of
     // shadowing -- same reasoning as va_fwd_seq above, and for the same
@@ -332,7 +332,7 @@ typedef struct {
 //
 // Every function below is used from at least one serialize_*.c file
 // other than the one that defines it, so each lost its `static` and
-// gained a prototype here (#1150 split of the former monolithic
+// gained a prototype here (split of the former monolithic
 // src/serialize.c).
 
 bool atomic_serializable_pointee(Node *addr);
@@ -407,11 +407,11 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var);
 TypeName *find_typedef_name(SerializeContext *ctx, Type *ty);
 TypeName *find_typedef_name_exact(SerializeContext *ctx, Type *ty);
 TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx,
-                                            Type             *ty); // #1241
+                                            Type             *ty);
 unsigned __int128 decode_wide_digits(const char *digits, int base);
 void collect_generated_call_targets(Node *node, ObjVec *out);
 void collect_obj_types(SerializeContext *ctx, Obj *obj);
-void collect_static_assert_types(SerializeContext *ctx, Node *cond); // #1167
+void collect_static_assert_types(SerializeContext *ctx, Node *cond);
 void collect_scope_names(SerializeContext *ctx, VirtualMachine *vm);
 void format_float_literal(char *buf, size_t cap, double v);
 void format_double_literal(char *buf, size_t cap, double v);
@@ -427,7 +427,7 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
 void serialize_canonical_const_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     Node *node, int parent_prec);
-// #1235: like serialize_expr(), but for a value-discarding position (an
+// like serialize_expr, but for a value-discarding position (an
 // expression statement, a for-loop update clause). If `node` is the ND_CAST
 // new_inc_dec() tags with is_inc_dec_result, emits only the underlying
 // `(tmp = &A, *tmp = *tmp + 1)` store -- dropping the cast and the dead
@@ -438,13 +438,13 @@ void serialize_discard_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                             Node *node, int parent_prec);
 void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Obj *fn);
-// #1044/#1302: iterative (explicit stack), pointer-identity-deduped AST
+// iterative (explicit stack), pointer-identity-deduped AST
 // walk -- safe over cccc's own heavily-shared Node graph, unlike naive
 // recursion. Shared between serialize_program.c's label/var-ref passes and
 // serialize_decl.c's hoisted-local-vs-referenced-global collision check.
 void serialize_ast_walk(Node *root, void (*visit)(Node *, void *), void *ctx);
 void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body);
-// #1253: give a fresh source spelling to each duplicate ND_LABEL a hygienic
+// give a fresh source spelling to each duplicate ND_LABEL a hygienic
 // Quote() template produced in `body`, rewriting references keyed by
 // unique_label. Called once per function body before it is emitted.
 void serialize_dedupe_function_labels(VirtualMachine *vm, Node *body);
@@ -463,14 +463,14 @@ void serialize_int_ub_shims(FILE *f);
 bool seq_pair_needs_order(SerializeContext *ctx, Node *a, Node *b);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_wcstol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
-// #1123: emits the __cccc_biK container typedef(s) and the wide-_BitInt
+// emits the __cccc_biK container typedef(s) and the wide-_BitInt
 // (N>128) runtime helper functions whenever any are reachable from `prog` --
 // see the function's own comment (src/core/serialize_shims.c) for the collection
 // pass. Unlike its neighbours above, deliberately NOT !generated_only-gated:
 // this is a language lowering (needed for --lowered too), not a libc
 // replacement tied to the replayed #include pass.
 void serialize_wide_bitint_preamble(FILE *f, Obj *prog);
-// #1123: wraps a wide-_BitInt(N>128) `node` with __cccc_bitint_nonzero()
+// wraps a wide-_BitInt(N>128) `node` with __cccc_bitint_nonzero
 // wherever C expects a scalar truth value -- a raw __cccc_biK struct value
 // can't appear there directly. Prints nothing and returns false when `node`
 // isn't wide; caller falls back to its own plain serialize_expr() call.
@@ -497,11 +497,11 @@ void serialize_asm_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         Node *node, AsmOperandWriter writer, void *ud);
 void serialize_threads_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_type(FILE *f, SerializeContext *ctx, Type *ty);
-// #1283: dumps same_type_or_origin() call-cost counters to stderr when
+// dumps same_type_or_origin call-cost counters to stderr when
 // CCCC_TYPE_STATS is set; no-op otherwise. Called once at the end of
 // cc_serialize_program().
 void serialize_type_stats_report(SerializeContext *ctx);
-// #1283: free the type-name candidate index and re-read its env toggles.
+// free the type-name candidate index and re-read its env toggles.
 // Called after the rename passes and at the end of cc_serialize_program().
 void serialize_type_index_reset(void);
 
@@ -526,7 +526,7 @@ typedef struct {
 void type_group_index_add(TypeGroupIndex *ix, Type *rep, int id);
 int type_group_index_cands(TypeGroupIndex *ix, Type *ty, const int **ids);
 void type_group_index_free(TypeGroupIndex *ix);
-// #1283: the same_type_or_origin() (a, b)-result memo. Live for the whole
+// the same_type_or_origin (a, b)-result memo. Live for the whole
 // serialize pass: begin() before collect_scope_names(), clear() after the
 // rename passes (they mutate struct_tag), end() at each cleanup path.
 // CCCC_TYPE_SAME_MEMO_DISABLE keeps it off entirely.

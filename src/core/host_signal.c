@@ -1,4 +1,4 @@
-/* Host-fault recovery for the VM dispatch loop (ticket #455). */
+/* Host-fault recovery for the VM dispatch loop. */
 #if !defined(_WIN32) && !defined(_WIN64)
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L

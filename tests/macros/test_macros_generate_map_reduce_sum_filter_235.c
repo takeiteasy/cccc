@@ -1,4 +1,4 @@
-// Ticket #235: GenerateSum/GenerateMap/GenerateReduce/GenerateFilter
+// GenerateSum/GenerateMap/GenerateReduce/GenerateFilter
 // FP-style array generators for a scalar element type (int).
 
 #include <stdbool.h>

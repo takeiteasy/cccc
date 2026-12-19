@@ -1,4 +1,4 @@
-// Ticket #1054/#1030: under -c=native, setjmp()/longjmp() used to reach the
+// under -c=native, setjmp/longjmp used to reach the
 // output as ordinary function calls with the env argument cast to `long *`
 // (the VM-side builtin parameter shape, parse_decl.c), relying on the
 // program's own auto-captured `#include <setjmp.h>` to resolve to the real
@@ -15,7 +15,7 @@
 // setjmp() call that *did* reach the real header silently overran env by
 // ~150-270 bytes.
 //
-// #1030 filed the same defect from the --use-system-headers angle, with a
+// filed the same defect from the --use-system-headers angle, with a
 // since-stale error text ("implicit declaration of function 'longjmp'") --
 // that doesn't reproduce; the real failure was warnings-only and exited 42
 // by luck (env landed in unused bss). A file-scope static therefore can't

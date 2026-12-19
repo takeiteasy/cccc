@@ -2,7 +2,7 @@
 // CCCC_FLAGS: --emit=lowered -o /dev/stdout
 // CCCC_EXPECT_STDERR: uses type 'MyByte1241' from a header that is not included in the generated output
 //
-// Ticket #1241 follow-up: when a published global's element type comes
+// when a published global's element type comes
 // from a typedef reached only via a never-captured route (here
 // `#include [[cccc::comptime]]`, never replayed into `-c=generated` output), no
 // reordering can help -- nothing in the generated file ever declares the

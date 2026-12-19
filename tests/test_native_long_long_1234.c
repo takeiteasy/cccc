@@ -1,4 +1,4 @@
-// -c=native regression (#1234): a header that spells a parameter or return
+// -c=native regression: a header that spells a parameter or return
 // type `long long` must not collide with -c=native's own re-emitted
 // prototype/definition for the same function.
 //

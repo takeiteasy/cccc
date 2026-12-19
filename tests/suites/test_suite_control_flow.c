@@ -207,7 +207,7 @@ skip_all:
 // [from test_label_value_static]
 // Test: &&label (labels-as-values / computed-goto) stored in a static/global
 // initialiser.  Previously "undefined relocation target: .L..N" at codegen
-// time (ticket #573).  apply_global_relocations() now falls back to the
+// time. apply_global_relocations now falls back to the
 // persistent label map when a relocation target is not a global object.
 
 // Basic static local label table: jump through static void* array.
@@ -229,7 +229,7 @@ static void init_gtab(void) {
     // Can't use &&label at file scope in an initialiser expression in C;
     // GNU C only allows &&label inside a function.  So we populate the global
     // at runtime from within a function.
-    // (File-scope static init with &&label is what #573 actually tests —
+    // (File-scope static init with &&label is what actually tests —
     //  the static-local case above exercises the same code path.)
     (void)g_tab_initialized;
 }
@@ -1101,7 +1101,7 @@ int test_switch_nobreak(void) {
 }
 
 // [from test_logicop_void_context]
-// Regression test for #628: &&, ||, ?: side-effects in
+// &&, ||, ?: side-effects in
 // void/expression-statement context. Commit 4ff58d5 reworked
 // ND_LOGAND/ND_LOGOR/ND_COND to reuse dest_reg as the condition scratch, but
 // ND_EXPR_STMT passes REG_ZERO (hardwired zero), causing the condition to
@@ -1120,7 +1120,7 @@ void test_logicop_void_context(void) {
     argc ? _logicop_t("C") : _logicop_t("Y"); // truthy -> then branch -> C
 }
 
-// #949: GNU elvis `a ?: b`. conditional() has two desugar paths: a plain
+// GNU elvis `a ?: b`. conditional has two desugar paths: a plain
 // ND_VAR/ND_NUM, non-volatile/non-_Atomic condition skips the compiler temp
 // and builds `cond ? clone(cond) : b` directly (needed so a pure elvis
 // bounds expression like `count(n ?: 8)` stays side-effect-free); anything

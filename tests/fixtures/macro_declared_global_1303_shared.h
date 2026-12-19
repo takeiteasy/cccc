@@ -1,5 +1,5 @@
-// Fixture for tests/test_serialize_macro_declared_global_1303.c (#1303,
-// global_is_header_supplied() counterpart to #1301's function fix). A
+// Fixture for tests/test_serialize_macro_declared_global_1303.c
+// global_is_header_supplied counterpart to function fix). A
 // captured header whose macro *defines* a global when invoked -- it does
 // not itself write any global text; the definition only exists wherever
 // V1303_DEFINE_G(n) is actually invoked. The resulting name's spelling

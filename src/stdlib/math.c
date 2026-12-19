@@ -8,7 +8,7 @@
 
 // nexttowardf(float, long double): CCCC promotes the long double arg to double
 // (the VM's long double width), so we need a wrapper that accepts (float,
-// double) and casts back to float before delegating to nextafterf (#498).
+// double) and casts back to float before delegating to nextafterf.
 static float cccc_nexttowardf(float x, double y) {
     return nextafterf(x, (float)y);
 }
@@ -142,7 +142,7 @@ static long long cccc_iseqsig_f(float x, float y) {
     return x == y;
 }
 
-// ==================== math.h classification macro fixes (#778) ==========
+// ==================== math.h classification macro fixes ==========
 //
 // isnan/isinf/isfinite/signbit/fpclassify/isnormal in include/math.h used
 // to be hand-written formulas referencing a bare `isnan`/`isinf` that was
@@ -404,7 +404,7 @@ void register_math_functions(VirtualMachine *vm) {
     cc_register_cfunc_ex(vm, "asinh", (void *)asinh, 1, 1, 0b1);
     cc_register_cfunc_ex(vm, "asinhf", (void *)asinhf, 1, 2, 0);
     cc_register_cfunc_ex(vm, "asinhl", (void *)asinh, 1, 1, 0b1);
-    // acosh/atanh (#777): declared in include/math.h but never registered.
+    // acosh/atanh: declared in include/math.h but never registered.
     cc_register_cfunc_ex(vm, "acosh", (void *)acosh, 1, 1, 0b1);
     cc_register_cfunc_ex(vm, "acoshf", (void *)acoshf, 1, 2, 0);
     cc_register_cfunc_ex(vm, "acoshl", (void *)acosh, 1, 1, 0b1);
@@ -491,11 +491,11 @@ void register_math_functions(VirtualMachine *vm) {
     // 2nd arg is long double which is 128-bit on Linux/aarch64.  The VM models
     // long double as 8 bytes, so we redirect to nextafter/nextafterf (same
     // return type, same double-ABI) to avoid the 128-bit host ABI mismatch
-    // (#491).  nexttowardl already redirects to nextafter below. nexttowardf
+    //. nexttowardl already redirects to nextafter below. nexttowardf
     // uses a wrapper (cccc_nexttowardf) instead of nextafterf directly: CCCC
     // inserts an implicit cast on the long double arg (→ double), so CALLF sees
     // arg1 as double.  Passing a double to nextafterf(float,float) via libffi
-    // gives the wrong low 32-bit interpretation on arm64 (#498).  The wrapper
+    // gives the wrong low 32-bit interpretation on arm64. The wrapper
     // accepts (float, double) and casts back to float before forwarding.
     cc_register_cfunc_ex(vm, "nexttoward", (void *)nextafter, 2, 1, 0b11);
     cc_register_cfunc_ex(vm, "nexttowardf", (void *)cccc_nexttowardf, 2, 2,
@@ -545,7 +545,7 @@ void register_math_functions(VirtualMachine *vm) {
     cc_register_cfunc_ex(vm, "atan2pil", (void *)__cccc_native_atan2pi, 2, 1,
                          0b11);
 
-    // C23 IEC 60559:2020 interchange functions (#774)
+    // C23 IEC 60559:2020 interchange functions
 #define CCCC_REG_FMAXIMUM_FAMILY(NAME)                                         \
     cc_register_cfunc_ex(vm, #NAME, (void *)__cccc_native_##NAME, 2, 1, 0b11); \
     cc_register_cfunc_ex(vm, #NAME "f", (void *)__cccc_native_##NAME##f, 2, 2, \

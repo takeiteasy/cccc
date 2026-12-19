@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: int empty_shell_answer_1263\(void\)
 // CCCC_REJECT_STDOUT: #(ifndef|ifdef|endif)
 //
-// Ticket #1263: a captured include-guard-style `#ifndef X` / `#define X` /
+// a captured include-guard-style `#ifndef X` / `#define X` /
 // `#endif` whose only body was a `#define` that a command-line `-D`
 // pre-empted was replayed into `-c=generated` output as a vacuous
 // `#ifndef` / `#endif` shell -- inert but noise. CCCC's own preprocessor

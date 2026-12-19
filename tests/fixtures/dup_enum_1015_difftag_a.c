@@ -1,5 +1,5 @@
-// #1015: two enums with *different* tags (E1015DTA vs E1015DTB below) can
-// still share a colliding enumerator name -- outside #1014's own repro
+// two enums with *different* tags (E1015DTA vs E1015DTB below) can
+// still share a colliding enumerator name -- outside own repro
 // wording (which was tag-collision-shaped) but the identical host-compiler
 // failure and the identical mechanism, so rename_colliding_enum_constants()
 // (src/serialize.c) groups by enum Type identity, not by whether the

@@ -1,4 +1,4 @@
-// #1304 (follow-up to #1301): -c=native/-m's #include dedup can pick the
+// (follow-up to): -c=native/-m's #include dedup can pick the
 // non-IMPLEMENTATION TU's line for a vendored single-header library
 // #include'd identically by two TUs -- one of them, but not necessarily the
 // first one captured, defines the IMPLEMENTATION-style macro ahead of its
@@ -10,7 +10,7 @@
 // VENDORED_1304_IMPLEMENTATION` -- captured afterwards -- was replayed too
 // late to configure the header by the time it reached the host compiler.
 // v1304_add()'s body was silently dropped from -c=native/-m output (an
-// "undefined symbol" link error, confirmed pre-fix; #1301's own
+// "undefined symbol" link error, confirmed pre-fix; own
 // function_is_header_supplied() suppression assumes the replayed #include
 // supplies the body, which is exactly what made this a *silent* loss
 // rather than a redefinition error).
@@ -22,7 +22,7 @@
 // line so the dedup hit lands here, exercising the relocation directly.
 // tests/test_native_vendored_multi_tu_include_1304.c is
 // the load-bearing VM-42-to-native-42 proof -- this file's own -m shape
-// assertion can't see a link failure any more than #1301's own test could.
+// assertion can't see a link failure any more than own test could.
 // CCCC_FLAGS: tests/fixtures/vendored_1304_b.c
 #include "fixtures/vendored_1304_lib.h"
 

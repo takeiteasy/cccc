@@ -1,4 +1,4 @@
-// buffalo tracker #19: every generated wrapper around a struct-returning
+// buffalo tracker: every generated wrapper around a struct-returning
 // call carried a dead, unused local under -c=generated/-c=native.
 //
 // funcall() (src/core/parse_postfix.c) allocates a caller-side struct-return

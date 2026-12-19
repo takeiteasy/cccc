@@ -1,4 +1,4 @@
-// Ticket #1152: include/dlfcn.h's RTLD_LOCAL/RTLD_GLOBAL used to be
+// include/dlfcn.h's RTLD_LOCAL/RTLD_GLOBAL used to be
 // hardcoded at glibc's numeric encoding (0x0/0x100) on every platform.
 // On macOS the real values are 0x4/0x8, and 0x100 is RTLD_FIRST there --
 // a different flag entirely, not just a different number for the same
@@ -6,7 +6,7 @@
 // RTLD_FIRST to the real host dlopen(). Fixed by deriving every RTLD_*
 // value from the real host <dlfcn.h> this cccc binary was built against
 // (init_dlfcn_macros(), src/core/preprocess.c) instead of hand-transcribing
-// them, the same pattern init_errno_macros() uses for errno.h (#779/#813).
+// them, the same pattern init_errno_macros uses for errno.h.
 //
 // This test pins the host's real numbers per platform, which is what
 // actually catches broken wiring (injection missing, header alias stale,

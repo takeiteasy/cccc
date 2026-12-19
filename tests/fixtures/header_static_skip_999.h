@@ -1,4 +1,4 @@
-// Fixture for tests/test_serialize_header_static_skip.c (#999).
+// Fixture for tests/test_serialize_header_static_skip.c.
 //
 // Deliberately has NO #pragma once / #ifndef include guard -- this test is
 // about a `static` function definition reached by more than one

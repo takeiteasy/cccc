@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// #974: whole-row assignment to a VLA lvalue must be rejected the same way
+// whole-row assignment to a VLA lvalue must be rejected the same way
 // it is for a fixed-size array (`v[0] = w[1];` on `int v[2][3]` already
 // errors "not an lvalue" -- the equivalent VLA shape was silently accepted
 // instead, since add_type's ND_ASSIGN check only tested TY_ARRAY, not

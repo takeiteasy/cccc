@@ -24,7 +24,7 @@
 
 // ========== Block Literal Support (Apple Blocks Extension) ==========
 
-// #1081: forward declaration -- collect_captures_in_node's own
+// forward declaration -- collect_captures_in_node's own
 // ND_BLOCK_LITERAL arm (below) and collect_captures_for_fn_body (below that)
 // are mutually recursive: a nested block's own nested_children need walking
 // too, the same way a nested function's own further-nested children do.
@@ -97,7 +97,7 @@ static void collect_captures_in_node(VirtualMachine *vm, Node *node,
 
     // Recurse into nested block literals so intermediate blocks pick up
     // transitive captures (e.g. outer block sees x used inside inner block).
-    // #1081: also walk the inner block's own nested_children (a nested
+    // also walk the inner block's own nested_children (a nested
     // function defined inside it) the same way -- see
     // collect_captures_for_fn_body.
     if (node->kind == ND_BLOCK_LITERAL && node_misc(node)->block_fn)
@@ -106,7 +106,7 @@ static void collect_captures_in_node(VirtualMachine *vm, Node *node,
                                      cap_capacity);
 }
 
-// #1081: like collect_captures_in_node(fn->body, ...), but also walks every
+// like collect_captures_in_node(fn->body,...), but also walks every
 // nested function defined directly inside `fn`'s own body (fn->
 // nested_children, recursively -- a nested-in-nested chain inside a block
 // needs every level). compound_stmt() (parse_stmt.c) never appends an AST
@@ -126,7 +126,7 @@ static void collect_captures_for_fn_body(VirtualMachine *vm, Obj *fn,
                                      num_captures, cap_capacity);
 }
 
-// #965: collect every `return` statement in a block literal's own body, used
+// collect every `return` statement in a block literal's own body, used
 // to infer its return type when none was written explicitly (see
 // Obj.block_return_ty_pending). Deliberately does NOT descend into a nested
 // block literal's body -- that lives on a separate Obj (node->block_fn->body),
@@ -164,7 +164,7 @@ static void collect_block_returns(VirtualMachine *vm, Node *node, Node ***out,
         collect_block_returns(vm, n, out, count, cap);
 }
 
-// #994: byte offset of block_fn->captures[idx]'s descriptor slot, measured
+// byte offset of block_fn->captures[idx]'s descriptor slot, measured
 // from the descriptor's own base (0 = invoke ptr, 8 = byte-size field, so
 // the first capture slot never starts before 16). A __block local's slot
 // holds its heap-box pointer (8 bytes, matching codegen's is_block_var
@@ -194,7 +194,7 @@ long cc_block_capture_offset(Obj *block_fn, int idx) {
     return off;
 }
 
-// #994: total descriptor byte size (invoke + size fields + every capture
+// total descriptor byte size (invoke + size fields + every capture
 // slot per cc_block_capture_offset's layout, including trailing padding
 // so the last capture's slot ends on an 8-byte boundary).
 long cc_block_desc_size(Obj *block_fn) {
@@ -320,14 +320,14 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // Store parent's locals snapshot before entering our own scope so nested
     // blocks can walk the ancestry chain during transitive capture collection.
     obj_blk_mut(vm, block_fn)->block_outer_locals = saved_locals;
-    // #965: return type inferred from the body below when not written
+    // return type inferred from the body below when not written
     // explicitly, matching clang's block-literal inference.
     block_fn->block_return_ty_pending = !return_ty_explicit;
 
     // Set up block function context
     vm->compiler.current_fn = block_fn;
     vm->compiler.locals     = NULL;
-    // #642: blocks get their own pending __builtin_object_size query list,
+    // blocks get their own pending __builtin_object_size query list,
     // resolved against block_fn->body below — otherwise a query on a
     // block-local malloc-tracked pointer would be poison-scanned against the
     // *enclosing* function's body, which never mentions the block-local var,
@@ -385,7 +385,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     resolve_objsize_queries(vm, obj_fn(block_fn)->body);
     mark_addr_escapes(obj_fn(block_fn)->body, block_fn);
 
-    // #965: infer the block's return type from its own `return` statements
+    // infer the block's return type from its own `return` statements
     // when it wasn't written explicitly. The VM never needed this -- a
     // block's result always comes back through REG_A0/FREG_A0 regardless of
     // the declared type -- but the native serializer needs a real,
@@ -426,7 +426,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     Obj **captures     = NULL;
     int   num_captures = 0, cap_capacity = 0;
 
-    // Level 0: immediate parent's locals. #1081: uses
+    // Level 0: immediate parent's locals.: uses
     // collect_captures_for_fn_body rather than a bare collect_captures_in_node
     // so a variable referenced only inside a nested function defined directly
     // in this block's own body (compound_stmt() never appends an AST node for
@@ -436,14 +436,14 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
         collect_captures_for_fn_body(vm, block_fn, saved_locals, &captures,
                                      &num_captures, &cap_capacity);
     // Levels 1+: walk the ancestor chain via block_outer_locals snapshots.
-    // #1076: keyed off is_nested rather than is_block deliberately -- a
+    // keyed off is_nested rather than is_block deliberately -- a
     // block literal defined inside a *genuine* nested function must still
     // climb past it to reach a variable owned by that function's own
     // ancestor (parse_decl.c now records block_outer_locals for nested
     // functions too, mirroring what block_literal() already does for
     // blocks). This is the one ancestor-walk in the compiler where
     // is_block/is_nested should NOT be narrowed to is_block alone -- unlike
-    // #1074's fix, which deliberately excluded is_block from every "is this
+    // fix, which deliberately excluded is_block from every "is this
     // genuinely nested" check it added.
     for (Obj *anc = outer_fn;
          anc && anc->is_nested && obj_blk(anc)->block_outer_locals;
@@ -467,14 +467,14 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // cap1(cc_block_capture_offset(block_fn,1)) | ...]
     // -- capture slots are no longer a flat one-word-each array; a
     // by-value aggregate capture wider than 8 bytes gets a wider slot
-    // (#994, see cc_block_capture_offset above). Per-frame stack
+    // (see cc_block_capture_offset above). Per-frame stack
     // allocation ensures each invocation gets its own descriptor, so
     // multiple calls to a function returning the same block literal are
     // independent.
     long  desc_bytes  = cc_block_desc_size(block_fn);
     Type *desc_arr_ty = array_of(vm, ty_long, (int)(desc_bytes / 8));
     Obj  *desc_var    = new_lvar(vm, "", 0, desc_arr_ty);
-    // #965: pure serializer bookkeeping -- see Obj.block_desc_of.
+    // pure serializer bookkeeping -- see Obj.block_desc_of.
     obj_blk_mut(vm, desc_var)->block_desc_of = block_fn;
 
     // Create the block literal node

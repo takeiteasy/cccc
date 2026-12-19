@@ -1,6 +1,6 @@
-// Ticket #1151: taking a libc function's address in a global initializer
+// taking a libc function's address in a global initializer
 // (e.g. a static vtable naming `strlen`/`strcmp` directly) used to make
-// -c=native's #999 reloc-forward-declare loop (serialize_program.c) emit a
+// -c=native's reloc-forward-declare loop (serialize_program.c) emit a
 // second, conflicting prototype for that libc function -- CCCC's own
 // bundled string.h spelling (`long strlen(const char *s);`), colliding
 // with the host's real `size_t strlen(const char *)` once the replayed

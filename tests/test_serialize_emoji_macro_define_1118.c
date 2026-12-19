@@ -1,4 +1,4 @@
-// Ticket #1118: -c=native auto-captures EVERY directive line from
+// -c=native auto-captures EVERY directive line from
 // command-line inputs verbatim (preprocess.c push_emit_directive +
 // cc_record_emit_source) and replays those lines into -m/-c=native output
 // for the host compiler (cc_serialize_program's emit_directives loop). A
@@ -10,9 +10,9 @@
 //
 // Fixed by dropping #define/#undef lines whose macro name starts with a
 // non-ASCII byte from ordinary replay (line_macro_name_is_non_ascii,
-// src/serialize.c), beside the existing per-line filters (#1003/#1054/
-// #1064/#1114). No known consumer
-// of define replay remains post-#1114, and no other replayed directive text
+// src/serialize.c), beside the existing per-line filters (/
+//). No known consumer
+// of define replay remains earlier, and no other replayed directive text
 // can legally reference a name the host rejects anyway.
 //
 // This is a serializer-only fix -- nothing changes on the plain VM path --

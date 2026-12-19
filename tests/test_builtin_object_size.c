@@ -123,7 +123,7 @@ void test_fortify_style_wrapper(void) {
     AssertEq(dst[4], 'o');
 }
 
-// #701: `char *p = buf;` (a plain array-base pointer variable, offset 0) is
+// `char *p = buf;` (a plain array-base pointer variable, offset 0) is
 // no longer an "unknown pointer" -- it's exactly the array-base derived-var
 // case this ticket closes, and now resolves to sizeof(buf) like the bare
 // array/direct-offset forms above. A genuinely unknown pointer needs a
@@ -153,7 +153,7 @@ void test_unknown_ptr_type2_conservative(void) {
     AssertEq((unsigned long long)sz, 0ULL);
 }
 
-// #701: the plain array-base derived-var case that replaced the two tests
+// the plain array-base derived-var case that replaced the two tests
 // above -- `char *p = buf;` (offset 0) now resolves exactly, same as
 // test_object_size_array_base_var_zero_offset below but placed here to keep
 // the "conservative fallback" section's own regression coverage next to what
@@ -282,7 +282,7 @@ void test_object_size_union_large_member(void) {
 }
 
 // ---------------------------------------------------------------------------
-// #642: constant malloc-family allocation tracking.
+// constant malloc-family allocation tracking.
 //
 // A pointer that is assigned exactly once — its declaration initializer — to
 // a malloc-family call with a compile-time constant size, and never
@@ -465,9 +465,9 @@ void test_object_size_malloc_query_in_nested_fn_conservative(void) {
 }
 
 // ---------------------------------------------------------------------------
-// #649: __attribute__((alloc_size(...))) / __attribute__((malloc)).
+// __attribute__((alloc_size(...))) / __attribute__((malloc)).
 //
-// Generalizes #642's hardcoded malloc/calloc/realloc/
+// Generalizes hardcoded malloc/calloc/realloc/
 // aligned_alloc name matching to any function declared with the alloc_size
 // attribute. The attribute is now the *sole* source of truth for
 // objsize_alloc_from_call: libc's allocators self-describe via
@@ -477,7 +477,7 @@ void test_object_size_malloc_query_in_nested_fn_conservative(void) {
 // ---------------------------------------------------------------------------
 
 // A custom arena allocator, annotated the same way malloc is, using the C23
-// [[gnu::alloc_size(...)]] / [[gnu::malloc]] spelling. Fixes #649's
+// [[gnu::alloc_size(...)]] / [[gnu::malloc]] spelling. Fixes
 // limitation #2: a project's own allocator wrapper now participates in
 // __builtin_object_size sizing.
 [[gnu::alloc_size(1), gnu::malloc]]
@@ -510,9 +510,9 @@ void test_object_size_custom_allocator_two_arg(void) {
     free(p);
 }
 
-// Fixes #649's limitation #1: a user function literally named "malloc" with
+// Fixes limitation #1: a user function literally named "malloc" with
 // a different signature/semantics and *no* alloc_size attribute must not be
-// mistaken for the real allocator -- unlike #642's name-only matching, which
+// mistaken for the real allocator -- unlike name-only matching, which
 // only distinguished it by argument count.
 static void *fake_malloc(int size) {
     static char buf[4];
@@ -537,11 +537,11 @@ void test_object_size_libc_malloc_via_attribute(void) {
 }
 
 // ---------------------------------------------------------------------------
-// #697: interior heap pointers (`p + k`) written *inline* in the builtin's
-// argument.  Extends #642's deferred-query mechanism (not objsize_resolve_ptr
+// interior heap pointers (`p + k`) written *inline* in the builtin's
+// argument. Extends deferred-query mechanism (not objsize_resolve_ptr
 // -- see resolve_objsize_queries) so `__builtin_object_size(p + k, type)`
 // resolves to `alloc_size - k` for an alloc-tracked, unpoisoned base pointer.
-// See below (#700) for the intermediate-variable form (`char *q = p + k;
+// See below for the intermediate-variable form (`char *q = p + k;
 // __builtin_object_size(q, ...)`).
 // ---------------------------------------------------------------------------
 
@@ -599,7 +599,7 @@ void test_object_size_interior_past_end_conservative(void) {
 [[cccc::test]]
 void test_object_size_interior_reassigned_conservative(void) {
     // Soundness lock-in: the interior-pointer fold must ride the same
-    // deferred poison-scan path as the bare-var case (#642), not a parse-time
+    // deferred poison-scan path as the bare-var case, not a parse-time
     // fold in objsize_resolve_ptr -- otherwise this would incorrectly freeze
     // at 96 despite the later reassignment.
     char  *p        = malloc(128);
@@ -612,8 +612,8 @@ void test_object_size_interior_reassigned_conservative(void) {
 }
 
 // ---------------------------------------------------------------------------
-// #700: interior heap pointers captured in an *intermediate variable*
-// (`char *q = p + k;` then querying q), the form #697 explicitly left
+// interior heap pointers captured in an *intermediate variable*
+// (`char *q = p + k;` then querying q), the form explicitly left
 // conservative. `q`'s tracked size is resolved lazily via
 // Obj.objsize_derived_from (see objsize_effective_remaining in
 // resolve_objsize_queries): q records a link to its base var and offset at
@@ -650,7 +650,7 @@ void test_object_size_derived_var_chain(void) {
 [[cccc::test]]
 void test_object_size_derived_var_cast(void) {
     // Derivation through an intervening typed-pointer cast in the
-    // initializer, mirroring #697's inline cast case.
+    // initializer, mirroring inline cast case.
     char *p = malloc(64);
     char *q = (char *)((int *)p + 4); // 16 bytes in -> 48 remaining
     AssertEq((unsigned long long)__builtin_object_size(q, 0), 48ULL);
@@ -746,7 +746,7 @@ void test_object_size_derived_var_base_reassigned_before_conservative(void) {
 [[cccc::test]]
 void test_object_size_derived_var_loop_reassign_conservative(void) {
     // Loop back-edge poisoning of the base var must propagate to a var
-    // derived from it, mirroring #642's own loop-reassignment test.
+    // derived from it, mirroring own loop-reassignment test.
     char              *m   = malloc(100);
     char              *n   = m + 5;
     unsigned long long sum = 0;
@@ -761,11 +761,11 @@ void test_object_size_derived_var_loop_reassign_conservative(void) {
 }
 
 // ---------------------------------------------------------------------------
-// #701: two follow-up precision gaps left conservative by #697/#700.
+// two follow-up precision gaps left conservative by.
 //
 // (1) Constant pointer *subtraction* was never peeled by
 //     objsize_peel_offset_chain/objsize_resolve_ptr -- only ND_ADD was. `q -
-//     const` (both the inline #697 form and the derived-variable #700 form)
+//     const` (both the inline form and the derived-variable form)
 //     now resolves exactly, as does a negative intermediate offset relative
 //     to a derived var that is still non-negative relative to the true root
 //     (e.g. `q - 16` where `q = p + 64` is 16 bytes before `q` but 48 bytes
@@ -773,7 +773,7 @@ void test_object_size_derived_var_loop_reassign_conservative(void) {
 //
 // (2) An intermediate variable derived from a *statically-sized array* base
 //     (`char *q = buf + k;`), not just a heap allocation, is now tracked the
-//     same way #700 tracks a heap-derived var -- closing the gap between the
+//     same way tracks a heap-derived var -- closing the gap between the
 //     already-resolved direct form (`__builtin_object_size(buf + k, 0)`) and
 //     the previously-conservative variable form.
 // ---------------------------------------------------------------------------

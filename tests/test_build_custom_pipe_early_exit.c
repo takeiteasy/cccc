@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1327: a pipeline whose upstream stage never terminates on its own
+// a pipeline whose upstream stage never terminates on its own
 // (`yes | head -c N`) must not hang once the downstream reader has taken
 // what it needs and exited. eval_pipeline() now sets FD_CLOEXEC on every
 // pipe end it creates, so a forked stage does not inherit unrelated pipe

@@ -1,4 +1,4 @@
-// #1112: a compound literal is a postfix-expression like any other --
+// a compound literal is a postfix-expression like any other
 // `.member` / `[index]` / `->member` bind tighter than any unary operator
 // above it (C99 6.5.2p5). postfix() used to return directly from its
 // compound-literal branch without running the shared tail loop, making all
@@ -6,7 +6,7 @@
 // parentheses first; real compilers accept the bare form.
 //
 // Covers reads through every tail kind, plus & of a member through a
-// literal -- whose serialized spelling is the #1102 comma-chain restructure
+// literal -- whose serialized spelling is comma-chain restructure
 // (`(memset(...), t.x = ..., &t.x)`), so this doubles as a native
 // round-trip guard for both tickets.
 //

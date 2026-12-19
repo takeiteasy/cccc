@@ -4,7 +4,7 @@
 
 // [from test_macro_undef_collision_584]
 // Regression test for the hashmap duplicate-key bug found while investigating
-// #584: a tombstoned hash slot must not allow a duplicate macro entry to
+// a tombstoned hash slot must not allow a duplicate macro entry to
 // survive a later #undef.
 //
 // Each pair (A, B) below is chosen so that fnv(A) == fnv(B) (mod 4096),
@@ -548,8 +548,8 @@ void test_comptime_inline_in_test(void) {
 
 #pragma cccc suite end
 
-// [#613] Comptime Node*-returning functions in global variable initializers.
-// Before #613 these produced "not a compile-time constant (expression)".
+// Comptime Node*-returning functions in global variable initializers.
+// Before these produced "not a compile-time constant (expression)".
 // The macro call is now deferred to cc_finalize_macro_gvar_inits (called from
 // cc_expand_macros after full parsing), so __cccc_reflect(symbol) forward-refs
 // in other macros are not broken.
@@ -580,7 +580,7 @@ static int ct_gvar_nested = ct_gvar_add_613(1, 1) + 40;
 // __cccc_reflect(symbol) forward-reference: 'fwd_613' is declared AFTER
 // uses_fwd_613 is defined but the deferred path compiles macros after full
 // parsing, so the
-// __cccc_reflect(fwd_613) lookup succeeds at execute time (#613 correctness
+// __cccc_reflect(fwd_613) lookup succeeds at execute time (correctness
 // invariant).
 [[cccc::comptime]]
 Node *uses_fwd_613(void) {

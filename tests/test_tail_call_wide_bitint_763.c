@@ -2,18 +2,18 @@
 //
 // The VM eliminates eligible tail calls unconditionally; the -O2 above is
 // retained only for the -c=native round-trip leg (forwarded verbatim to the
-// host cc, #1159).
+// host cc).
 //
-// #763: can_emit_tail_call (src/codegen.c) already rejects a tail call whose
+// can_emit_tail_call (src/codegen.c) already rejects a tail call whose
 // return type is a struct, union, or vector, because those returns go
 // through a frame-relative RETBUF/scratch-slot buffer that CALLT's frame
-// reuse would invalidate (same hazard class as #714/#716/#718). A wide
+// reuse would invalidate (same hazard class as). A wide
 // _BitInt(N>64) return is materialised the same way -- as an address into a
 // frame-local scratch buffer (alloc_wide_bitint_temp) -- but wasn't covered
 // by that check.
 //
 // Investigation found the hazard was not actually reachable: the ND_RETURN
-// cast-stripping loop (guarded by #762's return_repr_key/cast_is_repr_noop)
+// cast-stripping loop (guarded by return_repr_key/cast_is_repr_noop)
 // already never strips the mandatory return-site ND_CAST for a wide-BitInt
 // type (its key is always -1, matching nothing), so can_emit_tail_call never
 // even sees a bare ND_FUNCALL for one of these calls -- it was blocked by
@@ -38,7 +38,7 @@ static _BitInt(128) f_wide_tail(_BitInt(128) x) {
 
 // Self-recursive tail call, wide-BitInt accumulator. Bounded depth: this is
 // intentionally NOT deep enough to require TCO (CALLT is correctly never
-// used here per #763's explicit guard) -- it only needs to prove ordinary
+// used here per explicit guard) -- it only needs to prove ordinary
 // CALL+LEV3 recursion still produces the right wide-BitInt result.
 static _BitInt(128) f_wide_recur(_BitInt(128) n, _BitInt(128) acc) {
     if (n <= 0)

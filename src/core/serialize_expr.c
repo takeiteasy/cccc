@@ -20,8 +20,8 @@
 // Serialization: expressions -- operator precedence/spelling,
 // serialize_expr_raw's statement-expression bridge helpers, string
 // literal escaping, block-capture/nested-env references, atomics,
-// comma chains, _BitInt masking (#1150).
-#include "codegen_internal.h" // is_extern_func_name (#1155)
+// comma chains, _BitInt masking.
+#include "codegen_internal.h" // is_extern_func_name
 #include "parse_internal.h"   // node_has_side_effects
 #include "serialize_internal.h"
 
@@ -205,7 +205,7 @@ static const char *get_unary_op_str(NodeKind kind) {
     }
 }
 
-// #918: usual_arith_conv() (src/core/type.c) casts BOTH operands of a pointer
+// usual_arith_conv (src/core/type.c) casts BOTH operands of a pointer
 // +/- integer expression to the same pointer type before new_add()/
 // new_sub() (src/parse.c) return -- so by the time serialize_expr() sees an
 // ND_ADD/ND_SUB node, node->lhs->ty and node->rhs->ty are indistinguishable
@@ -214,7 +214,7 @@ static const char *get_unary_op_str(NodeKind kind) {
 // *pre-cast* operand -- these three helpers do that peeling and classify
 // what's underneath. Do not rely on operand position (new_add() canonicalizes
 // pointer-to-lhs).
-// #1300: peels exactly ONE cast layer, not an unbounded
+// peels exactly ONE cast layer, not an unbounded
 // chain -- usual_arith_conv()'s own bogus pointer-typed wrap (the one this
 // helper exists to see past) is applied exactly once, directly around the
 // scaled offset/pointer operand. A `while` loop here also peels *underneath*
@@ -320,7 +320,7 @@ static bool division_needs_vm_rule(SerializeContext *ctx, Node *node) {
 }
 
 static bool node_is_pointerish(Node *n) {
-    // #964: TY_VLA decays the same as TY_ARRAY in pointer arithmetic (`v + 1`
+    // TY_VLA decays the same as TY_ARRAY in pointer arithmetic (`v + 1`
     // on a VLA `v`) -- without it here, the ND_ADD/ND_SUB case below falls
     // through to plain binary arithmetic and adds two pointers together.
     return n && n->ty &&
@@ -343,7 +343,7 @@ bool is_noop_expr(Node *node) {
     return false;
 }
 
-// #1103: true if `node` is a compile-time-constant zero -- the only shape
+// true if `node` is a compile-time-constant zero -- the only shape
 // a `{0}` (or any all-zero) initializer's per-member stores ever produce
 // (see ND_MEMZERO's own sibling stores in a lowered aggregate
 // initializer). Unwraps ND_CAST since every such store's rhs is
@@ -370,35 +370,35 @@ static bool stores_through_host_opaque(SerializeContext *ctx, Node *node) {
 }
 
 // Forward declaration
-// #1124: serialize_expr's actual switch-on-node->kind body, renamed so the
+// serialize_expr's actual switch-on-node->kind body, renamed so the
 // public serialize_expr can wrap it with the _BitInt width-mask check below
 // without recursing into itself.
 static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                SerializeContext *ctx, Node *node,
                                int parent_prec);
-// #1062/#1085: matches CCCC's own struct va_list structurally (defined
+// matches CCCC's own struct va_list structurally (defined
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
-// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// does `var` belong to `fn`'s own locals list? Defined near
 // serialize_nested_preamble() (with the rest of the nested-function-upvar
 // machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
 // (serialize_expr, above that machinery in file order) can reuse it.
-// #1136: defined near serialize_global_var (with the rest of the
+// defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
 // reuse it too.
-// #1103: defined near the other include-provenance predicates (with
+// defined near the other include-provenance predicates (with
 // global_is_header_supplied); forward-declared here so
 // rename_colliding_static_names() (above that machinery in file order) can
 // share the exact same "does this definition actually reach the output"
 // test the emitter itself uses, instead of a hand-rolled paraphrase that can
 // drift out of sync with it.
-// #964: mutually recursive with serialize_stmt -- see the comment on its
+// mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
 // Print an escaped string literal covering exactly `len` bytes of `str` --
-// NOT NUL-terminated iteration. #918: a NUL-terminated for-loop (the
+// NOT NUL-terminated iteration.: a NUL-terminated for-loop (the
 // previous implementation) truncates at the first embedded NUL, silently
 // dropping any bytes after it (e.g. `char a[4] = {1,0,2,0};`, legal C with
 // no string semantics at all). NUL bytes are always escaped as the 3-digit
@@ -413,7 +413,7 @@ void serialize_string_n(FILE *f, const char *str, int len) {
     // array_len includes its own terminator) doesn't need that last byte
     // spelled out explicitly -- the compiler adds an identical one right
     // back. Strip exactly one such trailing NUL, not more: any NUL before
-    // it is genuine embedded content (#918) and must stay escaped, and the
+    // it is genuine embedded content and must stay escaped, and the
     // resulting byte sequence is identical either way once the array
     // declaration's own size (set independently, from the same `len` this
     // caller had before calling in) still governs how many bytes actually
@@ -485,7 +485,7 @@ static void serialize_wide_string(FILE *f, const char *data, int elem_size,
     fprintf(f, "\"");
 }
 
-// #965: index of `var` in `block_fn`'s capture list, or -1. Mirrors
+// index of `var` in `block_fn`'s capture list, or -1. Mirrors
 // find_capture_index (codegen.c) exactly -- kept as an independent copy
 // here rather than shared, since codegen's version is `static` in a
 // different translation unit and this file's dependency surface is
@@ -499,7 +499,7 @@ int block_capture_index(Obj *block_fn, Obj *var) {
     return -1;
 }
 
-// #965: the env struct name serialize_block_preamble() paired with
+// the env struct name serialize_block_preamble paired with
 // `block_fn`, or NULL if `block_fn` isn't a block function (or somehow has
 // no entry -- defensive only, every Obj.is_block function gets one).
 const char *find_block_env(SerializeContext *ctx, Obj *block_fn) {
@@ -509,7 +509,7 @@ const char *find_block_env(SerializeContext *ctx, Obj *block_fn) {
     return NULL;
 }
 
-// #965: when `var` is captured by the block literal currently being
+// when `var` is captured by the block literal currently being
 // serialized (ctx->current_fn), print the descriptor-field access that
 // reaches it through __static_link and return true; otherwise print
 // nothing and return false so the caller falls back to the variable's
@@ -536,7 +536,7 @@ static bool serialize_block_capture_ref(FILE *f, SerializeContext *ctx,
     return true;
 }
 
-// #1074: the env struct name serialize_nested_preamble() paired with
+// the env struct name serialize_nested_preamble paired with
 // `owner_fn`, or a defensive placeholder if somehow missing (every function
 // that directly parents a nested function gets an entry -- see
 // NestedEnvEntry's comment).
@@ -547,7 +547,7 @@ static const char *find_nested_env_name(SerializeContext *ctx, Obj *owner_fn) {
     return "struct __cccc_nenv_?";
 }
 
-// #1074: builds a C expression, of type `<target>'s own env struct> *`,
+// builds a C expression, of type `<target>'s own env struct> *`,
 // giving the address of `target`'s env struct instance as seen from inside
 // `from_fn`'s own serialized body -- `from_fn` must be nested and `target`
 // must be `from_fn`'s immediate parent or a stricter ancestor of it (never
@@ -572,7 +572,7 @@ static char *nested_env_ptr_expr(VirtualMachine *vm, SerializeContext *ctx,
     return expr;
 }
 
-// #1081: builds a C expression, of type `<block_anc's own descriptor
+// builds a C expression, of type `<block_anc's own descriptor
 // struct> *`, giving block_anc's real descriptor pointer as seen from
 // inside from_fn's own serialized body. from_fn must be nested and
 // block_anc one of its ancestors that is a genuine Apple block
@@ -599,7 +599,7 @@ static char *block_ancestor_desc_ptr_expr(VirtualMachine   *vm,
                         nested_env_ptr_expr(vm, ctx, from_fn, block_anc));
 }
 
-// #1074: when `var` is an upvar of the nested function currently being
+// when `var` is an upvar of the nested function currently being
 // serialized (ctx->current_fn) -- i.e. a local/param owned by one of its
 // ancestors, recorded by serialize_nested_preamble()'s analysis pass --
 // print the env-chase expression that reaches it and return true;
@@ -634,7 +634,7 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
             owner = anc;
             break;
         }
-        // #1081: `anc` doesn't own `var` directly -- if `anc` is a block,
+        // `anc` doesn't own `var` directly -- if `anc` is a block,
         // it's a hard boundary (see record_nested_upvar()'s identical
         // climb): `var` is owned by one of THAT BLOCK's own ancestors, but
         // was already captured transitively into the block's own
@@ -682,7 +682,7 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
     if (idx < 0)
         return false; // defensive only
 
-    // #1080: a __block-storage upvar's field holds a T ** (address of the
+    // a __block-storage upvar's field holds a T ** (address of the
     // shared heap-box pointer) -- one more dereference than an ordinary
     // upvar's T * to reach the actual value, mirroring
     // serialize_block_capture_ref()'s identical is_block_var arm.
@@ -759,7 +759,7 @@ static const char *atomic_fetch_builtin(VirtualMachine *vm, Node *n, Node **obj,
     }
 }
 
-// #1188: cccc's memory_order enum (include/stdatomic.h) is declared in the
+// cccc's memory_order enum (include/stdatomic.h) is declared in the
 // same relaxed/consume/acquire/release/acq_rel/seq_cst order as glibc's, so
 // its values already coincide with GCC/Clang's __ATOMIC_* numbering -- but
 // that coincidence is only used here to pick a *name* for readability, never
@@ -808,7 +808,7 @@ void atomic_cas_mo_names(Node *cas, const char **succ, const char **fail) {
     *fail = atomic_order_name(f);
 }
 
-// #1101: an address operand handed to a __atomic_* builtin must not carry
+// an address operand handed to a __atomic_* builtin must not carry
 // the _Atomic qualifier in its static type -- clang rejects
 // `__atomic_store_n(&x, ...)` outright when x is spelled through a host
 // atomic typedef ("address argument to atomic operation must be a pointer
@@ -839,11 +839,11 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     serialize_type(f, ctx, &pointee);
     fprintf(f, " *)");
     // Same comma-guarded argument position the bare operand occupied
-    // before (#1042(b)).
+    // before ((b)).
     serialize_expr(f, vm, ctx, addr, 2);
 }
 
-// #1018 follow-up: C's default argument promotions (C17 6.5.2.2p6/7,
+// C's default argument promotions (C17 6.5.2.2p6/7,
 // applied to a variadic call's own trailing arguments) mean a real
 // `va_arg(ap, T)` may never spell a promotable T -- clang/gcc both
 // diagnose it explicitly ("second argument to 'va_arg' is of promotable
@@ -904,7 +904,7 @@ static bool unprototyped_call_mismatch(VirtualMachine *vm, Node *call) {
     return p || (arg && !decl->is_variadic);
 }
 
-// #1102: the rightmost operand of a comma chain, drilling through nested
+// the rightmost operand of a comma chain, drilling through nested
 // ND_COMMA nodes (an initializer's balanced-comma tree nests both ways, but
 // the compound literal's hidden temp always sits on the right spine).
 static Node *comma_chain_tail(Node *node) {
@@ -913,7 +913,7 @@ static Node *comma_chain_tail(Node *node) {
     return node;
 }
 
-// #1102: is this chain's tail something whose address C allows taking? A
+// is this chain's tail something whose address C allows taking? A
 // plain variable, a member access, or a dereference -- exactly the lvalue
 // shapes a lowered expression can end in. Anything else (a number, a binary
 // result, another rvalue) falls back to the generic spelling.
@@ -922,7 +922,7 @@ static bool addr_comma_tail_is_lvalue(Node *chain) {
     return tail && node_is_lvalue(tail, 0);
 }
 
-// #1102 followup: drill through a postfix lvalue shell -- member accesses,
+// followup: drill through a postfix lvalue shell -- member accesses,
 // plus the explicit ND_DEREF that `->` lowers to -- down to whatever sits
 // at its base (`&((struct P){30, 12}).x` is ADDR(MEMBER(COMMA))). Returns
 // that base only when it is a comma chain; NULL otherwise, leaving every
@@ -936,7 +936,7 @@ static Node *addr_comma_base(Node *shell) {
 
 static bool opaque_member_access(Node *node);
 
-// #1102 followup: spell a MEMBER/DEREF shell exactly as serialize_expr()
+// followup: spell a MEMBER/DEREF shell exactly as serialize_expr
 // would, except that the comma chain at its bottom -- already emitted
 // earlier in the surrounding `(chain..., ...)` sequence -- is replaced by
 // the bare tail operand. This is what lets the & bind *inside* the chain
@@ -1000,7 +1000,7 @@ static void serialize_addr_shell(FILE *f, VirtualMachine *vm,
         fprintf(f, ")");
 }
 
-// #1102: serialize `&(A, B, x)` as `(A, B, &x)` -- see the ND_ADDR case in
+// serialize `&(A, B, x)` as `(A, B, &x)` -- see the ND_ADDR case in
 // serialize_expr(). Flattens nested comma levels into one parenthesized
 // sequence (the comma operator is associative, so grouping is free --
 // balanced_comma() in parse_init.c relies on the same fact), binds the &
@@ -1009,20 +1009,20 @@ static void serialize_addr_shell(FILE *f, VirtualMachine *vm,
 // pointer identity so the &, and only the &, lands there: an initializer's
 // balanced-comma tree terminates on *both* sides, and spelling `&` at the
 // first non-comma child would bind it to a mid-chain assignment instead.
-// #1102 followup: `wrap` is the addressed expression *above* the chain's
+// followup: `wrap` is the addressed expression *above* the chain's
 // tail -- a MEMBER/DEREF shell such as `.x` from `&((struct P){30, 12}).x`
 // -- spelled by serialize_addr_shell() with the chain itself elided. The
 // caller emits the enclosing parentheses unconditionally: a bare comma
 // chain must never leak into a context that saw `&(...)`'s precedence
 // (e.g. `p = &(cl)` would otherwise re-parse as `(p = a), b`).
-// #1289 follow-up (not this ticket's scope, not reachable from either of
+// follow-up (not this ticket's scope, not reachable from either of
 // its repros): the `" , "` at the bottom of this function is printed
 // unconditionally -- if comma->lhs or comma->rhs ever resolves to a
 // noop (ND_NULL_EXPR), this would print an empty operand too. The
 // is_noop_expr guards at the recursive call above and at this function's
 // own call site only cover comma->lhs's *immediate* children, not
 // comma->rhs after it flattens through another ND_COMMA. Left as-is here;
-// track any real repro as its own ticket rather than widening #1289.
+// track any real repro as its own ticket rather than widening.
 static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Node *comma, Node *end,
                                  Node *wrap) {
@@ -1033,7 +1033,7 @@ static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
         serialize_addr_comma(f, vm, ctx, comma->lhs, NULL, NULL);
     else
         // Argument-separator precedence (2), same guard ND_FUNCALL's
-        // argument loop uses (#1042(b)) -- keeps a top-level `=` or `,`
+        // argument loop uses ((b)) -- keeps a top-level `=` or `,`
         // inside the chain from leaking.
         serialize_expr(f, vm, ctx, comma->lhs, 2);
     fprintf(f, " , ");
@@ -1049,8 +1049,8 @@ static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1102: spell the synthesized byte-offset cast-back -- the leading `(T *)`
-// of `((T *)((char *)ptr + off))` from #918's pointer-arithmetic spelling --
+// spell the synthesized byte-offset cast-back -- the leading `(T *)`
+// of `((T *)((char *)ptr + off))` from pointer-arithmetic spelling
 // with any element/pointee qualifier stripped. A const-qualified element
 // (`const int arr[3]`) makes usual_arith_conv's decay cast and this
 // cast-back print `(const int *)`, and clang rejects ANY store through a
@@ -1058,11 +1058,11 @@ static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
 // though every explicit cast in the chain legally strips the qualifier and
 // the underlying object is genuinely mutable -- an aggregate initializer's
 // assignment sequence, whose declaration hoist_mutable_type() has already
-// de-qualified (#1029/#1102). Reads are unaffected by the missing
+// de-qualified. Reads are unaffected by the missing
 // qualifier, so strip whenever present; anything unqualified keeps its
 // exact previous spelling. Shallow copy with origin severed so
 // find_typedef_name_exact() cannot re-spell a qualified typedef alias
-// (same trick serialize_atomic_addr()/#1101 uses).
+// (same trick serialize_atomic_addr/ uses).
 static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
                                        SerializeContext *ctx, Type *ty,
                                        Node *ptr_operand) {
@@ -1119,7 +1119,7 @@ void print_indent_level(FILE *f, int indent) {
         fprintf(f, "    ");
 }
 
-// ---------- #1123: multi-word _BitInt(N>128) expression lowering ----------
+// --------: multi-word _BitInt(N>128) expression lowering ----------
 //
 // A _BitInt wider than 128 bits has no host scalar container (serialize_type
 // spells 65..128 as __int128, but nothing exists past that) -- it lowers to
@@ -1165,7 +1165,7 @@ void serialize_value_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     fprintf(f, ", sizeof __cccc_flex_t); __cccc_flex_t; })");
 }
 
-// #1123: wraps a wide-_BitInt-typed `node` with __cccc_bitint_nonzero()
+// wraps a wide-_BitInt-typed `node` with __cccc_bitint_nonzero
 // wherever C expects a scalar truth value (if/while/for conditions, `!`,
 // `&&`/`||` operands, a `?:` condition) -- a raw __cccc_biK struct value
 // cannot appear directly in any of those. Prints nothing and returns false
@@ -1206,7 +1206,7 @@ static void serialize_wide_bitint_int_bridge(FILE *f, VirtualMachine *vm,
             seq, seq, seq);
 }
 
-// #1123: the ND_CAST arm of the whitelist below. Handles all four
+// the ND_CAST arm of the whitelist below. Handles all four
 // direction combinations a cast can take across the size>16 boundary; every
 // other cast (both sides <=128 bits, or neither side TY_BITINT at all) never
 // reaches here -- see serialize_wide_bitint_expr's own gate.
@@ -1239,7 +1239,7 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
             // pattern (matches __cccc_bitint_from_double/to_double's own
             // long-long-not-double interface, chosen so this file's
             // interface doesn't need to change to add wide-_BitInt support,
-            // #457 -- see src/stdlib/wide_bitint.c's own comment).
+            // see src/stdlib/wide_bitint.c's own comment).
             fprintf(f,
                     "({ __cccc_bi%d __cccc_bi_r%d; __cccc_bitint_from_double("
                     "__cccc_bi_r%d.w, __cccc_double_to_bits((double)(",
@@ -1289,7 +1289,7 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
     // dst width, since a narrowing conversion only ever keeps the low bits
     // and a plain C (T) cast on the reassembled 128-bit value truncates the
     // rest exactly like an ordinary narrowing conversion would. The dst-side
-    // #1124 mask wrapper (serialize_expr(), bitint_needs_mask/
+    // mask wrapper (serialize_expr, bitint_needs_mask/
     // bitint_op_needs_mask -- ND_CAST is in that set) still runs around this
     // whole call for a dst bit_width that isn't a multiple of 8, since that
     // logic lives in the public serialize_expr() entry point, not here.
@@ -1307,7 +1307,7 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
     return true;
 }
 
-// #1123: the value-producing whitelist itself. Mirrors
+// the value-producing whitelist itself. Mirrors
 // src/core/codegen_expr.c's own wide-_BitInt arms one-for-one; see that file's
 // ND_* switch (codegen_ expr.c:1162 hard-errors on anything not implemented
 // there, making this whitelist provably exhaustive). Prints nothing and returns
@@ -1725,21 +1725,21 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         return;
     }
 
-    // #1018: a va_start/va_arg/va_copy/va_end node (Node.va_form, src/
+    // a va_start/va_arg/va_copy/va_end node (Node.va_form, src/
     // cccc.h) always prints as the real host <stdarg.h> call instead of
     // walking its own VM-ABI impl subtree -- checked before node_prec is
     // computed from node->kind, since that kind (whatever the impl
     // expression's own root operator happens to be -- ND_STMT_EXPR,
     // ND_COND, ND_ASSIGN, ...) has nothing to do with this call's own
     // precedence (highest, like any other function call). No on-demand
-    // #include is needed the way #1050/#1057 needed one: unlike a
+    // #include is needed the way needed one: unlike a
     // reflection-API builder resolving memcpy/size_t with no source-level
     // #include at all, va_start/va_arg/va_copy/va_end only exist as macros
     // -- reaching this node at all requires the user's own
     // `#include <stdarg.h>`/`"stdarg.h"` to already be in the TU (for the
     // macro expansion to have happened), and that line is auto-captured
     // and replayed like any ordinary header; include/stdarg.h's own
-    // `#include_next` hand-off (the #1040 follow-on) already resolves it
+    // `#include_next` hand-off (the follow-on) already resolves it
     // to the real host header whenever a genuine host compiler (not
     // CCCC's own preprocessor) is the one reading it.
     if (node_misc(node)->va_form != VA_NONE) {
@@ -1778,7 +1778,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
     }
 
-    // #1123: multi-word _BitInt(N>128) lowering. `!x`/`x && y`/`x || y` need
+    // multi-word _BitInt(N>128) lowering. `!x`/`x && y`/`x || y` need
     // their own hook here (not serialize_wide_bitint_expr's whitelist below):
     // the result is always a plain int, so there's no single "does this node
     // touch a wide type" test that works for a binary op whose two operands
@@ -1831,7 +1831,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
     switch (node->kind) {
         case ND_NUM:
             if (node->ty && is_decimal(node->ty)) {
-                // #402: node->fval/val are never populated for a decimal
+                // node->fval/val are never populated for a decimal
                 // literal (see tokenize.c) -- dec_digits plus the
                 // width-appropriate suffix is the only way to round-trip it
                 // back to valid C source.
@@ -1845,7 +1845,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             } else if (node->ty && is_float16(node->ty)) {
                 serialize_float16_literal(f, (double)node_lit(node)->fval);
             } else if (node->ty && is_flonum(node->ty)) {
-                // #1038: this used to funnel every flonum type -- TY_FLOAT,
+                // this used to funnel every flonum type -- TY_FLOAT,
                 // TY_DOUBLE and TY_LDOUBLE alike -- through a single unsuffixed
                 // `%Lg` (default 6 significant digits), losing both precision
                 // (e.g. DBL_MAX round-tripped as the text "1.79769e+308") and,
@@ -1879,7 +1879,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                         fprintf(f, "%sL", buf);
                     }
                 } else { // TY_DOUBLE
-                    // #1058: same "force a decimal point" fixup
+                    // same "force a decimal point" fixup
                     // format_float_literal/format_ldouble_literal already apply
                     // for TY_FLOAT/TY_LDOUBLE -- this arm used to print a bare
                     // %.17g with no fixup at all, so an integral value like
@@ -1887,7 +1887,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // compiler as an *integer* literal. Harmless under an
                     // enclosing (double) cast, a wrong answer wherever the
                     // literal's own text is what supplies its type (e.g. a
-                    // double vararg passed positionally, #1018).
+                    // double vararg passed positionally).
                     if (!serialize_flonum_special(f, node_lit(node)->fval,
                                                   "", node_lit(node)->snan)) {
                         char buf[64];
@@ -1905,7 +1905,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                             : serialize_layout_const(
                                   f, ctx, node_misc(node)->layout_ty,
                                   node_misc(node)->layout_is_align))) {
-                // #1031: this ND_NUM was folded from sizeof/_Alignof of a
+                // this ND_NUM was folded from sizeof/_Alignof of a
                 // type whose own definition is suppressed elsewhere in
                 // this TU (a from_include struct/union, or something that
                 // transitively contains one -- see
@@ -1930,7 +1930,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // ordinary folded-literal path below instead (nothing was
                 // printed; serialize_layout_const() returned false).
                 //
-                // #1095 closed three more of this same residual: array
+                // closed three more of this same residual: array
                 // dimensions, case labels, and enum values now share this
                 // exact helper (see their own call sites). Bitfield widths,
                 // _Static_assert, and a global initializer's byte image
@@ -1939,7 +1939,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             } else if (node->ty && node->ty->kind == TY_BITINT &&
                        node->ty->bit_width > 64 &&
                        node_lit(node)->wide_digits) {
-                // #1121: a wb/uwb literal beyond 64 bits carries its full
+                // a wb/uwb literal beyond 64 bits carries its full
                 // precision out-of-band in wide_digits/wide_base (cccc.h) --
                 // node->val alone is truncated to 64 bits by the tokenizer
                 // (tokenize.c). Only the VM path previously consumed
@@ -1955,7 +1955,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                         (unsigned long long)(uint64_t)(v >> 64),
                         (unsigned long long)(uint64_t)v);
             } else if (node->ty && is_integer(node->ty)) {
-                // #1031: the old unconditional `%lld` of the raw bit pattern
+                // the old unconditional `%lld` of the raw bit pattern
                 // had two failures for a folded integer literal. (1) An
                 // unsigned 64-bit value >= 2^63 (e.g. 18446744073709551615ULL,
                 // ULLONG_MAX) prints its reinterpreted-as-signed text with no
@@ -1976,7 +1976,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // A negative node->val can only reach here via constant
                 // folding -- a literal `-1` as written in source parses as
                 // ND_NEG(ND_NUM(1)), not a single ND_NUM with val == -1 (see
-                // the #1031-adjacent note near line 1677 below).
+                //-adjacent note near line 1677 below).
                 if (node->ty->is_unsigned) {
                     uint64_t uv = (uint64_t)node->val;
                     // Mask to the type's true width first -- a narrow
@@ -2010,14 +2010,14 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             if (node->var) {
                 // A dotted `.L..N` name means "anonymous global"
                 // (new_anon_gvar, parse.c) -- shared by string literals, static
-                // locals, and compound literals (#925). Only a genuine string
+                // locals, and compound literals. Only a genuine string
                 // literal inlines as string text here; the other two are
                 // renamed to a valid identifier and given a real definition by
                 // rename_anon_globals() before this ever runs, so they hit the
                 // plain `fprintf(f, "%s", ...)` fallback below like any other
                 // named var.
                 if (node->var->is_string_literal) {
-                    // #918: use the global's actual array length, not NUL
+                    // use the global's actual array length, not NUL
                     // termination -- an anonymous string-literal global can
                     // legitimately contain embedded NULs (wide/multi-part
                     // literals, __func__ splicing, etc).
@@ -2034,13 +2034,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                 ? lit_ty->size
                                 : (int)strlen(node->var->init_data));
                 } else if (serialize_block_capture_ref(f, ctx, node->var)) {
-                    // #965: handled -- var is captured by the block literal
+                    // handled -- var is captured by the block literal
                     // currently being serialized.
                 } else if (serialize_nested_upvar_ref(f, vm, ctx, node->var)) {
-                    // #1074: handled -- var is an upvar of the nested function
+                    // handled -- var is an upvar of the nested function
                     // currently being serialized.
                 } else if (node->var->is_block_var) {
-                    // #965: a __block local's stack slot now holds a heap box
+                    // a __block local's stack slot now holds a heap box
                     // pointer (see serialize_function's hoist loop) -- read
                     // through it so the expression's spelled type matches
                     // node->ty (the variable's declared type, not a pointer to
@@ -2053,7 +2053,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // The host compiler supplies it with no header.
                     fprintf(f, "__builtin_alloca");
                 } else if (node->var == vm->compiler.builtin_strlen) {
-                    // #1154: declare_builtin_functions (parse_decl.c) forwards
+                    // declare_builtin_functions (parse_decl.c) forwards
                     // __builtin_strlen/__builtin_strcmp/__builtin_mem{set,
                     // cpy,move,cmp} to a private stub Obj literally named
                     // "strlen"/"memcpy"/etc (new_private_func_obj), kept out
@@ -2095,7 +2095,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_ADD:
         case ND_SUB: {
-            // #918: pointer arithmetic needs (char *)-based casts, not the
+            // pointer arithmetic needs (char *)-based casts, not the
             // naively-printed operand types -- see the strip_casts()/
             // node_is_pointerish()/node_is_integerish() comment above.
             Node *lhs_inner = strip_casts(node->lhs);
@@ -2130,14 +2130,14 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // would produce the exact `ptr + (int *)offset` error this
                 // fix exists to avoid.
                 //
-                // #928: node->ty can itself be an array type (e.g. a reflection
+                // node->ty can itself be an array type (e.g. a reflection
                 // MakeSubscript() on an array-typed anon global) --
                 // serialize_type would print `(int [3])`, and a cast to array
                 // type is not valid C. Cast to pointer-to-element instead; the
                 // ND_DEREF this node is wrapped in still reads the right value
-                // through it. #964: node->ty can also be TY_VLA (`int[n]`),
+                // through it.: node->ty can also be TY_VLA (`int[n]`),
                 // same fix applies.
-                // #1102: the cast-back drops pointee qualifiers -- see
+                // the cast-back drops pointee qualifiers -- see
                 // serialize_offset_cast_type().
                 serialize_offset_cast_type(f, vm, ctx, node->ty, node->lhs);
                 fprintf(f, "((char *)");
@@ -2153,9 +2153,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // new_add() already canonicalizes this -- handle it
                 // defensively.
                 // Print lhs_inner for the same reason as above.
-                // #928: same array-cast fix as the ptr+num arm above; #964
+                // same array-cast fix as the ptr+num arm above;
                 // extends it to TY_VLA (a cast to `int[n]` is equally invalid
-                // C). #1102: qualifier-stripping cast-back, as above.
+                // C).: qualifier-stripping cast-back, as above.
                 serialize_offset_cast_type(f, vm, ctx, node->ty, node->rhs);
                 fprintf(f, "((char *)");
                 serialize_expr(f, vm, ctx, node->rhs, 14);
@@ -2259,7 +2259,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_BITNOT:
         case ND_ADDR:
         case ND_DEREF: {
-            // #1102: & never distributes over a comma chain -- C's comma
+            // & never distributes over a comma chain -- C's comma
             // operator yields an rvalue even when its last operand is an
             // lvalue, so the naive spelling of `&(struct P){30, 12}`
             // (a block-scope compound literal lowers to
@@ -2270,7 +2270,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // addressable tail instead: `(memset(...), t.x = 30, &t)`.
             // Same evaluation order, same resulting pointer; the VM
             // never re-parses the text, but every host compiler does.
-            // #1102 followup: the addressed expression can also carry a
+            // followup: the addressed expression can also carry a
             // postfix shell above the chain -- `&((struct P){30, 12}).x`
             // (parenthesized literals take the ordinary postfix path, so
             // `.x`/`->x` layer MEMBER (and DEREF) nodes over the comma) --
@@ -2291,7 +2291,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 break;
             }
             fprintf(f, "%s", get_unary_op_str(node->kind));
-            // #1102: two adjacent '-' tokens re-lex as pre-decrement, so
+            // two adjacent '-' tokens re-lex as pre-decrement, so
             // `-(-5)` -- ND_NEG over ND_NEG, typically from a macro like
             // `#define abs(x) ((x) < 0 ? -(x) : (x))` expanded on -5 --
             // must keep its inner operand parenthesized; the old flat
@@ -2320,7 +2320,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_CAST: {
-            // #1035: include/fenv.h's FE_DFL_ENV sentinel is spelled
+            // include/fenv.h's FE_DFL_ENV sentinel is spelled
             // `((const fenv_t *)-1)` -- a value src/stdlib/fenv.c's wrap_fe*()
             // functions recognize and substitute the real host FE_DFL_ENV for
             // under the VM, but under a native build the literal -1 pointer reaches
@@ -2370,13 +2370,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // signedness.
             Type *dst = node->ty;
             Type *src = node->lhs ? node->lhs->ty : NULL;
-            // #1111: casting TO nullptr_t is not valid C23 syntax even where
+            // casting TO nullptr_t is not valid C23 syntax even where
             // assignment/conversion would be -- every implicit conversion the
             // type checker inserts when nullptr meets an assignment or
             // comparison (assignment conversion, null-pointer-constant
             // equalization) serializes as an explicit cast, and
             // serialize_type() above would spell its destination through its
-            // own #999 scalar typedef-name lookup as the bundled <stddef.h>
+            // own scalar typedef-name lookup as the bundled <stddef.h>
             // name "nullptr_t". Real clang rejects every such cast outright
             // ("cannot cast an object of type 'int' to 'nullptr_t'"). The host
             // nullptr_t is typeof(nullptr) == void *, same size and
@@ -2401,10 +2401,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_expr(f, vm, ctx, node->lhs, node_prec);
                 break;
             }
-            // #1068: a bare "(dst_type)float_expr" cast is UB in the *host*
+            // a bare "(dst_type)float_expr" cast is UB in the *host*
             // compiler for NaN/out-of-range values, same reason cccc_f64_to_i64
             // et al exist in src/internal.h for the VM's own F2I3/F2U3 opcodes
-            // (#775/#780) -- the VM defines this conversion as saturating with
+            // -- the VM defines this conversion as saturating with
             // FE_INVALID raised, but a real host compiler is free to do
             // anything, and x86_64 clang/gcc both demonstrably do worse than
             // "anything": the common branchless double/float->uint64 lowering
@@ -2426,7 +2426,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // _BitInt) takes a completely different VM codegen path (raw
             // bit-copy, not this numeric conversion) and is excluded here to
             // match.
-            // #1208: `is_flonum()` is false for TY_COMPLEX, so without the
+            // `is_flonum` is false for TY_COMPLEX, so without the
             // explicit exclusion a `float -> _Complex` cast (the real
             // operand of a complex construction, e.g. `1.5f + 2.5f*I`)
             // wrongly routed through the integer-saturating helper and
@@ -2456,7 +2456,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             }
             bool widening = cast_is_implicit_int_widening(dst, src) &&
                             !node_is_wide_bitfield(node->lhs);
-            // #1300 (item 3): a cast whose destination is a pointer to an
+            // (item 3): a cast whose destination is a pointer to an
             // *anonymous* struct/union (no tag, no typedef name) cannot be
             // spelled in C -- serialize_type() below re-synthesizes a fresh
             // `struct {...} *` body, and C's nominal typing makes that a
@@ -2488,7 +2488,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_expr(f, vm, ctx, node->lhs, parent_prec);
             } else {
                 fprintf(f, "(");
-                // #1107: a pointer-typed scalar typedef reached only through
+                // a pointer-typed scalar typedef reached only through
                 // a DERIVED pointer-to-it (e.g. `pthread_t *`, the type
                 // pthread_create()'s first arg coerces to) used to always
                 // fully decompose here -- serialize_type()/serialize_type_
@@ -2503,7 +2503,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // don't -- glibc's pthread_t is `unsigned long int`, so the
                 // decomposed "void **" cast rejected the real `pthread_t *`
                 // parameter type from the host's own #include_next'd
-                // <pthread.h> (#1022) outright. Scoped narrowly to this one
+                // <pthread.h> outright. Scoped narrowly to this one
                 // cast-expression site (not a general serialize_type_decl()
                 // fix): a from_include pointer typedef's own real
                 // declaration is always already visible here (the host's
@@ -2540,7 +2540,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_COND:
-            // #1123: a wide-_BitInt cond can't appear bare in `?:` -- see
+            // a wide-_BitInt cond can't appear bare in `?:` -- see
             // serialize_wide_bitint_truth's own comment.
             //
             // Precedence of the three operands is NOT 0. In C's grammar the
@@ -2552,7 +2552,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // <assert.h> macro relies on: `((expr) ? (void)0 : (puts(...),
             // abort()))` serialized as `expr ? (void)0 : puts(...) , abort()`,
             // which re-parses as `(expr ? (void)0 : puts(...)) , abort()` --
-            // abort() unconditionally. (Found via #1132's self-hosting spike:
+            // abort unconditionally. (Found via self-hosting spike:
             // every assert() in the compiled compiler fired on the first
             // hashmap rehash.) get_precedence(ND_COND) forces parens on
             // anything looser than `?:` itself (comma, assignment) while
@@ -2570,7 +2570,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_FUNCALL:
-            // #969: __builtin_pc_function_name / __builtin_pc_source_location
+            // __builtin_pc_function_name / __builtin_pc_source_location
             // lower to a call into a VM-only FFI shim (__cccc_pc_to_name /
             // __cccc_pc_to_source, cc_load_symbolize_runtime, debugger.c) whose
             // argument is a VM bytecode offset. Neither the shim nor the symbol
@@ -2606,7 +2606,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ")");
                 break;
             }
-            // #1054/#1030: setjmp/longjmp/_setjmp/_longjmp all print as calls
+            // setjmp/longjmp/_setjmp/_longjmp all print as calls
             // to exactly `_setjmp`/`_longjmp` -- real, plain `extern`-declared
             // functions on every supported host (unlike plain `setjmp`, a
             // macro on glibc) -- with the env argument cast to `(void *)`
@@ -2641,12 +2641,12 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ")");
                 break;
             }
-            // #1085: any argument whose type is CCCC's own struct va_list must
+            // any argument whose type is CCCC's own struct va_list must
             // arrive at the callee as an independent copy, never the caller's
             // own storage. A struct/union-by-value argument is passed here by
-            // the caller's own address (#714/#1078), so *any* callee that
+            // the caller's own address, so *any* callee that
             // itself calls va_arg on the parameter -- a CCCC-emitted callee
-            // (which also gets its own copy via #1062's shim, so a second copy
+            // (which also gets its own copy via shim, so a second copy
             // here is redundant but harmless) or, the case this fixes, a host
             // libc v*-family function (vprintf/vsnprintf/vsscanf/vsyslog/...,
             // which has no CCCC-emitted prologue to shim into and, on glibc,
@@ -2656,11 +2656,11 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // "callee has no body" (host libc only): a call through a function
             // pointer would slip past that predicate and still alias on glibc,
             // and widening it costs nothing here. Wraps the whole call
-            // (including the #1074 static-link injection just below, so a
+            // (including static-link injection just below, so a
             // nested-function callee stays correct too) in a statement
             // expression that declares one va_copy'd local per such argument
             // and substitutes it in the argument list below; no va_end on the
-            // copy, mirroring #1062's own reasoning (verified there that
+            // copy, mirroring own reasoning (verified there that
             // va_end expands to nothing observable for either va_list
             // representation this project targets).
             bool has_va_list_arg = false;
@@ -2706,7 +2706,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_expr(f, vm, ctx, node->lhs, node_prec);
                 fprintf(f, "(");
             }
-            // #1074: a direct call to a nested function needs its hidden
+            // a direct call to a nested function needs its hidden
             // __static_link argument supplied explicitly -- the parser already
             // gave the callee's own signature a leading `void *__static_link`
             // parameter (parse_decl.c), but nothing else ever passed it.
@@ -2748,7 +2748,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 int va_fwd_idx = 0;
                 for (Node *arg = node->args; arg;
                      arg       = arg->next, va_fwd_idx++) {
-                    // #1042(b): a comma-expression argument (e.g. from a macro
+                    //(b): a comma-expression argument (e.g. from a macro
                     // like ivalue(r) that expands to one) must stay
                     // parenthesized here -- the comma is the argument separator
                     // in this context, so an unparenthesized ND_COMMA silently
@@ -2758,7 +2758,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // node kind's precedence, so only a bare top-level comma
                     // gets wrapped.
                     //
-                    // #1085: a va_list-typed argument prints the va_copy'd
+                    // a va_list-typed argument prints the va_copy'd
                     // local declared just above instead of re-serializing the
                     // original expression -- both for correctness (the callee
                     // must see the copy, not the caller's own storage) and to
@@ -2816,12 +2816,12 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_MEMZERO:
             if (node->var && node->var->is_block_var)
-                // #965: a __block local's slot holds the heap box *pointer*
+                // a __block local's slot holds the heap box *pointer*
                 // (see serialize_function's hoist loop), not the storage
                 // itself -- &name/sizeof(name) would zero the 8-byte pointer
                 // slot instead of the real storage. Mirrors codegen's own
                 // is_block_var arm on ND_MEMZERO (codegen.c), the same arm
-                // #982's TY_VLA case was modelled on.
+                // TY_VLA case was modelled on.
                 fprintf(f, "__builtin_memset(%s, 0, sizeof(*%s))",
                         node->var->name, node->var->name);
             else if (node->var)
@@ -2903,7 +2903,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_VLA_PTR:
-            // #964: `v` decayed to `v` -- serialize_stmt_list_item()/the
+            // `v` decayed to `v` -- serialize_stmt_list_item/the
             // ND_EXPR_STMT case above already replace this node's only
             // constructor site (the `v = alloca(...)` assignment, parse.c) with
             // a real declaration, so this is a defensive fallback for any other
@@ -2915,7 +2915,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_OVERFLOW_ARITH: {
-            // #964: val: 0=add 1=sub 2=mul (parse.c); lhs/rhs are the operands,
+            // val: 0=add 1=sub 2=mul (parse.c); lhs/rhs are the operands,
             // cas_addr the result pointer -- this maps directly onto the same
             // three GCC/clang builtins the parser accepted, both of which
             // support this signature natively.
@@ -2927,7 +2927,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             const char *name = (node->val >= 0 && node->val <= 2)
                                    ? names[node->val]
                                    : "__builtin_add_overflow";
-            // #1042(b): every comma below is a real argument separator to a
+            //(b): every comma below is a real argument separator to a
             // fixed-arity builtin, same comma-in-arg-position hazard as
             // ND_FUNCALL.
             fprintf(f, "%s(", name);
@@ -2942,13 +2942,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_DYNOBJ_SIZE:
             fprintf(f, "__builtin_dynamic_object_size(");
-            // #1042(b): see ND_OVERFLOW_ARITH above.
+            //(b): see ND_OVERFLOW_ARITH above.
             serialize_expr(f, vm, ctx, node->lhs, 2);
             fprintf(f, ", %lld)", (long long)node->val);
             break;
 
         case ND_FENCE: {
-            // atomic_thread_fence/atomic_signal_fence (#1188). Unlike every
+            // atomic_thread_fence/atomic_signal_fence. Unlike every
             // other atomic operation in this file, `order` is NOT discarded
             // in favour of a fixed __ATOMIC_SEQ_CST: a fence with no order
             // does nothing at all, where seq_cst elsewhere is merely
@@ -2978,7 +2978,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // pointee and the VM is not being atomic there either.
             if (atomic_serializable_pointee(node->lhs)) {
                 fprintf(f, "__atomic_load_n(");
-                // #1101: strip _Atomic from the operand's static type.
+                // strip _Atomic from the operand's static type.
                 serialize_atomic_addr(f, vm, ctx, node->lhs);
                 fprintf(f, ", %s)", atomic_mo_name(node->atomic_mo, 0));
             } else {
@@ -3001,7 +3001,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ")) __cccc_astore_v = (");
                 serialize_expr(f, vm, ctx, node->rhs, 0);
                 fprintf(f, "); __atomic_store_n(");
-                // #1101: strip _Atomic from the operand's static type.
+                // strip _Atomic from the operand's static type.
                 serialize_atomic_addr(f, vm, ctx, node->lhs);
                 fprintf(f, ", __cccc_astore_v, %s); __cccc_astore_v; })",
                         atomic_mo_name(node->atomic_mo, 1));
@@ -3009,7 +3009,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, "(*(");
                 serialize_expr(f, vm, ctx, node->lhs, 0);
                 fprintf(f, ") = ");
-                // #1042(b): rhs sits after `=` inside one shared enclosing
+                //(b): rhs sits after `=` inside one shared enclosing
                 // paren, not its own -- an unparenthesized top-level ND_COMMA
                 // here would bind looser than `=` and change which value the
                 // whole parenthesized expression yields.
@@ -3022,7 +3022,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // codegen rejects float/odd-size pointees outright for exchange and
             // compare-and-swap, so these two map 1:1 with no fallback arm.
             fprintf(f, "__atomic_exchange_n(");
-            // #1101: strip _Atomic from the operand's static type.
+            // strip _Atomic from the operand's static type.
             serialize_atomic_addr(f, vm, ctx, node->lhs);
             fprintf(f, ", ");
             serialize_expr(f, vm, ctx, node->rhs, 2);
@@ -3034,7 +3034,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // contract: cas_old is a *pointer* to the expected value, as
             // __atomic_compare_ exchange_n also takes.
             fprintf(f, "__atomic_compare_exchange_n(");
-            // #1101: strip _Atomic from both pointer operands' static types
+            // strip _Atomic from both pointer operands' static types
             // (the address, and the pointer to the expected value -- the
             // builtin wants both to point at unqualified objects).
             serialize_atomic_addr(f, vm, ctx, node_atom(node)->cas_addr);
@@ -3084,7 +3084,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                    : (node->val == 2) ? "cimag"
                                                       : "conj";
                 fprintf(f, "__builtin_%s%s(", name, suffix);
-                // #1042(b): single-argument builtin -- a bare top-level comma
+                //(b): single-argument builtin -- a bare top-level comma
                 // in the operand would still misparse as an extra argument.
                 serialize_expr(f, vm, ctx, node->lhs, 2);
                 fprintf(f, ")");
@@ -3093,7 +3093,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_BLOCK_LITERAL: {
-            // #965: default lowering -- lift + explicit env struct
+            // default lowering -- lift + explicit env struct
             // (serialize_block_preamble, block_capture_index). The env struct
             // instance lives in node->block_desc_var, an existing local on the
             // *enclosing* function's frame (block_literal(), parse.c) --
@@ -3106,7 +3106,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             Obj        *block_fn = node_misc(node)->block_fn;
             const char *env = block_fn ? find_block_env(ctx, block_fn) : NULL;
             if (!node_misc(node)->block_desc_var || !block_fn || !env) {
-                // #963c: this used to fall back to the same
+                //c: this used to fall back to the same
                 // "/* unsupported expr kind N */" comment as the generic
                 // default: arm below -- a silent drop inside a *handled* case,
                 // in the newest code in this file. block_desc_var/block_fn/env
@@ -3134,7 +3134,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     desc, block_fn->name, desc, desc);
             for (int i = 0; i < node_misc(node)->num_block_captures; i++) {
                 Obj *cap = node_misc(node)->block_captures[i];
-                // #994: a by-value capture whose type is an array (accepted by
+                // a by-value capture whose type is an array (accepted by
                 // the parser like clang rejects but this compiler doesn't --
                 // collect_captures_in_node has no guard) can't use plain `=` --
                 // C forbids array assignment. The env struct field is declared
@@ -3156,7 +3156,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                   : -1;
                 const char *enc_env =
                     enc_idx >= 0 ? find_block_env(ctx, ctx->current_fn) : NULL;
-                // #1080: capture owned by an ancestor of the enclosing
+                // capture owned by an ancestor of the enclosing
                 // *nested function* itself (not by the enclosing block) --
                 // registered as an upvar of the real owner by
                 // collect_nested_refs()'s ND_BLOCK_LITERAL arm. Read it back
@@ -3235,7 +3235,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_BLOCK_CALL: {
-            // #965: GNU statement expression -- the descriptor pointer is
+            // GNU statement expression -- the descriptor pointer is
             // needed twice (loaded from ->__invoke, then passed again as the
             // static link), and evaluating node->lhs a second time would be
             // wrong for a non-idempotent expression (e.g. a block-returning
@@ -3274,7 +3274,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             fprintf(f, "))__cccc_blk->__invoke)(__cccc_blk");
             for (Node *arg = node->args; arg; arg = arg->next) {
                 fprintf(f, ", ");
-                // #1042(b): same comma-in-arg-position hazard as ND_FUNCALL's
+                //(b): same comma-in-arg-position hazard as ND_FUNCALL's
                 // argument loop above.
                 serialize_expr(f, vm, ctx, arg, 2);
             }
@@ -3284,7 +3284,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_MACRO_CALL:
         case ND_INIT_SPLICE:
-            // #963c: both are comptime-internal and are consumed before this
+            //c: both are comptime-internal and are consumed before this
             // function ever runs -- ND_MACRO_CALL is compiled away by
             // compile_all_macros/cc_eager_expand_macro_call during
             // cc_expand_macros (main.c), which always runs ahead of the
@@ -3305,7 +3305,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         default:
-            // #963c: every reachable NodeKind is expected to have an explicit
+            //c: every reachable NodeKind is expected to have an explicit
             // case above (see native.md's "Serialized-output divergences"
             // section for the constructs that are intentionally dropped with a
             // diagnostic rather than serialized). This used to emit
@@ -3314,7 +3314,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // position (serialize_stmt's own default: routes here and appends
             // ";") it produced a syntactically valid null statement: the
             // construct silently vanished and the native binary returned a
-            // different answer than the VM (#963's whole motivation). Fail
+            // different answer than the VM (whole motivation). Fail
             // immediately and name the kind instead, so the next NodeKind added
             // without a case here is caught at implementation/test time rather
             // than silently miscompiling.
@@ -3333,7 +3333,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         fprintf(f, ")");
 }
 
-// #1124: does `ty` need an explicit width mask after a value-producing
+// does `ty` need an explicit width mask after a value-producing
 // operation under a native build/-m? serialize_type's TY_BITINT case (above)
 // picks a container purely from ty->size -- signed char/short/int/long/
 // __int128 -- and nowhere re-masks a computed value back down to
@@ -3341,7 +3341,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 // (src/core/codegen_emit.c) does. The host container only truncates for free
 // when its own width exactly matches the declared _BitInt(N) width (N in
 // {8,16,32,64,128}); every other N needs the mask this wrapper emits. ty->size
-// > 16 already hard-errors at serialize_type (#1121/#1123), so this never fires
+// > 16 already hard-errors at serialize_type, so this never fires
 // for those.
 static bool bitint_needs_mask(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->size <= 16 &&
@@ -3372,7 +3372,7 @@ static bool bitint_op_needs_mask(NodeKind kind) {
     }
 }
 
-// #1124: public serialize_expr entry point. Wraps serialize_expr_raw's own
+// public serialize_expr entry point. Wraps serialize_expr_raw's own
 // switch-on-node->kind body with a width mask when `node` is a _BitInt(N)
 // result that needs one -- every recursive serialize_expr call inside the
 // raw body (sub-expressions) re-enters here, so nested operands are masked
@@ -3793,7 +3793,7 @@ bool seq_pair_needs_order(SerializeContext *ctx, Node *a, Node *b) {
            (seq_has_effects(ctx, a) || seq_has_effects(ctx, b));
 }
 
-// #1235: new_inc_dec() lowers a postfix `A++` to
+// new_inc_dec lowers a postfix `A++` to
 // `(typeof A)((A += 1) + -1)`, and to_assign() further lowers the `+= 1`
 // into `(tmp = &A, *tmp = *tmp + 1)`. The trailing `+ -1` reconstructs the
 // pre-increment value `A++` must yield -- dead in any value-discarding

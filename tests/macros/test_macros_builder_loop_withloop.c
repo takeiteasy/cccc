@@ -1,4 +1,4 @@
-// Ticket #1249: this is the ticket's literal repro
+// this is the ticket's literal repro
 // (MakeWhile(cond, Quote("{ break; }"))), which no fix inside MakeWhile/
 // MakeFor/MakeDoWhile alone can make compile -- C evaluates a function
 // call's arguments before the call, so the eager Quote("{ break; }") is

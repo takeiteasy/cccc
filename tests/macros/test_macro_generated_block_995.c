@@ -1,8 +1,8 @@
-// Ticket #995: VM-side control for a block literal that *captures* a
+// VM-side control for a block literal that *captures* a
 // generated-function local, inside a macro-generated function body built
-// without WithFn(fn). #996 fixed the VM crash for this shape (the
-// capturing variant of #996's own non-capturing repro,
-// test_macro_generated_block_996.c); this file exists purely so the #995
+// without WithFn(fn). fixed the VM crash for this shape (the
+// capturing variant of own non-capturing repro,
+// test_macro_generated_block_996.c); this file exists purely so
 // -c=generated fix below has a VM-side sibling proving 42 on this exact
 // program before the -c=generated assertion runs the same source.
 

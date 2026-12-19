@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: static int none_open\(void\);[\s\S]*static const VT
 // kNoneVT = \{ \.open = \(int \(\*\)\(void\)\)\(\(char \*\)&none_open
 //
-// #999: dandy's collector-vtable pattern -- a `static const` struct of
+// dandy's collector-vtable pattern -- a `static const` struct of
 // function pointers initialized from file-static functions declared (but
 // not yet defined) earlier in the file. cc_serialize_program's global-
 // definitions pass ran before the function-prototype pass, so a global

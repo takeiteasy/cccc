@@ -1,7 +1,7 @@
-// #816: __builtin_ast_switch_add_case (the explicit "SwitchAddCase(sw, ...)"
+// __builtin_ast_switch_add_case (the explicit "SwitchAddCase(sw,...)"
 // form) bypasses the parser entirely, so it must reject a duplicate case
 // value itself instead of silently overwriting the earlier one -- same bug
-// class as #815, just reachable from comptime macros.
+// class as, just reachable from comptime macros.
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: duplicate case value '1'
 

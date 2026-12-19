@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(custom\) cp build/test_input_skip_src/in\.txt
 // CCCC_EXPECT_STDOUT: \(up to date\) gen-input-skip
 //
-// #851: AddInput + DeclareOutput give build_target() a real "up to date"
+// AddInput + DeclareOutput give build_target a real "up to date"
 // skip check for RunCustom targets, instead of always re-running the
 // command. The first Build() call must actually run it (the declared output
 // does not exist yet); an immediately following second Build() call on the

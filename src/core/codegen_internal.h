@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Shared declarations for the src/codegen_*.c translation units (ticket #717
+// Shared declarations for the src/codegen_*.c translation units
 // split of the former monolithic src/codegen.c). Nothing in here is public
 // API; it exists only to let the split files call into each other.
 #ifndef CCCC_CODEGEN_INTERNAL_H
@@ -26,7 +26,7 @@
 #include <limits.h>
 #include "./internal.h"
 
-// #1132 self-hosting spike: declare_builtin_functions() (parse_decl.c) runs
+// self-hosting spike: declare_builtin_functions (parse_decl.c) runs
 // once per TU and reassigns vm->compiler.builtin_setjmp/longjmp/etc. every
 // time -- in a multi-TU program only the LAST-parsed TU's Obj survives in
 // that singleton field, so an identity comparison against it silently fails
@@ -63,7 +63,7 @@ static inline bool obj_is_reserved_builtin(Obj *var, const char *name) {
 // a single gen() call.  Unlike label_defs[] (per-function, reset each time)
 // this map survives until apply_global_relocations() has run, so &&label
 // stored in static/global initialisers can be resolved to their text offsets
-// (#573).  All .L..N names are globally unique (unique_name_counter), so there
+//. All.L..N names are globally unique (unique_name_counter), so there
 // are no cross-function clashes.  Defined in codegen_regalloc.c, used from
 // codegen_call.c and codegen_func.c.
 typedef struct {
@@ -76,7 +76,7 @@ extern int               global_labels_cap;
 
 // Per-block stack tracking vars with __attribute__((cleanup(fn))).
 // Parallels the parse-time cleanup_scope_depth. Shared file-scope state
-// (see ticket #139 note about thread safety). Defined in codegen_addr.c,
+// (see note about thread safety). Defined in codegen_addr.c,
 // used from codegen_stmt.c and codegen_func.c.
 typedef struct CleanupScopeEntry {
     CleanupVar *vars;  // LIFO-ordered cleanup vars for this scope
@@ -226,10 +226,10 @@ static inline bool frame_safety_enabled(VirtualMachine *vm) {
 static inline int frame_canary_bias(VirtualMachine *vm) {
     return (vm->flags & CCCC_STACK_CANARIES) ? 1 : 0;
 }
-// LEA3 for a user local's own storage that honours its over-alignment (#1137),
+// LEA3 for a user local's own storage that honours its over-alignment,
 // unlike emit_lea3(var->offset).
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var);
-// LEA3 at a scratch-pool offset rounded up to 8<<align_log (#1137).
+// LEA3 at a scratch-pool offset rounded up to 8<<align_log.
 Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
                      int align_log);
 long long alloc_aligned_temp(VirtualMachine *vm, int bytes, int align_log);

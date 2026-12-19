@@ -1,4 +1,4 @@
-// Ticket V010 (#884): a forward-declared [[cccc::comptime]] function crashed
+// Ticket V010: a forward-declared [[cccc::comptime]] function crashed
 // cccc itself (SIGSEGV, no diagnostic) instead of compiling or erroring.
 // A bodyless comptime declaration is a no-op: compile_all_macros already
 // emits prototypes for every captured comptime function before any

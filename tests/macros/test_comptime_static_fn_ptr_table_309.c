@@ -1,4 +1,4 @@
-// Ticket #309: static function-pointer tables inside comptime functions.
+// static function-pointer tables inside comptime functions.
 
 [[cccc::comptime]]
 int handler_a(void) {

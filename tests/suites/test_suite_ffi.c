@@ -28,7 +28,7 @@
 
 // [from test_float_ffi]
 // Tests that float-returning math functions (registered with returns_double=2)
-// produce correct float results via FFI (#406).
+// produce correct float results via FFI.
 
 static int feq(float a, float b) {
     float diff = a - b;
@@ -103,7 +103,7 @@ int test_dlfcn_call(void) {
 }
 
 // test_dlfcn_call_inline_cast
-// Ticket V010 (#885): casting a dlsym() result to a function pointer type
+// Ticket V010: casting a dlsym result to a function pointer type
 // and calling through it in the SAME expression -- `((ty)dlsym(...))(...)`
 // -- used to crash/mis-execute. The callee expression itself contains a
 // call (dlsym), and codegen evaluated it after already staging the outer
@@ -370,7 +370,7 @@ int test_ffi_comprehensive(void) {
 }
 
 // [from test_ffi_variadic_large_args]
-// Regression #160: snprintf with 35 arguments (> 32 stack scratch limit).
+// snprintf with 35 arguments (> 32 stack scratch limit).
 [[cccc::test(return = 42)]]
 int test_ffi_variadic_large_args(void) {
     char buf[512];
@@ -390,7 +390,7 @@ int test_ffi_variadic_large_args(void) {
 }
 
 // [from test_ffi_variadic_many_args]
-// Regression #119: snprintf with many int/double/mixed args.
+// snprintf with many int/double/mixed args.
 [[cccc::test(return = 42)]]
 int test_ffi_variadic_many_args(void) {
     char buf[512];
@@ -407,7 +407,7 @@ int test_ffi_variadic_many_args(void) {
 }
 
 // [from test_static_ffi_func_ptr]
-// Regression #589: static struct initialised with FFI function pointers.
+// static struct initialised with FFI function pointers.
 typedef struct {
     unsigned long (*len)(const char *);
     int (*cmp)(const char *, const char *);
@@ -447,7 +447,7 @@ int test_static_free_ptr(void) {
 }
 
 // [from test_vprintf_ffi]
-// Regression #407: va_list forwarding in v*-family passes all args correctly.
+// va_list forwarding in v*-family passes all args correctly.
 #include <stdarg.h>
 static int ffi_my_vsprintf(char *buf, const char *fmt, ...) {
     va_list ap;

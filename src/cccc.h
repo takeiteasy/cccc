@@ -63,18 +63,18 @@ extern "C" {
     X(MALC, 0)                                                                   \
     X(ALCA, 0)  /* bare `__builtin_alloca` storage: size=A0, result=A0; same     \
                    shape as MALC but tagged ALLOC_KIND_ALLOCA   \
-                   so leak detection never reports it (#979). A VLA's own        \
+                   so leak detection never reports it. A VLA's own               \
                    alloca(...) call                                              \
                    uses the separate ALCV opcode (appended at the end of         \
-                   OPS_X, #981) instead of this one: both used to share ALCA     \
+                   OPS_X) instead of this one: both used to share ALCA           \
                    under one ALLOC_KIND_FRAME value, but a VLA's storage dies    \
                    at the end of the *block* that declared it while a bare       \
                    alloca's storage lives until the *function* returns, and      \
-                   #981's block-exit reclamation pass must be able to sweep      \
+                   block-exit reclamation pass must be able to sweep             \
                    the former without ever touching the latter -- so they        \
                    need distinguishable AllocKinds, and hence distinguishable    \
                    opcodes. __block boxes use the separate ALCB opcode below     \
-                   (#981's prerequisite) for the same reason: a __block box      \
+                   (prerequisite) for the same reason: a __block box             \
                    legitimately outlives its declaring frame (Block_copy)        \
                    while alloca/VLA storage does not. */                         \
     X(MFRE, 0)                                                                   \
@@ -259,15 +259,15 @@ extern "C" {
                       DYNOBJSZ_SUBOBJECT in type caps the result at              \
                       (type >> 8) - regs[roff], the rest of a member. */         \
     X(ALCB, 0)     /* __block variable heap box: size=A0, result=A0; identical   \
-                      register shape to ALCA/MALC. Split out of ALCA (#981's     \
-                      prerequisite) so a __block box gets its own                \
+                      register shape to ALCA/MALC. Split out of ALCA so a __block box   \
+                      gets its own                                \
                       kind ALLOC_KIND_BLOCK_BOX, distinguishable     \
                       from alloca/VLA's ALLOC_KIND_FRAME -- Block_copy is        \
                       expected to let a __block box legitimately outlive its     \
                       declaring frame, so any future reclamation pass targeting  \
-                      frame-scoped storage (#981) must never sweep this kind.    \
+                      frame-scoped storage must never sweep this kind.           \
                       CHKB/CHKBN/CHKP3/DYNOBJSZ are unaffected, same as ALCA. */ \
-    /* #981: appended (never interleaved)                                        \
+    /* appended (never interleaved)                                              \
        so no existing opcode renumbers. */                                       \
     X(ALCV, 0) /* VLA storage: size=A0, result=A0; identical register shape      \
                   to ALCA/MALC/ALCB, tagged ALLOC_KIND_FRAME    \
@@ -281,7 +281,7 @@ extern "C" {
                   set only by new_alloca() (src/parse.c), never by the two       \
                   explicit `__builtin_alloca`/`__builtin_alloca_with_align`      \
                   call-construction sites in primary()/unary(). */               \
-    /* #981: appended (never interleaved)                                        \
+    /* appended (never interleaved)                                              \
        so no existing opcode renumbers. */                                       \
     X(HMRK, 1) /* Heap mark: [HMRK] [depth:i32], before each ALCV. Does an     \
                   HREL D, then records {vm->bp, D, frame alloc count}. */           \
@@ -547,7 +547,7 @@ typedef enum {
     CCCC_WARN_DISCARDED_QUALIFIERS =
         (1ULL << 24), // const/volatile/restrict discarded in pointer assignment
 
-    // Ticket #410: lower-priority / safety-overlap flags
+    // lower-priority / safety-overlap flags
     // The five names below are accepted but never emitted (runtime safety
     // covers them at -S2/-S3), so they share one bit.
     CCCC_WARN_NULL_DEREFERENCE    = (1ULL << 25),
@@ -592,7 +592,7 @@ typedef enum {
     CCCC_WARN_OLD_STYLE_DEFINITION =
         (1ULL << 46), // K&R-style function parameter declarations
 
-    // Ticket #469: pointer safety, cast quality, and prototype flags
+    // pointer safety, cast quality, and prototype flags
     CCCC_WARN_INCOMPATIBLE_POINTER_TYPES =
         (1ULL << 47), // implicit pointer type mismatch (not void*)
     CCCC_WARN_CAST_QUAL =
@@ -604,7 +604,7 @@ typedef enum {
     CCCC_WARN_MISSING_DECLARATIONS =
         (1ULL << 51), // external fn defined without any prior declaration
 
-    // Ticket #471: misc analysis flags
+    // misc analysis flags
     CCCC_WARN_REDUNDANT_DECLS =
         (1ULL << 52), // same-linkage declaration seen twice in same scope
     CCCC_WARN_OVERRIDE_INIT =
@@ -615,10 +615,10 @@ typedef enum {
     CCCC_WARN_MAYBE_NONNULL =
         (1ULL << 56), // maybe-null (post-branch-merge) value reaching a nonnull
                       // param / returns_nonnull return; opt-in, not in
-                      // -Wall/-Wextra (#687)
+                      // -Wall/-Wextra
     CCCC_WARN_SENTINEL =
         (1ULL << 57), // missing/non-literal NULL terminator in a call to a
-                      // sentinel-marked variadic function (#658)
+                      // sentinel-marked variadic function
     CCCC_WARN_DESIGNATED_INIT =
         (1ULL << 58), // positional member initializer of a struct declared
                       // __attribute__((designated_init)); on by default
@@ -628,11 +628,11 @@ typedef enum {
         (1ULL << 60), // -m/a native build/--lowered: a colliding name reaches the
                       // serializer's rename passes but can't be renamed (e.g. a
                       // header-exposed enumerator vs. a file-scope identifier,
-                      // #1017)
+                      //)
     CCCC_WARN_EXCESS_INIT =
         (1ULL << 61), // brace initializer supplies more elements than the
                       // fixed-size array/struct holds, or an
-                      // over-long string initializer; part of -Wall (#1222)
+                      // over-long string initializer; part of -Wall
 
     CCCC_WARN_AUTO_DECLARATOR =
         (1ULL << 62), // `auto`/`__auto_type` with a pointer declarator or
@@ -758,7 +758,7 @@ typedef struct StringArray {
 } StringArray;
 
 /*!
- @brief #1050: one entry per libc Obj a reflection-API comptime builder
+ @brief One entry per libc Obj a reflection-API comptime builder
         (Memcpy()/Strlen()/Strcmp() et al)
         resolved a call to, with no #include of the real host header
         reaching a native build output on its own: the genuine Obj reflection.h's
@@ -784,7 +784,7 @@ typedef struct SynthLibcDeclArray {
 /*!
  @brief Represents an enumerator constant within an enum type.
 */
-// #1031: which operator a folded layout constant re-materializes as.
+// which operator a folded layout constant re-materializes as.
 // LAYOUT_ALIGN is C11 `_Alignof(type)`; LAYOUT_ALIGN_GNU is `__alignof__`
 // and `_Alignof expr`.
 typedef enum {
@@ -799,7 +799,7 @@ typedef struct EnumConstant {
                       wide underlying types). */
     struct EnumConstant
         *next;     /**< Pointer to the next enumerator in the linked list. */
-    // #1095: set alongside value (enum-specifier parsing, parse_types.c)
+    // set alongside value (enum-specifier parsing, parse_types.c)
     // when the enumerator's own `= expr` was a bare sizeof/_Alignof of a
     // from_include type -- mirrors Type.array_len_layout_ty's own comment.
     // value itself stays CCCC's own folded projection regardless; only
@@ -834,9 +834,9 @@ typedef enum {
     TK_STR,              // String literals
     TK_NUM,              // Numeric literals
     TK_PP_NUM,           // Preprocessing numbers
-    TK_MACRO_SCOPE_PUSH, // Synthetic: push macro-table snapshot (#283); never
+    TK_MACRO_SCOPE_PUSH, // Synthetic: push macro-table snapshot; never
                          // from lexer
-    TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot (#283)
+    TK_MACRO_SCOPE_POP,  // Synthetic: pop/restore macro-table snapshot
     TK_RAW,              // Backtick text, with its reader name if it has one
     TK_PRAGMA,           // A pragma handler's use, until the expansion pass
     TK_STRAY,            // Unmatched quote or stray byte; an error if kept
@@ -1018,7 +1018,7 @@ typedef enum {
 } ExpansionKind;
 
 /*!
- @brief One frame of the comptime expansion backtrace (#966): "this
+ @brief One frame of the comptime expansion backtrace: "this
  diagnostic's token was produced while running macro/attribute X, invoked
  from source location call_tok". Arena-allocated in
  vm->compiler.parser_arena (same lifetime as Node/CompileError), so a
@@ -1297,7 +1297,7 @@ typedef struct Member {
     int  bit_offset;
     int  bit_width;
 
-    // #1163: an *explicit* aligned(N)/_Alignas(N) request on this member's
+    // an *explicit* aligned(N)/_Alignas(N) request on this member's
     // own declarator (0 if none). `align` above already folds this in for
     // the common (non-packed) case, but under a packed aggregate an
     // explicit request must still survive while every *implicit* (natural)
@@ -1391,7 +1391,7 @@ typedef enum {
             // query into a member, member is set and lhs is evaluated as
             // cond (the member's address) + rhs (byte offset into it).
     ND_FENCE = 61, // __builtin_atomic_thread_fence(order) /
-                   // __builtin_atomic_signal_fence(order) (#1188). lhs = the
+                   // __builtin_atomic_signal_fence(order). lhs = the
                    // memory-order expr (evaluated for side effects only,
                    // never read by the VM); val = 1 for the signal fence, 0
                    // for the thread fence; ty = void. No opcode -- see
@@ -2305,7 +2305,7 @@ struct TestFnRecord {
     char  neg_actual[256];  // first actual error for failure diagnostics
     long  timeout_ms; // per-test timeout in ms (0 = use global --test-timeout)
     bool
-        expect_compile_error; // true = any compile error passes the test (#615)
+        expect_compile_error; // true = any compile error passes the test
     int expect_errors;        // operand for error_count assertion (0 if unset)
     CmpOp
         error_count_op; // CMP_NONE = not set; otherwise the comparison operator
@@ -2331,7 +2331,7 @@ struct TestFnRecord {
     uint32_t test_flags_or;   // bits to force on when compiling this test
     uint32_t test_flags_mask; // which bits the string explicitly controls (on
                               // or off)
-    // Per-test warning delta (#612)
+    // Per-test warning delta
     uint64_t test_warn_or;            // CCCCWarning bits to enable
     uint64_t test_warn_mask;          // CCCCWarning bits explicitly named
     uint64_t test_warn_errors_or;     // warning_errors bits to enable
@@ -2341,7 +2341,7 @@ struct TestFnRecord {
     // Per-test ffi-allow list
     char **test_ffi_allow;       // NULL or names to allow; heap-allocated
     int    test_ffi_allow_count; // number of entries
-    // Per-test output assertions (#614)
+    // Per-test output assertions
     char *expect_stderr; // POSIX ERE; test FAILS if stderr does not match
     char *reject_stderr; // POSIX ERE; test FAILS if stderr matches
     char *expect_stdout; // POSIX ERE; test FAILS if stdout does not match
@@ -2361,11 +2361,11 @@ struct TestSetupRecord {
     bool  once_fired;  // true after the once-hook has been executed
     bool  is_teardown; // false = setup, true = teardown
     bool
-        inherit; // if true, hook applies to sub-suites via suite_matches (#515)
+        inherit; // if true, hook applies to sub-suites via suite_matches
     TestSetupRecord *next;
 };
 
-// A bodyless `[[cccc::comptime]] ret name(params);` declaration (#884).
+// A bodyless `[[cccc::comptime]] ret name(params);` declaration.
 // Forward declarations are unnecessary -- compile_macro_program already
 // emits prototypes for every captured comptime function before any
 // definition, so mutual recursion between comptime functions works without
@@ -2379,7 +2379,7 @@ struct ComptimeDeclRecord {
     ComptimeDeclRecord *next;
 };
 
-// #1098: a file-scope `_Static_assert`/`static_assert` -- unlike the
+// a file-scope `_Static_assert`/`static_assert` -- unlike the
 // block-scope one (Node.static_assert_cond), static_assert_decl() has no
 // Node of its own to stash onto at file scope (parse_file_scope_decls()
 // just skips its tokens), so this list is where it survives instead.
@@ -2459,7 +2459,7 @@ typedef struct ComptimeVar {
           same order, as a leading prefix -- push_scope() (parse_core.c)
           allocates a VarScopeNode and every caller (parse_types.c,
           reflection.c) casts the returned pointer to VarScope* and writes
-          through it. #1095 (found while investigating #1155) added
+          through it. Added
           enum_layout_ty/enum_layout_is_align to the end of VarScope without
           adding them here, so they silently aliased this struct's own
           name/name_len fields -- writing an enumerator's layout provenance
@@ -2479,7 +2479,7 @@ typedef struct VarScopeNode {
                          underlying types). */
     bool  is_deprecated;
     char *deprecated_msg;
-    // #1095/#1155: mirrors VarScope.enum_layout_ty/enum_layout_is_align
+    // mirrors VarScope.enum_layout_ty/enum_layout_is_align
     // exactly -- see this struct's own doc comment above.
     Type    *enum_layout_ty;
     LayoutOp enum_layout_is_align;
@@ -2612,7 +2612,7 @@ typedef struct FfiVerdict {
 typedef struct ForeignFunc {
     char *name;   /**< Function name (for lookup during compilation). */
     size_t
-        name_len; // strlen(name), cached to avoid O(n) strlen per lookup (#164)
+        name_len; // strlen(name), cached to avoid O(n) strlen per lookup
     void *func_ptr;     /**< Pointer to the native C function. */
     int   num_args;     /**< Number of arguments the function expects (total for
                            non-variadic, fixed args for variadic). */
@@ -2718,27 +2718,27 @@ typedef struct DynamicSymbol {
  ALLOC_KIND_USER is the default (MALC/REALC/aligned_alloc/... -- ordinary
  user-visible heap memory). ALLOC_KIND_FRAME, ALLOC_KIND_ALLOCA, and
  ALLOC_KIND_BLOCK_BOX all originate from ALCA-family opcodes rather than
- MALC and are excluded from the leak-detection AllocRecord list (#979)
+ MALC and are excluded from the leak-detection AllocRecord list
  since none of them is ever meant to be user-freed, but they are NOT
  interchangeable:
    - ALLOC_KIND_FRAME is a VLA's alloca-backed storage. Its lifetime ends
-     at the end of the *block* that declared it (C11 6.8.3), so #981's
+     at the end of the *block* that declared it (C11 6.8.3), so
      reclamation sweeps it at both block exit (HREL) and frame exit
      (LEV3).
    - ALLOC_KIND_ALLOCA is a bare `__builtin_alloca` call's storage. Unlike
      a VLA, its lifetime extends to the end of the *function*, not the
      block it was called in -- C practice (and every mainstream compiler)
-     treats it as frame-scoped, so #981's reclamation sweeps it only at
+     treats it as frame-scoped, so reclamation sweeps it only at
      frame exit (LEV3), never at a block's HREL. Before this split, both
      shared ALLOC_KIND_FRAME; sweeping that kind at block exit would have
      reclaimed a still-live alloca'd block stashed past the end of its
      enclosing block, a real miscompile rather than a missed optimization.
    - ALLOC_KIND_BLOCK_BOX is a `__block` variable's heap box (backed by
      ALCB), which `Block_copy` is expected to let legitimately outlive its
-     declaring frame -- #981's reclamation must never sweep it, at either
+     declaring frame -- reclamation must never sweep it, at either
      block or frame exit.
  Splitting what used to be a single `is_internal` bool into this enum is
- the prerequisite #981 itself names for adding any reclamation logic at
+ the prerequisite itself names for adding any reclamation logic at
  all.
 */
 typedef enum {
@@ -2825,7 +2825,7 @@ typedef struct DebugSymbol {
     int scope_depth; /**< Scope depth (for handling shadowing). */
     Obj *owner_fn;   // Owning function for locals, NULL for globals
     int  align_log;  /**< Local's address is rounded up to 8<<align_log (0 = no
-                        rounding, #1137). */
+                        rounding). */
 } DebugSymbol;
 
 typedef struct TypeNameRecord {
@@ -2834,7 +2834,7 @@ typedef struct TypeNameRecord {
     int   name_len;
     Obj  *owner_fn;
     bool  is_tag;
-    // #891: provenance, used by cc_serialize_program's !generated_only path
+    // provenance, used by cc_serialize_program's !generated_only path
     // (a native build, -m without --lowered) to avoid re-emitting a definition
     // the consumer's own #include already provides -- e.g. `typedef void FILE;`
     // alongside an auto-captured `#include <stdio.h>` colliding with the
@@ -2847,7 +2847,7 @@ typedef struct TypeNameRecord {
     bool from_include;
     bool always_emit;
     bool in_system_header; // declared in a `<...>`-included header
-    // #953: the declaring token's resolved file path (NULL when there is no
+    // the declaring token's resolved file path (NULL when there is no
     // token, i.e. always_emit records). Lets cc_serialize_program's
     // generated_only path (--lowered) tell a from_include type whose
     // header was actually auto-captured into the output (safe to skip
@@ -2855,12 +2855,12 @@ typedef struct TypeNameRecord {
     // include inside a comptime block, which has
     // nothing else to supply its definition.
     const char *file_path;
-    // #1010: true only for a tag record created at a struct/union/enum
+    // true only for a tag record created at a struct/union/enum
     // *definition* (install_tag_definition's two record_type_name call
     // sites, src/core/parse_types.c) -- never for a forward-declaration's
     // push_tag_scope record. record_type_name() prepends, so with more than
     // one command-line input file a later TU's own forward declaration of
-    // an already-completed tag (from re-parsing a shared header, #1001's
+    // an already-completed tag (from re-parsing a shared header,
     // per-TU preprocessor isolation) can end up ahead of the completing
     // record in scan order; same_type_or_origin() also deliberately treats
     // a tagged incomplete aggregate as equal to the tagged complete one
@@ -2999,7 +2999,7 @@ typedef struct CompileError {
     int         severity;  /**< 0 for error, 1 for warning, 2 for a note. */
     const char *warn_name; // Warning option name, or NULL for errors
     struct CompileError
-        *notes; /**< Comptime expansion backtrace (#966), one CompileError
+        *notes; /**< Comptime expansion backtrace, one CompileError
                     node (severity 2) per frame, innermost first. NULL for
                     an ordinary diagnostic with no generated-code origin. */
 } CompileError;
@@ -3254,8 +3254,8 @@ typedef struct Compiler {
     MacroFn *macro_fns_floor; // A reload compares captures only against the
                               // entries newer than this (NULL: all)
     ComptimeDeclRecord *comptime_decls; // Linked list of bodyless
-                                        // [[cccc::comptime]] decls (#884)
-    StaticAssertRecord *static_asserts; // #1098: file-scope _Static_assert
+                                        // [[cccc::comptime]] decls
+    StaticAssertRecord *static_asserts; // file-scope _Static_assert
                                         // records, for native re-emission
     FileAsmRecord      *file_asms; // file-scope asm("..."), in source order
     FileAsmRecord      *file_asms_tail; // append point for file_asms
@@ -3312,10 +3312,10 @@ typedef struct Compiler {
     bool    no_comptime; // -fno-comptime: skip entire comptime/macro phase (for
                          // TUs that don't use comptime)
     HashMap *macro_scope_stack;   // Snapshot stack for per-comptime-fn macro
-                                  // isolation (#283)
+                                  // isolation
     int      macro_scope_stack_len;
     int      macro_scope_stack_cap;
-    // #889: depth counter incremented around the recursive preprocess2() call
+    // depth counter incremented around the recursive preprocess2 call
     // eval_const_expr makes to evaluate a #if/#elif expression. defined(...)
     // and __has_include(...) splice in synthetic tokens minted via a fresh
     // File* (new_num_token); while evaluating those, comptime/emit block
@@ -3331,7 +3331,7 @@ typedef struct Compiler {
     int     macro_recursion_limit;  // 0 = unlimited, default = 256
     Token  *macro_call_tok;         // Active macro invocation token
     ExpansionFrame
-          *expansion_stack;         // Live comptime expansion backtrace (#966);
+          *expansion_stack;         // Live comptime expansion backtrace;
                             // pushed/popped by execute_macro_fn (src/cccc/macros.c)
     Node **macro_vararg_nodes;     // Active inline macro variadic AST args
     char **macro_vararg_strs;      // Active global macro variadic string args
@@ -3340,14 +3340,14 @@ typedef struct Compiler {
     Scope *macro_context_scope; // Parser scope produced by compiling the macro
                                 // program
     StringArray
-        comptime_dropped_globals; // #893: names of initialized globals that the
+        comptime_dropped_globals; // names of initialized globals that the
                                   // demand-driven declaration index (below)
                                   // declined to splice into the comptime
                                   // program (non-constant initializer, or not
                                   // in the primary file); used to give the
                                   // undefined-variable error at parse.c a
                                   // targeted hint instead of a bare message
-    // #894: demand-driven declaration index, replacing an earlier eager,
+    // demand-driven declaration index, replacing an earlier eager,
     // file-scoped snapshot. Built once from the preprocessed runtime
     // streams; entries are token ranges, resolved into the comptime program
     // lazily on a lookup miss during the comptime parse (is_typename/
@@ -3370,11 +3370,11 @@ typedef struct Compiler {
     // macro use, each waiting for the expansion walk to reach its end.
     struct ComptimePending *comptime_pending;
                                      // for this compile
-    Scope *macro_file_scope; // #894: the comptime program's own file scope, so
+    Scope *macro_file_scope; // the comptime program's own file scope, so
                              // a demand-driven splice lands its declaration
                              // there rather than in whatever scope the comptime
                              // parser happens to be in when the miss occurs
-    // #894: true for the duration of a demand-driven splice's own reentrant
+    // true for the duration of a demand-driven splice's own reentrant
     // parse (cc_parse_splice_range, src/parse.c) or a Quote()/QuoteN()
     // template parse (quote_core, src/cccc/reflection.c) triggered from comptime
     // *execution* -- i.e. after compile_macro_program already reset
@@ -3383,8 +3383,8 @@ typedef struct Compiler {
     // referenced only from inside such a reentrant parse can still trigger
     // further splicing. Deliberately NOT folded into in_macro_mode itself:
     // that flag also gates primary()'s macro-vs-ordinary-call dispatch and
-    // the #887 stale-global guard, and forcing it broadly during Quote()
-    // was found (#894 testing) to wrongly route macro-to-macro calls
+    // stale-global guard, and forcing it broadly during Quote
+    // was found (testing) to wrongly route macro-to-macro calls
     // written inside a Quote() template through the ordinary-call path.
     bool comptime_splice_active;
     Obj *macro_globals; // Globals defined by inline macros (injected into
@@ -3412,7 +3412,7 @@ typedef struct Compiler {
     int       diag_stack_depth;    // current stack depth
     int       diag_stack_cap;      // allocated capacity
 
-    // #pragma pack(N)/push/pop stack (#1173). pack_cur is the alignment cap
+    // #pragma pack(N)/push/pop stack. pack_cur is the alignment cap
     // in effect right now (0 = none); pack_stack/pack_stack_names hold saved
     // values for pack(push[, N])/pack(pop), mirroring diag_stack_* above.
     // pack_stack_names[i] is strdup'd (or NULL for an unnamed push) so
@@ -3453,7 +3453,7 @@ typedef struct Compiler {
     File **input_files;  // A list of all input files
     File *primary_file; // Top-level source file (set in cc_preprocess; used for
                         // auto-emit capture)
-    // #1002 (investigation): set of every path passed on the command line as
+    // (investigation): set of every path passed on the command line as
     // an input .c/.h file, keyed by the exact path string main.c handed to
     // cc_preprocess() (new_file() stores that same string verbatim as
     // File.name, so a straight strcmp-equivalent lookup works). Unlike
@@ -3471,11 +3471,11 @@ typedef struct Compiler {
     bool    has_space; // True if follows a space character
     int     file_no; // Next real-input file index (indexes input_files); was a
                      // function-local static in tokenize_file, which corrupted
-                     // input_files across multiple VMs in one process (#181)
+                     // input_files across multiple VMs in one process
     File *commented_files, *commented_tail; // files with line_comments
     int embedded_file_no; // Next embedded/in-memory file counter (negative file
                           // numbers); was a function-local static in
-                          // tokenize_string (#181)
+                          // tokenize_string
     HashMap input_file_slots; // path -> input_files index + 1; a path read
                               // again (a reload) reuses its slot
 
@@ -3490,7 +3490,7 @@ typedef struct Compiler {
     Obj   *locals;    // All local variable instances during parsing
     Obj   *globals;   // Global variables accumulated list
     Obj    error_var; // Error placeholder variable for recovery (per-VM;
-                      // was a shared static Obj across all instances, #706).
+                      // was a shared static Obj across all instances).
                       // .name/.ty set in cc_init_parser/parse().
     Scope *scope;     // Current scope
     Obj   *initializing_var;   // Variable being initialized (for const
@@ -3500,7 +3500,7 @@ typedef struct Compiler {
                                // forces a nested compound literal to resolve to
                                // an anonymous constant global even when the
                                // literal itself has no storage-class specifier
-                               // and lexical scope is not file scope (#720).
+                               // and lexical scope is not file scope.
     bool   in_bitfield_width;  // True while parsing a bit-field width: a "[["
                                // then starts an attribute, not a subscript.
     struct RangeScope *range;  // Set under a range designator
@@ -3520,7 +3520,7 @@ typedef struct Compiler {
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic
                                 // association: a C23 `enum E : T` underlying
                                 // type may not be spelled here -- the `:`
-                                // belongs to the association (#1223). Consulted
+                                // belongs to the association. Consulted
                                 // by enum_specifier(); saved/restored around
                                 // each association so nested _Generic composes.
     int   dead_code_depth; // >0 while parsing a statically-dead branch (counter
@@ -3531,12 +3531,12 @@ typedef struct Compiler {
     Node *gotos;           // Goto statements in current function
     Node *labels;          // Labels in current function
     struct DeferredUnusedLabel
-        *deferred_unused_labels; // #1255: "unused label" candidates held
+        *deferred_unused_labels; // "unused label" candidates held
                                  // until cc_flush_deferred_unused_labels()
     struct ObjSizeQuery
         *objsize_queries;        // Pending __builtin_object_size(ptr,...)
                           // queries on malloc-tracked pointers in current
-    // function; resolved by resolve_objsize_queries (#642)
+    // function; resolved by resolve_objsize_queries
     char *brk_label;           // Current break jump target
     char *cont_label;          // Current continue jump target
     int   cleanup_scope_depth; // number of active cleanup scopes (blocks with
@@ -3552,10 +3552,10 @@ typedef struct Compiler {
     Obj  *builtin_alloca;     // Builtin alloca function
     Obj  *builtin_strlen;     // Builtin strlen (forwarded to libc)
     Obj  *builtin_strcmp;     // Builtin strcmp (forwarded to libc)
-    Obj  *builtin_memset;     // Builtin memset (forwarded to libc, #1144)
-    Obj  *builtin_memcpy;     // Builtin memcpy (forwarded to libc, #1144)
-    Obj  *builtin_memmove;    // Builtin memmove (forwarded to libc, #1144)
-    Obj  *builtin_memcmp;     // Builtin memcmp (forwarded to libc, #1144)
+    Obj  *builtin_memset;     // Builtin memset (forwarded to libc)
+    Obj  *builtin_memcpy;     // Builtin memcpy (forwarded to libc)
+    Obj  *builtin_memmove;    // Builtin memmove (forwarded to libc)
+    Obj  *builtin_memcmp;     // Builtin memcmp (forwarded to libc)
     Obj  *builtin_malloc;     // __builtin_malloc (forwarded to libc)
     Obj  *builtin_bfree;      // __builtin_free (forwarded to libc)
     Obj  *builtin_libm[CCCC_LIBM_BUILTINS]
@@ -3575,7 +3575,7 @@ typedef struct Compiler {
     Obj  *builtin_block_copy; // Block_copy() heap-duplication helper
                               // (__cccc_block_copy_impl)
     Obj  *builtin_free; // free() prototype so Block_release always resolves
-                        // (#458)
+
     Obj  *builtin_pc_to_name;   // __builtin_pc_function_name: (void*) -> const
                                 // char*
     Obj  *builtin_pc_to_source; // __builtin_pc_source_location: (void*, const
@@ -3599,17 +3599,17 @@ typedef struct Compiler {
     bool    allow_url;     // --allow-url: URL includes may hit the network
     bool    url_denied;    // last fetch refused for want of --allow-url
     HashMap url_to_path;   // Maps URLs to cached file paths
-    // #1324: true once any URL #include/#embed has been mirrored into
+    // true once any URL #include/#embed has been mirrored into
     // <url_cache_dir> under a URL-shaped path (fetch_url_to_cache(),
     // src/cccc/url_fetch.c) -- lets a directive reached only through an ordinary
-    // project header (never auto-captured, so #1313's emit_include_paths
+    // project header (never auto-captured, so emit_include_paths
     // rewrite never sees it) still resolve as-written against a forwarded
     // `-idirafter <url_cache_dir>` (src/cccc/main.c) / a banner naming that flag
     // (-m/--lowered, src/core/serialize_program.c).
     bool        url_mirror_used;
     StringArray emit_directives;    // Preprocessor directives to prepend to
                                     // serialized output
-    int *emit_directives_tu_starts; // #1305/#1306: per-command-line-input
+    int *emit_directives_tu_starts; // per-command-line-input
                                     // starting index into emit_directives
                                     // (one entry per TU, set once in main.c's
                                     // per-TU loop, sized to
@@ -3618,11 +3618,11 @@ typedef struct Compiler {
                                     // apart from one merely captured earlier
                                     // by an unrelated TU/header. Read by
                                     // push_emit_directive() (preprocess.c,
-                                    // #1305) via its last entry (the TU
+                                    //) via its last entry (the TU
                                     // currently being preprocessed) and by
-                                    // cc_serialize_program()'s own #1292
+                                    // cc_serialize_program's own
                                     // canonical-path dedup (serialize_
-                                    // program.c, #1306) to resolve any index
+                                    // program.c) to resolve any index
                                     // to its owning TU.
     int  emit_directives_tu_starts_count;
     bool emit_generated_only;       // --lowered (not -m alone): narrows
@@ -3637,13 +3637,13 @@ typedef struct Compiler {
                                            // filenames queued for comptime pass
     StringArray
         pragma_link_libs; // Library names queued by #pragma cccc link(...)
-                          // (#357), merged into the -l/--library list before
+                          //, merged into the -l/--library list before
                           // FFI resolution. NOT queued by a literal "#pragma
                           // comment(lib, ...)" written in guest source --
                           // that spelling is emit-only, re-emitted from this
-                          // array as "#pragma cccc link(...)" instead (#1149)
+                          // array as "#pragma cccc link(...)" instead
 
-    // #896: files whose contents use cccc-only pragma blocks
+    // files whose contents use cccc-only pragma blocks
     // (#pragma cccc comptime/shared/emit) -- never valid to hand to a
     // downstream system compiler as raw text -- plus the plain #include edges
     // needed to find such a file transitively (a re-emitted #include of an
@@ -3655,12 +3655,12 @@ typedef struct Compiler {
     HashMap include_children; // filename -> StringArray* of #include'd child
     HashMap cccc_only_cache;  // filename -> 1 (no) / 2 (yes); see
                               // cc_file_is_cccc_only filenames
-    // #1096: files whose declarations came from one of CCCC's own bundled
+    // files whose declarations came from one of CCCC's own bundled
     // headers (get_std_header()'s embedded table, resolved either via the
     // embedded fallback or an on-disk `-I./include` hit) -- as opposed to a
     // real host header reached transitively through a replayed #include.
     // The distinction matters for the bodiless-declaration prototype pass
-    // (serialize_program.c, #901): a declaration sourced from a *real* host
+    // (serialize_program.c): a declaration sourced from a *real* host
     // header is genuinely supplied once that header's own #include is replayed,
     // but one sourced from CCCC's bundled chain (a bundled header's own
     // quoted #include of a sibling bundled header) is not -- the replayed
@@ -3678,7 +3678,7 @@ typedef struct Compiler {
                             // re-emission filter can test
     // cc_file_is_cccc_only() against the path a line in
     // emit_directives actually resolved to
-    // #1297: the full set of resolved include paths whose text the host
+    // the full set of resolved include paths whose text the host
     // compiler will actually see -- a superset of emit_include_paths'
     // values (every directly auto-captured target), plus a CCCC bundled
     // header reached one hop through a captured, non-bundled, non-cccc-only
@@ -3687,7 +3687,7 @@ typedef struct Compiler {
     // sourced from such a bundled header is already supplied once the
     // includer's own #include is replayed, without widening the fallback-
     // prototype suppression to a bundled header reached through *another*
-    // bundled header (#1096's own fcntl.h -> "unistd.h" case, and
+    // bundled header (own fcntl.h -> "unistd.h" case, and
     // test_sys_mount_statfs.c, both need to keep re-deriving/replaying as
     // before). Keys go through cc_canonical_path_key() on every get and put
     // -- same contract as pragma_once/captured_paths -- see
@@ -3699,7 +3699,7 @@ typedef struct Compiler {
     HashMap  canon_path_memo;
     unsigned canon_path_epoch;
 
-    // #1299: true once some ac_transitive_capture-reached header (a
+    // true once some ac_transitive_capture-reached header (a
     // captured, ordinary project header that itself contains `#include
     // <setjmp.h>`, e.g. src/cccc.h) has been seen this run -- narrower than
     // (and NOT derivable from) captured_include_targets above, which also
@@ -3711,7 +3711,7 @@ typedef struct Compiler {
     // already reachable this way.
     bool setjmp_h_reached_transitively;
 
-    // #1050: Obj -> host-header records for libc functions a comptime
+    // Obj -> host-header records for libc functions a comptime
     // reflection-API builder called (e.g. memcpy()/strlen() via the
     // Memcpy()/Strlen()/Strcmp() macros) without the TU #include-ing
     // the declaring header itself. a native build has no #include to auto-
@@ -3770,7 +3770,7 @@ typedef struct Compiler {
 
     // TLS pointer relocations: same shape as data_relocs but the pointer
     // slot lives in tls_template, not data_seg.  Serialised with the
-    // bytecode so tls_template can be re-materialized after .c4 load (#493).
+    // bytecode so tls_template can be re-materialized after.c4 load.
     struct {
         long long tls_offset;     // Pointer slot offset in tls_template
         long long target_offset;  // Target offset in data segment (text NYI)
@@ -3848,7 +3848,7 @@ typedef struct Compiler {
     Obj **link_progs;      // Array of original program lists
     int   link_prog_count; // Number of programs
 
-    // #957: (alias, canonical) pairs recorded by cc_link_progs for every
+    // (alias, canonical) pairs recorded by cc_link_progs for every
     // non-static global declaration Obj that was superseded by a canonical
     // Obj of the same name from another translation unit. Global references
     // compile to a data-segment offset baked into the Obj at codegen time
@@ -3865,7 +3865,7 @@ typedef struct Compiler {
     int global_aliases_count;
     int global_aliases_cap;
 
-    // #957: per-translation-unit name -> Obj* map for canonicalizing global
+    // per-translation-unit name -> Obj* map for canonicalizing global
     // variable (not function) declarations within a single TU. Reset at the
     // start of every parse() call (alongside vm->compiler.globals = NULL) so
     // it never leaks across TUs or into the persistent-scope-chain hazard
@@ -4151,7 +4151,7 @@ struct VirtualMachine {
     SigFrames   *sig_frames;
     SigFrames   *sig_blocks;
 
-    // VM-managed atexit()/at_quick_exit() handler lists (#738). These hold
+    // VM-managed atexit/at_quick_exit handler lists. These hold
     // guest function-pointer values (byte offsets or FFI tokens), NOT raw
     // pointers handed to the host's real atexit()/at_quick_exit() -- a guest
     // value passed straight through would crash the moment the host's libc
@@ -4167,7 +4167,7 @@ struct VirtualMachine {
     int        at_quick_exit_count;
     int        at_quick_exit_cap;
 
-    // #680: run __attribute__((destructor)) functions on an explicit guest
+    // run __attribute__((destructor)) functions on an explicit guest
     // exit() call too, not only on normal return from main() -- matching GCC
     // ("destructors run after main completes or exit() is called") and ISO C
     // (_Exit()/quick_exit()/abort() deliberately run neither atexit handlers
@@ -4265,7 +4265,7 @@ struct VirtualMachine {
     // ALDR/ASTR/AXCHG/ACAS.
     HashMap atomic_shadow;
 
-    // #1013: runtime safety-violation trap tracking. An opcode handler
+    // runtime safety-violation trap tracking. An opcode handler
     // signals a fatal safety violation (uninitialized read, bounds error,
     // UAF, ...) by returning nonzero from cccc_vm_eval_dispatch's per-op
     // epilogue (vm.c); the return value alone can't tell a real trap apart
@@ -4287,7 +4287,7 @@ struct VirtualMachine {
          *error_jmp_buf; // Jump buffer for error handling (NULL = use exit())
     char *error_message; // Last error message (when using longjmp)
     char *error_text;    // Its bare message, moved into CompileError.text
-    CompileError *pending_notes; // #966: expansion-backtrace notes for the
+    CompileError *pending_notes; // expansion-backtrace notes for the
                                  // diagnostic that just produced error_message;
                                  // consumed (and reset to NULL) by the same
                                  // collect block that consumes error_message.
@@ -4408,7 +4408,7 @@ void cc_ffi_clear_deny_list(VirtualMachine *vm);
  @param name Function name (must match declarations in C source).
  @param func_ptr Pointer to the native C function.
  @param num_args Number of arguments the function expects.
- @param returns_double Return type: 0 = long long, 1 = double, 2 = float (#406).
+ @param returns_double Return type: 0 = long long, 1 = double, 2 = float.
  @details Registered functions can be called from C code compiled to VM
              bytecode. The CALLF instruction handles argument marshalling.
              All integer types are passed/returned as long long, doubles as
@@ -4464,7 +4464,7 @@ void cc_add_cdata_reloc(VirtualMachine *vm, HostDataReloc reloc);
  @param name Function name (must match declarations in C source).
  @param func_ptr Pointer to the native C function.
  @param num_args Total number of arguments.
- @param returns_double Return type: 0 = long long, 1 = double, 2 = float (#406).
+ @param returns_double Return type: 0 = long long, 1 = double, 2 = float.
  @param double_arg_mask Bitmask indicating which arguments are doubles. Bit N
  corresponds to argument N (0-indexed). For example: 0b11 = both args 0 and 1
  are doubles (e.g., pow(double, double)). 0b01 = only arg 0 is double (e.g.,
@@ -4489,7 +4489,7 @@ void cc_register_cfunc_ex(VirtualMachine *vm, const char *name, void *func_ptr,
  @param func_ptr Pointer to the native C variadic function.
  @param num_fixed_args Number of fixed arguments before the ... (e.g., printf
  has 1: format string).
- @param returns_double Return type: 0 = long long, 1 = double, 2 = float (#406).
+ @param returns_double Return type: 0 = long long, 1 = double, 2 = float.
  @details Variadic functions accept a variable number of arguments after the
  fixed arguments. CCCC uses platform native inline-assembly to call variadic
  functions. Example: printf has 1 fixed arg (format), fprintf has 2 (stream,
@@ -4526,7 +4526,7 @@ void cc_load_stdlib(VirtualMachine *vm);
  @param func_ptr New function pointer to assign.
  @param num_args Expected number of arguments (must match registered function).
  @param returns_double Expected return type (must match registered function);
- 0 = long long, 1 = double, 2 = float (#406).
+ 0 = long long, 1 = double, 2 = float.
  @return 0 on success, -1 on error (function not found or signature mismatch).
  @details This function is useful for updating function pointers after
  loading a dynamic library, or for redirecting calls to different
@@ -4638,7 +4638,7 @@ void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body);
 
 /*!
  @brief Emit the -Wunused "unused label" warnings deferred by
-             resolve_goto_labels() (#1255).
+             resolve_goto_labels().
  @details When comptime macros are present, a host label's only goto may be
              spliced in from a Quote() template and bound by
              cc_resolve_body_label_refs() after parsing. Call this once every
@@ -4653,7 +4653,7 @@ double cc_eval_double(VirtualMachine *vm, Node *node);
 void cc_init_parser(VirtualMachine *vm);
 
 /*!
- @brief Classification result from cc_parse_repl_unit (ticket #661).
+ @brief Classification result from cc_parse_repl_unit.
 */
 typedef enum {
     REPL_UNIT_EMPTY, // line was empty/whitespace-only after tokenizing
@@ -4707,18 +4707,18 @@ ReplUnitKind cc_parse_repl_unit(VirtualMachine *vm, Token *tok,
 void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
                               int count);
 bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
-                                   int len);                         // #893
-bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename); // #896
+                                   int len);
+bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename);
 bool cc_file_is_cccc_bundled(VirtualMachine *vm,
-                             const char     *filename);              // #1096
+                             const char     *filename);
 bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm,
-                                    const char     *dir);            // #1143
+                                    const char     *dir);
 bool cc_file_is_command_line_input(VirtualMachine *vm,
-                                   const char     *name);  // #1006
+                                   const char     *name);
 void cc_reject_pragma_operators(VirtualMachine *vm, Token *toks);
 // macros.c: the registry seed for input `fi`, or NULL when none was made.
 PreparseSeed *cc_preparse_seed(VirtualMachine *vm, int fi);
-// #1292: realpath()-canonicalizes a path key (falls back to the literal
+// realpath-canonicalizes a path key (falls back to the literal
 // string when realpath() can't resolve it, e.g. a synthetic "<embedded>/..."
 // path). Originally private to preprocess.c's `#pragma once`/include-guard
 // maps; exported so serialize_type.c/serialize_program.c's
@@ -4728,7 +4728,7 @@ const char *cc_canonical_path_key(VirtualMachine *vm, const char *path);
 // A relative path resolves against the process-wide cwd, so every successful
 // chdir()/fchdir() must call cc_cwd_changed() to drop the memoized keys.
 void cc_cwd_changed(void);
-void cc_reset_preprocessor_state_for_next_tu(VirtualMachine *vm); // #1001
+void cc_reset_preprocessor_state_for_next_tu(VirtualMachine *vm);
 
 // The preprocessor state a file reload swaps out.
 typedef struct CcPreprocessorState {
@@ -4750,14 +4750,14 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok);
 void cc_record_emit_source(VirtualMachine *vm, const char *source);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
 
-// #1249: exposed here (defined in src/core/parse_core.c, otherwise declared only
+// exposed here (defined in src/core/parse_core.c, otherwise declared only
 // in the parse_*.c-private src/core/parse_internal.h) so src/cccc/reflection.c's
 // MakeWhile/MakeFor/MakeDoWhile builders can hand a builder loop node the
 // same kind of unique brk_label/cont_label pointer the ordinary parser path
 // does.
 char *new_unique_name(VirtualMachine *vm);
 
-// #894: demand-driven comptime declaration index. Defined in src/cccc/macros.c
+// demand-driven comptime declaration index. Defined in src/cccc/macros.c
 // (which owns the index's data structures); cc_parse_splice_range is
 // defined in src/parse.c (which owns the reentrant declaration parser) and
 // called back into from macros.c's resolvers below. See "Pre-parse macro
@@ -5009,7 +5009,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog);
  @param emit_test_harness If true, additionally emit a standalone TAP test
                           harness (assert runtime, test table, main()) for
                           the program's [[cccc::test]] functions. Used with
-                          --testing=native (#1033); ignored when
+                          --testing=native; ignored when
                           generated_only is true.
 
  [[cccc::test]] bodies are emitted only with the harness; [[cccc::build]]
@@ -5041,7 +5041,7 @@ void cc_compile(VirtualMachine *vm, Obj *prog);
 
 /*!
  @brief Incrementally compile only the globals prepended to
-           vm->compiler.globals since `old_head` -- for the REPL (ticket #661).
+           vm->compiler.globals since `old_head` -- for the REPL.
  @param vm The CCCC instance. On first call this lazily allocates VM segments
            the same way cc_compile does.
  @param old_head The value of vm->compiler.globals captured *before* the new
@@ -5615,20 +5615,20 @@ typedef struct {
     const char *profile; // --profile=NAME:
                          // debug|release|relwithdebinfo|minsizerel
     const char *cross_triple; // --triple=TRIPLE: clang-style cross target
-                              // triple (#547)
+                              // triple
     const char
-        *cross_cc; // --cc=COMPILER: override CC binary globally (#547)
+        *cross_cc; // --cc=COMPILER: override CC binary globally
     const char *build_cache; // --cache[=PATH]: NULL=off, ""=default path,
-                             // else given path (#546)
-    const char **build_options; // --opt=key=value strings (#559)
+                             // else given path
+    const char **build_options; // --opt=key=value strings
     int          build_options_count;
-    int  build_install; // --install: copy artifacts after build (#560)
+    int  build_install; // --install: copy artifacts after build
     bool watch;         // --watch: register the build's inputs with the watcher
-    const char **user_args; // positional args after -- on the CLI (#558)
+    const char **user_args; // positional args after -- on the CLI
     int          user_args_count;
     const char  *argv0;     // the cccc process's own argv[0]; cc_run_build
                             // resolves it to an absolute path and uses it as
-                            // the compiler for CcccExecutable targets (#1133)
+                            // the compiler for CcccExecutable targets
 } CcBuildOptions;
 
 void cc_load_build_runtime(VirtualMachine *vm);

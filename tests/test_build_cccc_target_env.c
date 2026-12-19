@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: cccc_target_env_ok
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1133: SetTargetEnv on a CcccExecutable target reaches the child process,
+// SetTargetEnv on a CcccExecutable target reaches the child process,
 // which IS cccc — so SetTargetEnv(t, "CCCC_NATIVE_CC", ...) picks the host
 // compiler cccc uses to compile and link its emitted C. Verified with a
 // shell-script "compiler" that announces itself and delegates to the real

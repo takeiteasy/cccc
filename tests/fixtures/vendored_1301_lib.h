@@ -1,5 +1,5 @@
-// Fixture for tests/test_serialize_vendored_single_header_1301.c (#1301).
-// A vendored single-header library in the stb_sprintf.h/#1298-follow-up
+// Fixture for tests/test_serialize_vendored_single_header_1301.c.
+// A vendored single-header library in the stb_sprintf.h/-follow-up
 // mold: include-guarded, always exposes bodiless prototypes, and under an
 // IMPLEMENTATION-style macro (defined in exactly one TU before this header
 // is included) also provides the definitions. Its declarator names are

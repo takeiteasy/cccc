@@ -1,4 +1,4 @@
-// Ticket #1018 follow-up 2: found while verifying #1018's va_start/va_arg/
+// follow-up 2: found while verifying va_start/va_arg/
 // va_copy/va_end translation on real Linux (cccc-linux-amd64 container,
 // clang 18) -- every prior verification pass in this batch had been
 // macOS-only. include/stdarg.h's own outer include guard used to wrap the

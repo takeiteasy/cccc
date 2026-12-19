@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// #689: a do-while body always runs at least once, so an unconditional
+// a do-while body always runs at least once, so an unconditional
 // assignment inside it must NOT be weakened to MAYBE by the pre-loop state
 // (unlike a `for`/`while`, which can run zero times) -- see
 // test_warning_nonnull_flow_loop_zero_trip.c for the contrasting case.

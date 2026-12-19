@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: static const void \*__cccc_tab_0.*=.*&&zero
 // CCCC_REJECT_STDOUT: unresolved relocation
 //
-// Ticket #1044 companion to test_serialize_static_label_table_1044.c: a
+// companion to test_serialize_static_label_table_1044.c: a
 // compile-only `-m` check that the deferred static's real definition (with
 // its `&&label` initializer intact) is printed inside dispatch()'s own
 // body -- not hoisted to file scope, where a label's address has no C

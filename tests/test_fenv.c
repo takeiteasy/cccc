@@ -1,4 +1,4 @@
-// Regression test for #771: include/fenv.h hardcoded one platform's FE_*
+// include/fenv.h hardcoded one platform's FE_*
 // bit values, which did not match the real host <fenv.h> that
 // src/stdlib/fenv.c's wrap_fe*() functions were compiled against, so every
 // guest call into <fenv.h> silently passed the wrong bit pattern through to

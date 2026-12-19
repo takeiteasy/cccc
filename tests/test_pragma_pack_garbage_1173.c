@@ -3,7 +3,7 @@
 
 // A malformed #pragma pack argument (neither a valid N, nor push/pop/()) is
 // a hard error rather than a silent fallthrough to "unknown pragma ignored"
-// -- that fallthrough is exactly the pre-#1173 bug, just under a narrower
+// -- that fallthrough is exactly the earlier bug, just under a narrower
 // spelling.
 
 #pragma pack(garbage)

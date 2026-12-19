@@ -1,4 +1,4 @@
-// #1143 regression (the same fix as test_native_bundled_include_1143.c):
+// regression (the same fix as test_native_bundled_include_1143.c):
 // forcing CCCC's own math.h/float.h via an absolute-path #include
 // substitution (find_cccc_bundled_header_path(), src/core/preprocess.c) is only
 // safe when nothing else in the TU already activated the real host's own
@@ -18,7 +18,7 @@
 // own math.h/float.h when it wasn't -- source order after tgmath.h falls
 // back to the ordinary replay (the real host's math.h, already correctly
 // active via tgmath.h's own internal include), matching the safe
-// pre-#1143 behaviour for that ordering.
+// earlier behaviour for that ordering.
 #include <tgmath.h>
 #include <math.h>
 

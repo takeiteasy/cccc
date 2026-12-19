@@ -1,4 +1,4 @@
-// Ticket #1074: a genuine GNU nested function (Obj.is_nested, not an Apple
+// a genuine GNU nested function (Obj.is_nested, not an Apple
 // block) is hoisted to file scope under -c=native with a synthesized
 // `void *__static_link` first parameter (the parser already puts a real
 // param Obj there, parse_decl.c) -- but nothing ever taught a call site to
@@ -8,7 +8,7 @@
 // all.
 //
 // Fixed by lowering nested functions the same way Apple blocks already are
-// (#965): every function that directly parents a nested function gets a
+//: every function that directly parents a nested function gets a
 // `struct __cccc_nenv_<name> { void *__up; T0 *__uv0; ... }` env struct at
 // file scope (serialize_nested_preamble(), src/serialize.c), an instance
 // (`__cccc_nenv`) declared and populated at the top of its own body, and

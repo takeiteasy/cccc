@@ -29,7 +29,7 @@ typedef struct {
 /* FE_* values are the real host <fenv.h> values for the machine this
  * compiler was built on -- NOT hardcoded, and NOT an OR of the individual
  * exception macros for FE_ALL_EXCEPT (some platforms have additional bits,
- * e.g. x86's FE_DENORMAL, with no portable C name). See #771. */
+ * e.g. x86's FE_DENORMAL, with no portable C name). See. */
 #define FE_INVALID    __CCCC_FE_INVALID__
 #define FE_DIVBYZERO  __CCCC_FE_DIVBYZERO__
 #define FE_OVERFLOW   __CCCC_FE_OVERFLOW__

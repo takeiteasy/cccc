@@ -1,15 +1,15 @@
-// #1314: an enum constant defined as an expression over *earlier
+// an enum constant defined as an expression over *earlier
 // enumerators of the same enum* whose values need more than 32 bits used
 // to truncate each earlier reference to `int`.
 //
 // enum_specifier (src/core/parse_types.c) picks the enum's underlying type from
-// the enumerator values only after the whole body is parsed (#1175/#1205).
+// the enumerator values only after the whole body is parsed.
 // While the body is still open the enum Type keeps its default `int` size,
 // so a reference to an earlier enumerator was typed `int`,
 // usual_arith_conv() folded `A | B` in `int`, and eval2()'s ND_CAST arm
 // truncated the wide operand to 0 -- `enum { A = 1ULL<<40, B = 1ULL<<2,
 // ALL = A|B }` gave ALL == 4 (gcc-16/clang, C17 and C23, all give
-// 1099511627780). Found via #1132's self-hosting spike: src/cccc.h's
+// 1099511627780). Found via self-hosting spike: src/cccc.h's
 // CCCC_WARN_ALL / CCCC_WARN_EXTRA are exactly this shape, so a
 // self-hosted cccc lost every -Wall/-Wextra warning whose flag bit is
 // >= 32.
@@ -33,7 +33,7 @@ enum Mixed {
     M_LIT = M_A | (1ULL << 2),
 };
 
-// An all-fits-`int` enum must stay exactly as before (#1205): every
+// An all-fits-`int` enum must stay exactly as before: every
 // enumerator identifier is `int`, the enum's own type is `unsigned int`.
 enum Small { S_A = 1, S_B = 2, S_OR = S_A | S_B };
 

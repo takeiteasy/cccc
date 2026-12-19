@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: int local_shadows_typedef_1302_Widget__cccc_\d+;
 // CCCC_REJECT_STDOUT: \n {4}int local_shadows_typedef_1302_Widget;\n
 //
-// #1302 (typedef variant): same root cause as
+// (typedef variant): same root cause as
 // test_serialize_local_shadows_global_1302.c -- serialize_function()
 // (src/core/serialize_decl.c) hoists every local of a function to one flat
 // top-of-function declaration, widening a block-scoped local's scope to
@@ -17,10 +17,10 @@
 // (`local_shadows_typedef_1302_Widget` and `w`, the latter undeclared) --
 // several host compile errors.
 //
-// Fixed by the same widened #926 collision loop as the global variant,
+// Fixed by the same widened collision loop as the global variant,
 // checked here unconditionally against every file-scope typedef name (no
 // cheap "is this typedef spelled again later" test exists the way a
-// referenced-global check has one) -- see that loop's own #1302 comment in
+// referenced-global check has one) -- see that loop's own comment in
 // src/core/serialize_decl.c.
 typedef struct {
     int a;

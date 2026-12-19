@@ -1,4 +1,4 @@
-// #1256: a comptime static function-pointer table whose entries are FFI-
+// a comptime static function-pointer table whose entries are FFI-
 // registered host functions resolves through apply_macro_global_relocations,
 // which now stores the FFI dispatch token instead of hard-erroring
 // ("unsupported macro relocation to undefined function"). Mirrors the runtime

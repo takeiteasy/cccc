@@ -2,11 +2,11 @@
 // CCCC_EXPECT_STDOUT: int carr\[3\];.*= 1 , \(\*\(\(int \*\)
 // CCCC_REJECT_STDOUT: const int carr
 //
-// #1102 (the const-qualified companion of #1029's hoisting rule): a
+// (the const-qualified companion of hoisting rule): a
 // const-element aggregate local (`const int carr[3] = {1,2,3}`) has its
 // declaration hoisted and its initializer split into per-element
 // assignments -- but C spells the qualifier on the *element* type, one
-// level further down than #1029's top-level strip looked, so the generated
+// level further down than top-level strip looked, so the generated
 // C kept a genuinely-const object and stored into it through the usual
 // byte-offset cast chain. Every host compiler rejects that statically
 // ("read-only variable is not assignable"), even though cccc's own AST

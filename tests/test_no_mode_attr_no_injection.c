@@ -1,4 +1,4 @@
-// #1272: an ordinary file that happens to define functions named Build and
+// an ordinary file that happens to define functions named Build and
 // Executable -- two of building.h's own macro-wrapped names -- but carries
 // no [[cccc::test]]/[[cccc::build]] attribute anywhere
 // and passes no

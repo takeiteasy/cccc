@@ -1,4 +1,4 @@
-// #1290: includes the shared header and uses the type by value, so the
+// includes the shared header and uses the type by value, so the
 // header's own from_include TypeName record actually reaches
 // ctx->defs/ctx->typedefs (matching src/core/serialize_type.c's own use of
 // TypeVec by value).

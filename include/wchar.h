@@ -4,7 +4,7 @@
 #define __WCHAR_H
 
 #include "stddef.h"
-#include <stdarg.h> /* #1070: angle-bracket for a correct #include_next hand-off under real GCC */
+#include <stdarg.h> /* angle-bracket for a correct #include_next hand-off under real GCC */
 #include <stdio.h>
 #include "time.h"
 
@@ -14,26 +14,26 @@
 
 typedef unsigned int wint_t;
 
-/* #1142: a full `#ifdef __CCCC__` / `#include_next <wchar.h>` hand-off */
+/* a full `#ifdef __CCCC__` / `#include_next <wchar.h>` hand-off */
 /* (the fenv.h shape) was tried */
 /* here first and reverted -- confirmed by inspecting the real headers */
 /* directly (macOS SDK's own sys/_wchar.h; glibc's wchar.h), NOT */
 /* reasoned from first principles: both platforms' real <wchar.h> */
 /* unconditionally #include <time.h> internally (for wcsftime's `struct */
 /* tm`), and include/time.h has no hand-off of its own -- deliberately, */
-/* per its own comment, after #1022's identical attempt at a full */
+/* per its own comment, after identical attempt at a full */
 /* <time.h> hand-off dragged in far more than struct timespec and hit a */
 /* clockid_t collision with no narrow fix. A real host compiler */
 /* re-processing that #include_next chain hits CCCC's own bundled, */
 /* non-hand-off time.h again via the same -I./include forwarding that */
 /* found this file in the first place -- `struct tm`/`clock_t`/`time_t` */
-/* redefinition, the identical cascade #1069's own __cccc_mb_cur_max */
+/* redefinition, the identical cascade own __cccc_mb_cur_max */
 /* shim comment (src/serialize.c) documents for the same reason a */
 /* <stdlib.h> hand-off was rejected. Landing the full split would only */
-/* trade #1103's already-fixed mbstate_t-layout mismatch for a strictly */
+/* trade already-fixed mbstate_t-layout mismatch for a strictly */
 /* worse, unconditional compile failure on every host. */
 /* */
-/* Falling back instead to a narrow fix matching #1022's own */
+/* Falling back instead to a narrow fix matching own */
 /* `_STRUCT_TIMESPEC` precedent: guard just the `mbstate_t` typedef under */
 /* the exact macro name each real host's own mbstate_t definition uses as */
 /* its include guard (glibc: `__mbstate_t_defined`, */

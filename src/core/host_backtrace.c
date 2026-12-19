@@ -1,4 +1,4 @@
-/* host_backtrace.c -- Symbolic host C stack traces on crash (ticket #553).
+/* host_backtrace.c -- Symbolic host C stack traces on crash.
  *
  * When CCCC_HAS_BACKTRACE is defined (default: on), a top-level signal handler
  * is installed at startup that prints a symbolic host C backtrace to stderr

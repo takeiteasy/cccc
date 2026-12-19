@@ -2,7 +2,7 @@
 // CCCC_NATIVE_SKIP: zero-sized union through varargs is a VM-vs-host ABI divergence
 // Consolidated suite: empty unions
 // Source tests: test_edge_empty_union_varargs (moved here from
-//   test_suite_misc.c, #1120)
+//   test_suite_misc.c)
 //
 // Skipped by the native pass: passing a zero-sized union through varargs is
 // an inherent VM-vs-host divergence with no mergeable behaviour. The VM's

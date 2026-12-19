@@ -1,4 +1,4 @@
-// Ticket #302: comptime functions handle comma increments and zero
+// comptime functions handle comma increments and zero
 // initializers.
 
 [[cccc::comptime]]

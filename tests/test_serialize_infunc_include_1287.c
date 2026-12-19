@@ -1,4 +1,4 @@
-// Ticket #1287: an `#include` written *inside a function body* (not a
+// an `#include` written *inside a function body* (not a
 // header, a bare statement fragment spliced in textually) was hoisted to
 // file scope AND duplicated under -c=native / -c=generated. The
 // preprocessor's auto-capture gate (preprocess2(), src/core/preprocess.c) only
@@ -15,7 +15,7 @@
 //
 // This file carries no header directives of its own: the VM path never
 // touches src/serialize*.c or the auto-capture gate, so only the ambient
-// -c=native round-trip suite (#1157, on by default) actually exercises
+// -c=native round-trip suite (on by default) actually exercises
 // this fix end-to-end against a real host compiler.
 static int accumulate_1287(int n) {
     int acc = 0;

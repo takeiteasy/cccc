@@ -48,7 +48,7 @@ Type *ty_ullong =
 Type *ty_float  = &(Type){TY_FLOAT, 4, 4};
 Type *ty_double = &(Type){TY_DOUBLE, 8, 8};
 
-// #1174: `long double`'s size/align is NOT the same across every supported
+// `long double`'s size/align is NOT the same across every supported
 // platform, unlike every other scalar type declared in this file. On macOS
 // arm64 `long double` IS `double` (8/8, verified against gcc-16 and clang);
 // macOS x86_64 and Linux x86_64 give it the 80-bit x87 extended format
@@ -57,10 +57,10 @@ Type *ty_double = &(Type){TY_DOUBLE, 8, 8};
 // the size/align constant is branched here, not anything about how the VM
 // computes with it (the VM still always models long double arithmetic as a
 // plain 64-bit double on every platform -- a separate, pre-existing
-// precision gap tracked by #491, not introduced or fixed by this). Before
+// precision gap tracked by, not introduced or fixed by this). Before
 // this fix the hardcoded 16/16 was silently wrong on macOS arm64 only,
 // reproduced as a real out-of-bounds write on every folded long-double
-// stride/offset under a native build/-m (#1174).
+// stride/offset under a native build/-m.
 #if defined(__APPLE__) && defined(__aarch64__)
 Type *ty_ldouble = &(Type){TY_LDOUBLE, 8, 8};
 #else
@@ -73,7 +73,7 @@ Type *ty_dcomplex = &(Type){.kind  = TY_COMPLEX,
                             .size  = 16,
                             .align = 8,
                             .base  = &(Type){TY_DOUBLE, 8, 8}};
-// #1174: mirrors ty_ldouble's platform split -- a long double _Complex is
+// mirrors ty_ldouble's platform split -- a long double _Complex is
 // two long doubles back to back, so its size/align/base all move together.
 #if defined(__APPLE__) && defined(__aarch64__)
 Type *ty_ldcomplex = &(Type){.kind  = TY_COMPLEX,
@@ -144,7 +144,7 @@ Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned) {
         sz = 8;
     else
         sz = (width + 63) / 64 * 8; // ceil to 8-byte word boundary
-    // #1135: alignment for the sz>8 containers. clang/gcc are NOT
+    // alignment for the sz>8 containers. clang/gcc are NOT
     // self-consistent across targets here, so "match clang" cannot be the
     // rule -- verified via _Static_assert cross-checks (Homebrew clang 22
     // darwin + Ubuntu clang 18 linux, all four supported host targets):
@@ -158,9 +158,9 @@ Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned) {
     // confirmed no native_resolve_std_ladder rung passes _BitInt(N) through
     // directly. So giving every 16-byte container align 16 here keeps
     // parse-time sizeof/_Alignof (folded at guest parse time, e.g. into a
-    // malloc() argument -- see #1127) matching what a native build/-m's host
+    // malloc argument -- see) matching what a native build/-m's host
     // compiler actually lays out on all four targets, closing the VM<->
-    // native split that was #1127's whole failure mode. The cost is a
+    // native split that was whole failure mode. The cost is a
     // deliberate divergence from clang's own native _BitInt(65..128) on
     // x86_64 (align 8 there); __int128 -- the spelling that actually shows
     // up in real code and FFI-visible layouts -- is correct everywhere.
@@ -168,7 +168,7 @@ Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned) {
     // 16-alignment isn't representable without inventing size padding that
     // would break the word-count assumptions in src/stdlib/wide_bitint.c.
     // No host compiler defines _BitInt(N>128) on any supported target
-    // anyway (#1121), so there's nothing to match.
+    // anyway, so there's nothing to match.
     int al;
     if (sz <= 8)
         al = sz;
@@ -262,7 +262,7 @@ bool is_dependent(const Type *ty) {
     return ty && ty->kind == TY_COMPTIME;
 }
 
-// #1223: an enumerated type is compatible with the implementation-defined
+// an enumerated type is compatible with the implementation-defined
 // integer type it was given (C17/C23 6.7.2.2), which is what gcc/clang
 // report from __builtin_types_compatible_p and match in a _Generic arm.
 // enum_specifier() (parse_types.c) already stamps size/align/is_unsigned
@@ -341,7 +341,7 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (t1 == t2)
         return true;
 
-    // #1225: unwrap `origin` into compat_body, never compat_q. copy_type()
+    // unwrap `origin` into compat_body, never compat_q. copy_type
     // sets origin, and a qualified Type is a copy-with-flag of its
     // unqualified original -- re-running the qualifier check after the
     // unwrap would compare against the stripped original and always fail.
@@ -353,7 +353,7 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (t2->origin)
         return compat_body(t1, t2->origin, strict, atomic_strict);
 
-    // #1223: enum-vs-enum stays incompatible (two separately-declared enums
+    // enum-vs-enum stays incompatible (two separately-declared enums
     // are distinct types even at identical width/signedness -- verified
     // against gcc-16/clang); only enum-vs-integer maps through its
     // underlying type. The `kind != TY_ENUM` guards keep enum-vs-enum
@@ -396,7 +396,7 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
         case TY_COMPLEX:
             return compat_nested(t1->base, t2->base, strict, atomic_strict);
         case TY_PTR:
-            // #1225: the pointee's qualifiers count under `strict` -- this
+            // the pointee's qualifiers count under `strict` -- this
             // is where `char *` and `const char *` diverge. A pointee
             // `_Atomic` counts too (`_Atomic int *` / `int *` incompatible
             // under both gcc and clang), hence compat_nested.
@@ -464,7 +464,7 @@ bool is_compatible(Type *t1, Type *t2) {
     return compat_body(t1, t2, false, false);
 }
 
-// #1225: compatible with pointee (and deeper) qualifiers honored, but
+// compatible with pointee (and deeper) qualifiers honored, but
 // top-level cvr qualifiers ignored -- the rule __builtin_types_compatible_p
 // follows. Top-level `_Atomic` (and array-element `_Atomic`) is significant,
 // as in clang. See docs/types.md.
@@ -478,7 +478,7 @@ bool is_compatible_ignoring_atomic(Type *t1, Type *t2) {
     return compat_body(t1, t2, true, false);
 }
 
-// #1225: as is_compatible_qualified() but also compares the top-level cvr
+// as is_compatible_qualified but also compares the top-level cvr
 // qualifiers, and top-level `_Atomic` (both families agree here -- an
 // `_Atomic int:` and a plain `int:` _Generic association are distinct, and a
 // controlling expression whose own `_Atomic` was stripped by lvalue
@@ -713,7 +713,7 @@ Type *vla_of(VirtualMachine *vm, Type *base, Node *len) {
     return ty;
 }
 
-// #973 follow-up: see the prototype comment (internal.h) and
+// see the prototype comment (internal.h) and
 // Obj.deferred_vla_ptr_init (cccc.h). Only chases TY_PTR/TY_ARRAY -- a VLA
 // reached through a struct/union member or function return type can't
 // appear in a local's own declarator the way `int (*p)[n]` can, so those
@@ -1098,7 +1098,7 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     if (ty2->kind == TY_FUNC)
         return pointer_to(vm, ty2);
 
-    // C23 decimal floating types (#402): per the standard, mixing a decimal
+    // C23 decimal floating types: per the standard, mixing a decimal
     // type with a standard (binary) floating type in an operation is a
     // constraint violation, not an implicit conversion -- unlike int<->float,
     // there's no common representation to convert through. Decimal<->decimal
@@ -1191,7 +1191,7 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
 //
 // This operation is called the "usual arithmetic conversion".
 static void usual_arith_conv(VirtualMachine *vm, Node **lhs, Node **rhs) {
-    // #402: decimal<->binary-float mixing is a real diagnostic, not silent
+    // decimal<->binary-float mixing is a real diagnostic, not silent
     // error-type propagation -- checked here (not left to get_common_type's
     // ty_error return) because that return value is shared with genuine
     // upstream-error propagation and must not be conflated with it.
@@ -2025,7 +2025,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             return;
         }
         case ND_ASSIGN:
-            // #974: a TY_VLA lvalue is rejected the same way TY_ARRAY is
+            // a TY_VLA lvalue is rejected the same way TY_ARRAY is
             // above (e.g. `v[1] = w[2];` where each side is itself a VLA row
             // in a multi-dimensional VLA -- whole-row assignment must error
             // "not an lvalue", matching the TY_ARRAY case). ND_VLA_PTR is
@@ -2148,7 +2148,7 @@ void add_type(VirtualMachine *vm, Node *node) {
                 // null pointer constant (or nullptr_t), or both arms are
                 // pointers, the conditional has a pointer type.  Resolve to
                 // that pointer type and cast both arms to it, so codegen never
-                // integer-truncates a 64-bit pointer down to int (#591).
+                // integer-truncates a 64-bit pointer down to int.
                 Type *tp = !t_ptr                ? NULL
                            : t->kind == TY_ARRAY ? pointer_to(vm, t->base)
                            : t->kind == TY_FUNC  ? pointer_to(vm, t)
@@ -2209,7 +2209,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             return;
         case ND_ADDR: {
             Type *ty = node->lhs->ty;
-            // #973/#975: neither TY_ARRAY nor TY_VLA decays here --
+            // neither TY_ARRAY nor TY_VLA decays here
             // `pointer_to(ty)` is the standard `T (*)[N]`/`int (*)[n]` shape
             // (verified against real gcc/clang: `&a+1`/`&v+1` strides the
             // whole array/row, and `sizeof(*p)` is the array/row size), not
@@ -2219,7 +2219,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             // happens for a *bare* array name, not for `&a`; see ND_VAR in
             // codegen.c). `&a` producing `T *` instead of `T (*)[N]` made
             // `&a+1` stride one element instead of the whole array (measured:
-            // 4 instead of 12 for `int a[3]`) -- found alongside #973/#974,
+            // 4 instead of 12 for `int a[3]`) -- found alongside,
             // fixed here as its own ticket. The value side needed no change:
             // gen_addr's ND_VAR case already returns the array's own base
             // address (arrays don't have a separate frame-slot-holds-a-

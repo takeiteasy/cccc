@@ -1,6 +1,6 @@
 // CCCC_FLAGS: tests/fixtures/tu_isolation_1001_guard_a.c
 //
-// #1001: an include-guard macro tripped by the *first* TU to #include a
+// an include-guard macro tripped by the *first* TU to #include a
 // header used to silently empty that same #include for every later TU
 // sharing this cccc invocation's single VirtualMachine, even though each
 // is a separate translation unit that should get its own complete copy.

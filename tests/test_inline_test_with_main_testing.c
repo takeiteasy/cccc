@@ -4,10 +4,10 @@
 // Not run natively: this file defines its own main(), which --testing=native
 // (the native pass for a --testing test) always
 // rejects -- the generated harness supplies its own main() (src/cccc/main.c);
-// unrelated to #1272, see test_inline_test_with_main.c's own native leg for
+// unrelated to, see test_inline_test_with_main.c's own native leg for
 // the assert-runtime-links coverage instead.
 //
-// #1272: same file as test_inline_test_with_main.c, run under --testing:
+// same file as test_inline_test_with_main.c, run under --testing:
 // the inline [[cccc::test]] is discovered and actually executed (TAP "ok 1"),
 // proving auto-injection is not merely cosmetic -- the test really runs.
 

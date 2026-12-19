@@ -1,4 +1,4 @@
-// Regression test for #775: F2I3/F2I3_F32 (the float->int conversion
+// F2I3/F2I3_F32 (the float->int conversion
 // opcodes) implemented the cast as a bare host C cast
 // "(long long)cccc_freg_get_f64(vm, rs)". For NaN, +-infinity, or a
 // value out of range for long long, that cast is undefined behavior in
@@ -15,7 +15,7 @@
 // eval2() (which had the identical UB in a bare "return eval_double(...)"
 // implicitly truncating to int64_t).
 //
-// Extended for #780 (follow-up to #775): F2I3/F2I3_F32 carry no
+// Extended for (follow-up to): F2I3/F2I3_F32 carry no
 // destination-signedness information, so they always saturate against the
 // *signed* 64-bit range [-2^63, 2^63). A cast to an *unsigned* 64-bit
 // destination -- well-defined in C for any finite value in [0, 2^64) --
@@ -148,7 +148,7 @@ int main(void) {
     if (fetestexcept(FE_INVALID))
         return 47;
 
-    // Signed destinations must still behave exactly as #775 specified --
+    // Signed destinations must still behave exactly as specified
     // the new F2U3 gate must not change F2I3's existing behavior.
     volatile double nan_val      = 0.0 / 0.0;
     volatile double pos_inf      = 1.0 / 0.0;

@@ -1,4 +1,4 @@
-// #1014: a private, differently-shaped completion of the same tag name --
+// a private, differently-shaped completion of the same tag name
 // deliberately does NOT include dup_tag_1014.h, so nothing here is
 // header-exposed. This group must be renamed regardless of input-file
 // order, since only the header-exposed group (dup_tag_1014_impl.c) can

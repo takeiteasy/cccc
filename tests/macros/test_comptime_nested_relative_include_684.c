@@ -1,4 +1,4 @@
-// Ticket #684: a plain #include "relative.h" (no comptime/shared block route)
+// a plain #include "relative.h" (no comptime/shared block route)
 // nested inside an open #pragma cccc comptime begin...end block inherits
 // the comptime-only context (ctx_top(vm)->type == CTX_COMPTIME) and must
 // also resolve its relative path — same underlying bug as the routed form,

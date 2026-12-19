@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: typedef enum \{
 // CCCC_REJECT_STDOUT: unsupported expr kind
 //
-// #1006: a typedef/struct/enum written *in* a non-primary translation unit
+// a typedef/struct/enum written *in* a non-primary translation unit
 // (this file, input_files[1] -- fixtures/multi_tu_typedef_1006_a.c is
 // input_files[0]/the primary file) used to be misclassified as
 // header-supplied (record_type_name compared its declaring file against

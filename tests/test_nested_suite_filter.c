@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: suite: outer.*suite: outer/inner
 // CCCC_REJECT_STDOUT: suite: unrelated
 //
-// Ticket #344: verify --test-suite= hierarchical filtering for nested
+// verify --test-suite= hierarchical filtering for nested
 // sub-suites. Runs with --list-tests so no tests actually execute; stdout is
 // the test list.
 

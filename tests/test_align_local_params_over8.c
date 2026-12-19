@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1137: by-value over-aligned params, argument scratch temps and
+// by-value over-aligned params, argument scratch temps and
 // nested-function access must all see correctly aligned addresses.
 
 static int misaligned(void *p, int align) {

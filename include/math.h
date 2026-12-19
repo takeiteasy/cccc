@@ -376,7 +376,7 @@ double copysign(double, double);
 float copysignf(float, float);
 long double copysignl(long double, long double);
 
-/* C23 IEC 60559:2020 interchange/classification functions (#774). These are
+/* C23 IEC 60559:2020 interchange/classification functions. These are
  * implemented as software bit-pattern functions in src/stdlib/math.c rather
  * than FFI wrappers: several (totalorder, totalordermag, fromfp/ufromfp,
  * getpayload/setpayload, llogb) are not exported by Darwin's libm at all,
@@ -472,7 +472,7 @@ long llogbl(long double);
  * `rnd`, returned as intmax_t (fromfp/fromfpx) or uintmax_t (ufromfp/
  * ufromfpx) if it fits in `width` bits. If it doesn't fit, C23 7.12.9.6
  * only guarantees FE_INVALID is raised -- the returned value is
- * implementation-defined, NOT specifically 0 (#1066: CCCC's VM returns 0;
+ * implementation-defined, NOT specifically 0 (CCCC's VM returns 0;
  * real glibc instead saturates to the widest representable magnitude for
  * `width`). Don't rely on a specific out-of-range value across hosts.
  * The x variants also raise FE_INEXACT if the rounded value differs from

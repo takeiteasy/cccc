@@ -1,4 +1,4 @@
-// Test ticket #275: X-macro pattern — a C preprocessor macro drives multiple
+// X-macro pattern — a C preprocessor macro drives multiple
 // file-scope CCCC macro calls, each with a stringified token argument.
 // Each expansion generates a function named after the token.
 

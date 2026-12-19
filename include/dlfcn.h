@@ -8,7 +8,7 @@
  * RTLD_NODELETE/RTLD_FIRST/RTLD_DEEPBIND/RTLD_BINDING_MASK the host libdl
  * has, are derived from the real host <dlfcn.h> this cccc binary was built
  * against (init_dlfcn_macros(), src/core/preprocess.c) rather than hand-
- * transcribed here -- #1152 was exactly a hand-transcription bug: glibc's
+ * transcribed here was exactly a hand-transcription bug: glibc's
  * RTLD_GLOBAL (0x100) was used unconditionally, but 0x100 is RTLD_FIRST on
  * macOS, a different flag entirely. A flag the host libdl doesn't have is
  * simply never injected, so using it here is a compile error rather than a

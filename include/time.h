@@ -14,7 +14,7 @@ typedef long time_t;
 /* (bits/types/struct_timespec.h, whose own comment says "Include guard */
 /* matches what <linux/time.h> uses") and macOS */
 /* (sys/_types/_timespec.h) wrap their own `struct timespec` definition in. */
-/* This file is otherwise fully self-contained (unlike #1021/#1040-style */
+/* This file is otherwise fully self-contained (unlike-style */
 /* fenv.h/stdio.h, it does NOT hand off to the host's own <time.h> -- */
 /* giving the whole file a hand-off was tried and reverted: it dragged in */
 /* each platform's real <time.h>, which pulls in far more than struct */

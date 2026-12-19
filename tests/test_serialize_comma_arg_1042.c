@@ -1,4 +1,4 @@
-// Ticket #1042(b): a comma-expression must stay parenthesized wherever
+//(b): a comma-expression must stay parenthesized wherever
 // src/serialize.c re-emits it into a syntax position where a bare comma is
 // itself a separator (a function-call argument list, a multi-declarator
 // `for`-init clause, or a manually-printed `X = ...;` outside serialize_expr's
@@ -6,7 +6,7 @@
 // kind (src/serialize.c), but the call sites at each of those positions used
 // to pass parent_prec 0, so `need_parens` never fired.
 //
-// Found while auditing test_minilua.c (#1042): a macro like `ivalue(r)`
+// Found while auditing test_minilua.c: a macro like `ivalue(r)`
 // expanding to a genuine comma-expression AST node, passed as a single
 // call argument, used to serialize as `f(a, (void)0 , b)` -- three
 // arguments to a two-parameter function ("too many arguments to function

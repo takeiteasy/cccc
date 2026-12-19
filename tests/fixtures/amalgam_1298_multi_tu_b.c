@@ -1,4 +1,4 @@
-// TU B for tests/test_serialize_included_c_amalgam_multi_tu_1298.c (#1298
+// TU B for tests/test_serialize_included_c_amalgam_multi_tu_1298.c
 // residual). Only #includes the shared prototype header -- never the .c
 // amalgamation itself -- and calls the function purely through that
 // bodiless declaration, mirroring src/core/codegen_addr.c's own relationship to

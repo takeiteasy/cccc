@@ -3,10 +3,10 @@
 // CCCC_EXPECT_STDOUT: int local_shadows_global_1302_g__cccc_\d+;
 // CCCC_REJECT_STDOUT: \n {4}int local_shadows_global_1302_helper;\n
 //
-// #1302: `-c=native`/`-m` flattens every local of a function to one
+// `-c=native`/`-m` flattens every local of a function to one
 // top-of-function C89-style declaration list (serialize_function(),
 // src/core/serialize_decl.c) -- that hoist widens a block-scoped local's scope
-// to the whole function. Found via #1132's round-13 self-hosting spike
+// to the whole function. Found via round-13 self-hosting spike
 // (src/core/parse_postfix.c's primary(): a local `Node *expr` inside the
 // constexpr_expr_for_node()-using branch, hoisted, then shadowed the
 // later, unrelated call to the global expr() parser function in the same
@@ -36,14 +36,14 @@
 //     answer, not a compile error, so it needs the smoke test's exit-code
 //     comparison, not this file's -m shape check, to actually catch it).
 //
-// Fixed by widening the existing #926 hoisted-local collision-rename loop
+// Fixed by widening the existing hoisted-local collision-rename loop
 // (src/core/serialize_decl.c) to also check a hoisted local's name against
 // every global this function's body actually references (reference-gated,
 // via a lazily built ctx->global_names index + a serialize_ast_walk()
 // collection of this function's own ND_VAR references -- so a program
 // with no collision emits byte-identical output), renaming the *local*
 // (never the global, which may have external callers/prototypes already
-// emitted) with the same "%s__cccc_%d" scheme #926 already uses.
+// emitted) with the same "%s__cccc_%d" scheme already uses.
 int local_shadows_global_1302_helper(int x) {
     return x + 1;
 }

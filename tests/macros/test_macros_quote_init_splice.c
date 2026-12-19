@@ -1,4 +1,4 @@
-// Test ticket #195: $@k unquote-splicing in compound-literal initializer-list
+// $@k unquote-splicing in compound-literal initializer-list
 // position. main() returns 42 on success.
 
 struct Point {

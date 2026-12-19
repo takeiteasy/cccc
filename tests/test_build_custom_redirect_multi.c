@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: world
 //
-// #1311 follow-up: redirection order must not matter (`cmd > out < in` is
+// redirection order must not matter (`cmd > out < in` is
 // just as valid as `cmd < in > out`) -- command()'s fix loops over any
 // number/order of trailing '<'/'>' tokens rather than checking each once.
 

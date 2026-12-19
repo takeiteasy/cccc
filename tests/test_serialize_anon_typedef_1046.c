@@ -1,4 +1,4 @@
-// Ticket #1046: a typedef whose right-hand side is an anonymous struct/
+// a typedef whose right-hand side is an anonymous struct/
 // union/enum (`typedef struct { ... } P, *Pp;`) used to serialize
 // `typedef P *Pp;` under -c=native referring to a `P` that was never
 // printed at all, when `P` itself is never used by value anywhere in the
@@ -10,7 +10,7 @@
 //
 // The ticket's own title/body blamed segment_declarator_name()
 // (src/cccc/macros.c) for missing brace-depth tracking -- that tracking already
-// landed under #951 (src/cccc/macros.c:406-476) and isn't the defect here; this
+// landed under (src/cccc/macros.c:406-476) and isn't the defect here; this
 // reproduces with no comptime/macro involvement at all. Root-caused and
 // re-scoped during triage.
 //
@@ -44,7 +44,7 @@ typedef struct Tag {
     int c;
 } T, *Tp;
 
-// Anonymous enum, same defect class as struct/union (#1046's fix extends to
+// Anonymous enum, same defect class as struct/union (fix extends to
 // TY_ENUM in ensure_typedef_for_type_emitted()).
 typedef enum { E_ONE = 1, E_TWO = 2 } E, *Ep;
 

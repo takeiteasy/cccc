@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(up to date\) linkstale_app
 // CCCC_EXPECT_STDOUT: link_staleness_ok
 //
-// #851: link-step staleness. No target had any incremental check at the
+// link-step staleness. No target had any incremental check at the
 // link/archive step before this; a native EXE relinked unconditionally
 // every build even when every .o and the link command line were unchanged.
 // Two Build() calls on the same target within one

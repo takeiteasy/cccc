@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1184: atomic_fetch_add/sub/or/xor/and used to expand to a plain, non-
+// atomic_fetch_add/sub/or/xor/and used to expand to a plain, non-
 // atomic load-then-store ("_old = load(obj); store(obj, _old + val)") --
 // correct only under the VM's own GIL (bytecode execution is uninterruptible
 // between instructions there), but a genuine data race once -c=native gives

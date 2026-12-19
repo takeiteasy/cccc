@@ -71,7 +71,7 @@ void init_url_cache(VirtualMachine *vm) {
     }
 }
 
-// #1324: recursively remove `path` (file or directory tree) -- clear_url_
+// recursively remove `path` (file or directory tree) -- clear_url_
 // cache() below now has to remove the URL-shaped mirror tree
 // (mirror_cache_entry()) alongside the flat cache entries, and unlink() on a
 // non-empty directory just fails silently, leaving the mirror to survive
@@ -100,7 +100,7 @@ static void remove_path_recursive(const char *path) {
 }
 
 void clear_url_cache(VirtualMachine *vm) {
-    // #1330: url_cache_dir is otherwise only set by an explicit
+    // url_cache_dir is otherwise only set by an explicit
     // --url-cache-dir or lazily by init_url_cache() the first time a URL is
     // actually fetched -- so a bare --url-cache-clear with neither of those
     // in the same process saw a NULL dir here and silently cleared nothing.
@@ -120,7 +120,7 @@ void clear_url_cache(VirtualMachine *vm) {
             continue;                // Skip . and ..
 
         char *path = format("%s/%s", vm->compiler.url_cache_dir, entry->d_name);
-        remove_path_recursive(path); // #1324: was a plain unlink()
+        remove_path_recursive(path); // was a plain unlink
         free(path);
     }
     closedir(dir);
@@ -134,7 +134,7 @@ static unsigned long hash_url(const char *url) {
     return hash;
 }
 
-// #1324: build the on-disk mirror path for `url` under
+// build the on-disk mirror path for `url` under
 // vm->compiler.url_cache_dir -- exactly the path a host preprocessor forms
 // when it path-joins a search directory against a directive operand spelled
 // `url` verbatim (a run of consecutive '/' collapses to one on every POSIX
@@ -146,7 +146,7 @@ static unsigned long hash_url(const char *url) {
 // headers) still resolve as written, once that directory is forwarded via
 // `-idirafter` (src/cccc/main.c) or named in a banner (-m/--lowered,
 // src/core/serialize_program.c) -- with no rewriting anywhere in the include
-// graph. Returns NULL (skip mirroring; the flat cache entry #1313 already
+// graph. Returns NULL (skip mirroring; the flat cache entry already
 // relies on is untouched either way) for a shape that can't be safely
 // materialized: a `.`/`..` path component, an empty final component (a URL
 // ending in '/'), or a result that would exceed PATH_MAX.
@@ -193,7 +193,7 @@ static char *url_mirror_path(VirtualMachine *vm, const char *url) {
     return out;
 }
 
-// #1324: mkdir -p over every parent directory of `path` (0755, matching
+// mkdir -p over every parent directory of `path` (0755, matching
 // init_url_cache()'s own permissions), skipping the leading empty component
 // of an absolute path.
 static void mkdir_p_parents(char *path) {
@@ -206,13 +206,13 @@ static void mkdir_p_parents(char *path) {
     }
 }
 
-// #1324: hardlink `cache_path` (the flat #1313 cache entry, already
+// hardlink `cache_path` (the flat cache entry, already
 // downloaded/verified) into its URL-shaped mirror location so the raw
 // directive resolves as written; falls back to a byte copy when link()
 // can't (cross-device, or a filesystem without hardlinks). Sets
 // vm->compiler.url_mirror_used on success so main.c/serialize_program.c know
 // to forward/announce the cache directory. Best-effort: a mirroring failure
-// is silently skipped, not an error -- the flat cache entry and #1313's own
+// is silently skipped, not an error -- the flat cache entry and own
 // rewrite already make the top-level case work regardless.
 static void mirror_cache_entry(VirtualMachine *vm, const char *cache_path,
                                const char *url) {
@@ -287,7 +287,7 @@ char *fetch_url_to_cache(VirtualMachine *vm, const char *url) {
         // already local
         if ((size_t)st.st_size > vm->compiler.url_max_size)
             return NULL;
-        mirror_cache_entry(vm, cache_path, url); // #1324
+        mirror_cache_entry(vm, cache_path, url);
         return cache_path;
     }
 
@@ -352,7 +352,7 @@ char *fetch_url_to_cache(VirtualMachine *vm, const char *url) {
         }
     }
 
-    mirror_cache_entry(vm, cache_path, url); // #1324
+    mirror_cache_entry(vm, cache_path, url);
     return cache_path;
 }
 #else

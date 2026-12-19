@@ -36,7 +36,7 @@
 // s_run is set to point at the current run's state before each test loop and
 // cleared afterward.  A NULL check in the impl_assert* functions guards against
 // calls that arrive outside a test run (e.g. from a [[cccc::comptime]] during
-// the comptime pass) -- ticket #334.
+// the comptime pass).
 typedef struct {
     jmp_buf   jmp;
     pthread_t owner; // thread that owns jmp; a longjmp from another is UB
@@ -590,7 +590,7 @@ static void impl_assert_bits_msg(long long mask, long long expected,
 
 // Register native assertion functions so the compiler can emit FFI calls to
 // them. Must be called before cc_compile (but after cc_execute_inline_macros
-// to avoid registering these symbols during the comptime pass -- ticket #334).
+// to avoid registering these symbols during the comptime pass).
 void cc_load_test_runtime(VirtualMachine *vm) {
     cc_register_cfunc(vm, "__builtin_assert", (void *)impl_assert, 4, 0);
     cc_register_cfunc(vm, "__builtin_assert_false", (void *)impl_assert_false,
@@ -674,7 +674,7 @@ static Obj *find_fn(Obj *prog, const char *name) {
 //   selection)
 //   - Glob match: filter contains glob metacharacters (*?[), use fnmatch
 // Hook suite matching: exact by default; when a hook has inherit=true it uses
-// suite_matches so the hook covers the named suite and all sub-suites (#515).
+// suite_matches so the hook covers the named suite and all sub-suites.
 static bool suite_matches(const char *suite, const char *filter) {
     const char *s = suite ? suite : "";
     if (strpbrk(filter, "*?["))
@@ -803,7 +803,7 @@ static bool run_once_hooks(VirtualMachine *vm, Obj *prog,
                              NULL);
 }
 
-// Streaming once-suite-hook state (#515). Tracks one once-suite-setup hook
+// Streaming once-suite-hook state. Tracks one once-suite-setup hook
 // through its open (setup fired) → closed (teardown fired) lifecycle.
 typedef struct {
     TestSetupRecord *hook; // points into the local setups copy
@@ -911,7 +911,7 @@ static void emit_test_result(CcTestFormat fmt, const char *name,
 
 // Thin wrapper used inside cc_run_tests to build ordered/filtered lists without
 // copying TestFnRecord.  Pointing at the original record means new fields are
-// always visible — no manual sync required (ticket #337).
+// always visible — no manual sync required.
 typedef struct TestListNode {
     TestFnRecord        *rec;
     struct TestListNode *next;
@@ -992,7 +992,7 @@ static bool check_output_pattern(const char *pat, const char *buf, bool negate,
 }
 #endif
 
-// --- RET_STRUCT comparison (#353, #489) ---------------------------------
+// --- RET_STRUCT comparison ---------------------------------
 
 //
 // A return= compound-literal assertion is compared recursively against the
@@ -1254,7 +1254,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         setups                = copy;
     }
 
-    // Build streaming once-suite-hook state array (#515).
+    // Build streaming once-suite-hook state array.
     int n_once_suite = 0;
     for (TestSetupRecord *s = setups; s; s = s->next)
         if (!s->is_teardown && s->once && s->suite)
@@ -1327,11 +1327,11 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             free(s);
         }
         free(once_suite); // this path bypasses the main run's free() at the
-                          // bottom of the function (#845)
+                          // bottom of the function
         return 0;
     }
 
-    // #1007: zero collected [[cccc::test]] functions used to exit 0 (TAP's
+    // zero collected [[cccc::test]] functions used to exit 0 (TAP's
     // own "1..0" is a legal, vacuously-passing plan) -- silent under casual
     // use, and the shape most likely to indicate a --testing invocation
     // whose test file's declarations never reached the parser (e.g. the
@@ -1425,7 +1425,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     memcpy(base_snap, vm->data_seg, snap_size);
     char *cur_snap = base_snap;
 
-    // Per-test flags (#356, #612): capture the base compiled config.  Safety
+    // Per-test flags: capture the base compiled config. Safety
     // and warning flags are baked into codegen, so any test that requests a
     // different config triggers a lazy recompile.
     uint32_t base_vm_flags        = vm->flags;
@@ -1446,7 +1446,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         const char *disp      = test_display_name(r);
         const char *cur_suite = r->suite;
 
-        // Streaming once-suite-hook close pass (#515): close innermost-first
+        // Streaming once-suite-hook close pass: close innermost-first
         // any hook whose subtree no longer covers this test.  "Subtree" uses
         // suite_matches regardless of the hook's inherit flag, so a hook on "a"
         // stays open across a "a/b" dip, preventing re-entry double-fire.
@@ -1484,7 +1484,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             prev_suite = cur_suite;
         }
 
-        // Streaming once-suite-hook open pass (#515): open outermost-first any
+        // Streaming once-suite-hook open pass: open outermost-first any
         // hook not yet fired that covers this test.
         for (int _i = 0; _i < n_once_suite; _i++) {
             if (once_suite[_i].hook->once_fired)
@@ -1527,7 +1527,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             continue;
         }
 
-        // --- Lazy recompile for per-test flags (#356, #612) ---
+        // --- Lazy recompile for per-test flags ---
         // flags= on the test attribute may specify a different codegen config
         // (VM runtime options, warning flags).  Since those are
         // baked in at cc_compile() time, we recompile the whole program
@@ -1620,7 +1620,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 }
 
                 // Capture compile-time stderr when the test asserts on it
-                // (#621). This covers warnings/errors emitted by cc_compile()
+                //. This covers warnings/errors emitted by cc_compile
                 // during the recompile, which happen before the runtime
                 // fd-redirect below. Do NOT redirect here for exit_code= tests
                 // — those use a fork path that comes later and must not inherit
@@ -1879,7 +1879,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             }
         }
 
-        // Per-test stdout/stderr capture (#614). Redirect fds to pipes before
+        // Per-test stdout/stderr capture. Redirect fds to pipes before
         // setjmp so the captured span covers setup hooks + the test function.
         // Not supported for exit_code= tests (handled above via fork).
 #ifdef _POSIX_VERSION
@@ -1968,7 +1968,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             captured_stdout = capture_read(cap_out);
             captured_stderr = capture_read(cap_err);
         }
-        // Prepend compile-phase stderr (#621) so pattern checks see both
+        // Prepend compile-phase stderr so pattern checks see both
         // phases.
         if (captured_compile_stderr && captured_compile_stderr[0]) {
             size_t      clen   = strlen(captured_compile_stderr);
@@ -2086,7 +2086,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
         free(ret_struct_buf);
 
-        // Per-test output pattern checks (#614).
+        // Per-test output pattern checks.
 #ifdef _POSIX_VERSION
         if (!run.timed_out && needs_capture && !run.failed) {
             if (!check_output_pattern(r->expect_stderr, captured_stderr, false,

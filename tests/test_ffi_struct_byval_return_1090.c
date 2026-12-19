@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1090 (found auditing #1087): a raw FFI registration of a host function
+// (found auditing): a raw FFI registration of a host function
 // whose C ABI *returns* a struct/union by value is also wrong, the mirror
 // of the by-value-argument bug in test_ffi_struct_byval_arg_1090.c. CCCC's
 // own calling convention always returns a struct/union as a pointer in

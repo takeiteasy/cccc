@@ -1,4 +1,4 @@
-// Test ticket #172: $@N / $@ unquote-splicing in statement-list position.
+// $@N / $@ unquote-splicing in statement-list position.
 // main() returns 42 on success.
 
 // ---- Positional list splice: $@1 ------------------------------------------

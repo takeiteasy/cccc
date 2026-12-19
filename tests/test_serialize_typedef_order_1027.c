@@ -1,4 +1,4 @@
-// Ticket #1027: a struct/union whose member spells a scalar typedef name
+// a struct/union whose member spells a scalar typedef name
 // (e.g. `lu_byte tt;`) must not be serialized ahead of that typedef's own
 // declaration under -c=native -- serialize_type_defs_for_owner used to
 // print every struct/union/enum definition (ctx->defs) before any typedef

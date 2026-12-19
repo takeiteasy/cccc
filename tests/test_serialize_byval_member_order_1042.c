@@ -1,4 +1,4 @@
-// Ticket #1042(a): a struct/union first reached only through a POINTER
+//(a): a struct/union first reached only through a POINTER
 // reference (e.g. a function-pointer typedef parameter) gets its (then-
 // incomplete) Type pushed into -c=native's ctx->defs at that early
 // position. A BY-VALUE member of some other struct, collected in between,
@@ -7,7 +7,7 @@
 // after 'lua_CFunction' == 'int (*)(struct lua_State *)' already pushed an
 // incomplete stub): "field has incomplete type" from the host compiler.
 //
-// #1010's own repromotion swap in collect_type() (src/serialize.c) fires
+// own repromotion swap in collect_type (src/serialize.c) fires
 // once the real definition is reached, but re-pushes at the TAIL of
 // ctx->defs -- after every entry collected since, including a later
 // by-value user of the same type. Fixed with a stable topological reorder
@@ -32,7 +32,7 @@ struct Early {
 };
 
 // A by-value member of Early, collected AFTER the pointer reference above
-// -- the exact ordering hazard #1042(a) fixes.
+// -- the exact ordering hazard(a) fixes.
 struct Holder {
     char         prefix[8];
     struct Early e;

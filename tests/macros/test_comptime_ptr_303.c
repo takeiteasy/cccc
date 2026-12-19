@@ -1,7 +1,7 @@
-// Ticket #303: GetComptimePtr returns an addressable AST pointer to an
+// GetComptimePtr returns an addressable AST pointer to an
 // evaluated comptime variable.
 //
-// #1049: magic/cfg's values used to be chosen so the two shadow Objs
+// magic/cfg's values used to be chosen so the two shadow Objs
 // aliasing the same (never-allocated) address -- the bug this test exists
 // to catch -- happened to still sum to 42: both `*m` and `p->width +
 // p->height` read data_seg[0] (wherever the first comptime var, "magic",

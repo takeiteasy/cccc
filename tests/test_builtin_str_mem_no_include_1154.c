@@ -7,7 +7,7 @@
 // CCCC_EXPECT_STDOUT: __builtin_memcmp\(
 // CCCC_REJECT_STDOUT: [^_]strlen\(|[^_]strcmp\(|[^_]memset\(|[^_]memcpy\(|[^_]memmove\(|[^_]memcmp\(
 //
-// #1154: __builtin_strlen/__builtin_strcmp/__builtin_mem{set,cpy,move,cmp}
+// __builtin_strlen/__builtin_strcmp/__builtin_mem{set,cpy,move,cmp}
 // used to serialize as a plain call to the bare libc name (strlen(...),
 // memcpy(...), ...) with no declaration ever emitted, so a native compile
 // needed the caller's own #include <string.h> even though the VM path and

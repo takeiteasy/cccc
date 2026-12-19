@@ -1,4 +1,4 @@
-// -c=native regression (#1207): a global union initializer where no member
+// -c=native regression: a global union initializer where no member
 // spans the union's full (alignment-padded) size used to hit "cannot
 // serialize initializer ... union has no member spanning the full N-byte
 // object". Every union member sits at offset 0, so the untouched tail past
@@ -10,8 +10,8 @@
 // a byte-exact reconstruction. Covers: the shape from the ticket, a union
 // nested inside a struct (exercises a non-zero `offset` into init_data),
 // and a union whose largest member is itself an anonymous struct (which
-// used to segfault outright, unrelated to #1207 itself -- serialize_decl.c
-// dereferenced largest->name unguarded; fixed alongside #1207 by
+// used to segfault outright, unrelated to itself -- serialize_decl.c
+// dereferenced largest->name unguarded; fixed alongside by
 // flattening anonymous members into transparent designators, C11
 // 6.7.2.1p13).
 #include <stdio.h>

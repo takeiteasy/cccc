@@ -1,4 +1,4 @@
-// Regression test for #782: a C23 digit separator (single quote) placed
+// a C23 digit separator (single quote) placed
 // inside a floating-point literal's mantissa or exponent broke parsing,
 // e.g. `1'000e5` (should be 1000e5 = 1.0e8).
 //
@@ -11,7 +11,7 @@
 //
 // Fixed by stripping digit separators from the float literal's text (the
 // same way convert_pp_int already does for integers) into a clean buffer
-// before calling strtold() on it, following #776's fix.
+// before calling strtold on it, following fix.
 int main(void) {
     // Separator in the integer part of the mantissa, before an exponent.
     if (1'000e5 != 1000e5)

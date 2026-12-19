@@ -1,4 +1,4 @@
-// #1076: a block literal defined inside a genuinely nested function (not a
+// a block literal defined inside a genuinely nested function (not a
 // block), capturing a variable owned not by that nested function itself but
 // by one of *its own* ancestors, silently miscompiled -- a wrong-answer bug
 // on the plain VM path, no -c=native involvement at all.

@@ -1,4 +1,4 @@
-// Ticket #907: a file-scope declaration's OWN tag is only the first
+// a file-scope declaration's OWN tag is only the first
 // struct|union|enum IDENT pair at depth 0 -- one nested inside a function
 // declarator's parameter list must not be mistaken for it. Before the fix,
 // the tag scan in index_declaration() (src/cccc/macros.c) matched the first such

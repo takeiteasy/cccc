@@ -1,4 +1,4 @@
-// #815: a second "default:" label in the same switch used to silently
+// a second "default:" label in the same switch used to silently
 // overwrite the first with no diagnostic. Must now be a compile error.
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: multiple default labels in one switch

@@ -1,4 +1,4 @@
-// Ticket #1105: -c=native's dlopen/dlsym/dlclose/dlerror shim
+// -c=native's dlopen/dlsym/dlclose/dlerror shim
 // (serialize_dlfcn_shims, src/core/serialize_shims.c) must reproduce the VM's own
 // dynamic-library registry policy (cccc_rt_dlclose, src/core/vm.c) rather than
 // forwarding straight to the host's libdl -- in particular, a handle with

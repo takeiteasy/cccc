@@ -60,7 +60,7 @@ void check_data_capacity(VirtualMachine *vm, long long needed) {
               vm->poolsize_max);
 }
 
-// #1136: effective alignment of an object placed in the data segment / TLS
+// effective alignment of an object placed in the data segment / TLS
 // template. An explicit _Alignas (Obj.align) overrides the type's own
 // alignment (ty_align); floored at 8 so every object that was already
 // (correctly) placed on an 8-byte boundary keeps that exact placement --
@@ -254,7 +254,7 @@ bool param_slot_holds_pointer(Type *ty) {
            ty->kind == TY_COMPLEX || is_wide_bitint(ty);
 }
 
-// Alignment field for a user local's address (#1137); 0 when 8-byte slots
+// Alignment field for a user local's address; 0 when 8-byte slots
 // already suffice. By-pointer params are excluded (their pointee is aligned
 // via the prologue copy); a slot-resident over-aligned scalar param gets a
 // padded slot that gen_function's prologue copies the spilled value into.
@@ -373,7 +373,7 @@ int fop_for_type(Type *ty, int f64_op) {
     }
 }
 
-// #780: an unsigned 64-bit integer type needs the dedicated U2F3/F2U3
+// an unsigned 64-bit integer type needs the dedicated U2F3/F2U3
 // opcode pair, not I2F3/F2I3 -- the latter treat the register as a signed
 // 64-bit value, which is wrong for both directions once the value's high
 // bit is set (float->int saturates against the wrong range; int->float
@@ -394,7 +394,7 @@ bool is_u64_int(Type *ty) {
 // live REG_A0+i already holding a marshalled argument (e.g. printf's format
 // pointer). Evaluate into a caller-saved temp-numbered float register instead:
 // its aliased integer slot is a free temp, never a live argument register.
-// Caller moves the result out (FR2R/emit_fmov3) and frees the temp. (#712)
+// Caller moves the result out (FR2R/emit_fmov3) and frees the temp.
 int gen_flonum_arg_to_scratch(VirtualMachine *vm, Node *arg) {
     int r = alloc_temp_reg();
     gen_expr(vm, arg, r);
@@ -413,7 +413,7 @@ bool is_wide_bitint(Type *ty) {
     return ty && ty->kind == TY_BITINT && ty->bit_width > 64;
 }
 
-// #994: true when a block capture of this type needs a multi-word MCPY
+// true when a block capture of this type needs a multi-word MCPY
 // copy into its descriptor slot rather than a single 8-byte load+store.
 // Any aggregate kind is routed through MCPY even when size <= 8 -- an
 // 8-byte LDR_D of a smaller struct/array sitting at the very end of an
@@ -455,7 +455,7 @@ bool emit_wide_helper(VirtualMachine *vm, const char *name, int nargs) {
 }
 
 // Emit a dedicated WIDE_* opcode (args already loaded into REG_A0..A5) for
-// the hot wide-bitint ops (#456) — same args/clobber contract as
+// the hot wide-bitint ops — same args/clobber contract as
 // emit_wide_helper's CALLF, just without the FFI marshalling overhead.
 void emit_wide_op(VirtualMachine *vm, int op) {
     emit(vm, op);
@@ -467,14 +467,14 @@ void emit_wide_op(VirtualMachine *vm, int op) {
 // WIDE_* opcode), never through STR_LOCAL, so no MARKI mark is emitted for it.
 // This is intentional: wide _BitInt is address-based like structs/unions, so
 // the ND_VAR read-side CHKI guard excludes it (mirroring TY_STRUCT/UNION),
-// keeping both sides symmetric. Fixed in #457.
+// keeping both sides symmetric. Fixed in.
 long long alloc_wide_bitint_temp(VirtualMachine *vm, int words) {
     vm->compiler.ent3_extra_stack += words;
     return -(long long)(vm->compiler.ent3_base_stack +
                         vm->compiler.ent3_extra_stack);
 }
 
-// Scratch slot whose address is rounded up to 8<<align_log (#1137): pads by
+// Scratch slot whose address is rounded up to 8<<align_log: pads by
 // the worst-case shift. Reach it with emit_lea3_aligned using the same
 // align_log.
 long long alloc_aligned_temp(VirtualMachine *vm, int bytes, int align_log) {

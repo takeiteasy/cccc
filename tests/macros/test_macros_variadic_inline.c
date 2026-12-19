@@ -1,4 +1,4 @@
-// Test ticket #284: variadic comptime macros receive an unbounded AST tail.
+// variadic comptime macros receive an unbounded AST tail.
 
 [[cccc::comptime]]
 Node *sum_nodes(...) {

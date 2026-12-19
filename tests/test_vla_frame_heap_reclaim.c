@@ -1,4 +1,4 @@
-// #981: alloca/VLA storage is reclaimed
+// alloca/VLA storage is reclaimed
 // at frame exit when it is provably safe to do so (no address-keyed safety
 // feature enabled, single-threaded). A VLA declared inside a non-recursive
 // function called repeatedly must get the exact same address back every time --

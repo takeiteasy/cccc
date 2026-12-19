@@ -22,7 +22,7 @@
 
 #include "./internal.h"
 #include <pthread.h>
-#include <strings.h> /* strncasecmp (#1282) */
+#include <strings.h> /* strncasecmp */
 
 // Reports an error and exit (or longjmp if error handling is enabled).
 void error(char *fmt, ...) {
@@ -179,11 +179,11 @@ static void print_escaped_string_fp(FILE *f, const char *s) {
 
 // Forward decls: tok_line_no/tok_col_no are defined below (after
 // vdiagnostic_at, which historically came first in this file) but the
-// #966 expansion-note formatters need them.
+// expansion-note formatters need them.
 static int tok_line_no(Token *tok);
 static int tok_col_no(Token *tok);
 
-// #966: comptime expansion backtrace ("note: in expansion of ..." chain).
+// comptime expansion backtrace ("note: in expansion of..." chain).
 // Capped so a recursion-limit blowup (default depth 256) doesn't print
 // hundreds of note lines; the remainder is summarized in one line instead.
 #define EXPANSION_NOTE_DEPTH_CAP 8
@@ -632,7 +632,7 @@ static int tok_col_no(Token *tok) {
     return (int)(tok->loc - line_start) + 1;
 }
 
-// Wraps vm->error_message (+ vm->error_text, vm->pending_notes, #966) in a
+// Wraps vm->error_message (+ vm->error_text, vm->pending_notes) in a
 // CompileError and appends it to vm->errors. Returns the new node, or NULL if
 // there is no message. Consumes and clears all three. Severity 1 is counted as
 // a warning, anything else as an error.
@@ -1577,7 +1577,7 @@ static bool convert_pp_int(VirtualMachine *vm, Token *tok) {
         base = 8;
     }
 
-    // #776: a pp-number that is actually a floating constant (has a
+    // a pp-number that is actually a floating constant (has a
     // decimal point, or an exponent letter appropriate to this base --
     // 'e'/'E' for octal/decimal, 'p'/'P' for hex; binary literals have no
     // floating-point form in C) must fall through to convert_pp_number's
@@ -1587,7 +1587,7 @@ static bool convert_pp_int(VirtualMachine *vm, Token *tok) {
     // point) is recognized as a float before the invalid-digit check
     // further down ever sees the '8'.
     //
-    // This is the actual root cause of #776: the digit-collection loop
+    // This is the actual root cause of: the digit-collection loop
     // below treats 'e'/'E' as ordinary alnum digits (isalnum('e') is
     // true) and swallows a whole exponent like "1e10" into `cleaned`,
     // then strtoul() only consumes the leading "1" -- but the old code
@@ -1638,7 +1638,7 @@ static bool convert_pp_int(VirtualMachine *vm, Token *tok) {
     // consume every character the collection loop gathered, it's a
     // genuine invalid digit for this base (e.g. '8' in an octal
     // constant, '2' in a binary constant) -- a hard error rather than
-    // silently truncating to whatever strtoul() managed to parse (#776).
+    // silently truncating to whatever strtoul managed to parse.
     if (j > 0 && end_in_cleaned != cleaned + j) {
         const char *base_name = base == 16  ? "hexadecimal"
                                 : base == 8 ? "octal"
@@ -1773,7 +1773,7 @@ static void convert_pp_number(VirtualMachine *vm, Token *tok) {
 
     // If it's not an integer, it must be a floating point constant.
     //
-    // #782: strtold() has no knowledge of C23 digit separators (single
+    // strtold has no knowledge of C23 digit separators (single
     // quotes) and simply stops at the first one, so a literal like
     // "1'000e5" would otherwise only parse "1" and leave the rest
     // unconsumed. Strip separators into a clean buffer first, the same way
@@ -1795,7 +1795,7 @@ static void convert_pp_number(VirtualMachine *vm, Token *tok) {
     char       *end;
     long double val = strtold(cleaned, &end);
 
-    // C23 decimal-floating-constant suffixes df/DF/dd/DD/dl/DL (#402) --
+    // C23 decimal-floating-constant suffixes df/DF/dd/DD/dl/DL
     // exact-case pairs only, no mixed case, per the grammar. strtold() is
     // still used to locate where the numeric text ends (a plain decimal
     // digit sequence like "1" in "1dd" is valid strtold() syntax too), but
@@ -2975,7 +2975,7 @@ void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok) {
         return;
 
     // Re-emit any libraries queued via #pragma cccc link() using CCCC's own
-    // spelling (#1149, resolved: emit the round-tripping form rather than
+    // spelling (resolved: emit the round-tripping form rather than
     // "#pragma comment(lib, ...)"). That prior spelling wasn't an alternate
     // input syntax either -- handle_pragma_body (src/core/preprocess.c) has no
     // `comment` branch, so it's silently ignored on input and never reaches
@@ -3025,7 +3025,7 @@ void cc_print_all_errors(VirtualMachine *vm) {
 
     while (err) {
         fprintf(stderr, "%s", err->message);
-        // #966: expansion-backtrace notes, innermost first; not counted in
+        // expansion-backtrace notes, innermost first; not counted in
         // the error/warning tally below.
         for (CompileError *note = err->notes; note; note = note->next)
             fprintf(stderr, "%s", note->message);

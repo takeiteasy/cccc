@@ -577,7 +577,7 @@ void __cccc_bitint_from_str(uint64_t *dst, const char *str, int base, int words,
     __cccc_bitint_trunc(dst, words, width);
 }
 
-// ---------- bitfield access (#1125) ----------
+// ---------- bitfield access ----------
 //
 // A bitfield whose declared type is a wide _BitInt is stored in the
 // enclosing struct/union exactly like any other bitfield -- packed at
@@ -670,8 +670,8 @@ void __cccc_bitfield_insert(unsigned char *base, const uint64_t *src,
 // VM by smuggling it through a `long long` bit pattern rather than a real
 // `double` parameter (the VM's own calling convention keeps float and
 // integer registers separate; matching that shape here means this file's
-// interface didn't have to change to add wide-_BitInt support, see #457).
-// The emitted `a native build`/`-m`/`--lowered` lowering (#1123) needs the same
+// interface didn't have to change to add wide-_BitInt support, see).
+// The emitted `a native build`/`-m`/`--lowered` lowering needs the same
 // bit-pattern exchange at its call sites but has no VM register file to
 // reason about, so these two are serializer-only: never called from VM
 // codegen (src/core/codegen_expr.c) and never registered as an FFI cfunc below.

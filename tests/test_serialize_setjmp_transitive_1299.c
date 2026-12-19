@@ -3,13 +3,13 @@
 // CCCC_REJECT_STDOUT: extern int _setjmp
 // CCCC_REJECT_STDOUT: extern void _longjmp
 //
-// #1299: found via #1132's round-13 self-hosting spike (src/cccc.h's own
+// found via round-13 self-hosting spike (src/cccc.h's own
 // `#include <setjmp.h>`, reached the same way this fixture reaches it).
 // serialize_synth_setjmp_decls() (src/core/serialize_program.c) always emitted
 // its own void*-shaped `extern int _setjmp(void *)`/`extern void
 // _longjmp(void *, int)` declarations for a TU using setjmp/longjmp --
 // correct when <setjmp.h> is never otherwise reachable (the ordinary,
-// suppressed, top-level case #1054/#1030 already covers), but a captured,
+// suppressed, top-level case already covers), but a captured,
 // ordinary project header that itself contains `#include <setjmp.h>`
 // (this test's own fixture) has its own inclusion replayed as ONE line,
 // and the host re-reads its real, unmodified content straight off disk,

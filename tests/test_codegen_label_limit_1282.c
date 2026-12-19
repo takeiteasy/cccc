@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1282: a single function with more labels than codegen's internal
+// a single function with more labels than codegen's internal
 // label table could hold used to hard-error ("codegen: too many labels"),
 // surfaced by the self-hosting spike (a huge NodeKind/opcode-switch
 // function somewhere in cccc's own source). CG_MAX_LABELS/

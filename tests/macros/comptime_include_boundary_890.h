@@ -1,6 +1,6 @@
 #ifndef COMPTIME_INCLUDE_BOUNDARY_890_H
 #define COMPTIME_INCLUDE_BOUNDARY_890_H
-// Fixture for #890: a comptime function must see file-scope declarations
+// Fixture for: a comptime function must see file-scope declarations
 // written alongside it, whether the call site is in this file or arrives
 // via #include from a driver file.
 

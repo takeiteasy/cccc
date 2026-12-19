@@ -1,4 +1,4 @@
-// #680: an explicit guest exit() must produce the same observable order as
+// an explicit guest exit must produce the same observable order as
 // normal return from main() -- atexit handlers (LIFO) drain fully before any
 // destructor runs (see cc_run in vm.c: cc_run_atexit_entries() runs before
 // cc_run_init_entries(dtor_list), and wrap_exit, stdlib.c, mirrors that same

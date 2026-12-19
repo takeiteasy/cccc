@@ -36,7 +36,7 @@ typedef unsigned char cccc_char8_t;
 // btowc/mbrlen) makes clang emit an out-of-line copy in every TU that
 // registers them -- at -O0 these come out weak/discardable, but at any
 // -O1+ clang emits them as strong symbols, causing "multiple definition"
-// link errors the moment two TUs both pull the same header in (#883,
+// link errors the moment two TUs both pull the same header in
 // reproduced on Linux aarch64/clang 18.1.3). A local wrapper function is
 // never itself an extern-inline candidate, so its address is always safe
 // to take.
@@ -63,11 +63,11 @@ static long long wrap_wcsncmp(long long a, long long b, long long n) {
 // shared with a native build output.
 #include "c23_wcstol/runtime.c"
 
-// #1229: narrow the host wcstold result to `double` in C -- the VM has no
+// narrow the host wcstold result to `double` in C -- the VM has no
 // FFI return slot for a real host `long double`, so registering bare wcstold
 // with returns_double=1 would have libffi misread the return register on
 // Linux (st(0) on x86-64, a wider fp reg on aarch64). Same double-precision
-// shim convention as strtold / the math.h `...l` family (#491). No-op on
+// shim convention as strtold / the math.h `...l` family. No-op on
 // macOS arm64 where `long double == double`.
 static double cccc_wcstold(const wchar_t *nptr, wchar_t **endptr) {
     return (double)wcstold(nptr, endptr);
@@ -112,7 +112,7 @@ static long long wrap_iswctype(long long c, long long desc) {
     return (long long)iswctype((wint_t)c, (wctype_t)desc);
 }
 
-// #1141: src/serialize.c's serialize_uchar_shims() carries a hand-ported
+// src/serialize.c's serialize_uchar_shims carries a hand-ported
 // copy of every fallback in this #ifndef/#endif pair (and the
 // CCCC_HAVE_NATIVE_MBRTOC8 pair below it) for a native build, guarded by the
 // identical __GLIBC_PREREQ feature test. The two copies have no shared
@@ -490,9 +490,9 @@ void register_wide_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "wcsxfrm", (void *)wcsxfrm, 3, 0);
     cc_register_cfunc_ex(vm, "wcstod", (void *)wcstod, 2, 1, 0);
     cc_register_cfunc_ex(vm, "wcstof", (void *)wcstof, 2, 2,
-                         0); // returns float (#777: was incorrectly 1/double)
+                         0); // returns float (was incorrectly 1/double)
     cc_register_cfunc_ex(vm, "wcstold", (void *)cccc_wcstold, 2, 1,
-                         0); // #1229: double-narrowing shim, see cccc_wcstold
+                         0); // double-narrowing shim, see cccc_wcstold
     cc_register_cfunc(vm, "wcstol", (void *)__cccc_native_wcstol, 3, 0);
     cc_register_cfunc(vm, "wcstoll", (void *)__cccc_native_wcstoll, 3, 0);
     cc_register_cfunc(vm, "wcstoul", (void *)__cccc_native_wcstoul, 3, 0);

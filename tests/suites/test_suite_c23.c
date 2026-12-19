@@ -133,8 +133,8 @@ static void void_fn(void) {}
 // Test C23 _BitInt(N) for N in [1, 64]
 
 // [from test_c23_bitint_wide]
-// Test C23 _BitInt(N) for N in (64, 128] — wide address-based storage (#401,
-// #454)
+// Test C23 _BitInt(N) for N in (64, 128] — wide address-based storage
+//)
 
 static _BitInt(128) add128(_BitInt(128) a, _BitInt(128) b) {
     return a + b;
@@ -178,14 +178,14 @@ static int add(void) {
 
 // [from test_c23_exp10_pi]
 // Test C23 exp10/exp10f/exp10l and the sinpi/cospi/tanpi/asinpi/acospi/
-// atanpi/atan2pi families (ticket #398).
+// atanpi/atan2pi families.
 //
 // NOTE: the "f" (single-precision float) variants below - exp10f, sinpif,
 // cospif, tanpif, asinpif, acospif, atanpif, atan2pif - are registered and
 // implemented, but the native FFI bridge cannot currently marshal `float`
-// args/returns correctly (pre-existing bug, see ticket #406; affects every
+// args/returns correctly (pre-existing bug, see; affects every
 // "f"-suffixed libm function, not just these). They are exercised here for
-// side effects only, without checking their results, until #406 is fixed.
+// side effects only, without checking their results, until is fixed.
 
 static double fabs_d(double x) {
     return x < 0 ? -x : x;
@@ -213,7 +213,7 @@ struct member_forms {
 // Test C23 digit separators (single quotes in numeric literals)
 
 // [from test_c23_mbrtoc8]
-// Test C23 mbrtoc8/c8rtomb (ticket #399): incremental UTF-8 <-> char8_t
+// Test C23 mbrtoc8/c8rtomb: incremental UTF-8 <-> char8_t
 // conversion, including the (size_t)-3 "queued byte" convention, input
 // split across calls, and invalid sequences.
 
@@ -261,7 +261,7 @@ enum Color : unsigned int {
     RED   = 1,
 };
 
-// #1223: a C23 fixed `enum E : T` base is the enum's compatible type, so a
+// a C23 fixed `enum E : T` base is the enum's compatible type, so a
 // _Generic association naming T matches an operand of that enum type. An
 // underlying type may NOT be respelled inside the association itself
 // (`_Generic(x, enum Width : short : ...)`) -- see the negative test
@@ -271,7 +271,7 @@ enum Width : short {
 };
 
 // [from test_c23_wb_suffix]
-// Test C23 wb/uwb integer literal suffixes (ticket #395, wide literals #452)
+// Test C23 wb/uwb integer literal suffixes (wide literals)
 // These produce _BitInt(N) / unsigned _BitInt(N) values where N is the
 // minimum bit width needed to hold the constant.
 
@@ -289,16 +289,16 @@ enum { LIMIT_ENUM = MAX_SIZE };
 int global_from_constexpr = MAX_SIZE;
 
 // [from test_std_c23_stdbit]
-// <stdbit.h> - C23 bit manipulation, full coverage (tickets #390, #393)
+// <stdbit.h> - C23 bit manipulation, full coverage
 
 // [from test_std_c23_stdckdint]
-// <stdckdint.h> - C23 checked integer arithmetic (ticket #390)
+// <stdckdint.h> - C23 checked integer arithmetic
 
 // [from test_std_c23_strtol_binary]
-// strtol/strtoll/strtoul/strtoull "0b"/"0B" prefix support (ticket #390)
+// strtol/strtoll/strtoul/strtoull "0b"/"0B" prefix support
 
 // [from test_std_c23_unreachable]
-// unreachable() macro in <stddef.h> (ticket #390)
+// unreachable macro in <stddef.h>
 
 static int classify(int x) {
     if (x > 0)
@@ -520,7 +520,7 @@ int test_c23_bitint(void) {
     return 42;
 }
 
-// #838: two inline wide-_BitInt binops compared directly, e.g.
+// two inline wide-_BitInt binops compared directly, e.g.
 // `(a+b) == (c+d)`, evaluated wrong (false negative) because the LHS
 // result's address (held live in a T register across the RHS recursion)
 // got clobbered by emit_wide_helper's CALLF while evaluating the RHS.
@@ -552,7 +552,7 @@ int test_c23_bitint_wide_inline_binop_operands(void) {
     if (!((p * q) == (r * s)))
         return 9;
 
-    // #838's second root cause: a real function call inside one operand
+    // second root cause: a real function call inside one operand
     // (here add128, which itself dispatches through emit_wide_helper's
     // CALLF) resets the temp-reg bitmap in a way contains_funcall() can't
     // see, since the reset is emitted implicitly by codegen rather than
@@ -564,7 +564,7 @@ int test_c23_bitint_wide_inline_binop_operands(void) {
     return 42;
 }
 
-// #838 register-pressure regression: a flat 6-operand wide-_BitInt chain
+// register-pressure regression: a flat 6-operand wide-_BitInt chain
 // failed to compile at all pre-fix (the binop branch held a temp live
 // across each recursion, O(depth) instead of O(1) per level).
 [[cccc::test(return = 42)]]
@@ -676,7 +676,7 @@ int test_c23_empty_params_void_equiv(void) {
 // test_c23_exp10_pi
 [[cccc::test(return = 42)]]
 int test_c23_exp10_pi(void) {
-    // exp10 family (double, long double - unaffected by #406)
+    // exp10 family (double, long double - unaffected by)
     if (exp10(0.0) != 1.0)
         return 1;
     if (fabs_d(exp10(2.0) - 100.0) > 1e-9)
@@ -684,7 +684,7 @@ int test_c23_exp10_pi(void) {
     if (fabs_d((double)exp10l(2.0L) - 100.0L) > 1e-9)
         return 3;
 
-    // exp10f: registered but not result-checked, see #406
+    // exp10f: registered but not result-checked,
     (void)exp10f(2.0f);
 
     // sinpi/cospi/tanpi - exact at integer/half-integer points
@@ -705,11 +705,11 @@ int test_c23_exp10_pi(void) {
     if (fabs_d(tanpi(0.25) - 1.0) > 1e-9)
         return 12;
 
-    // long double variant - unaffected by #406
+    // long double variant - unaffected by
     if (tanpil(0.0L) != 0.0L)
         return 15;
 
-    // sinpif/cospif: registered but not result-checked, see #406
+    // sinpif/cospif: registered but not result-checked,
     (void)sinpif(0.5f);
     (void)cospif(0.0f);
 
@@ -727,7 +727,7 @@ int test_c23_exp10_pi(void) {
     if (fabs_d((double)atanpil(1.0L) - 0.25L) > 1e-9)
         return 22;
 
-    // asinpif: registered but not result-checked, see #406
+    // asinpif: registered but not result-checked,
     (void)asinpif(1.0f);
 
     return 42;
@@ -1128,7 +1128,7 @@ int test_c23_tag_redeclarations(void) {
     return 42;
 }
 
-// #1223: _Generic matches a fixed-base enum against its underlying type.
+// _Generic matches a fixed-base enum against its underlying type.
 [[cccc::test(return = 42)]]
 int test_c23_generic_enum_fixed_base(void) {
     enum Width w = W_ONE;
@@ -1143,7 +1143,7 @@ int test_c23_generic_enum_fixed_base(void) {
     short s = 1;
     if (_Generic(s, enum Width: 4, default: 0) != 4)
         return 3;
-    // #1223: a *braced* enum definition inside an association keeps its
+    // a *braced* enum definition inside an association keeps its
     // underlying type -- the `{` disambiguates it from the association
     // colon, so it is not the rejected `enum Tag : T :` reference form.
     // `s` is `short`, the freshly defined enum's underlying type, so the
@@ -1211,7 +1211,7 @@ int test_c23_wb_suffix(void) {
     if (c != 155)
         return 12;
 
-    // --- #452: literals needing > 64 bits must infer a wide width and
+    // -: literals needing > 64 bits must infer a wide width and
     // materialize the full-precision value, not just the truncated low 64
     // bits (the bug: tokenize.c parsed the digit text with strtoul into a
     // 64-bit value *before* computing the width).

@@ -1,13 +1,13 @@
-// Ticket #1075: a nested (non-static) function *definition* whose name
+// a nested (non-static) function *definition* whose name
 // matches an enclosing file-scope function used to bind to -- and then
 // "redefine" -- that outer function, instead of C block scope introducing
 // a distinct declaration (C17 6.2.1p4: scope and linkage are separate
-// axes; #1039 already established nested functions are implicitly static,
+// axes; already established nested functions are implicitly static,
 // invisible outside their own scope).
 //
 // Root cause: function() (src/core/parse_decl.c) looked the name up via
 // find_func(), which walks the ENTIRE enclosing scope chain to file scope
-// -- correct for a bodyless block-scope prototype (#1056's own guarantee:
+// -- correct for a bodyless block-scope prototype (own guarantee:
 // external linkage, must bind to the outer function), wrong for a nested
 // *definition* (must never merge with an outer Obj).
 //
@@ -16,11 +16,11 @@
 // just a bodyless declaration) is being parsed, matched by whether a body
 // actually follows -- checked the same way as the existing bodyless
 // early-return (consume(";")), not equal(tok, "{"), since that would miss
-// a K&R definition (#1043's lesson).
+// a K&R definition (lesson).
 //
 // A second, independent defect surfaced once two same-named Objs could
 // legally coexist: -c=native hoists a nested function to file scope under
-// its own name (#1074), which collided with the outer, non-static
+// its own name, which collided with the outer, non-static
 // function of the same name -- rename_colliding_static_names()
 // (src/serialize.c) previously only tracked `is_static` names and skipped
 // any same-file collision on the (now-stale) assumption that one was
@@ -85,7 +85,7 @@ int test_static_nested_shadow(void) {
     return 0;
 }
 
-// (e) #1056's own guarantee, unaffected by this fix: a bodyless
+// (e) own guarantee, unaffected by this fix: a bodyless
 // block-scope prototype of an already-defined, DIFFERENT outer function
 // must still bind to it (external linkage, C17 6.2.2p5), not be treated as
 // introducing anything nested.

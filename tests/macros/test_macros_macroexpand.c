@@ -1,4 +1,4 @@
-// Test ticket #277: __builtin_macroexpand / __builtin_macroexpand_1 /
+// __builtin_macroexpand / __builtin_macroexpand_1 /
 // MacroExpand reflection API
 
 // A simple macro to expand in tests

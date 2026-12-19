@@ -1,4 +1,4 @@
-// Ticket #1020: __attribute__((constructor[(priority)]))/((destructor
+// __attribute__((constructor[(priority)]))/((destructor
 // [(priority)])) was never lowered by serialize_function_signature() at
 // all -- grep -n "constructor" src/serialize.c returned nothing but an
 // unrelated comment. Under -c=native the marked function was emitted as an

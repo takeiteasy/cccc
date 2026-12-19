@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: hello
 //
-// #1311: a single RunCustom command carrying BOTH an input and an output
+// a single RunCustom command carrying BOTH an input and an output
 // redirect (`cat < in > out`) used to fail outright -- command() in
 // build_shell.c only ever absorbed one redirection per simple command, so
 // the second one left tokens unconsumed and shell_eval_parser() rejected

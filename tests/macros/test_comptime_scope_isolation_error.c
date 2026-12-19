@@ -1,6 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: undefined variable 'PRIV'
-// Ticket #283: a #define inside one [[cccc::comptime]] function body must
+// a #define inside one [[cccc::comptime]] function body must
 // not leak into a sibling comptime function body.
 
 [[cccc::comptime]] int fn_a(void) {

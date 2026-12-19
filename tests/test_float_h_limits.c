@@ -1,4 +1,4 @@
-// Regression test for #772: <float.h> FLT_* macros were aliased to the
+// <float.h> FLT_* macros were aliased to the
 // DBL_* (double-precision) values even though CCCC's `float` is a genuine
 // 32-bit type. Verifies the corrected single-precision limits and the
 // missing C11/C23 macros that were added alongside the fix.

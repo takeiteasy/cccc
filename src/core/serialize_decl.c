@@ -19,35 +19,35 @@
 
 // Serialization: declarations -- va_list shim detection, function
 // signatures and bodies, global variables and their initializer
-// bytes/relocations, alignas (#1150).
+// bytes/relocations, alignas.
 #include "./serialize_internal.h"
 
 // Forward declaration
-// #1124: serialize_expr's actual switch-on-node->kind body, renamed so the
+// serialize_expr's actual switch-on-node->kind body, renamed so the
 // public serialize_expr can wrap it with the _BitInt width-mask check below
 // without recursing into itself.
-// #1062/#1085: matches CCCC's own struct va_list structurally (defined
+// matches CCCC's own struct va_list structurally (defined
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
-// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// does `var` belong to `fn`'s own locals list? Defined near
 // serialize_nested_preamble() (with the rest of the nested-function-upvar
 // machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
 // (serialize_expr, above that machinery in file order) can reuse it.
-// #1136: defined near serialize_global_var (with the rest of the
+// defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
 // reuse it too.
-// #1103: defined near the other include-provenance predicates (with
+// defined near the other include-provenance predicates (with
 // global_is_header_supplied); forward-declared here so
 // rename_colliding_static_names() (above that machinery in file order) can
 // share the exact same "does this definition actually reach the output"
 // test the emitter itself uses, instead of a hand-rolled paraphrase that can
 // drift out of sync with it.
-// #964: mutually recursive with serialize_stmt -- see the comment on its
+// mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
-// #1062: does `ty` name CCCC's own struct va_list (include/stdarg.h --
+// does `ty` name CCCC's own struct va_list (include/stdarg.h
 // reg_ptr/stack_ptr/reg_count/__reserved)? Matched structurally (member
 // names/kinds), not by typedef spelling -- a user's own `typedef va_list
 // mylist;` still forwards through this the same way a bare `va_list`
@@ -78,8 +78,8 @@ bool type_is_cccc_va_list(Type *ty) {
     return m->next == NULL;
 }
 
-// #1062: CCCC's own va_list (a plain struct, always genuinely by-value
-// since #1078) is forwarded verbatim as a function parameter's *type* under
+// CCCC's own va_list (a plain struct, always genuinely by-value
+// since) is forwarded verbatim as a function parameter's *type* under
 // a native build -- the type name resolves correctly (the user's own `#include
 // <stdarg.h>` is replayed and picks up the real host header), but the real
 // host's own va_list has different by-value semantics depending on host:
@@ -118,7 +118,7 @@ bool type_is_cccc_va_list(Type *ty) {
 // a shimmed `va_list __cccc_va_param_ap` definition for the same function
 // are both legal, compatible declarations of the same function type.
 //
-// Residual this shim alone doesn't close, fixed separately by #1085: host
+// Residual this shim alone doesn't close, fixed separately by: host
 // libc `v*`-family consumers (vprintf/vsnprintf/vfprintf/vsscanf/vsyslog/
 // ...) are the *host's own* functions, with no callee prologue of ours to
 // inject this shim into. See the ND_FUNCALL case above (the
@@ -194,7 +194,7 @@ static void serialize_init_attr(FILE *f, SerializeContext *ctx,
         fprintf(f, "__attribute__((%s(%d))) ", attr, prio);
 }
 
-// #897 (RESOLVED): a struct/union-by-value parameter's type used to be
+// (RESOLVED): a struct/union-by-value parameter's type used to be
 // mis-serialized here as "struct <param-name>" instead of its real tag --
 // e.g. `int helper(struct Point q)` emitted "struct q" in the generated
 // native C, which clang then rejected as an incomplete/undeclared type. The
@@ -204,18 +204,18 @@ static void serialize_init_attr(FILE *f, SerializeContext *ctx,
 // nothing and a definition installs via ty->struct_tag.
 void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                                   bool with_asm_label) {
-    // #1025/#1039: an asm("symbol")-labeled block-scope declaration (`Put
+    // an asm("symbol")-labeled block-scope declaration (`Put
     // local_puts asm("puts");`) aliases an *external* symbol -- internal
     // linkage on the declaration is meaningless for it and, since the
     // symbol is never defined under the local name, actively wrong (the
     // native compiler emits an internal-linkage reference nothing ever
     // defines, and the link fails). Originally worked around here by
     // suppressing `static` whenever an asm label was present despite
-    // fn->is_static being forced true regardless (#1025); parse_decl.c now
+    // fn->is_static being forced true regardless; parse_decl.c now
     // only forces is_static on a nested/block-scope function when no asm
-    // label is present (#1039), so fn->is_static alone is accurate here.
+    // label is present, so fn->is_static alone is accurate here.
 
-    // #1020:
+
     // __attribute__((constructor[(priority)]))/((destructor[(priority)])) was
     // never lowered here at all -- under a native build the function was emitted as
     // an ordinary function nothing calls, so it simply never ran. Emitted as a
@@ -249,7 +249,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     else if (fn->is_gnu_inline && !gnu_inline_needs_body(fn))
         fprintf(f, "extern __inline __attribute__((__gnu_inline__)) ");
 
-    // #1026: a function returning a function pointer (`int (*f(void))(int,
+    // a function returning a function pointer (`int (*f(void))(int,
     // int)`) can't be spelled as "<return-type> <name>(<params>)" -- the
     // return type's own declarator has to wrap around the whole
     // "name(params)" unit, the same way TY_ARRAY/TY_PTR recurse in
@@ -259,7 +259,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     char  *decl   = NULL;
     size_t declsz = 0;
     FILE  *df     = open_memstream(&decl, &declsz);
-    // #1294: a bodiless declaration whose own token traces back to real
+    // a bodiless declaration whose own token traces back to real
     // source text (not comptime-synthesized -- see the is_macro_generated
     // exclusion just below) is the ONLY emission site for its own
     // signature, unlike a defined function's matching prototype+definition
@@ -276,7 +276,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     // just below). is_macro_generated is excluded: a comptime-synthesized
     // declaration (MakeFunction()/PublishNode(), reflection.c) has no
     // corresponding real host declaration to ever collide with -- there is
-    // nothing for the parens to defend against -- and #1253's own template
+    // nothing for the parens to defend against -- and own template
     // label plumbing plus this file's macro-generated-function test
     // coverage both assert an exact, unparenthesized spelling.
     if (!obj_fn(fn)->body && !fn->is_macro_generated)
@@ -326,7 +326,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                 ctx->name_proto_params = false;
                 continue;
             }
-            // #1062: only when this signature is for a body-having
+            // only when this signature is for a body-having
             // definition (see va_list_shim_param_name's own comment) --
             // fn->body's own local-decl emission (serialize_function)
             // injects the matching `va_list <param->name>; va_copy(...)`
@@ -346,7 +346,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
             }
         }
     } else if (fn->ty) {
-        // #901: a bodiless declaration (e.g. `int abs(int x);`) never runs
+        // a bodiless declaration (e.g. `int abs(int x);`) never runs
         // the body-parsing path that populates fn->params (the Obj-based
         // parameter list created for stack-slot allocation) -- only
         // fn->ty->params (the Type-based prototype list) exists. Fall back
@@ -367,7 +367,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
             } else {
                 snprintf(buf, sizeof buf, "__a%d", anon++);
             }
-            // #1296: a from_include pointer typedef (e.g. nl_types.h's
+            // a from_include pointer typedef (e.g. nl_types.h's
             // real `nl_catd`) must be spelled by its alias here too, not
             // decomposed to its underlying pointer type -- see
             // serialize_aliased_ptr_type_decl's own comment.
@@ -396,7 +396,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
 
     fclose(df);
     Type *ret_ty = (fn->ty && fn->ty->return_ty) ? fn->ty->return_ty : ty_int;
-    // #1296: same alias-preservation rule as the parameter loop above,
+    // same alias-preservation rule as the parameter loop above,
     // applied to the return type -- only reachable for a bodiless
     // declaration (same reasoning as the parenthesized declarator above:
     // a defined function's return type is never a decomposition risk,
@@ -407,7 +407,7 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
     free(decl);
 }
 
-// #1044: forward declaration -- serialize_function() (immediately below)
+// forward declaration -- serialize_function (immediately below)
 // needs to print a deferred static's own initializer inside the owning
 // function's body, but serialize_init_bytes() isn't defined until further
 // down this file (it recurses through serialize_reloc_init(), which itself
@@ -417,8 +417,8 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Obj *var, Type *ty,
                                  int offset);
 
-// #1044: look up a label by the same pointer-identity key a Relocation's
-// own label field uses (a per-VM char** identity, see #1044's own comment
+// look up a label by the same pointer-identity key a Relocation's
+// own label field uses (a per-VM char** identity, see own comment
 // on serialize_reloc_init() below) -- kept here since the forward
 // declaration above is otherwise unused code motion; unrelated to it.
 // `*rel->label` carries (see LabelOwner's own comment). NULL if `name`
@@ -431,8 +431,8 @@ const LabelOwner *find_label_owner(SerializeContext *ctx, const char *name) {
     return NULL;
 }
 
-// #1044: true iff `var` was deferred into its owning function's own body by
-// collect_deferred_static_labels() -- serialize_global_var() and the #918
+// true iff `var` was deferred into its owning function's own body by
+// collect_deferred_static_labels -- serialize_global_var and
 // forward-declaration passes (both above and below this point in the file)
 // must all skip it, since it has no file-scope declaration to forward-
 // declare or definition to emit at all.
@@ -443,7 +443,7 @@ bool var_is_deferred_label_static(SerializeContext *ctx, Obj *var) {
     return false;
 }
 
-// #1102: does this type, or anything reachable down its aggregate spine
+// does this type, or anything reachable down its aggregate spine
 // (array -> array -> ... -> element), carry a qualifier? A multi-dimensional
 // `const int a[2][3]` spells const on the innermost element, arbitrarily
 // far down.
@@ -458,19 +458,19 @@ static bool aggregate_spine_is_qualified(Type *ty) {
     return false;
 }
 
-// #1102: a hoisted local's declarator must not carry any qualifier the
-// split declaration/assignment scheme can't honour. #1029 already strips a
+// a hoisted local's declarator must not carry any qualifier the
+// split declaration/assignment scheme can't honour. already strips a
 // scalar's top-level `const` (the declaration is hoisted, the initializer
 // became an assignment in the body below). Aggregate locals need one more
 // step: for `const int arr[3]` (or a const-element VLA) C spells the
 // qualifier on the *element* type, so is_const lives on ty->base -- one
-// level further down than #1029's arm looked -- and the per-element
+// level further down than arm looked -- and the per-element
 // initializer assignments (`*(const int *)((char *)arr + i) = v`) would
 // still store into a genuinely-qualified object, which every host compiler
 // rejects ("read-only variable is not assignable"). Copy the type chain,
 // clearing is_const on the aggregate itself and recursively down its array
 // bases only; a pointer local's pointee qualifier (`const char *p`)
-// is deliberately left alone, same as #1029. Returns ty untouched when
+// is deliberately left alone, same as. Returns ty untouched when
 // there is nothing to strip.
 Type *hoist_mutable_type(VirtualMachine *vm, Type *ty) {
     if (!ty)
@@ -490,7 +490,7 @@ Type *hoist_mutable_type(VirtualMachine *vm, Type *ty) {
 // prints it (also used for a cleanup var declared in place).
 void serialize_hoisted_local_decl(FILE *f, VirtualMachine *vm,
                                   SerializeContext *ctx, Obj *var) {
-    // #1029: serialize_function hoists every local to a flat
+    // serialize_function hoists every local to a flat
     // declaration here, with any initializer lowered to a separate
     // assignment statement in the body below (const-qualified or
     // not -- the split itself is unconditional). A `const`-typed
@@ -504,22 +504,22 @@ void serialize_hoisted_local_decl(FILE *f, VirtualMachine *vm,
     // pointer-level const on the pointee (`const char *p`) lives on
     // the base type, one step down `var->ty->base`, and is
     // untouched by this.
-    // #1095: a hoisted local has no byte-image initializer here --
+    // a hoisted local has no byte-image initializer here
     // any initializer was already split into a separate assignment
-    // statement in the body (see #1029's own comment just above)
+    // statement in the body (see own comment just above)
     // -- so re-materializing a host-owned sizeof/_Alignof array
     // dimension can't disagree with anything else emitted for this
     // object. See SerializeContext.allow_layout_dims's own comment.
     ctx->allow_layout_dims = true;
-    // #1136: see serialize_alignas_if_needed's own comment.
+    // see serialize_alignas_if_needed's own comment.
     serialize_alignas_if_needed(f, var);
-    // #1029: strip the top-level const on the hoisted declarator;
-    // #1102: and any qualifier spelled on an aggregate's *element*
+    // strip the top-level const on the hoisted declarator;
+    // and any qualifier spelled on an aggregate's *element*
     // type (`const int a[3]`, arbitrarily deep for multi-dimensional
     // arrays) -- see hoist_mutable_type(), which returns the type
     // untouched when there is nothing to strip. A pointer-level
     // const on a pointee (`const char *p`) is untouched by both.
-    // #1145: serialize_local_var_type_decl, not the plain
+    // serialize_local_var_type_decl, not the plain
     // serialize_type_decl every other declarator site in this file
     // uses -- see its own comment for why the alias-preserving
     // check it adds is confined to exactly this one call site.
@@ -528,10 +528,10 @@ void serialize_hoisted_local_decl(FILE *f, VirtualMachine *vm,
     ctx->allow_layout_dims = false;
 }
 
-// #1302: lazily populate ctx->global_names (name -> Obj*) from
+// lazily populate ctx->global_names (name -> Obj*) from
 // vm->compiler.globals. A plain serialize_find_global() linear scan here
 // would be O(locals x globals x functions) across a whole program -- the
-// #1283 perf wall work made a point of keeping whole-program-scale work off
+// perf wall work made a point of keeping whole-program-scale work off
 // this path, hence the one-time HashMap build instead.
 void ensure_global_name_index(VirtualMachine *vm, SerializeContext *ctx) {
     if (ctx->built_global_names)
@@ -541,7 +541,7 @@ void ensure_global_name_index(VirtualMachine *vm, SerializeContext *ctx) {
         hashmap_put(&ctx->global_names, g->name, g);
 }
 
-// #1302: lazily populate ctx->file_typedef_names (name -> 1) from every
+// lazily populate ctx->file_typedef_names (name -> 1) from every
 // file-scope (owner_fn == NULL) entry of ctx->typedefs. A function-local
 // typedef (owner_fn == fn) is a short per-function scan instead -- it is
 // already re-emitted per owning function by serialize_type_defs_for_owner()
@@ -557,7 +557,7 @@ static void ensure_file_typedef_name_index(SerializeContext *ctx) {
                         (void *)1);
 }
 
-// #1302: visitor for serialize_ast_walk() collecting every non-local Obj
+// visitor for serialize_ast_walk collecting every non-local Obj
 // (global, or FFI/libc-declared function/variable -- ND_FUNCALL's callee is
 // an ordinary ND_VAR, serialize_expr.c's ND_FUNCALL case reads it the same
 // way) an ND_VAR node in this function's body actually names -- used to
@@ -599,7 +599,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     if (!fn->is_definition && !obj_fn(fn)->body)
         return;
 
-    // #1130: suppress the asm-label on a body-having signature -- see
+    // suppress the asm-label on a body-having signature -- see
     // serialize_function_signature's own comment. The "prototypes before
     // bodies" pass (serialize_program.c) already emitted a labeled,
     // bodyless declaration for this function ahead of here.
@@ -614,7 +614,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     serialize_function_signature(f, ctx, fn, /*with_asm_label=*/!obj_fn(fn)->body);
 
     if (obj_fn(fn)->body) {
-        // #1253: rename duplicate labels a hygienic Quote() template left in
+        // rename duplicate labels a hygienic Quote template left in
         // this body so the emitted C has no repeated label in one function.
         serialize_dedupe_function_labels(vm, obj_fn(fn)->body);
         serialize_collect_outer_jumps(ctx, obj_fn(fn)->body);
@@ -627,7 +627,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         // matching the serializer's existing local declaration hoisting.
         serialize_type_defs_for_owner(f, ctx, fn);
 
-        // #1062: for each va_list parameter, pair the shim-named parameter
+        // for each va_list parameter, pair the shim-named parameter
         // serialize_function_signature() just printed (see its own comment
         // and va_list_shim_param_name()) with a genuinely independent local
         // under the *original* parameter name, initialized via va_copy.
@@ -687,12 +687,12 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         // block scoping never needs to distinguish two locals with the same
         // name -- false when a name is reused in sibling (or nested) blocks,
         // e.g. two `for (int i = ...)` loops in the same function each
-        // declaring their own `int i`. Renaming on collision (#926) below
+        // declaring their own `int i`. Renaming on collision below
         // avoids two declarations of the same identifier in the same
         // (flattened) scope; params occupy an identifier too (they are on
         // fn->locals with is_param set, just not declared here) so they
         // seed the collision check.
-        // #1302: lazily built (only if some local's name actually turns out
+        // lazily built (only if some local's name actually turns out
         // to collide with a referenced global -- the common case builds
         // nothing) list of every non-local Obj this function's body
         // references. See collect_referenced_globals()'s own comment for
@@ -711,7 +711,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             if (var->is_param)
                 continue;
 
-            // #965: __static_link (block_literal(), parse.c) is spliced
+            // __static_link (block_literal, parse.c) is spliced
             // into fn->params but never marked is_param -- that flag is
             // only ever set by assign_lvar_offsets (codegen.c), which
             // -m/a native build never run. Match by list membership instead of
@@ -729,7 +729,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             if (is_actual_param)
                 continue;
 
-            // #18/#19 buffalo: a caller-side struct-return slot (funcall(),
+            // buffalo: a caller-side struct-return slot (funcall,
             // parse_postfix.c) is a VM-codegen-only concept -- RETBUF
             // read it purely as a frame offset, and no ND_VAR node in the
             // serialized body ever names it (see serialize_expr.c's
@@ -750,7 +750,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 var->name =
                     arena_format(vm, "__cccc_tmp%d", ctx->anon_local_counter++);
             else if (var->name[0] == '.')
-                // #1034: a local named via new_unique_name() (parse_core.c)
+                // a local named via new_unique_name (parse_core.c)
                 // -- a macro/comptime-generated compound literal or block
                 // temp given the same ".L..N" dotted scheme as an anonymous
                 // *global* (rename_anon_globals(), further down this file)
@@ -774,7 +774,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         : "anon",
                     ctx->anon_local_counter++);
 
-            // #926: rename on collision against every *other* local/param
+            // rename on collision against every *other* local/param
             // in the function -- not just those before it in the raw list,
             // since fn->locals is in reverse declaration order and a param
             // can sit after the body local shadowing it. Comparing against
@@ -784,13 +784,13 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // name, when its own turn comes. Linear scan per local (O(n^2)
             // in locals), matching this file's existing style; move to a
             // hashmap if a function with enough locals to matter shows up.
-            // #1302: the hoist above widens var's scope from its original
+            // the hoist above widens var's scope from its original
             // (possibly block-scoped) declaration to the whole function --
             // if var's name collides with a global or file-scope typedef
             // name that the *rest* of this function still legitimately
             // refers to, that reference now silently resolves to the
             // hoisted local instead. Fold both checks into the same
-            // do-while as the #926 local-vs-local check above: mutating
+            // do-while as local-vs-local check above: mutating
             // var->name here is exactly as sound as it is there (every
             // reference resolves through this Obj* -- serialize_expr.c's
             // ND_VAR case prints node->var->name -- so a rename here can
@@ -859,7 +859,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 }
             } while (renamed_again);
 
-            // #964: a VLA's declaration can't be hoisted here -- its length
+            // a VLA's declaration can't be hoisted here -- its length
             // expression reads a variable (`int n=4; int v[n];`) that must
             // already be in scope at the point of the flattened declaration,
             // and the hoist loop runs before any of the function body has
@@ -871,7 +871,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             if (var->ty->kind == TY_VLA)
                 continue;
 
-            // #973 follow-up: same reasoning, extended to a pointer-to-VLA
+            // same reasoning, extended to a pointer-to-VLA
             // local (`int (*p)[n] = &v;`) -- its declarator also reads a
             // runtime variable. Only skip when we know there's an
             // initializer to anchor the in-place declaration to (see the
@@ -894,7 +894,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 continue;
             }
 
-            // #965: a block literal's descriptor local (Node.block_desc_var)
+            // a block literal's descriptor local (Node.block_desc_var)
             // is typed `long[N]` at parse time only so it gets frame space --
             // its real C type is the paired block function's env struct
             // (serialize_block_preamble), which doesn't exist as a Type* and
@@ -909,7 +909,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 continue;
             }
 
-            // #965: a __block local's stack slot holds a heap box pointer at
+            // a __block local's stack slot holds a heap box pointer at
             // runtime (codegen.c's ALCB prologue) -- declare it as a pointer
             // and malloc it here, matching that prologue's per-function
             // allocation. Every ordinary read/write of it is rewritten to
@@ -930,9 +930,9 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             serialize_hoisted_local_decl(f, vm, ctx, var);
             fprintf(f, ";\n");
         }
-        free(referenced_globals.refs); // #1302: no-op if never built
+        free(referenced_globals.refs); // no-op if never built
 
-        // #1044: a static (or compound-literal) global deferred here by
+        // a static (or compound-literal) global deferred here by
         // collect_deferred_static_labels() because its initializer takes
         // the address of one of `fn`'s own labels -- print its real
         // definition now, inside the one function whose labels it's legal
@@ -950,12 +950,12 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             serialize_var_definition(f, vm, ctx, __dl->var, true);
         }
 
-        // #1074: if `fn` directly parents at least one nested function,
+        // if `fn` directly parents at least one nested function,
         // declare and initialize its env struct instance here -- after
         // every ordinary local above so `&x` for an upvar field is always
         // already-declared storage, and before the body so a call to a
         // direct nested child (which reads `&__cccc_nenv`, see ND_FUNCALL's
-        // own #1074 comment) always finds it initialized first. `__up`
+        // own comment) always finds it initialized first. `__up`
         // carries `fn`'s own static link along for a deeper nest level to
         // chase; a non-nested `fn` (there's nothing to chase further) still
         // needs the field to exist so `struct __cccc_nenv_X`'s layout is
@@ -969,7 +969,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             fprintf(f, "    __cccc_nenv.__up = %s;\n",
                     fn->is_nested ? "__static_link" : "(void *)0");
             for (int __uv_i = 0; __uv_i < __ne->upvars_len; __uv_i++) {
-                // #1209: a VLA (or pointer-to-VLA) upvar has no valid
+                // a VLA (or pointer-to-VLA) upvar has no valid
                 // address yet at this point -- its own declaration hasn't
                 // run -- so its field is left uninitialized here and
                 // assigned instead at its in-place declaration site
@@ -1007,7 +1007,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     }
 }
 
-// #918: resolve a Relocation's target symbol name to its Obj. Mirrors
+// resolve a Relocation's target symbol name to its Obj. Mirrors
 // codegen.c's find_global_obj (static there, not visible from this file) --
 // vm->compiler.globals is the full accumulated global+function list
 // (bytecode.c sets it once parsing completes), and rel->label points at the
@@ -1064,7 +1064,7 @@ static Relocation *serialize_find_reloc(Obj *var, int offset) {
 static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Obj *var, Type *ty,
                                  int offset);
-// #1207: emits the comma-separated ".name = value" entries of a struct or
+// emits the comma-separated ".name = value" entries of a struct or
 // union initializer with NO enclosing braces -- the caller (serialize_init_
 // bytes' TY_STRUCT/TY_UNION cases) prints those. Factored out so an
 // anonymous struct/union member (C11 6.7.2.1p13: its own fields are
@@ -1110,7 +1110,7 @@ static bool reloc_designator_path(Type *ty, long off, char *out, size_t cap) {
     return false;
 }
 
-// A pointer-typed initializer slot backed by a Relocation (#918 defect C):
+// A pointer-typed initializer slot backed by a Relocation (defect C):
 // previously the zeroed init_data bytes were printed verbatim as a null
 // pointer -- silent miscompilation, valid C that runs wrong. `rel->label`
 // names the target Obj by its ->name field.
@@ -1124,7 +1124,7 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
     const char *target_name = *rel->label;
     Obj        *target      = serialize_find_global(vm, target_name);
     if (!target) {
-        // #1044: no Obj was ever created for a label -- codegen.c's own
+        // no Obj was ever created for a label -- codegen.c's own
         // text-segment label map is the only thing that ordinarily
         // resolves a `&&label` relocation, and that state never reaches
         // this file (see this function's own comment, further up, on why).
@@ -1145,7 +1145,7 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
         // e.g. `static void **p = tab;` sitting next to `static void
         // *tab[] = {&&L};`) -- falling through to the diagnostic below
         // for that case is correct: emitting `&&L` at file scope here
-        // would be invalid C the host compiler would (and, pre-#1044,
+        // would be invalid C the host compiler would (and, earlier,
         // did) reject anyway, so failing loudly here keeps the fail-
         // loudly policy intact rather than deferring to the host's own,
         // less specific error.
@@ -1181,13 +1181,13 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
         return;
     }
 
-    // #925: any other anonymous (`.L..N`) global -- a compound literal or
+    // any other anonymous (`.L..N`) global -- a compound literal or
     // static local -- is renamed to a valid identifier and given a real
     // definition by rename_anon_globals() before serialization proceeds.
     // If one still has a dotted name here, it was reachable through this
     // Relocation but never renamed (not on the `prog` list the pre-pass
     // walks) -- fail loudly rather than emit a reference to a symbol that
-    // was never defined (#918's fail-loudly policy).
+    // was never defined (fail-loudly policy).
     if (target->name[0] == '.')
         serialize_fail(vm, var->tok, "cannot serialize initializer for global "
                        "'%s' in native mode: relocation target '%s' was never "
@@ -1217,7 +1217,7 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
             (long long)rel->addend);
 }
 
-// #1207: TY_STRUCT's member walk, factored out of serialize_init_bytes()
+// TY_STRUCT's member walk, factored out of serialize_init_bytes
 // so a TY_UNION's largest-member reconstruction (below) can share it -- a
 // union whose largest member is itself a struct/union recurses back into
 // this same function rather than serialize_init_bytes()'s own bracing.
@@ -1225,7 +1225,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
                                       SerializeContext *ctx, Obj *var, Type *ty,
                                       int offset, bool *first) {
     if (ty->kind == TY_UNION) {
-        // #1115/#1207: an empty (0-byte) union has no members to designate
+        // an empty (0-byte) union has no members to designate
         // at all -- nothing to flatten, nothing to recurse into. The
         // caller's own enclosing braces (already printed) are enough;
         // matches serialize_init_bytes()'s own TY_UNION short-circuit for
@@ -1235,7 +1235,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         // ordinary case.
         if (ty->size == 0)
             return;
-        // Reconstruct via the largest member (first on a tie). #1207: every
+        // Reconstruct via the largest member (first on a tie).: every
         // union member sits at offset 0, so no member's bytes can extend
         // past largest->ty->size -- gvar_initializer() (parse_init.c)
         // allocates init_data at exactly ty->size and memsets it to 0
@@ -1271,7 +1271,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
             fprintf(f, ".%.*s = ", largest->name->len, largest->name->loc);
             serialize_init_bytes(f, vm, ctx, var, largest->ty, offset);
         } else {
-            // #1207: the largest member is itself anonymous -- flatten
+            // the largest member is itself anonymous -- flatten
             // through its own fields (or, if it's a union too, its own
             // largest member) as transparent designators in THIS same
             // brace level (C11 6.7.2.1p13), rather than a nested union
@@ -1288,7 +1288,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         if (m->is_bitfield && !m->name)
             continue;
         if (!m->name && !m->is_bitfield) {
-            // #1207: an anonymous struct/union member -- flatten its own
+            // an anonymous struct/union member -- flatten its own
             // fields into this same brace level (C11 6.7.2.1p13) instead
             // of a nested `{ ... }`.
             serialize_agg_member_list(f, vm, ctx, var, m->ty,
@@ -1301,14 +1301,14 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         if (m->name)
             fprintf(f, ".%.*s = ", m->name->len, m->name->loc);
         if (m->is_bitfield) {
-            // #1126 (RESOLVED): the old code read the storage unit with a
+            // (RESOLVED): the old code read the storage unit with a
             // memcpy clamped to 8 bytes regardless of m->ty->size (16 for a
             // wide-_BitInt-typed bitfield, e.g. `_BitInt(128) f : 100;`),
             // so any bit at or above bit 64 of the field's value was
             // silently dropped. Extract byte-granularly instead over the
             // field's exact [bit_offset, bit_offset+bit_width) span --
             // mirrors __cccc_bitfield_extract (src/stdlib/wide_bitint.c,
-            // #1125's runtime counterpart) and never over-reads the
+            // runtime counterpart) and never over-reads the
             // object, so it's correct for any bit_offset/bit_width
             // combination, not just the wide case.
             if (m->bit_width > 128)
@@ -1356,7 +1356,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1208: print one real-floating part of a _Complex initializer image.
+// print one real-floating part of a _Complex initializer image.
 // Byte-identical to what serialize_init_bytes's TY_COMPLEX arm used to emit
 // for the (real-only) case -- float via format_float_literal + "f", double/
 // long double via "%.17g" with no suffix (long double is stored as a plain
@@ -1440,7 +1440,7 @@ static void serialize_opaque_init(FILE *f, VirtualMachine *vm,
 // bytes (plus any Relocations) as C source text, recursing through
 // arrays/structs/unions. Replaces the old scalar-only dispatch that
 // fell back to the placeholder comment `/* init data */` for every
-// aggregate shape -- text a host compiler rejects outright (#918 defect B).
+// aggregate shape -- text a host compiler rejects outright (defect B).
 static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
                                  SerializeContext *ctx, Obj *var, Type *ty,
                                  int offset) {
@@ -1505,7 +1505,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         }
 
         case TY_UNION: {
-            // #1115: an empty (0-byte) union has no members at all -- an
+            // an empty (0-byte) union has no members at all -- an
             // empty brace initializer is accepted by every host for a
             // zero-sized object and matches the VM's own semantics exactly
             // (no bytes to represent).
@@ -1547,11 +1547,11 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         }
 
         case TY_COMPLEX: {
-            // #1122/#1208: real-then-imag contiguous parts, each at stride
+            // real-then-imag contiguous parts, each at stride
             // ty->base->size (matching complex_part_offset() in codegen).
             // A zero imaginary half -- the common case, a real constant
             // converted to complex -- still prints as a bare real literal:
-            // byte-identical to pre-#1208 output, so the native corpus diff
+            // byte-identical to earlier output, so the native corpus diff
             // stays minimal. A non-zero imaginary half (now reachable via
             // eval_complex folding `I`/`CMPLX()`/complex arithmetic) emits
             // `__builtin_complex((elem)re, (elem)im)` -- the same shape
@@ -1601,7 +1601,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         ty->kind == TY_INT || ty->kind == TY_LONG || ty->kind == TY_ENUM ||
         ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T ||
         ty->kind == TY_BLOCK) {
-        // #965: TY_BLOCK is 8 bytes, pointer-shaped (see block_type(),
+        // TY_BLOCK is 8 bytes, pointer-shaped (see block_type,
         // type.c) -- a block value can only be a compile-time-constant
         // global initializer as a null pointer anyway (the VM's own
         // is_const_expr rejects a real block literal there before this is
@@ -1617,7 +1617,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
     }
 
     if (ty->kind == TY_BITINT) {
-        // #1121: was entirely absent from this function -- any _BitInt(N)
+        // was entirely absent from this function -- any _BitInt(N)
         // global initializer (narrow or wide) fell straight through to the
         // "cannot serialize" error below. size<=8 mirrors the TY_LONG-family
         // narrow-integer read just above (sign-extend by size); size==16
@@ -1646,7 +1646,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
                     (unsigned long long)lo);
             return;
         }
-        // #1123: size > 16 (bit_width > 128) -- the __cccc_biK container
+        // size > 16 (bit_width > 128) -- the __cccc_biK container
         // (serialize_type()'s TY_BITINT case, serialize_wide_bitint_preamble
         // in serialize_shims.c) is a brace-initialized array of K
         // little-endian 64-bit words, read straight off the same byte image
@@ -1673,8 +1673,8 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
     }
 
     // Any kind with no verified byte layout here (TY_COMPLEX has had its own
-    // case since #1122 -- this comment used to name it, stale since then):
-    // fail loudly rather than guess (#918's whole point -- emitting a
+    // case since -- this comment used to name it, stale since then):
+    // fail loudly rather than guess (whole point -- emitting a
     // plausible-but-wrong initializer is the bug class being fixed, not a
     // shape to reproduce for cases this function doesn't yet handle).
     serialize_fail(vm, var->tok, "cannot serialize initializer for global '%s' "
@@ -1683,14 +1683,14 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
 }
 
 // Serialize global variable
-// #1022: `include/pthread.h` hands off `a native build`'s replayed
-// `#include <pthread.h>` to the real host header (#1021/#1040-style
+// `include/pthread.h` hands off `a native build`'s replayed
+// `#include <pthread.h>` to the real host header (-style
 // #include_next guard), so a static of type pthread_mutex_t/pthread_cond_t
 // initialized with PTHREAD_MUTEX_INITIALIZER/PTHREAD_COND_INITIALIZER can no
 // longer be serialized as CCCC's own projected designated-initializer image
 // (`{ .__handle = 0, .__state = 0, .__type = 0 }`) -- the real host struct
 // doesn't have those members at all. Narrow, type-keyed fix (not the general
-// #1018 macro-provenance annotation, per user sign-off): if the global's
+// macro-provenance annotation, per user sign-off): if the global's
 // type is one of these `from_include` pthread types and its init image is
 // all-zero -- the only image CCCC's own macros ever produce -- print the
 // bare host macro name instead of walking the projected members. Known
@@ -1733,7 +1733,7 @@ static const char *pthread_initializer_macro(SerializeContext *ctx, Obj *var) {
     return macro;
 }
 
-// #1136: an explicit _Alignas(N) (Obj.align) requesting more than the
+// an explicit _Alignas(N) (Obj.align) requesting more than the
 // type's own natural alignment is otherwise dropped by a native build -- neither
 // _Alignas nor __attribute__((aligned)) was emitted anywhere in this file,
 // so `_Alignas(32) int g;` compiled fine but round-tripped through native
@@ -1827,14 +1827,14 @@ static void serialize_var_definition(FILE *f, VirtualMachine *vm,
     if (var->is_static || force_static)
         fprintf(f, "static ");
     else if (!var->is_definition)
-        // #901: a global written `extern int g;` (no initializer, no
+        // a global written `extern int g;` (no initializer, no
         // tentative-definition fallback -- parse.c sets is_definition =
         // !attr->is_extern) is a declaration, not a definition. Emitting
         // it as a bare `int g;` produces a tentative definition that
         // collides with the real symbol at link time.
         fprintf(f, "extern ");
 
-    // #1022: Obj.is_tls (_Thread_local/__thread storage class) was parsed
+    // Obj.is_tls (_Thread_local/__thread storage class) was parsed
     // and tracked but never re-emitted here -- a `_Thread_local` global
     // silently serialized as an ordinary global, so every thread shared one
     // instance instead of getting its own copy (confirmed:
@@ -1845,10 +1845,10 @@ static void serialize_var_definition(FILE *f, VirtualMachine *vm,
     if (var->is_tls)
         fprintf(f, "_Thread_local ");
 
-    // #1136: see serialize_alignas_if_needed's own comment.
+    // see serialize_alignas_if_needed's own comment.
     serialize_alignas_if_needed(f, var);
 
-    // #1095: only when no byte-image initializer follows -- an initialized
+    // only when no byte-image initializer follows -- an initialized
     // global's array dimension must stay folded so it can't disagree with
     // serialize_init_bytes' own byte image below, sized off the same
     // folded value. See SerializeContext.allow_layout_dims's own comment.
@@ -1882,23 +1882,23 @@ void serialize_global_var(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     // other `.L..N`-named global (compound literal, static local) is
     // renamed to a valid identifier by rename_anon_globals() before this
     // runs, so it falls through and is serialized like any other global
-    // (#925).
+    //.
     if (var->is_string_literal)
         return;
 
-    // #1044: deferred into its owning function's own body instead --
+    // deferred into its owning function's own body instead
     // serialize_function() emits its real definition; see
     // collect_deferred_static_labels()'s own comment.
     if (var_is_deferred_label_static(ctx, var))
         return;
 
-    // #1047: a global whose declaration lives entirely in a replayed
+    // a global whose declaration lives entirely in a replayed
     // header is already supplied by that header's own #include text --
     // see global_is_header_supplied()'s comment.
     if (global_is_header_supplied(vm, ctx, var))
         return;
 
-    // #1011: the #918/#928 forward-declaration pass (cc_serialize_program,
+    // forward-declaration pass (cc_serialize_program,
     // further down this file) already emitted a line for this global ahead
     // of every definition -- `static T name;` for a static with no
     // initializer, or `extern T name;` for a declaration with no

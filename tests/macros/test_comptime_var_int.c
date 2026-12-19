@@ -1,4 +1,4 @@
-// Ticket #188: integer comptime variable readable from a macro.
+// integer comptime variable readable from a macro.
 
 [[cccc::comptime]]
 int magic = 42;

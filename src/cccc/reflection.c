@@ -259,7 +259,7 @@ Token *__builtin_ast_synthetic_token(const char *label) {
     tok->filename = file->display_name;
     tok->line_no  = 1;
     tok->col_no   = 1;
-    // #966: stamp the live expansion chain so a diagnostic against this
+    // stamp the live expansion chain so a diagnostic against this
     // synthetic token (which otherwise carries no source position at all)
     // still gets an "in expansion of ..." backtrace.
     tok_rare_mut(vm, tok)->expansion = vm->compiler.expansion_stack;
@@ -307,7 +307,7 @@ static Obj *reflect_new_anon_gvar(VirtualMachine *vm, Type *ty) {
 
 // Walk the current scope chain for a struct/union/enum tag OR typedef
 // registered under `name`. Factored out of __builtin_ast_find_type so it
-// can be retried once after a #894 demand-driven splice attempt.
+// can be retried once after a demand-driven splice attempt.
 static Type *find_type_in_scope(VirtualMachine *vm, const char *name,
                                 size_t name_len) {
     for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
@@ -381,7 +381,7 @@ Type *__builtin_ast_find_type(const char *name) {
     if (ty)
         return ty;
 
-    // #894: GetType("Name") (and FindType et al) run at comptime *execution*
+    // GetType("Name") (and FindType et al) run at comptime *execution*
     // time -- there is no identifier token to intercept on a miss the way
     // is_typename()/find_tag() do during the comptime *parse*, so retry
     // once here by plain name against the same demand-driven declaration
@@ -553,7 +553,7 @@ Type *__builtin_ast_get_type(const char *name) {
     if (ty)
         return ty;
 
-    // #1265: an unresolved name used to return NULL, which then flowed
+    // an unresolved name used to return NULL, which then flowed
     // silently through MakeConst/MakeArray/GlobalVar (each just returns
     // NULL on a NULL input) into malformed emitted C with no diagnostic.
     // GetType()'s contract is "give me the type" -- fail loudly here.
@@ -1029,7 +1029,7 @@ Obj *__builtin_ast_find_global(const char *name) {
     if (obj)
         return obj;
 
-    // #894: FindGlobal("name") is a public reflection.h entry point (also
+    // FindGlobal("name") is a public reflection.h entry point (also
     // used internally by __builtin_ast_var_ref) and runs at comptime
     // *execution* time, so retry once by plain name against the
     // demand-driven declaration index, same as __builtin_ast_find_type/
@@ -1873,7 +1873,7 @@ Node *__builtin_ast_string_literal(const char *str) {
 
     // Create an anonymous global variable for the string
     Obj *var = reflect_new_anon_gvar(vm, ty);
-    // #925: the only other producer of an is_string_literal anon global is
+    // the only other producer of an is_string_literal anon global is
     // new_string_literal() (parse.c), for a literal written directly in
     // source. This is the reflection API's programmatic equivalent -- same
     // contract (raw string bytes in init_data), so it needs the same flag,
@@ -1906,7 +1906,7 @@ Node *__builtin_ast_string_literal(const char *str) {
     return node;
 }
 
-// #1050: names reflection.h's Memcpy()/Strlen()/Strcmp() macros can resolve
+// names reflection.h's Memcpy/Strlen/Strcmp macros can resolve
 // to, and the real host header that declares each. reflection.h itself
 // #includes <string.h> (so these macros work without the TU writing its own
 // #include); compile_macro_program()'s implicit_reflection_tokens() call
@@ -1968,7 +1968,7 @@ static void register_synth_libc_call(VirtualMachine *vm, Obj *obj) {
 }
 
 // Scope-then-globals lookup behind __builtin_ast_var_ref. Factored out so
-// it can be retried once after a #894 demand-driven splice attempt.
+// it can be retried once after a demand-driven splice attempt.
 static Node *scope_ref(VirtualMachine *vm, const char *name, size_t name_len) {
     for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
         for (VarScopeNode *node = sc->vars; node; node = node->next) {
@@ -1986,7 +1986,7 @@ static Node *scope_ref(VirtualMachine *vm, const char *name, size_t name_len) {
                             var = cc_declare_runtime_extern(vm, var);
                     }
                     var->is_used = true;
-                    register_synth_libc_call(vm, var); // #1050
+                    register_synth_libc_call(vm, var);
                     Node *n = alloc_node(vm, ND_VAR);
                     n->var  = var;
                     n->ty   = var->ty;
@@ -2025,7 +2025,7 @@ static Node *var_ref_lookup(VirtualMachine *vm, const char *name,
         global = NULL;
     if (global) {
         global->is_used = true;
-        register_synth_libc_call(vm, global); // #1050
+        register_synth_libc_call(vm, global);
         Node *n = alloc_node(vm, ND_VAR);
         n->var  = global;
         n->ty   = global->ty;
@@ -2047,7 +2047,7 @@ Node *__builtin_ast_var_ref(const char *name) {
     if (n)
         return n;
 
-    // #894: VarRef("name") (and similar reflection lookups) run at comptime
+    // VarRef("name") (and similar reflection lookups) run at comptime
     // *execution* time -- there is no identifier token to intercept on a
     // miss the way primary()'s hook does during the comptime *parse*, so
     // retry once here by plain name against the same demand-driven
@@ -2265,7 +2265,7 @@ void __builtin_ast_switch_add_case(Node *switch_node, Node *value, Node *body) {
     node_ctl_mut(vm, case_node)->end   = v;
     case_node->lhs    = body;
 
-    // #815/#816: reject a case value that collides with one already on the
+    // reject a case value that collides with one already on the
     // switch, same as the parser does for hand-written switches. Must run
     // before the splice below -- once case_node is linked into case_next it
     // would trivially "collide" with itself.
@@ -2288,7 +2288,7 @@ void __builtin_ast_switch_set_default(Node *switch_node, Node *body) {
     if (switch_node->kind != ND_SWITCH)
         reflect_link_error(vm, "SwitchSetDefault: node is not a switch");
 
-    // #815/#816: a second default label silently overwrote the first with no
+    // a second default label silently overwrote the first with no
     // diagnostic; same fix as the parser's registration-time check.
     if (node_ctl(switch_node)->default_case)
         __builtin_macro_error_at(switch_node,
@@ -2319,7 +2319,7 @@ Node *__builtin_ast_expr_stmt(Node *expr) {
 }
 
 // ============================================================================
-// Macro Diagnostics (ticket #78)
+// Macro Diagnostics
 // ============================================================================
 
 CC_BUILTIN_VARIADIC(__builtin_macro_error_at, 2);
@@ -2361,7 +2361,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
 }
 
 // ============================================================================
-// AST Node Construction - Local Variable Injection (ticket #77)
+// AST Node Construction - Local Variable Injection
 // ============================================================================
 
 // Allocate a local Obj and prepend it to the current function's locals list.
@@ -2415,7 +2415,7 @@ Node *__builtin_ast_local_var_unique(Type *ty) {
 }
 
 // ============================================================================
-// AST Node Construction - New Expressions (ticket #51)
+// AST Node Construction - New Expressions
 // ============================================================================
 
 CC_BUILTIN(__builtin_ast_assign, 2);
@@ -2520,7 +2520,7 @@ Node *__builtin_ast_funcall(Node *callee, Node **args, int n) {
     return call_finish(vm, callee, ty, head.next, tok, cc.deferred, false);
 }
 
-// #1249: MakeWhile/MakeFor/MakeDoWhile previously left node->brk_label/
+// MakeWhile/MakeFor/MakeDoWhile previously left node->brk_label/
 // cont_label NULL, unlike the parser's own for/while/do handlers
 // (parse_stmt.c), so a body containing break/continue had nothing to bind
 // to. reflect_assign_loop_labels gives a builder loop node the same kind of
@@ -2581,7 +2581,7 @@ Node *__builtin_ast_do_while(Node *body, Node *cond) {
 }
 
 // ============================================================================
-// AST Node Construction - New Expression Builders (ticket #171)
+// AST Node Construction - New Expression Builders
 // ============================================================================
 
 // align_to: round n up to the nearest multiple of align (mirrors parse.c)
@@ -2716,7 +2716,7 @@ Node *__builtin_ast_comma(Node *lhs, Node *rhs) {
 }
 
 // ============================================================================
-// AST Initializer Builders (ticket #296, file-scope path ticket #304)
+// AST Initializer Builders (file-scope path)
 // ============================================================================
 
 // Write a single constant scalar value to buf[0..ty->size-1].
@@ -2759,7 +2759,7 @@ static Node *make_gvar_compound_literal(VirtualMachine *vm, Type *ty,
                                         Node **inits, int n) {
     Obj *var       = reflect_new_anon_gvar(vm, ty);
     var->is_static = true;
-    // #928: mark this reachable via the --lowered emit-event walk
+    // mark this reachable via the --lowered emit-event walk
     // (cc_record_emit_object, emit_events.c) the same way MakeFunction/MakeGlobalVar
     // are -- without this, --lowered never emits a definition for the anon
     // gvar this node references.
@@ -2798,7 +2798,7 @@ static Node *make_gvar_compound_literal(VirtualMachine *vm, Type *ty,
 // Mirrors parse.c:4375 compound literal lowering.
 // At function scope: emits stack-var + ND_ASSIGN chain (supports non-constant
 // values). At file scope: emits static anon gvar with constant init_data
-// (ticket #304).
+//.
 CC_BUILTIN(__builtin_ast_compound_literal, 3);
 Node *__builtin_ast_compound_literal(Type *ty, Node **inits, int n) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -2869,7 +2869,7 @@ Node *__builtin_ast_init_array(Type *elem_ty, Node **elems, int n) {
 
 // InitStruct(ty, fields, values, n) — designated struct/union init
 // Partial init is fine: unmentioned fields remain zero.
-// At file scope: emits static anon gvar with constant init_data (ticket #304).
+// At file scope: emits static anon gvar with constant init_data.
 CC_BUILTIN(__builtin_ast_init_struct, 4);
 Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
                                 int n) {
@@ -2897,7 +2897,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
         // File scope: static anon gvar with constant init_data
         Obj *var       = reflect_new_anon_gvar(vm, ty);
         var->is_static = true;
-        // #928: see make_gvar_compound_literal()'s identical comment --
+        // see make_gvar_compound_literal's identical comment
         // needed so the --lowered emit-event walk ever emits a definition
         // for this.
         var->is_macro_generated = true;
@@ -2966,7 +2966,7 @@ Node *__builtin_ast_init_struct(Type *ty, const char **fields, Node **values,
 }
 
 // ============================================================================
-// AST Type Construction - Qualified Types (ticket #171)
+// AST Type Construction - Qualified Types
 // ============================================================================
 
 // MakeConst(ty) — return a const-qualified copy of ty
@@ -3256,7 +3256,7 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     }
 }
 
-// #996: a block literal (^{ ... }) lifted while building fn's body outside a
+// a block literal (^{... }) lifted while building fn's body outside a
 // WithFn(fn) block never learns its enclosing function -- block_literal()
 // (src/parse.c) sets block_fn->parent_fn from vm->compiler.current_fn at
 // parse time, which is NULL here. Walk the
@@ -3277,7 +3277,7 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
             obj_fn_mut(vm, node_misc(node)->block_fn)->nesting_depth =
                 obj_fn(fn)->nesting_depth + 1;
         }
-        // #995: a lifted block function is created via new_gvar() and never
+        // a lifted block function is created via new_gvar and never
         // gets is_macro_generated set at parse time (block_literal() has no
         // way to know it's being parsed inside a macro-generated body --
         // that only becomes true once __builtin_ast_function_set_body
@@ -3506,7 +3506,7 @@ void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body) {
     // This is necessary for code generation to work correctly
     add_type(vm, obj_fn(fn)->body);
 
-    // #1253: bind free `goto label` / `&&label` references produced by a
+    // bind free `goto label` / `&&label` references produced by a
     // Quote() template against labels this body defines.
     cc_resolve_body_label_refs(vm, fn);
 }
@@ -3609,7 +3609,7 @@ Obj *__builtin_ast_function_prototype(const char *name, Type *return_type) {
 }
 
 // ============================================================================
-// Programmatic Attribute Application — AddAttribute (ticket #619)
+// Programmatic Attribute Application — AddAttribute
 // ============================================================================
 
 // Apply an attribute string to an AST-generated function.
@@ -3626,7 +3626,7 @@ void __builtin_ast_add_attribute(Obj *fn, const char *attr_text) {
 }
 
 // ============================================================================
-// Global Variable Generation (ticket #152)
+// Global Variable Generation
 // ============================================================================
 
 // Create a new named global variable.  The type determines layout; use
@@ -3719,7 +3719,7 @@ void __builtin_ast_global_var_set_static(Obj *var, bool is_static) {
 }
 
 // ============================================================================
-// Function-building context (ticket #148): WithFn support
+// Function-building context: WithFn support
 // ============================================================================
 
 // Push a new function context: saves current_fn and vm->compiler.locals, then
@@ -3760,7 +3760,7 @@ void __builtin_ast_pop_fn(void) {
     // Flush vars added inside the block back into the inner function.
     if (vm->compiler.current_fn)
         obj_fn_mut(vm, vm->compiler.current_fn)->locals = vm->compiler.locals;
-    // #1253: a WithFn(fn) { ... Quote(...) ... } body attached by any means
+    // a WithFn(fn) {... Quote(...)... } body attached by any means
     // gets its free template label references bound here, before the inner
     // function context is popped.
     if (vm->compiler.current_fn && obj_fn(vm->compiler.current_fn)->body)
@@ -3771,7 +3771,7 @@ void __builtin_ast_pop_fn(void) {
 }
 
 // ============================================================================
-// #1249: WithLoop(loop) / LoopSetBody(loop, body) — scoped loop-body context
+// WithLoop(loop) / LoopSetBody(loop, body) — scoped loop-body context
 // ============================================================================
 //
 // MakeWhile/MakeFor/MakeDoWhile assign a loop node's brk_label/cont_label at
@@ -4128,7 +4128,7 @@ void __builtin_generate_filter(Type *elem_ty) {
 }
 
 // ============================================================================
-// AST Dump Functions (ticket #58)
+// AST Dump Functions
 // ============================================================================
 
 // ---------------------------------------------------------------------------
@@ -4572,9 +4572,9 @@ static Obj *quote_push_placeholder(VirtualMachine *vm, Scope *sc, char *name,
     var->name  = name;
     var->ty    = ty;
     var->align = ty->align;
-    // #894: a $k/$@k quote placeholder behaves like a local pseudo-variable
+    // a $k/$@k quote placeholder behaves like a local pseudo-variable
     // (scoped to this one quote_core call, never a real global with
-    // data-segment storage) -- mark it is_local so the #887 guard in
+    // data-segment storage) -- mark it is_local so guard in
     // primary() (src/parse.c), which now also applies while Quote() forces
     // in_macro_mode true for its own reentrant parse, doesn't mistake it
     // for a non-local global that needs to be part of vm->compiler.globals.
@@ -4755,7 +4755,7 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     node_ctl_mut(s->vm, node)->els  = quote_substitute(s, node_ctl(node)->els);
     node_ctl_mut(s->vm, node)->init = quote_substitute(s, node_ctl(node)->init);
     node_ctl_mut(s->vm, node)->inc  = quote_substitute(s, node_ctl(node)->inc);
-    // #1018: va_ap/va_last/va_src are the parsed __builtin_va_*() annotation
+    // va_ap/va_last/va_src are the parsed __builtin_va_* annotation
     // trees (Node.va_form, src/cccc.h) -- independently-parsed subtrees, not
     // aliases into node's own lhs/rhs/etc, so they need the same
     // placeholder substitution as any other child field or a quoted
@@ -5004,7 +5004,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     convert_pp_tokens(vm, toks);
     cc_reject_pragma_operators(vm, toks);
 
-    // 1b. #955: a template with more than one top-level statement used to
+    // 1b.: a template with more than one top-level statement used to
     // silently drop everything after the first one unless the caller wrapped
     // it in braces (Quote() parsed exactly one statement, via cc_parse_stmt,
     // and never inspected the leftover tokens). Detect that shape and
@@ -5070,7 +5070,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
 
     // 5. Parse (auto-detect expr vs stmt)
     //
-    // #894: Quote()/QuoteN() are called from comptime *execution* (a
+    // Quote/QuoteN are called from comptime *execution* (a
     // comptime function's body calling Quote(...) as it runs), which for a
     // file-scope-called macro like this one happens after
     // compile_macro_program already reset in_macro_mode to false -- same
@@ -5154,7 +5154,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         vm->compiler.labels = saved_labels; // every template label unlinked
     }
 
-    // #955: previously any tokens left over after the single parsed
+    // previously any tokens left over after the single parsed
     // statement/expression were silently discarded -- e.g. an unbraced
     // expression-form template like "a = 1; b = 2" (no trailing ';', so
     // quote_is_stmt() took the expression branch) dropped "b = 2" with no
@@ -5778,7 +5778,7 @@ Node *__builtin_ast_copy_node(Node *n) {
 }
 
 // ============================================================================
-// Type / Declaration Builders (ticket #171)
+// Type / Declaration Builders
 // ============================================================================
 
 // Helper: synthesize a Token for use as a name field in Type/Member.
@@ -5821,7 +5821,7 @@ static void reflect_push_tag_scope(VirtualMachine *vm, const char *name,
     rec->name_len = name_len;
     rec->owner_fn = vm->compiler.current_fn;
     rec->is_tag   = true;
-    // #891: comptime/reflection-synthesized -- no primary-file token to
+    // comptime/reflection-synthesized -- no primary-file token to
     // check provenance against, and it must never be silently dropped from
     // a native build / -M output the way a header-sourced type now is.
     rec->always_emit        = true;
@@ -5856,7 +5856,7 @@ static void reflect_push_typedef_scope(VirtualMachine *vm, const char *name,
     rec->name_len = name_len;
     rec->owner_fn = vm->compiler.current_fn;
     rec->is_tag   = false;
-    // #891: see the matching comment in reflect_push_tag_scope above.
+    // see the matching comment in reflect_push_tag_scope above.
     rec->always_emit        = true;
     rec->next               = vm->compiler.type_names;
     vm->compiler.type_names = rec;
@@ -6054,7 +6054,7 @@ Type *__builtin_ast_make_typedef(const char *name, Type *underlying) {
 }
 
 // ============================================================================
-// Ticket #188: Comptime Variable Access
+// Comptime Variable Access
 // ============================================================================
 
 static ComptimeVar *find_comptime_var(VirtualMachine *vm, const char *name) {

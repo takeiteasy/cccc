@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// False-positive guard for the #688 interprocedural summary: never_null()
+// False-positive guard for interprocedural summary: never_null
 // has no literal-null return path (both branches return an address), so it
 // must not be flagged may_return_null, and no warning should fire.
 int *never_null(int cond) {

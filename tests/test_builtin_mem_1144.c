@@ -1,4 +1,4 @@
-// #1144: __builtin_memset/memcpy/memmove/memcmp -- GCC/clang recognise
+// __builtin_memset/memcpy/memmove/memcmp -- GCC/clang recognise
 // these as ordinary aliases of the libc functions of the same name (minus
 // the __builtin_ prefix), needing no #include <string.h> at all (verified
 // against real clang directly). Forwarded via a private stub Obj, the same
@@ -11,7 +11,7 @@
 //
 // No #include <string.h> anywhere in this file, deliberately: the VM path
 // never needed one (test_serialize_uchar_shims_1141.c exercises that,
-// VM-only via -m), and since #1154, -c=native/-m/-c=generated don't either
+// VM-only via -m), and since, -c=native/-m/-c=generated don't either
 // -- serialize_expr.c's ND_VAR case now prints these calls (and
 // __builtin_strlen/__builtin_strcmp) using their literal __builtin_
 // spelling, the same way it already did for __builtin_alloca, so the host

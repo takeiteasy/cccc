@@ -24,11 +24,11 @@
 // Kept legacy: test_realc_simple (redeclares malloc/free, conflicts with
 // <stdlib.h>),
 //   test_mode_macro_comp (__CCCC_TEST_MODE__ is defined in --testing mode)
-// Moved out: test_asm -> tests/suites/test_suite_asm.c (#1119: this file
+// Moved out: test_asm -> tests/suites/test_suite_asm.c (this file
 //   round-trips through -c=native; the asm suite never can -- VM treats
 //   ND_ASM as a no-op, native hands the string verbatim to the host
 //   assembler)
-// Moved out (#1120): test_printf_binary/test_scanf_binary/test_vprintf_binary
+// Moved out: test_printf_binary/test_scanf_binary/test_vprintf_binary
 //   -> tests/suites/test_suite_printf_c23.c (macOS libc lacks C23 %b/%B;
 //   macOS-only native skip), and test_edge_empty_union_varargs ->
 //   tests/suites/test_suite_empty_union.c (zero-sized union through varargs
@@ -177,8 +177,8 @@ static void misc_may_fail(int should_fail) {
 }
 
 // [from test_builtins]
-// Test GNU-style builtins implemented in the parser (ticket #220, #212, #213,
-// #513)
+// Test GNU-style builtins implemented in the parser
+//)
 
 // [from test_volatile]
 // Test volatile keyword parsing and semantics.
@@ -282,7 +282,7 @@ int test_builtins(void) {
     if (!p)
         return 25;
 
-    // ==== Bit manipulation (#212) ====
+    // ==== Bit manipulation ====
 
     // clz / clzll
     if (__builtin_clz(1u) != 31)
@@ -342,7 +342,7 @@ int test_builtins(void) {
     if (__builtin_bswap64(0x0102030405060708ull) != 0x0807060504030201ull)
         return 52;
 
-    // ==== Overflow arithmetic (#213) ====
+    // ==== Overflow arithmetic ====
 
     // add_overflow
     int r_add;
@@ -387,7 +387,7 @@ int test_builtins(void) {
     if (r_addl != 3ll)
         return 73;
 
-    // ==== Ticket #513: long-double constant builtins ====
+    // ====: long-double constant builtins ====
 
     // __builtin_huge_vall() -> long double positive infinity
     long double hvl = __builtin_huge_vall();
@@ -685,7 +685,7 @@ int test_vm_profile_smoke(void) {
 }
 
 // [from test_deep_initializer_576]
-// Regression #576: large brace-initialiser must not overflow the host C stack.
+// large brace-initialiser must not overflow the host C stack.
 [[cccc::test(return = 42)]]
 int test_deep_initializer_576(void) {
     int a[1000] = {
@@ -762,7 +762,7 @@ int test_deep_initializer_576(void) {
 }
 
 // [from test_memzero_init]
-// Regression #464: partial aggregate initialiser must zero unspecified
+// partial aggregate initialiser must zero unspecified
 // elements.
 [[cccc::test(return = 42)]]
 int test_memzero_init(void) {
@@ -796,7 +796,7 @@ int test_memzero_init(void) {
 }
 
 // [from test_cond_pointer_type]
-// Regression #591: conditional operator must yield pointer type (not int).
+// conditional operator must yield pointer type (not int).
 [[cccc::test(return = 42)]]
 int test_cond_pointer_type(void) {
     static void *xmalloc(int n) {
@@ -849,7 +849,7 @@ int test_coalesce(void) {
 }
 
 // [from test_block_partial_init]
-// Regression #473: __block aggregate partial-init must zero unspecified
+// __block aggregate partial-init must zero unspecified
 // elements.
 [[cccc::test(return = 42)]]
 int test_block_partial_init(void) {
@@ -1069,7 +1069,7 @@ int test_stack_normal_recursion(void) {
 }
 
 // [from test_stack_overflow_recursion]
-// Deep recursion (100 000 frames) grows stack on demand (ticket #75).
+// Deep recursion (100 000 frames) grows stack on demand.
 [[cccc::test(return = 42)]]
 int test_stack_overflow_recursion(void) {
     return misc_recurse(100000) == 100000 ? 42 : 1;
@@ -1126,7 +1126,7 @@ int test_snprintf(void) {
     return 42;
 }
 
-// #1230: the printf `%n` conversion honours its length modifier -- it used
+// the printf `%n` conversion honours its length modifier -- it used
 // to store a plain 4-byte int for every spelling. Each modifier gets a
 // layout-guaranteed guard (a struct whose first member is the target and
 // whose trailing bytes are poisoned) so the "did not write past the object"
@@ -1203,9 +1203,9 @@ int test_printf_n_length_modifier(void) {
     return 42;
 }
 
-// #1232: `h`/`hh` on an integer conversion truncate the promoted argument
+// `h`/`hh` on an integer conversion truncate the promoted argument
 // (STBSP__HALFWIDTH was set but never consulted), matching glibc and Apple
-// libc. Found while fixing #1230's `%n` gap; fixed in the same change.
+// libc. Found while fixing `%n` gap; fixed in the same change.
 [[cccc::test(return = 42)]]
 int test_printf_h_integer_truncation(void) {
     char buf[32];
@@ -1589,8 +1589,8 @@ int test_realloc_calloc(void) {
     *arr5     = 999;
     // realloc(p, 0) is implementation-defined when no new memory is
     // allocated (C17/C23 7.22.3.5): the VM and glibc free and return NULL,
-    // while macOS libc returns a valid zero-size block (#1120 -- unmasked
-    // natively by #1118; same over-specification #1066 relaxed for fromfp).
+    // while macOS libc returns a valid zero-size block (unmasked
+    // natively; same over-specification relaxed for fromfp).
     // Assert only what both conforming behaviours share: never the old
     // pointer itself.
     int *result = (int *)realloc(arr5, 0);

@@ -14,7 +14,7 @@
 
 // jmp_buf (include/setjmp.h: `typedef long long jmp_buf[40];`) is
 // deliberately widened to a safe upper bound covering every supported host
-// (#1054/#1059) -- CCCC's own folded size is intentionally NOT the real
+// -- CCCC's own folded size is intentionally NOT the real
 // host's, so a guard here would fire on every host, gcc and clang alike. No
 // guard must be emitted for a struct containing one.
 struct lg1172_with_jmp {
@@ -49,7 +49,7 @@ struct lg1172_holds_anon g_anon;
 // `char`/`long` member was handed to type_def_is_from_include_suppressed()
 // without first requiring find_typedef_name_exact()'s pointer-identity
 // match, so it spuriously matched some unrelated from_include typedef
-// sharing the same representation (#1168's own bug, reopened in the sibling
+// sharing the same representation (own bug, reopened in the sibling
 // predicate type_contains_compiler_owned_layout()). This struct's guard
 // must be present and correct despite <setjmp.h>/<time.h> both being
 // #include'd above.

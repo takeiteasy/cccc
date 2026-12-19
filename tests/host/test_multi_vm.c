@@ -17,11 +17,11 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Host-side regression test (#707): links directly against the compiler
+// Host-side regression test: links directly against the compiler
 // sources, like src/cccc/fuzzing.c does, instead of going through the guest
 // .c/exit-code-42 protocol used by the other tests.
 //
-// Regression test for #181: file_no / embedded_file_no used to be
+// file_no / embedded_file_no used to be
 // function-local statics in tokenize.c, so they outlived any single
 // VirtualMachine and kept indexing into the *next* VM's freshly-zeroed
 // vm->compiler.input_files array -- leaving the low indices as

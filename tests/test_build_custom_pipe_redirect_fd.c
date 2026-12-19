@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1322: eval_redirection() hardcoded ctx->input_fd/output_fd to -1 on exit
+// eval_redirection hardcoded ctx->input_fd/output_fd to -1 on exit
 // instead of restoring whatever eval_pipeline() had put there, so a
 // redirect-carrying stage in the *middle* of a 3+ stage pipeline
 // (`a | b > f | c`) wiped out the previous stage's pipe read end in ctx.
@@ -26,7 +26,7 @@
 // The second target separately pins the POSIX redirect-beats-pipe data
 // routing rule (verified against real /bin/sh and bash): `cmd > f | wc`
 // puts cmd's output in `f`, and the downstream pipe stage sees an empty
-// input. This was already correct before this ticket -- #1322's filed
+// input. This was already correct before this ticket's filed
 // symptom ("the pipe never receives the stage's output") described this as
 // a bug, but it isn't; the real defect was the fd leak above. Kept here so
 // a future change can't silently flip this to the wrong behavior.

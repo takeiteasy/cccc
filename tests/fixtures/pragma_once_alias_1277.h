@@ -1,6 +1,6 @@
 #pragma once
 
-// #1277 regression fixture. A `#pragma once` header carrying a `static
+// regression fixture. A `#pragma once` header carrying a `static
 // inline` helper. Reached from the test under two different path spellings
 // in one TU (directly via -I, and via pragma_once_alias_1277_via.h's own
 // `#include "./..."`). CCCC's `#pragma once` was keyed on the raw path

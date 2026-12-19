@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: argument may be null when passed to a parameter marked
-// nonnull \(parameter 1\) Interprocedural extension (#688, follow-up to #687):
+// nonnull \(parameter 1\) Interprocedural extension (follow-up to):
 // maybe_null() has a provable null-returning path, so the whole-TU summary pass
 // flags it. The result assigned to a local and passed to a nonnull param is
 // "maybe null" evidence -- the ticket's own motivating example.

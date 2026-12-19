@@ -1,4 +1,4 @@
-// Ticket #1018: <stdarg.h>'s va_start/va_arg/va_copy/va_end macros used to
+// <stdarg.h>'s va_start/va_arg/va_copy/va_end macros used to
 // expand directly into VM-ABI pointer arithmetic over CCCC's own struct
 // va_list (reg_ptr/stack_ptr/reg_count) and __builtin_frame_address(0).
 // The serializer printed that expansion verbatim under -c=native/-m, which
@@ -17,7 +17,7 @@
 // and after the fix; only the serializer's own printed text changed.
 //
 // Exercises all four macros plus nesting (an inner variadic call from
-// inside an outer variadic function's own loop, #1018's own repro shape)
+// inside an outer variadic function's own loop, own repro shape)
 // and va_copy (a second independent walk of the same argument list).
 
 #include "stdarg.h"
@@ -56,7 +56,7 @@ static int sum_ints(int count, ...) {
 }
 
 // A variadic function called from inside another variadic function's own
-// va_arg loop -- #1018's own "nested" repro shape: each has its own independent va_start/va_end, not a shared or
+// va_arg loop's own "nested" repro shape: each has its own independent va_start/va_end, not a shared or
 // forwarded va_list.
 static int outer_vararg(int count, ...) {
     va_list args;

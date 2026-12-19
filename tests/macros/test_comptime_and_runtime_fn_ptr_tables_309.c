@@ -1,4 +1,4 @@
-// Ticket #309: a comptime function-pointer table must not pollute the
+// a comptime function-pointer table must not pollute the
 // runtime program's own function-pointer table relocations.
 
 [[cccc::comptime]]

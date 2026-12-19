@@ -1,4 +1,4 @@
-// Test ticket #171: missing expression and declaration AST builders.
+// missing expression and declaration AST builders.
 // Tests MakeCond, MakeNull, MakeSizeofType, MakeAlignofType,
 // MakeSizeofExpr, MakeSubscript, MakeComma, MakeConst,
 // MakeVolatile, FnPrototype, MakeStruct,

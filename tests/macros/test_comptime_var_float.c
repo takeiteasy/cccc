@@ -1,4 +1,4 @@
-// Ticket #188: float comptime variable readable from a macro.
+// float comptime variable readable from a macro.
 
 [[cccc::comptime]]
 double scale = 2.5;

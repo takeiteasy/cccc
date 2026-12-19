@@ -7,10 +7,10 @@
 // toolchain. With no @build factories, `main` is the build script.
 //
 // Also demonstrates:
-//   - AddSourcesGlob / ExcludeSource  (#542)
-//   - AddSourceStr                    (#542)
-//   - HaveTool / PkgConfig            (#543)
-//   - RunCustom / DependsOn           (#544)
+//   - AddSourcesGlob / ExcludeSource
+//   - AddSourceStr
+//   - HaveTool / PkgConfig
+//   - RunCustom / DependsOn
 
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
@@ -18,27 +18,27 @@ int main(int argc, char **argv) {
 
     // --- core static library ---
     BuildTarget *core = StaticLib(ctx, "core");
-    // Use glob to pick up all sources under src/lib/ (#542)
+    // Use glob to pick up all sources under src/lib/
     AddSourcesGlob(core, "examples/build_demo/src/lib/*.c");
     AddInclude(core, inc);
 
     // --- greet dynamic library ---
     BuildTarget *greet = DynamicLib(ctx, "greet");
-    // Glob the whole src/ directory then exclude main.c (#542)
+    // Glob the whole src/ directory then exclude main.c
     AddSourcesGlob(greet, "examples/build_demo/src/*.c");
     ExcludeSource(greet, "examples/build_demo/src/main.c");
     AddInclude(greet, inc);
 
-    // --- optional: a generated source via AddSourceStr (#542) ---
+    // --- optional: a generated source via AddSourceStr ---
     // (Writes examples/build_demo/src/version.c under <out_dir>/gen/)
     AddSourceStr(core, "version.c",
                  "const char *build_version(void) { return \"demo\"; }\n");
 
-    // --- optional: probe for zlib and use it if available (#543) ---
+    // --- optional: probe for zlib and use it if available ---
     // if (HaveTool(ctx, "pkg-config") && PkgConfig(greet, "zlib") == 0)
     //     AddDefine(greet, "HAVE_ZLIB", NULL);
 
-    // --- custom codegen step (#544) ---
+    // --- custom codegen step ---
     // Runs before the core library is compiled (DependsOn = ordering only).
     BuildTarget *gen =
         RunCustom(ctx, "gen-headers",

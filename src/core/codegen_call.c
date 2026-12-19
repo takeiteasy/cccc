@@ -142,7 +142,7 @@ static bool contains_funcall_walk(Node *node) {
     return false;
 }
 
-// #716: does the &-chain / aggregate-decay / pointer-arithmetic expression
+// does the &-chain / aggregate-decay / pointer-arithmetic expression
 // rooted at `n` bottom out at one of `fn`'s own locals or parameters?
 // Mirrors mark_escaping_root's walk in parse.c, but returns a verdict instead
 // of marking, and additionally follows ND_ADD/ND_SUB so pointer arithmetic
@@ -186,10 +186,10 @@ static bool addr_roots_at_frame_local(Obj *fn, Node *n) {
     return false;
 }
 
-// #716: does evaluating tail-call argument `n` yield a pointer into `fn`'s
+// does evaluating tail-call argument `n` yield a pointer into `fn`'s
 // own frame? A sound over-approximation (errs toward "yes, disable TCO") —
 // the inverse of find_and_mark_escaping_addr's under-approximation, which is
-// safe for its own #676 purpose but not for this one.
+// safe for its own purpose but not for this one.
 static bool tail_arg_carries_frame_addr(Obj *fn, Node *n) {
     while (n) {
         switch (n->kind) {
@@ -227,7 +227,7 @@ static bool tail_arg_carries_frame_addr(Obj *fn, Node *n) {
     return false;
 }
 
-// #762: normalisation key mirroring gen_expr's ND_CAST case (~line 4990).
+// normalisation key mirroring gen_expr's ND_CAST case (~line 4990).
 // Two types with the same non-negative key leave an already-normalised value
 // in an identical register representation, so a cast between them is a
 // runtime no-op -- safe for the ND_RETURN tail-call path to strip, since a
@@ -317,7 +317,7 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
         return false; // BTRAP emitted after CALL; can't compose with CALLT
     if (expr->ty && (expr->ty->kind == TY_STRUCT || expr->ty->kind == TY_UNION))
         return false; // RETBUF machinery — incompatible with frame reuse
-    // #763: a wide _BitInt(N>64) return is materialised as an address into a
+    // a wide _BitInt(N>64) return is materialised as an address into a
     // frame-local scratch buffer (alloc_wide_bitint_temp, gen_expr's ND_CAST
     // wide-BitInt handling), the same frame-reuse hazard shape as the
     // struct/union RETBUF case just above. In practice the ND_RETURN
@@ -325,7 +325,7 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     // call -- return_repr_key() gives is_wide_bitint() types a negative key,
     // so the mandatory return-site ND_CAST is never stripped and tco_expr
     // stops being ND_FUNCALL -- but that's an accidental consequence of
-    // #762's fix, not a guarantee this function should rely on. Reject
+    // fix, not a guarantee this function should rely on. Reject
     // explicitly so the invariant holds even if the strip logic changes.
     if (expr->ty && is_wide_bitint(expr->ty))
         return false;
@@ -339,14 +339,14 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
         // tail_arg_carries_frame_addr/addr_escapes below since it never
         // appears as such in the AST. CALLT reuses the caller's frame, so
         // that address would dangle the instant the callee's prologue
-        // overwrites the slot -- same hazard class as #716/#718. Reject
+        // overwrites the slot -- same hazard class as. Reject
         // outright rather than trying to teach the escape scan about it.
         if (is_complex(a->ty))
             return false;
     }
     if (nargs > 8)
         return false; // stack-spill args would be below the unwound frame
-    // #716: CALLT reuses the caller's frame (vm->sp = vm->bp in op_CALLT_fn),
+    // CALLT reuses the caller's frame (vm->sp = vm->bp in op_CALLT_fn),
     // so any pointer into that frame handed to the callee dangles the moment
     // the callee's own prologue/body overwrites the slot. Reject:
     //  (a) arguments that syntactically carry a frame-local address (sound
@@ -356,7 +356,7 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     //      outside this frame (pointer variable holding &x, &x stored to a
     //      global the callee reads, etc.) — a cheap net for routes that
     //      aren't syntactically in the argument list.
-    // Residual gap, tracked in #718: a frame address laundered through a
+    // Residual gap, tracked in: a frame address laundered through a
     // wrapper mark_addr_escapes doesn't recognize (e.g. `int *q = buf + i;`
     // then passing `q`) is still missed.
     Obj *fn = vm->compiler.current_fn;
@@ -371,7 +371,7 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     return true;
 }
 
-// #1282: was 256/1024 (as plain MAX_LABELS/MAX_LABEL_PATCHES -- renamed
+// was 256/1024 (as plain MAX_LABELS/MAX_LABEL_PATCHES -- renamed
 // with a CG_ prefix here since src/cccc.h separately, and confusingly,
 // #defines its own unused MAX_LABELS 256 for a LabelEntry/GotoPatch pair of
 // struct fields that have no reader or writer anywhere in the codebase;
@@ -431,7 +431,7 @@ void define_label(VirtualMachine *vm, char *name) {
 
     // Also record in the persistent global map so apply_global_relocations()
     // can resolve &&label references stored in static/global initialisers
-    // (#573).
+    //.
     if (num_global_labels >= global_labels_cap) {
         int new_cap           = global_labels_cap ? global_labels_cap * 2 : 64;
         GlobalLabelEntry *buf = realloc(

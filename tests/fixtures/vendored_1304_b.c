@@ -1,4 +1,4 @@
-// TU B for tests/test_serialize_vendored_multi_tu_include_1304.c (#1304).
+// TU B for tests/test_serialize_vendored_multi_tu_include_1304.c.
 // Defines VENDORED_1304_IMPLEMENTATION and re-includes
 // vendored_1304_lib.h -- the *same* #include spelling TU A (the test file
 // itself, command-line input 0) already captured without the

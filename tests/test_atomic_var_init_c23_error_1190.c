@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// #1190: ATOMIC_VAR_INIT is deprecated in C17 and removed entirely in C23
+// ATOMIC_VAR_INIT is deprecated in C17 and removed entirely in C23
 // (Annex 4 deprecation, then removal) -- cccc defaults to C23
 // (CCCC_STD_C23), so the macro must NOT be defined without an explicit
 // --std=c11/c17, matching what a real C23 compiler does. See

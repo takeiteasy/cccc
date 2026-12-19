@@ -1,4 +1,4 @@
-// Ticket #191: comptime float variable initializer calls a comptime function.
+// comptime float variable initializer calls a comptime function.
 
 [[cccc::comptime]]
 double get_scale_factor(void) {

@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_hdrdep_app
 // CCCC_EXPECT_STDOUT: hdrdep_ok
 //
-// #1308: a CcccExecutable target now tracks the headers its sources #include
+// a CcccExecutable target now tracks the headers its sources #include
 // automatically, via `cccc --deps-file=...`, so a header
 // that was never declared with AddInput() still invalidates the cached
 // binary. Three Build() calls: (1) fresh compile, (2) no change -> the

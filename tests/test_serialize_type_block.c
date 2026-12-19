@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: struct __cccc_block \* take_block
 // CCCC_REJECT_STDOUT: unknown type
 //
-// #965: TY_BLOCK (17) had no serializer case -- a block-typed variable,
+// TY_BLOCK (17) had no serializer case -- a block-typed variable,
 // parameter, return type, or struct member all printed `/* unknown type */`.
 // On the default lowering path a block value is always a pointer to the
 // common-initial-sequence descriptor struct (struct __cccc_block,

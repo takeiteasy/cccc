@@ -17,35 +17,35 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Serialization: statements (#1150).
+// Serialization: statements.
 #include "./serialize_internal.h"
 
 // Forward declaration
-// #1124: serialize_expr's actual switch-on-node->kind body, renamed so the
+// serialize_expr's actual switch-on-node->kind body, renamed so the
 // public serialize_expr can wrap it with the _BitInt width-mask check below
 // without recursing into itself.
-// #1062/#1085: matches CCCC's own struct va_list structurally (defined
+// matches CCCC's own struct va_list structurally (defined
 // further down, near its own long comment) -- forward-declared here so
 // ND_FUNCALL (inside serialize_expr's own switch, above the definition
 // textually) can call it too.
-// #1074/#1080: does `var` belong to `fn`'s own locals list? Defined near
+// does `var` belong to `fn`'s own locals list? Defined near
 // serialize_nested_preamble() (with the rest of the nested-function-upvar
 // machinery); forward-declared here so ND_BLOCK_LITERAL's capture-copy
 // (serialize_expr, above that machinery in file order) can reuse it.
-// #1136: defined near serialize_global_var (with the rest of the
+// defined near serialize_global_var (with the rest of the
 // declaration-printing machinery); forward-declared here so the hoisted-local
 // declarator (serialize_function, above that machinery in file order) can
 // reuse it too.
-// #1103: defined near the other include-provenance predicates (with
+// defined near the other include-provenance predicates (with
 // global_is_header_supplied); forward-declared here so
 // rename_colliding_static_names() (above that machinery in file order) can
 // share the exact same "does this definition actually reach the output"
 // test the emitter itself uses, instead of a hand-rolled paraphrase that can
 // drift out of sync with it.
-// #964: mutually recursive with serialize_stmt -- see the comment on its
+// mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
-// #1209: `var` just came into existence at its own in-place declaration
+// `var` just came into existence at its own in-place declaration
 // (the VLA/pointer-to-VLA sites below, `ctx->current_fn` is `var`'s owning
 // function throughout its body). If some nested descendant reads `var`
 // across a static link, its env field couldn't be filled at the top of the
@@ -279,7 +279,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 fprintf(f, " = __cccc_p_%s;\n", node->var->name);
                 break;
             }
-            // #964: `v = alloca(tmp)` is declaration()'s lowering of a VLA
+            // `v = alloca(tmp)` is declaration's lowering of a VLA
             // local
             // -- re-emitting it literally would diverge from VM semantics
             // (alloca in a loop body is not freed per iteration the way a real
@@ -297,7 +297,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 emit_deferred_nested_upvar_store(f, vm, ctx, indent, var);
                 break;
             }
-            // #973 follow-up: the initializer of a pointer-to-VLA local (see
+            // the initializer of a pointer-to-VLA local (see
             // Obj.deferred_vla_ptr_init, cccc.h) was skipped by the hoist loop
             // above -- this is its recorded in-place declaration site. Emit a
             // real declaration with the initializer attached instead of a bare
@@ -312,7 +312,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 serialize_type_decl(f, ctx, var->ty, var->name);
                 serialize_cleanup_attr(f, vm, ctx, var);
                 fprintf(f, " = ");
-                // #1042(b): this `=` is printed manually, outside
+                //(b): this `=` is printed manually, outside
                 // serialize_expr's own ND_ASSIGN case (which already protects
                 // its rhs via node_prec + 1) -- an unparenthesized top-level
                 // ND_COMMA here would bind looser than `=` and initialize the
@@ -332,7 +332,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 break;
             }
             print_indent_level(f, indent);
-            // #1235: a bare `A++;`/`A--;` statement discards its value -- emit
+            // a bare `A++;`/`A--;` statement discards its value -- emit
             // the underlying store without the dead value-reconstruction term
             // that otherwise trips -Wunused-value.
             serialize_discard_expr(f, vm, ctx, node->lhs, 0);
@@ -340,7 +340,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             break;
 
         case ND_BLOCK:
-            // #1098: a block-scope _Static_assert/static_assert parses to
+            // a block-scope _Static_assert/static_assert parses to
             // an otherwise-empty ND_BLOCK with its condition/message
             // stashed on it (static_assert_decl(), parse_stmt.c) -- emit
             // the real assert here instead of an empty `{}` when it
@@ -377,7 +377,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         case ND_IF:
             print_indent_level(f, indent);
             fprintf(f, "if (");
-            // #1123: a wide-_BitInt cond can't appear bare here.
+            // a wide-_BitInt cond can't appear bare here.
             if (!serialize_wide_bitint_truth(f, vm, ctx, node_ctl(node)->cond))
                 serialize_expr(f, vm, ctx, node_ctl(node)->cond, 0);
             fprintf(f, ")\n");
@@ -403,12 +403,12 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             }
             print_indent_level(f, indent);
             fprintf(f, "for (");
-            // #927: a declaration-form init (`for (int i = 0; ...)`) parses as
+            // a declaration-form init (`for (int i = 0;...)`) parses as
             // an ND_BLOCK whose body is one ND_EXPR_STMT per declarator
             // (declaration(), parse.c) -- not an expression, so handing it to
             // serialize_expr fell through to its default case and silently
             // dropped the initialization (loop variable left uninitialized;
-            // #963c has since turned that default case into a hard error, so
+            //c has since turned that default case into a hard error, so
             // this exact failure mode can no longer reach the host compiler
             // silently -- this ND_FOR handling avoids it in the first place by
             // never calling serialize_expr on the ND_BLOCK at all). The
@@ -432,7 +432,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                         if (!first_init)
                             fprintf(f, ", ");
                         first_init = false;
-                        // #1042(b): this loop already comma-joins multiple
+                        //(b): this loop already comma-joins multiple
                         // declarator inits itself (the ", " above) -- an
                         // unparenthesized ND_COMMA inside one declarator's own
                         // initializer would be indistinguishable from another
@@ -448,17 +448,17 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 }
             }
             fprintf(f, "; ");
-            // #1123: a wide-_BitInt cond can't appear bare here.
+            // a wide-_BitInt cond can't appear bare here.
             if (node_ctl(node)->cond &&
                 !serialize_wide_bitint_truth(f, vm, ctx, node_ctl(node)->cond))
                 serialize_expr(f, vm, ctx, node_ctl(node)->cond, 0);
             fprintf(f, "; ");
             if (node_ctl(node)->inc)
-                // #1235: the update clause discards its value -- drop the dead
+                // the update clause discards its value -- drop the dead
                 // `+ -1` term a postfix `i++` would otherwise leave here.
                 serialize_discard_expr(f, vm, ctx, node_ctl(node)->inc, 0);
             fprintf(f, ")\n");
-            // #1005: a jump frame lets a break/continue in the body resolve
+            // a jump frame lets a break/continue in the body resolve
             // back to this loop -- see the ND_GOTO arm below.
             serialize_loop_body(f, vm, ctx, node, indent);
             if (vla_init) {
@@ -475,7 +475,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             serialize_loop_body(f, vm, ctx, node, indent);
             print_indent_level(f, indent);
             fprintf(f, "while (");
-            // #1123: a wide-_BitInt cond can't appear bare here.
+            // a wide-_BitInt cond can't appear bare here.
             if (!serialize_wide_bitint_truth(f, vm, ctx, node_ctl(node)->cond))
                 serialize_expr(f, vm, ctx, node_ctl(node)->cond, 0);
             fprintf(f, ");\n");
@@ -483,7 +483,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             break;
 
         case ND_SWITCH:
-            // #1005: previously reconstructed the switch from the case_next
+            // previously reconstructed the switch from the case_next
             // chain instead of serializing node->then -- that walked only the
             // first statement following each `case`/`default` (everything after
             // it, including the case's own `break`, was silently dropped),
@@ -523,7 +523,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 // ->unique_label, but ->label is authoritative here).
                 fprintf(f, "goto %s;\n", node_ctl(node)->label);
             } else {
-                // #1005: break/continue lower to an ND_GOTO with only
+                // break/continue lower to an ND_GOTO with only
                 // ->unique_label set (parse.c) -- a ".L..N" string that is not
                 // a valid C identifier and, unlike a source goto's target, has
                 // no ND_LABEL anywhere to jump to. Resolve which construct it
@@ -567,8 +567,8 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 node_ctl(ctx->cur_switch)->default_case == node) {
                 fprintf(f, "default:\n");
             } else if (node_ctl(node)->begin == node_ctl(node)->end) {
-                // #1095: re-materialize a host-owned sizeof/_Alignof label
-                // the same way #1031's ND_NUM arm does -- a case label is
+                // re-materialize a host-owned sizeof/_Alignof label
+                // the same way ND_NUM arm does -- a case label is
                 // only ever compared against a runtime value, never fed
                 // into a layout CCCC itself emits, so there's no
                 // consistency hazard to guard here the way array
@@ -622,7 +622,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 fprintf(f, ";\n");
             } else if (atomic_serializable_pointee(node->lhs)) {
                 fprintf(f, "__atomic_store_n(");
-                // #1101: strip _Atomic from the operand's static type.
+                // strip _Atomic from the operand's static type.
                 serialize_atomic_addr(f, vm, ctx, node->lhs);
                 fprintf(f, ", ");
                 serialize_expr(f, vm, ctx, node->rhs, 2);
@@ -631,7 +631,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 fprintf(f, "*(");
                 serialize_expr(f, vm, ctx, node->lhs, 0);
                 fprintf(f, ") = ");
-                // #1042(b): `= rhs;` here is not wrapped in any enclosing
+                //(b): `= rhs;` here is not wrapped in any enclosing
                 // parens (unlike the expression-position ND_ASTORE case) -- an
                 // unparenthesized top-level ND_COMMA in rhs would bind looser
                 // than `=`, assigning the comma's *first* operand instead of
@@ -649,7 +649,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // the VM, so native output hands it to the host compiler. See
             // native.md.
             //
-            // #1130: emit the __-wrapped __asm__ spelling, not bare asm --
+            // emit the __-wrapped __asm__ spelling, not bare asm
             // asm is a GNU alternate keyword that GCC disables under a
             // strict ISO -std=cNN, turning this into a syntax error on a
             // real host compiler. __asm__ is accepted in every dialect,
@@ -661,7 +661,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             break;
 
         default:
-            // Treat as expression statement. #963c deliberately leaves this
+            // Treat as expression statement.c deliberately leaves this
             // default: arm alone: it is the legitimate route for every
             // expression-kind NodeKind reaching statement position (there is no
             // per-kind list to maintain here), not a fallback for an unhandled
@@ -669,7 +669,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // kind that function doesn't recognize, so an unhandled kind still
             // fails loudly here -- it just fails one call deeper than it used
             // to, instead of this arm silently emitting a "comment + ;" null
-            // statement (#963's original silent-miscompile symptom).
+            // statement (original silent-miscompile symptom).
             print_indent_level(f, indent);
             serialize_expr(f, vm, ctx, node, 0);
             fprintf(f, ";\n");
@@ -677,7 +677,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     }
 }
 
-// #964: serialize one statement in a *list* context (a function body or an
+// serialize one statement in a *list* context (a function body or an
 // ND_BLOCK's own body) -- the one place a VLA-defining ND_BLOCK is safe to
 // unbrace. declaration()'s ND_BLOCK wrapping (used to bundle a single `type
 // v1, v2;` statement's per-declarator initializers) is not a real C block

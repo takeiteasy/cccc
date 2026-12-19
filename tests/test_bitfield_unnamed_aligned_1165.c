@@ -3,13 +3,13 @@
 // __attribute__((aligned(N))) raises the enclosing struct's own alignment
 // (and, through it, its size) only under real AAPCS64, the same
 // CCCC_ALIGN_ANON_BITFIELDS split (src/core/parse_types.c) governing every
-// other unnamed-bit-field shape -- not a gcc-vs-clang split as #1165
+// other unnamed-bit-field shape -- not a gcc-vs-clang split as
 // originally concluded. A named bit-field's explicit alignment always
 // raises it, on every target (see test_suite_attributes_layout_1129.c's
 // test_bitfield_suffix_aligned_1165).
 // Expected return: 42
 //
-// #1165 follow-up: gcc-16/clang both place the following member `c` at
+// gcc-16/clang both place the following member `c` at
 // offset 20 on every target. Under real AAPCS64 (Linux/aarch64, either
 // compiler family) and macOS/arm64 gcc-16 (a WONT_FIX outlier -- gcc never
 // implemented Apple's AAPCS64 deviation), the struct's own alignment/size

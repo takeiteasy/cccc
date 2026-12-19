@@ -1,9 +1,9 @@
-// #1016: three ordinary file-scope identifiers -- a static definition, an
+// three ordinary file-scope identifiers -- a static definition, an
 // extern (external-linkage) global definition, and a function -- each
 // sharing a spelling with an enumerator declared in
-// dup_enum_obj_1016_b.c. Neither rename_colliding_static_names() (#1002,
+// dup_enum_obj_1016_b.c. Neither rename_colliding_static_names
 // which only ever renames a colliding *Obj* against another Obj) nor
-// rename_colliding_enum_constants() (#1015, which only ever renamed a
+// rename_colliding_enum_constants (which only ever renamed a
 // colliding enumerator against another enumerator) looked at the other's
 // namespace -- C has one ordinary identifier namespace at file scope, so
 // an enumerator and a plain identifier collide there too. See

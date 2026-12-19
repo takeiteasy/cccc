@@ -1,4 +1,4 @@
-// Regression test for #776: bare-exponent floating literals of the form
+// bare-exponent floating literals of the form
 // INTEGER `e`/`E` INTEGER -- no decimal point, no explicit sign after the
 // exponent letter -- were silently misparsed by convert_pp_int()
 // (src/core/tokenize.c) as a garbage integer value instead of a compile error

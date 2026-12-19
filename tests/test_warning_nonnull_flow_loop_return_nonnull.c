@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_EXPECT_STDERR: null value returned from function declared with
-// 'returns_nonnull' #689: an empty loop must not weaken a provably-null value
+// 'returns_nonnull': an empty loop must not weaken a provably-null value
 // flowing into a `returns_nonnull` return -- the loop's fixpoint converges
 // immediately (nothing in the body touches p) and the null state survives to
 // the return.

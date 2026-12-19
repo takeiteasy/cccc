@@ -75,7 +75,7 @@ void *arena_alloc(Arena *arena, size_t size) {
                             arena->current->base + arena->current->size)) {
         // After arena_reset all blocks have been rewound; scan the list for one
         // with room before allocating a fresh block. This ensures that reset
-        // blocks are actually reused rather than orphaned. (#53)
+        // blocks are actually reused rather than orphaned.
         ArenaBlock *b = arena->blocks;
         for (; b; b = b->next) {
             if (b->ptr + size <= b->base + b->size)

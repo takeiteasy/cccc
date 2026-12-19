@@ -1,10 +1,10 @@
 // CCCC_FLAGS: --std=c23 build --dry-run
 // CCCC_EXPECT_STDOUT: -std=c2
 //
-// #1274: push_compile_flags() (src/cccc/build.c) used to forward `--std=` to a
+// push_compile_flags (src/cccc/build.c) used to forward `--std=` to a
 // cccc build native target's compiler byte-for-byte, with no probe -- so a
 // build script run with `--std=c23` on a host cc that rejects strict
-// `-std=c23` but accepts `-std=c2x` (e.g. GCC 13, the exact asymmetry #1073
+// `-std=c23` but accepts `-std=c2x` (e.g. GCC 13, the exact asymmetry
 // fixed for the plain -c=native driver) failed the target with a confusing
 // host-compiler error instead of a CCCC one.
 //

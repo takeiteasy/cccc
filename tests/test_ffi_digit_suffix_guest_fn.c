@@ -1,4 +1,4 @@
-// Ticket V010 (#876): find_ffi_function's digit-suffix fallback stripped
+// Ticket V010: find_ffi_function's digit-suffix fallback stripped
 // trailing digits from an unresolved name and, if a *variadic* FFI
 // registration existed under the stripped base name, bound the call to
 // that host function instead of the guest's own definition. A guest

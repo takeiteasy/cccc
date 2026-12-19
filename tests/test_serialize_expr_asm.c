@@ -10,7 +10,7 @@
 // the asm to the host compiler and the divergence is documented rather than
 // papered over. See native.md.
 //
-// #1130: emitted as __asm__(...), not bare asm(...) -- asm is a GNU
+// emitted as __asm__(...), not bare asm(...) -- asm is a GNU
 // alternate keyword GCC disables under a strict ISO -std=cNN, which would
 // make the emitted C a syntax error there; __asm__ is accepted in every
 // dialect.

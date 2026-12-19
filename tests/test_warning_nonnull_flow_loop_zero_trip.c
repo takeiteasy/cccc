@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
 // CCCC_REJECT_STDERR: null value passed
-// #689: a `for` loop may run zero times, so even though the body
+// a `for` loop may run zero times, so even though the body
 // unconditionally assigns a non-null value, the pre-loop null state still
 // flows to the exit -- the result must be MAYBE, never definite NULL.
 void foo(int *p) __attribute__((nonnull));

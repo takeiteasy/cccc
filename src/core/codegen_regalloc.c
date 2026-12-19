@@ -26,7 +26,7 @@ int find_ffi_function(VirtualMachine *vm, const char *name) {
         return -1;
 
     // Exact match only: compare using the cached name_len to avoid repeated
-    // strlen. (#164)
+    // strlen.
     //
     // This used to also fall back to stripping a trailing digit suffix and
     // matching a registered *variadic* base name (e.g. "printf2" ->
@@ -36,7 +36,7 @@ int find_ffi_function(VirtualMachine *vm, const char *name) {
     // whose name happened to end in a digit and match a registered
     // variadic base name (a guest's own `printf2`, `open2`, etc.) was
     // silently rebound to the host function instead of the guest's own
-    // definition (#876). Removed: nothing in the standard headers or
+    // definition. Removed: nothing in the standard headers or
     // stdlib declares a digit-suffixed name over a variadic base, so
     // there's nothing left relying on it.
     size_t len = strlen(name);
@@ -140,7 +140,7 @@ int cc_cdata_index_for_obj(VirtualMachine *vm, Obj *var) {
 // wrapping the real one. find_ffi_function's exact-name match doesn't know
 // about the guest's own definition, so calls to that name were compiled as
 // CALLF to the *host* printf instead of CALL to the guest's own body,
-// silently calling the wrong code (#880). A bare declaration (the ordinary
+// silently calling the wrong code. A bare declaration (the ordinary
 // libc case -- no body) must still resolve to FFI; only a body wins.
 int ffi_index_for_callee(VirtualMachine *vm, Obj *callee) {
     if (callee && obj_fn(callee)->body)
@@ -217,7 +217,7 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
             // Not a global object — try the persistent label map.  This
             // handles &&label stored in a static/global initialiser, where
             // the label lives in the text segment rather than the data
-            // segment (#573).
+            // segment.
             Pc label_pc = 0;
             for (int li = 0; li < num_global_labels; li++) {
                 if (strcmp(global_label_map[li].name, *rel->label) == 0) {
@@ -243,7 +243,7 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                 // initialisers that take the address of a libc/POSIX
                 // function resolve, e.g. SQLite's unix VFS structs full of
                 // { close, read, write, ... }
-                // (#589).  The token is segment-independent, so no data/tls
+                //. The token is segment-independent, so no data/tls
                 // reloc is recorded (it survives .c4 round-trips verbatim,
                 // exactly like the text-segment FFI case).
                 int ffi_idx = ffi_index_for_obj(vm, target);
@@ -282,7 +282,7 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                 stub ? stub : (Pc)obj_fn(fn_canonical(target))->code_addr);
             value = target_offset + rel->addend;
         } else {
-            // #957: a static initializer taking &g needs the same
+            // a static initializer taking &g needs the same
             // defined-or-deferred check as an ordinary reference (see
             // the fourth pass in gen()) -- find_global_obj resolves by
             // name regardless of whether target is ever defined, so
@@ -336,7 +336,7 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
         long long slot_offset = var->offset + rel->offset;
         if (var->is_tls) {
             // TLS pointer initialiser: patch into tls_template and record
-            // the reloc so it can be re-applied after .c4 load (#493).
+            // the reloc so it can be re-applied after.c4 load.
             *(long long *)(vm->tls_template + slot_offset) = value;
             add_tls_reloc(vm, slot_offset, segment, target_offset,
                           rel->addend);
@@ -430,7 +430,7 @@ void add_debug_symbol(VirtualMachine *vm, char *name, long long offset,
 // PLACEHOLDER: file-scope statics (temp_reg_in_use, num_label_defs,
 // num_label_patches, label_defs[], label_patches[]) are shared across all
 // CCCC instances compiled in the same process. Move them onto the CCCC/Compiler
-// struct as part of the thread-safety work tracked in ticket #139 so two CCCC
+// struct as part of the thread-safety work tracked in so two CCCC
 // instances (or two threads) can compile in parallel.
 static unsigned int temp_reg_in_use = 0;
 
@@ -475,7 +475,7 @@ void reset_temp_regs(void) {
 
 // Number of temp registers currently free. Used by the binary-op codegen to
 // decide when to spill the LHS to the stack instead of holding a live temp
-// across the RHS recursion (ticket #587 — bounds peak register use on deeply
+// across the RHS recursion (bounds peak register use on deeply
 // nested / right-leaning expression trees).
 int temp_regs_free(void) {
     int used = 0;

@@ -1,4 +1,4 @@
-// Fixture for tests/test_serialize_macro_defined_fn_1301.c (#1301, negative
+// Fixture for tests/test_serialize_macro_defined_fn_1301.c (negative
 // guard). A captured header whose macro *produces* a function definition
 // when invoked -- it does not itself write any function text; the
 // definition only exists wherever V1301_DEFINE_THING(T) is actually

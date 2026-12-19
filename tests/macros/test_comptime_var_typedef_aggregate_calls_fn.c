@@ -1,4 +1,4 @@
-// Ticket #193: typedef'd aggregate comptime vars with non-constant
+// typedef'd aggregate comptime vars with non-constant
 // initializers use the typedef name in the compound-literal assignment.
 
 typedef struct {

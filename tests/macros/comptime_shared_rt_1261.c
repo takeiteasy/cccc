@@ -1,4 +1,4 @@
-// #1261 fixture: the runtime-only definitions for comptime_shared_rt_1261.h.
+// fixture: the runtime-only definitions for comptime_shared_rt_1261.h.
 // Passed to cccc as a separate command-line input. rt_log calls into
 // <stdio.h>, which is never routed to the comptime pass, so its body cannot
 // compile there regardless of input order. The fix makes forwarding

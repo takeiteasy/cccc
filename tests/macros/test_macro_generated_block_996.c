@@ -1,4 +1,4 @@
-// Ticket #996: block literal inside a macro-generated function body.
+// block literal inside a macro-generated function body.
 // This is the ticket's own repro -- FnSetBody(fn, Quote(...)) with a
 // non-capturing block literal, built without WithFn(fn). Previously crashed
 // the VM with "invalid indirect call target: <huge magnitude>": the block

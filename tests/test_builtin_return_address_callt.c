@@ -2,7 +2,7 @@
 // CCCC_FLAGS: --testing
 // Not run natively: uses __builtin_pc_function_name, which resolves a VM
 // bytecode offset via the VM's own symbol table and has no native
-// equivalent (#969)
+// equivalent
 // Tests for __builtin_return_address interaction with tail calls
 // (CALLT).
 //

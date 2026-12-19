@@ -425,7 +425,7 @@ static double complex_nesting_helper(void) {
     return 7.0;
 }
 
-// test_complex_nesting (#968)
+// test_complex_nesting
 //
 // gen_complex_expr()'s ND_ADD/SUB/MUL/DIV case used to generate the RHS
 // operand into fixed registers (T5/T6 + T7-T9 scratch). Since the function
@@ -436,7 +436,7 @@ static double complex_nesting_helper(void) {
 // anywhere in the RHS was a second, related clobber: every temp register is
 // caller-saved, so a call destroys the LHS regardless of which register it
 // occupies. Both are covered here with real values (not just "compiles"),
-// per the #963 lesson that a shape assertion alone cannot see a silent
+// per lesson that a shape assertion alone cannot see a silent
 // wrong-answer miscompile.
 [[cccc::test(return = 42)]]
 int test_complex_nesting(void) {
@@ -865,7 +865,7 @@ int test_optimizer_fp_promotion(void) {
     return 42;
 }
 
-// Ticket #916: a discarded-value load through a float/double pointer used to
+// a discarded-value load through a float/double pointer used to
 // segfault the VM (gen_expr's ND_DEREF/ND_MEMBER reused dest_reg==REG_ZERO as
 // scratch for the address, so the load read from address 0; FLDR/FLDR_F32
 // have no rd==REG_ZERO guard the way the integer LDR_* ops do). Each check
@@ -931,7 +931,7 @@ int test_discarded_deref_temp_pressure(void) {
     return 42;
 }
 
-// #1174: `long double`'s size/align is platform-conditional (src/core/type.c) --
+// `long double`'s size/align is platform-conditional (src/core/type.c)
 // on macOS arm64 `long double` IS `double` (8/8, verified against gcc-16 and
 // clang), everywhere else this project supports it stays 16/16. Before this
 // fix the hardcoded 16/16 was silently wrong only on macOS arm64,
@@ -952,7 +952,7 @@ int test_ldouble_size_matches_host(void) {
     _Static_assert(_Alignof(long double _Complex) == 16, "cccc");
 #endif
 
-    // The #1174 OOB repro: a folded array stride that must match sizeof
+    // OOB repro: a folded array stride that must match sizeof
     // exactly, or a[2] writes past what the host allocates under
     // -c=native/-m.
     long double a[3] = {0};
@@ -972,7 +972,7 @@ int test_ldouble_size_matches_host(void) {
     _Static_assert(sizeof(struct ld_pair) == 32, "cccc");
 #endif
 
-    // #1227: `long double _Complex` must resolve regardless of specifier
+    // `long double _Complex` must resolve regardless of specifier
     // order (C23 6.7.2p2) -- `_Complex`/`_Imaginary` landing before `long`
     // used to hit an intermediate `COMPLEX + LONG` state with no case in
     // declspec's per-token resolution table and wrongly errored.
@@ -990,12 +990,12 @@ int test_ldouble_size_matches_host(void) {
     return 42;
 }
 
-// #1180: the printf/scanf `L` length modifier used to be dropped by the VM's
+// the printf/scanf `L` length modifier used to be dropped by the VM's
 // formatter -- `printf("%Lf", x)` emitted the literal "Lf" and consumed no
 // argument, desyncing every later conversion. A variadic `long double` is
 // now marshalled as a real host `long double` at the FFI boundary and the
 // formatter reads the matching width; the value is still computed at
-// `double` precision (#491), so every constant here is exactly
+// `double` precision, so every constant here is exactly
 // representable as a double and VM / -c=native output agree.
 static int ld_vfwd(char *buf, int n, const char *fmt, ...) {
     va_list ap;
@@ -1051,7 +1051,7 @@ int test_printf_long_double_modifier(void) {
         return 10;
 
     // A `long double` in a FIXED parameter position must still bind at
-    // double precision (sqrtl -> sqrt, #491) -- the #1180 widening is
+    // double precision (sqrtl -> sqrt) -- widening is
     // variadic-only.
     if (sqrtl(2.25L) != 1.5L)
         return 11;
@@ -1059,13 +1059,13 @@ int test_printf_long_double_modifier(void) {
     return 42;
 }
 
-// #1228's runtime `%Ld` coverage lives in the standalone,
+// runtime `%Ld` coverage lives in the standalone,
 // native-skipped tests/test_printf_L_integer_modifier.c: treating `L` as
 // `ll` on an integer conversion is a glibc extension that BSD/Apple libc
 // does not share, so the -c=native round-trip is host-libc-dependent and
 // can't run in this suite.
 
-// #1229: strtold was registered with a `double` FFI return type. Correct on
+// strtold was registered with a `double` FFI return type. Correct on
 // macOS arm64 (`long double == double`); on Linux it made libffi read the
 // wrong return register. It now binds through a double-narrowing shim, so
 // this holds on every platform. (On macOS arm64 this assertion passes with
@@ -1106,7 +1106,7 @@ int test_static_init_negative_zero(void) {
 #pragma cccc suite end
 
 // [from test_nexttoward.c]
-// Regression: nexttoward/nextafter family on all platforms (ticket #491).
+// Regression: nexttoward/nextafter family on all platforms.
 #pragma cccc suite begin "floats/nexttoward"
 
 [[cccc::test]] void test_nextafter_basic(void) {
@@ -1192,7 +1192,7 @@ int test_fp_minimal(void) {
     return fp(10, 32);
 }
 
-// ND_MEMBER float/double loads (#917): gen_expr's ND_MEMBER case computes the
+// ND_MEMBER float/double loads: gen_expr's ND_MEMBER case computes the
 // member address into dest_reg and then loads through the same register.
 // For a flonum member dest_reg is a float register, and FREG_A0-A7 alias
 // REG_A0-A7 by raw index -- these guard the refactor that routes the

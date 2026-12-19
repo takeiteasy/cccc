@@ -1,9 +1,9 @@
-// #1308 (residual of #1301): function_is_header_supplied()'s
+// (residual of): function_is_header_supplied's
 // (src/core/serialize_program.c) EARLY gate tested `obj->tok`'s raw file
 // identity directly, unconditionally, ahead of EITHER the is_static or
 // external-linkage branch below it -- including the external-linkage
 // branch, which only ever consults `obj->body->tok`'s own expansion site
-// (walked further down, the #1301 fix) and never re-derives anything from
+// (walked further down, fix) and never re-derives anything from
 // `obj->tok` at all.
 //
 // For a macro-token-pasted declarator (`#define DECORATE(name)
@@ -18,14 +18,14 @@
 // was independently re-serialized a SECOND time from CCCC's own AST: a
 // host "redefinition" error under -c=native.
 //
-// Found via #1132's self-hosting spike round 14: src/stdlib/format_printf.c
+// Found via self-hosting spike round 14: src/stdlib/format_printf.c
 // defines `STB_SPRINTF_DECORATE(name)` OUTSIDE stb_sprintf.h (unlike
-// #1301's own fixture, tests/fixtures/vendored_1301_lib.h, whose
+// own fixture, tests/fixtures/vendored_1301_lib.h, whose
 // V1301_DECORATE is defined INSIDE the header -- the paste's synthetic
 // file happens to already equal the correct answer there, which is why
-// #1301's own test never caught this). "redefinition of
+// own test never caught this). "redefinition of
 // 'cccc_stbsp_vsprintfcb'" and five siblings were the last errors standing
-// once #1305/#1306/#1307 cleared every #include-dedup class this round.
+// once cleared every #include-dedup class this round.
 //
 // Fix: the early gate now walks token_expansion_site() on obj->tok too --
 // identity for an ordinary (non-macro) token, matching every other

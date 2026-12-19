@@ -1,4 +1,4 @@
-// Ticket #288: $@k initializer splices can mix with ordinary positional
+// $@k initializer splices can mix with ordinary positional
 // elements and inferred array lengths.
 
 struct Triple {

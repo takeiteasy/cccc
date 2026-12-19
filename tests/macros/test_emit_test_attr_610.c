@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 // CCCC_EXPECT_STDOUT: emitted_test_fn
-// Ticket #610: [[cccc::test]] functions inside emit blocks must be registered
+// [[cccc::test]] functions inside emit blocks must be registered
 // and executed. The TAP "ok N - emitted_test_fn" line only appears when the
 // test is both registered and run successfully.
 

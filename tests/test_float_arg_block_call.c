@@ -1,10 +1,10 @@
-// Regression test for #712's companion bug: GNU/Apple block invocation
+// Regression test for companion bug: GNU/Apple block invocation
 // (ND_BLOCK_CALL) placed float and integer user arguments using a single
 // combined counter starting at A1, but the block's own ENT3 prologue spills
 // incoming params using independent int/float register counters (matching
 // every other call path in the compiler). Any block taking a float/double
 // parameter after -- or instead of -- an int parameter read back garbage.
-// Fixed alongside #712 since it lives in the same call-marshalling code.
+// Fixed alongside since it lives in the same call-marshalling code.
 #include <stdio.h>
 
 int main(void) {

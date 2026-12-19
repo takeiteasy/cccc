@@ -1,4 +1,4 @@
-// Test ticket #122: explicit pragma macro calls at file scope.
+// explicit pragma macro calls at file scope.
 
 [[cccc::comptime]]
 Node *generate_answer(void) {

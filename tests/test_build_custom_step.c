@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(custom\) echo hello from custom step
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #544: RunCustom registers a shell-command as a DAG node.  DependsOn wires an
+// RunCustom registers a shell-command as a DAG node. DependsOn wires an
 // ordering edge from the executable to the custom step without adding a -l
 // flag. Verified via dry-run: the custom command line must appear in the output
 // and the link step must NOT contain -lgen (DependsOn is order-only, not

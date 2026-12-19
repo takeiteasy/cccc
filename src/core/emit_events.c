@@ -10,7 +10,7 @@
 // are deduped at replay time instead, in cc_serialize_program's
 // generated_only branch (line_is_include_directive,
 // serialize_program.c), where dropping one cannot leave an empty
-// conditional shell -- #1264. The a native build/-m channel dedups includes earlier
+// conditional shell. The a native build/-m channel dedups includes earlier
 // still, in push_emit_directive.
 void cc_record_emit_source(VirtualMachine *vm, const char *source) {
     if (!vm || !source || !*source)

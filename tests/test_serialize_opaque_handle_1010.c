@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: struct DyAtoms1010 \{[\s\S]*int x;[\s\S]*\};
 // CCCC_REJECT_STDOUT: struct DyAtoms1010;\n|unsupported expr kind
 //
-// #1010 defect A: the opaque-handle idiom (a header forward-declares
+// the opaque-handle idiom (a header forward-declares
 // `typedef struct DyAtoms1010 DyAtoms1010;`, exactly one .c file supplies
 // `struct DyAtoms1010 { ... };`, other .c files only ever see the
 // incomplete typedef) worked single-TU but dropped the struct's definition
@@ -13,7 +13,7 @@
 // command-line input file a later TU's own header forward declaration
 // could end up scanned ahead of the earlier TU's completing record, and
 // same_type_or_origin() deliberately treats a tagged incomplete aggregate
-// as equal to the tagged complete one (#892) -- so the forward
+// as equal to the tagged complete one -- so the forward
 // declaration's from_include=true record won, wrongly suppressing the only
 // definition available. Fixed via TypeNameRecord.defines_type +
 // find_tag_name_for_provenance() (src/serialize.c). Verified this exact

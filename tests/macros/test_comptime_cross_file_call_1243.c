@@ -1,4 +1,4 @@
-// #1243: a [[cccc::comptime]] body may call an ordinary C function whose
+// a [[cccc::comptime]] body may call an ordinary C function whose
 // definition lives in another command-line input file -- the conventional
 // .h/.c split. helper_double is only declared here (via the routed header);
 // its body, and the static helper_triple it transitively calls, are

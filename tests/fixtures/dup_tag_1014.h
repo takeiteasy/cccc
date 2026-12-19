@@ -1,4 +1,4 @@
-// Shared header for tests/test_serialize_dup_tag_1014*.c (#1014).
+// Shared header for tests/test_serialize_dup_tag_1014*.c.
 //
 // The opaque-handle idiom used per-backend: this header only forward-
 // declares the tag via a typedef -- more than one translation unit

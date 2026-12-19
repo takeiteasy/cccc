@@ -252,7 +252,7 @@ static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
         vm->compiler.link_progs[i] = progs[i];
     }
 
-    // #957: cc_link_progs runs twice on the --ffi-decls path (main.c calls
+    // cc_link_progs runs twice on the --ffi-decls path (main.c calls
     // it once to gather FFI signatures, then again for the real build) --
     // reset the alias count (not free: the array itself is reused/grown by
     // realloc below) so a second run doesn't append onto stale entries from
@@ -355,7 +355,7 @@ static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
                 obj_set_rel(vm, obj, obj_init(canonical)->rel);
                 obj->ty            = canonical->ty;
 
-                // #957: this non-canonical Obj is dropped from the merged
+                // this non-canonical Obj is dropped from the merged
                 // list below and never reaches gen()'s data-segment
                 // allocation loop, so it would otherwise keep whatever
                 // offset it had at creation (0, since codegen never ran) --
@@ -388,7 +388,7 @@ static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
                     vm->compiler.global_aliases_count++;
                 }
 
-                // #1233: unlike the offset propagation above, is_used/
+                // unlike the offset propagation above, is_used/
                 // is_maybe_unused/is_deprecated need to reach the canonical
                 // Obj for *every* alias, function or not -- each TU parses
                 // its own copy of a shared prototype (e.g. a bundled

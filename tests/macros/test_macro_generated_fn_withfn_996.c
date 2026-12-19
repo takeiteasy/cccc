@@ -1,4 +1,4 @@
-// Ticket #996: positive control. The WithFn(fn) form already worked before
+// positive control. The WithFn(fn) form already worked before
 // this fix (WithFn's push_fn/pop_fn flushes vm->compiler.locals into
 // fn->locals itself) and must keep working identically afterward --
 // __builtin_ast_function_set_body's new adoption is gated on

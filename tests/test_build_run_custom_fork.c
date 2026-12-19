@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: cwd_isolation_ok
 //
-// #568 regression: RunCustom must run the shell in a forked child.
+// regression: RunCustom must run the shell in a forked child.
 // We verify by checking that `cd` inside RunCustom does NOT change the
 // parent process's CWD.  Under the old posix_shell_inline path, chdir()
 // ran in the parent; under posix_shell_with_io (forked) it runs in the

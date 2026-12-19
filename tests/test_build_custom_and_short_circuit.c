@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDERR: custom step 'andtest' failed
 //
-// #842: regression test for the vendored RunCustom shell's `&&` operator.
+// regression test for the vendored RunCustom shell's `&&` operator.
 // full_command() used to check the token *after* `&&` before consuming the
 // `&&` token itself, so it always saw the operator token where it expected
 // SHELL_TOKEN_ATOM and rejected every `&&` command outright (parse failure,

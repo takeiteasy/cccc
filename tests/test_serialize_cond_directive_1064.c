@@ -1,4 +1,4 @@
-// Ticket #1064, third failure found while verifying #1018 on real Linux
+// third failure found while verifying on real Linux
 // (cccc-linux-amd64 container, clang 18): -m/-c=native/-c=generated output
 // used to replay a captured conditional-group directive line
 // (#if/#ifdef/#ifndef/#elif/#else/#endif) verbatim -- always an empty

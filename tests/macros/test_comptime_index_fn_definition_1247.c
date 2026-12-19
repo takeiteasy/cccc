@@ -1,6 +1,6 @@
-// Ticket #1247: a file-scope-called comptime function's Quote() template
+// a file-scope-called comptime function's Quote template
 // could not resolve a runtime-TU function that is only ever *defined*
-// (no separate forward declaration) -- the #894 demand-driven declaration
+// (no separate forward declaration) -- demand-driven declaration
 // index skipped a function definition's whole extent, signature included,
 // treating it the same as its body. A plain prototype ("void bump10(void);")
 // already indexed fine as CDK_PROTO; only the definition shape was missing.

@@ -1,5 +1,5 @@
-// Ticket V010 (#880): find_ffi_function's exact-match path could bind a
-// guest function to the wrong host callee. Unlike #876 (the now-removed
+// Ticket V010: find_ffi_function's exact-match path could bind a
+// guest function to the wrong host callee. Unlike (the now-removed
 // digit-suffix fallback), this is the exact-name-match path: a guest
 // program that defines its own function with a name matching a registered
 // FFI symbol -- e.g. `long labs(long) { ... }` -- had calls to that name

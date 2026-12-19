@@ -1,4 +1,4 @@
-// Ticket #1247 follow-up: the same demand-driven index entry that lets
+// the same demand-driven index entry that lets
 // Quote() see a function's *definition* (test_comptime_index_fn_definition_
 // 1247.c) also feeds FindGlobal()/VarRef() -- both call
 // cc_comptime_resolve_value_name, which searches the same CDK_PROTO

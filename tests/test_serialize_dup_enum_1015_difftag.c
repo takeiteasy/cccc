@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: enum E1015DTB \{\n    AA1015DT__cccc_dup[0-9]+ = 5,
 // CCCC_REJECT_STDOUT: enum E1015DTB \{\n    AA1015DT =
 //
-// #1015 widening: two enums with *different* tags (so #1014's tag-rename
+// widening: two enums with *different* tags (so tag-rename
 // pass never fires -- E1015DTA and E1015DTB don't collide) can still
 // declare a same-named enumerator (AA1015DT). rename_colliding_enum_
 // constants() (src/serialize.c) groups by enum Type identity via
@@ -12,7 +12,7 @@
 //
 // Verified this exact program printed `AA1015DT` unrenamed under both
 // enums before this fix -- a host "redefinition of enumerator" compile
-// error, with #1014's own tag-collision machinery never even engaging
+// error, with own tag-collision machinery never even engaging
 // (E1015DTA/E1015DTB are two distinct, non-colliding tags).
 extern int a_use_1015dt(void);
 extern int b_use_1015dt(void);

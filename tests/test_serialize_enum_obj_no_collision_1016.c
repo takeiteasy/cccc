@@ -2,11 +2,11 @@
 // CCCC_EXPECT_STDOUT: DD1016 = 1,
 // CCCC_EXPECT_STDOUT: int unrelated_global_1016 = 5;
 // CCCC_REJECT_STDOUT: __cccc_dup
-// #1017: -Wall added -- false-positive canary for -Wnative-name-collision.
+// -Wall added -- false-positive canary for -Wnative-name-collision.
 // Nothing here collides with anything, so the warning must never appear.
 // CCCC_REJECT_STDERR: native-name-collision
 //
-// #1016: the control case for rename_colliding_enum_constants()'s widened
+// the control case for rename_colliding_enum_constants's widened
 // Obj-name check (src/serialize.c) -- an enum and an unrelated file-scope
 // global that share no name at all must serialize byte-identically to
 // before the fix, with no `__cccc_dup` rename appearing anywhere. This is

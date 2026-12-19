@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// Ticket #1078: the VM's own calling convention passed a struct/union
+// the VM's own calling convention passed a struct/union
 // by-value parameter as a raw pointer to the CALLER's own object, with no
 // copy -- a write through the parameter inside the callee silently mutated
 // the caller's argument. Every real host C compiler, and -c=native, copies
@@ -8,11 +8,11 @@
 // pre-fix binary: every one of this file's write-through cases returned a
 // mutated caller value instead of leaving it untouched.
 //
-// This was also the actual root cause behind #1062's inverted premise (a
+// This was also the actual root cause behind inverted premise (a
 // va_list forwarded as a function parameter): CCCC's own va_list is a
 // struct, and the VM's aliasing bug made it behave like glibc's array-decay
 // va_list, not macOS's genuine by-value one, exactly backwards from what
-// #1062 assumed.
+// assumed.
 //
 // Fixed in the callee's own prologue (gen_function, src/core/codegen_func.c):
 // each struct/union parameter is copied into a fresh frame-local scratch

@@ -26,7 +26,7 @@ void register_ctype_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "tolower", (void *)tolower, 1, 0);
     cc_register_cfunc(vm, "toupper", (void *)toupper, 1, 0);
 
-    // _l family (#820) -- takes an explicit locale_t instead of consulting
+    // _l family -- takes an explicit locale_t instead of consulting
     // the process-global/per-thread locale. On macOS these are
     // xlocale/_ctype.h static inline functions rather than real extern
     // symbols; taking their address is still legal C from within this

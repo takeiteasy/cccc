@@ -1,4 +1,4 @@
-// Ticket #1249: a builder loop (MakeWhile) nested inside a Quote()-built
+// a builder loop (MakeWhile) nested inside a Quote-built
 // outer loop must keep its own break/continue targets distinct from the
 // outer loop's -- pushing/restoring vm->compiler.brk_label/cont_label around
 // the inner WithLoop() body must not leak into, or get clobbered by,

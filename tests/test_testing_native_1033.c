@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// #1033: exercises --testing=native's generated harness -- return-value
+// exercises --testing=native's generated harness -- return-value
 // assertions (int/float/string), exit_code=, and a flags= test to confirm
 // it's individually SKIPped rather than breaking the whole file. Run
 // through both --testing (VM) and --testing=native; both backends must

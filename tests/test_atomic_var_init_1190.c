@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --std=c11
 // Expected return: 42
-// #1190: ATOMIC_VAR_INIT was missing from include/stdatomic.h entirely --
+// ATOMIC_VAR_INIT was missing from include/stdatomic.h entirely
 // a C11/C17 program using it (C11 7.17.2p1) got an undefined-macro error,
 // where a real C11/C17 compiler gives a working expansion. Fixed with a
 // `(value)` expansion gated to __STDC_VERSION__ <= 201710L, matching how

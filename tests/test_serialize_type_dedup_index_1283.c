@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1283: the -c=native / -m serializer's type-name provenance/dedup lookups
+// the -c=native / -m serializer's type-name provenance/dedup lookups
 // (find_tag_name / find_typedef_name / type_has_tag_for_owner /
 // type_vec_*_nominal / ...) used to linear-scan the whole tag/typedef/seen
 // registry calling same_type_or_origin() per entry -- an O(n) probe run O(n)

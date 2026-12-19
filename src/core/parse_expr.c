@@ -73,7 +73,7 @@ double eval_double(VirtualMachine *vm, Node *node) {
             require_const_comma_lhs(vm, node);
             return eval_double(vm, node->rhs);
         case ND_CAST:
-            // #780: route through eval_double unconditionally, even for an
+            // route through eval_double unconditionally, even for an
             // integer operand -- its is_integer() head above applies the
             // correct unsigned widening (unsigned long long, not a bare
             // "eval()" whose int64_t return implicitly sign-converts to
@@ -90,7 +90,7 @@ double eval_double(VirtualMachine *vm, Node *node) {
             return eval_double(vm, expr);
         }
         case ND_COMPLEX: {
-            // #1208: creal/cimag of a constant complex expression reached in
+            // creal/cimag of a constant complex expression reached in
             // a *real* constant-expression context (`static double d =
             // creal(I);`, `_Static_assert(cimag(...) == ...)`). val 1 =
             // creal, 2 = cimag; val 0 (construction) and 3 (conj) yield a
@@ -109,7 +109,7 @@ double eval_double(VirtualMachine *vm, Node *node) {
     }
 }
 
-// #1208: compile-time fold of a _Complex constant expression. Mirrors
+// compile-time fold of a _Complex constant expression. Mirrors
 // eval_double's node-kind table, but carries both parts. The arithmetic here
 // is deliberately bit-for-bit identical to gen_complex_expr()
 // (src/core/codegen_addr.c) -- the VM's own runtime complex path -- so a global
@@ -293,7 +293,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     add_type(vm, binary->rhs);
     Token *tok = binary->tok;
 
-    // #999: cc_member_ref()'s three error-recovery paths (called from
+    // cc_member_ref's three error-recovery paths (called from
     // postfix() to build binary->lhs before we ever get here) return a bare
     // `new_node(vm, ND_MEMBER, tok)` with lhs left NULL and ty = ty_error --
     // a placeholder standing in for "member access on something that
@@ -670,13 +670,13 @@ Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
 
         // DCE-aware suppression: 1 ?: chk() — `b` is dead when `a` is
         // statically truthy (a ?: b == a ? a : b, so b is only reached when
-        // a is falsy).  Matches standard-ternary els_dead direction (#645).
+        // a is falsy). Matches standard-ternary els_dead direction.
         bool elvis_els_dead =
             vm->compiler.saw_diag_attr && static_branch_value(vm, cond) == 1;
 
         // [GNU] `a ?: b` normally compiles as `tmp = a, tmp ? tmp : b` so
         // `a` is evaluated exactly once even when it has side effects or is
-        // expensive to recompute. #949: when `a` is a plain, cheaply
+        // expensive to recompute.: when `a` is a plain, cheaply
         // re-readable operand -- ND_VAR/ND_NUM, and not volatile/_Atomic
         // (where two reads could legitimately observe different values) --
         // skip the temp and build `cond ? clone(cond) : b` directly instead.
@@ -1367,7 +1367,7 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
                   "invalid operands to - (left operand is not a pointer)");
     check_stride(vm, tok, lhs->ty->base);
 
-    // VLA - num. #976: must not fire for VLA - VLA-row-pointer (`&v[1] -
+    // VLA - num.: must not fire for VLA - VLA-row-pointer (`&v[1] -
     // &v[0]`) -- rhs->ty->base guards that off, since a plain integer offset
     // has no ->base but a pointer operand does; without the guard this
     // branch ran unconditionally whenever lhs was VLA-row-pointer-typed,
@@ -1420,7 +1420,7 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         }
         Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
         node->ty   = ty_long;
-        // #976: when lhs->ty->base is TY_VLA (e.g. `&v[1] - &v[0]` on a 2-D
+        // when lhs->ty->base is TY_VLA (e.g. `&v[1] - &v[0]` on a 2-D
         // VLA, both sides `int (*)[m]`), TY_VLA's `size` is always the
         // placeholder 8 a pointer-sized new_type() call gives it (vla_of(),
         // type.c), not the row's runtime byte size -- divide by vla_size

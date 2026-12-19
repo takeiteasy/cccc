@@ -1,7 +1,7 @@
-// Ticket #890 (superseded by #894's demand-driven declaration index): an
+// (superseded by demand-driven declaration index): an
 // @shared-included header that also defines a [[cccc::comptime]] function.
 // Under the old eager snapshot this header's declarations were forwarded
-// twice -- once via the @shared replay, once via #890's own-file
+// twice -- once via the @shared replay, once via own-file
 // allowed-list -- and stayed benign only because repeated typedefs/
 // tentative defs are legal C. The demand-driven index removes that
 // redundancy entirely: @shared's textual replay is still the only thing

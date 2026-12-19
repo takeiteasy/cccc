@@ -17,7 +17,7 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Shared declarations for the src/parse_*.c translation units (ticket #717
+// Shared declarations for the src/parse_*.c translation units
 // split of the former monolithic src/parse.c, itself originally part of
 // chibicc by Rui Ueyama (MIT), https://github.com/rui314/chibicc). Nothing
 // in here is public API; it exists only to let the split files call into
@@ -62,14 +62,14 @@ typedef struct {
     int64_t enum_val;
     bool    is_deprecated;
     char   *deprecated_msg;
-    // #1095: mirrors EnumConstant.layout_ty/layout_is_align (cccc.h) --
+    // mirrors EnumConstant.layout_ty/layout_is_align (cccc.h)
     // copied here (enum-specifier parsing, parse_types.c) so that a later
     // *use* of the enumerator (an ND_NUM primary() synthesizes from this
-    // scope entry) also carries the provenance, and flows through #1031's
+    // scope entry) also carries the provenance, and flows through
     // own ND_NUM re-materialization in serialize_expr exactly like a bare
     // sizeof/_Alignof would. Without this, the enum body would print
     // "N = sizeof(struct statfs)" while every *use* of N still printed the
-    // guest-folded literal -- the exact internal inconsistency #1095's own
+    // guest-folded literal -- the exact internal inconsistency own
     // ticket warns about, just between the body and its uses instead of
     // between a declaration and its initializer.
     Type *enum_layout_ty;
@@ -77,7 +77,7 @@ typedef struct {
     // A block-scope function declaration's type, visible only in its block;
     // NULL means var->ty.
     Type *fn_ty;
-    // #1155: every field above must appear in VarScopeNode (cccc.h), same
+    // every field above must appear in VarScopeNode (cccc.h), same
     // order, as a leading prefix -- push_scope() (parse_core.c) allocates a
     // VarScopeNode and callers cast it to VarScope*. See VarScopeNode's own
     // doc comment for the corruption this drifted into once before.
@@ -121,7 +121,7 @@ typedef struct VarAttr {
     int            align;            // _Alignas(N): an assignment, can lower
     int gnu_align; // __attribute__((aligned(N))) / [[gnu::aligned(N)]]
                    // seen in declspec position: a floor, never lowers
-                   // (#1160)
+
 
     // Format string validation
     int format_style;         // 0=none/unvalidated, 1=printf, 2=scanf
@@ -138,7 +138,7 @@ typedef struct VarAttr {
     bool is_sentinel;
     int  sentinel_pos;
 
-    // __attribute__((alloc_size(n[,m]))) / __attribute__((malloc)) (#649)
+    // __attribute__((alloc_size(n[,m]))) / __attribute__((malloc))
     int  alloc_size_idx;
     int  alloc_size_idx2;
     bool is_malloc;
@@ -245,12 +245,12 @@ typedef struct {
     int sub_offset;  // byte offset from start of nearest subobject
 } ObjSizeInfo;
 
-// #642: constant malloc-family allocation tracking for __builtin_object_size.
+// constant malloc-family allocation tracking for __builtin_object_size.
 // A pending query on a malloc-tracked pointer var, resolved after the whole
 // function body has been parsed (see resolve_objsize_queries) so that a
 // reassignment or address-of appearing anywhere in the function -- including
 // after the query textually, e.g. inside a loop back-edge -- can poison it.
-// #697: `offset` is the compile-time-constant byte delta of an interior
+// `offset` is the compile-time-constant byte delta of an interior
 // pointer expression (`p + k`, peeled from the builtin argument at
 // registration time) into the tracked allocation; 0 for the original bare-var
 // case. `var`'s poisoning (reassignment/address-of) still governs the whole
@@ -416,7 +416,7 @@ int64_t eval(VirtualMachine *vm, Node *node);
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label);
 void eval_decimal(VirtualMachine *vm, Node *node, int w, void *out);
 double eval_double(VirtualMachine *vm, Node *node);
-// Compile-time fold of a _Complex constant expression (#1208). *re / *im
+// Compile-time fold of a _Complex constant expression. *re / *im
 // receive the two parts as host doubles (a `long double _Complex` element
 // carries only 8 meaningful bytes everywhere in this compiler, matching
 // eval_double for TY_LDOUBLE). Mirrors gen_complex_expr's naive textbook
@@ -427,7 +427,7 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im);
 // not truncated to an integer first).
 bool eval_truthy(VirtualMachine *vm, Node *node);
 // Compile-time fold of a constant expression at arbitrary integer width
-// (#1122). ty->size bytes are written to dst (little-endian words); ty must
+//. ty->size bytes are written to dst (little-endian words); ty must
 // be an integer type. Reuses the src/stdlib/wide_bitint.c runtime helpers so
 // the fold is bit-identical to the VM's own wide-_BitInt arithmetic.
 void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst);
@@ -579,7 +579,7 @@ VarScope *push_scope(VirtualMachine *vm, char *name, int name_len);
 void push_tag_scope(VirtualMachine *vm, Token *tok, Type *ty);
 void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
                       bool is_tag, Token *decl_tok);
-void mark_last_type_name_as_definition(VirtualMachine *vm, Type *ty); // #1010
+void mark_last_type_name_as_definition(VirtualMachine *vm, Type *ty);
 void walk_to_file_scope(VirtualMachine *vm);
 Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                        bool dynamic, Token *start);

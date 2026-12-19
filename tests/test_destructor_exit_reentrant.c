@@ -1,4 +1,4 @@
-// #680: a destructor that itself calls exit() must not recurse into the
+// a destructor that itself calls exit must not recurse into the
 // destructor drain again -- wrap_exit (stdlib.c) sets vm->dtors_drained
 // *before* running the loop, so the re-entrant wrap_exit call sees the flag
 // already set and skips straight to the real host exit(). If the drain were

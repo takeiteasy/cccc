@@ -47,7 +47,7 @@ static void *cccc_block_copy_impl(void *desc) {
 }
 
 // ---------------------------------------------------------------------------
-// qsort/bsearch comparator callback (#738)
+// qsort/bsearch comparator callback
 //
 // qsort()/bsearch() invoke their compar argument synchronously, once per
 // comparison, from inside the host call -- exactly the pattern that used to
@@ -107,7 +107,7 @@ static long long wrap_bsearch(long long key, long long base, long long nmemb,
 }
 
 // ---------------------------------------------------------------------------
-// atexit()/at_quick_exit() (#738)
+// atexit/at_quick_exit
 //
 // atexit/at_quick_exit used to be raw passthroughs to the real host
 // atexit()/at_quick_exit(), which stashed the guest function-pointer value
@@ -182,7 +182,7 @@ static void drain_exit_handlers_nested(VirtualMachine *vm, long long **list_ptr,
     }
 }
 
-// #680: run __attribute__((destructor)) functions from an explicit guest
+// run __attribute__((destructor)) functions from an explicit guest
 // exit() call, the same way cc_run_init_entries(dtor_list) does on normal
 // return from main() (vm.c) -- except here each destructor is invoked via
 // cccc_call_guest_callback's nested-reentry path since wrap_exit is itself
@@ -292,7 +292,7 @@ static void *cccc_realloc(void *ptr, size_t size) {
     return realloc(ptr, size);
 }
 
-// #865: malloc/free/calloc/realloc/reallocarray/aligned_alloc/
+// malloc/free/calloc/realloc/reallocarray/aligned_alloc/
 // posix_memalign taken as function-pointer VALUES (rather than called
 // directly by name) bypass codegen's VM-heap opcode routing
 // (is_extern_func_name's special-casing in codegen.c, guarded by
@@ -388,7 +388,7 @@ static long long wrap_wctomb(long long s, long long wc) {
 extern int ptsname_r(int fd, char *buf, size_t buflen);
 #endif
 
-// #1069: MB_CUR_MAX (include/stdlib.h) reads the real host's own
+// MB_CUR_MAX (include/stdlib.h) reads the real host's own
 // MB_CUR_MAX -- glibc spells it as a function call
 // (__ctype_get_mb_cur_max()), macOS as a plain global (__mb_cur_max);
 // this wrapper hides that split from the guest exactly the way
@@ -406,7 +406,7 @@ static long long wrap_mb_cur_max(void) {
 // REG_A0 (the RETBUF convention -- see codegen_expr.c's ND_FUNCALL result
 // handling, and internal.h's "ival *is* the address" comment for
 // TY_STRUCT), not the host C ABI's in-register struct return. Registering
-// the real div/ldiv/lldiv symbols raw (#1090, found auditing #1087) let a
+// the real div/ldiv/lldiv symbols raw (found auditing) let a
 // guest caller read whatever REG_A0 happened to contain as a pointer to a
 // div_t -- garbage for div(), and a wild dereference (SIGSEGV) for
 // ldiv()/lldiv() once the layout is 16 bytes instead of 8.
@@ -422,7 +422,7 @@ static long long wrap_mb_cur_max(void) {
 // reason. include/stdlib.h's div_t/ldiv_t/lldiv_t member types
 // (int/int, long/long, long long/long long) match the host layout
 // byte-for-byte on every supported target, so a plain struct-copy is safe
-// -- no field-by-field remap needed the way #1054/#1059's ABI-diverging
+// -- no field-by-field remap needed the way ABI-diverging
 // cases needed.
 #define CCCC_DIV_POOL_SLOTS 4
 
@@ -463,9 +463,9 @@ static long long wrap_lldiv(long long numer, long long denom) {
 // shared with a native build output.
 #include "c23_strtol/runtime.c"
 
-// #1229: bind the real host strtold but narrow its result to `double` in C,
+// bind the real host strtold but narrow its result to `double` in C,
 // the same double-precision-shim convention the math.h `...l` family follows
-// (#491): the VM models `long double` as an 8-byte double and has no FFI
+//: the VM models `long double` as an 8-byte double and has no FFI
 // return slot for a real host `long double`, so registering bare strtold with
 // returns_double=1 would have libffi read xmm0 where glibc's strtold left an
 // 80-bit x87 value in st(0) (garbage on Linux/x86-64; binary128 register on
@@ -486,7 +486,7 @@ void register_stdlib_functions(VirtualMachine *vm) {
     cc_register_cfunc(vm, "strtod", (void *)strtod, 2, 1); // returns double
     cc_register_cfunc(vm, "strtof", (void *)strtof, 2, 2); // returns float
     cc_register_cfunc(vm, "strtold", (void *)cccc_strtold, 2,
-                      1); // #1229: double-narrowing shim, see cccc_strtold
+                      1); // double-narrowing shim, see cccc_strtold
     cc_register_cfunc(vm, "strtol", (void *)__cccc_native_strtol, 3, 0);
     cc_register_cfunc(vm, "strtoll", (void *)__cccc_native_strtoll, 3, 0);
     cc_register_cfunc(vm, "strtoul", (void *)__cccc_native_strtoul, 3, 0);
@@ -508,7 +508,7 @@ void register_stdlib_functions(VirtualMachine *vm) {
     // realloc/reallocarray/aligned_alloc/posix_memalign value taken as a
     // function pointer and called indirectly gets the same VM-heap-aware
     // behavior as the direct-call opcode path (MALC/MFRE/CALC/REALC/REALCA/
-    // MALCA/PMEMA in ops.c), instead of crashing/silently diverging (#865).
+    // MALCA/PMEMA in ops.c), instead of crashing/silently diverging.
     cc_register_cfunc(vm, "aligned_alloc", (void *)cccc_ffi_aligned_alloc, 2,
                       0);
     cc_register_cfunc(vm, "calloc", (void *)cccc_ffi_calloc, 2, 0);
@@ -543,7 +543,7 @@ void register_stdlib_functions(VirtualMachine *vm) {
 
     // Integer arithmetic
     cc_register_cfunc(vm, "abs", (void *)abs, 1,
-                      0); // returns int (#777: was incorrectly 1/double)
+                      0); // returns int (was incorrectly 1/double)
     cc_register_cfunc(vm, "labs", (void *)labs, 1, 0);   // returns long
     cc_register_cfunc(vm, "llabs", (void *)llabs, 1, 0); // returns long long
     cc_register_cfunc(vm, "div", (void *)wrap_div, 2, 0);

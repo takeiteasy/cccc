@@ -4,7 +4,7 @@
 // implementation of the conversions specified by C11/C23
 // (d i u o x X b B f e g a F E G A s c [ p n %), used by all scanf-family
 // wrappers so behavior is identical across fscanf/sscanf/scanf and their
-// v-variants. See #394.
+// v-variants. See.
 //
 // Known limitations (acceptable for this ticket's scope):
 //  - %ls/%lc/%l[ (wide-character variants) are treated like their narrow
@@ -98,7 +98,7 @@ static void store_int(void *ptr, int lenmod, unsigned long long val) {
             *(unsigned long long *)ptr = (unsigned long long)val;
             break;
         case LEN_L:
-            // #1228: `%Ld`/`%Li`/`%Lu`/`%Lx` is the pre-C99 GNU spelling of
+            // `%Ld`/`%Li`/`%Lu`/`%Lx` is the pre-C99 GNU spelling of
             // `ll` on an integer conversion -- glibc's scanf writes a
             // `long long` here, so match it rather than falling to the
             // 4-byte default below.
@@ -121,9 +121,9 @@ static void store_int(void *ptr, int lenmod, unsigned long long val) {
 
 static void store_float(void *ptr, int lenmod, long double val) {
     if (lenmod == LEN_L)
-        // #1180: the guest's `long double` object is an 8-byte flat double
+        // the guest's `long double` object is an 8-byte flat double
         // (the VM reads it back with a plain FLDR; CCCC models long double
-        // arithmetic at double precision, #491). Storing a host `long
+        // arithmetic at double precision). Storing a host `long
         // double` here -- 80-bit x87 on Linux/x86-64, binary128 on
         // Linux/aarch64 -- would write a representation the VM cannot read.
         *(double *)ptr = (double)val;
@@ -789,7 +789,7 @@ int cccc_sscanf(const char *str, const char *fmt, ...) {
 
 // V* variant wrappers — extract pointer args from cccc's va_list and
 // re-dispatch via ffi_prep_cif_var to the matching non-v* variadic function.
-// All scanf variadic args are output pointers (CCCC_VAARG_INT). (#407)
+// All scanf variadic args are output pointers (CCCC_VAARG_INT).
 #include "va_ffi_helper.h"
 
 long long wrap_cccc_vscanf(const char *fmt, long long va_ptr) {

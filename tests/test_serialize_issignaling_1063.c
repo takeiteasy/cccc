@@ -1,11 +1,11 @@
-// Ticket #1063: found while verifying #1018's va_start/va_arg/va_copy/
+// found while verifying va_start/va_arg/va_copy/
 // va_end translation through the real cccc-linux-amd64 container -- the
 // first time this batch's verification had gone past macOS.
 // A -I./include on the compile line is forwarded to the native cc
-// (same hazard #1054 documented for setjmp.h), so CCCC's own bundled
+// (same hazard documented for setjmp.h), so CCCC's own bundled
 // include/math.h wins the header search over the real host <math.h>.
 //
-// #1052 added four native_accessor_shims entries (src/serialize.c) --
+// added four native_accessor_shims entries (src/serialize.c)
 // __cccc_issignaling_f/_d and __cccc_iseqsig_f/_d -- each emitted as a
 // `static` definition once issignaling()/iseqsig() is actually used, but
 // left their extern declarations in include/math.h unguarded. Under
@@ -13,9 +13,9 @@
 // unguarded `int __cccc_issignaling_f(float);` extern first (this
 // header), then the static definition serialize.c emits -- "static
 // declaration of '__cccc_issignaling_f' follows non-static declaration".
-// #1021 already fixed the identical trap for isnan_f/isinf_f/signbit_f/
-// fpclassify_f (include/math.h:56-67, guarded on __CCCC__) and #1023 for
-// __cccc_errno_ptr; #1052's four names were the only ones left unguarded.
+// already fixed the identical trap for isnan_f/isinf_f/signbit_f/
+// fpclassify_f (include/math.h:56-67, guarded on __CCCC__) and for
+// __cccc_errno_ptr; four names were the only ones left unguarded.
 //
 // Fixed by wrapping the four declarations (include/math.h:535-541) in
 // `#ifdef __CCCC__`, exactly like the isnan/isinf/signbit/fpclassify
@@ -27,7 +27,7 @@
 // (or doesn't -- issignaling/iseqsig are still C23-only there too).
 //
 // Deliberately does NOT use the C23 fmaximum/fminimum/totalorder family
-// (#1037's macOS libm gap) or need <fenv.h>'s feraiseexcept side effect
+// (macOS libm gap) or need <fenv.h>'s feraiseexcept side effect
 // checked -- just enough to exercise both shim pairs. Round-trips VM 42 ->
 // native 42 on every supported platform once fixed; pre-fix, this file
 // hard-fails to compile under `cccc -I./include -c=native` with the exact

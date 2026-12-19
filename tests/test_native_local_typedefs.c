@@ -1,6 +1,6 @@
-// -c=native regressions (#1116, #1117).
+// -c=native regressions.
 //
-// #1116: a function-local typedef of an ANONYMOUS aggregate serialized
+// a function-local typedef of an ANONYMOUS aggregate serialized
 // neither its struct body nor its alias when a structurally identical
 // anonymous typedef existed in a sibling function (the global collection
 // pre-pass runs with no current function, so the nominal-distinctness check
@@ -10,7 +10,7 @@
 // merged a file-scope tagged struct with an identical same-tag function-
 // local one, leaving every other function's use incomplete.
 //
-// #1117: spelled complex accessors (creal/cimag/conj, CMPLX/I) that survive
+// spelled complex accessors (creal/cimag/conj, CMPLX/I) that survive
 // into the generated text are expanded by the HOST through the replayed
 // bundled complex.h/tgmath.h macros, which reference cccc-internal
 // __cccc_creal*/__cccc_cimag*/__cccc_conj*/__cccc_cmplx* names; those now
@@ -31,7 +31,7 @@ typedef struct {
 
 static int sibling_b(void) {
     // Structurally identical to LocalShapeA but nominally its own type:
-    // before #1116 this merge dropped BOTH the body and the alias here.
+    // before this merge dropped BOTH the body and the alias here.
     typedef struct {
         int width;
         int height;
@@ -66,7 +66,7 @@ static int local_shadow(void) {
 }
 
 int main(void) {
-    // #1116 mode 1: anonymous-aggregate typedefs in sibling functions.
+    // mode 1: anonymous-aggregate typedefs in sibling functions.
     typedef struct {
         int width;
         int height;
@@ -79,13 +79,13 @@ int main(void) {
     if (sibling_b() != 42)
         return 2;
 
-    // #1116 mode 2: file-scope tag vs same-shape function-local shadow.
+    // mode 2: file-scope tag vs same-shape function-local shadow.
     if (local_shadow() != 10)
         return 3;
     if (shadow_reader() != 42)
         return 4;
 
-    // #1117: spelled accessors and constructors must resolve on the host.
+    // spelled accessors and constructors must resolve on the host.
     double _Complex z       = CMPLX(3.0, 4.0);
     float _Complex zf       = CMPLXF(1.0f, 1.0f);
     long double _Complex zl = CMPLXL(2.0L, 1.0L);

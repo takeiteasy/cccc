@@ -1,6 +1,6 @@
 #ifndef COMPTIME_OPAQUE_TYPEDEF_892_H
 #define COMPTIME_OPAQUE_TYPEDEF_892_H
-// Fixture for #892: the near-universal opaque-handle C idiom -- forward-
+// Fixture for: the near-universal opaque-handle C idiom -- forward-
 // declare a struct and typedef it to its own name -- must keep working once
 // @shared into a [[cccc::comptime]]-using file. same_type_or_origin()
 // (serialize.c) used to treat every opaque/incomplete struct as "the same

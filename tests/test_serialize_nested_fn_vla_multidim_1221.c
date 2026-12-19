@@ -2,9 +2,9 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDERR: multi-dimensional variable-length-array local
 //
-// #1221 (follow-up to #1209): a fully multi-dimensional VLA -- every
+// (follow-up to): a fully multi-dimensional VLA -- every
 // extent runtime-sized, `int v[n][m]` -- read by a nested function still
-// can't be captured across a static link the way #1209 fixed a 1-D VLA (or
+// can't be captured across a static link the way fixed a 1-D VLA (or
 // a VLA with a fixed inner extent, `int v[n][3]`). The env-struct field
 // would need to be `int (*)[][m]`, a pointer to an array of incomplete
 // element type -- illegal C, since an array's element type must itself be

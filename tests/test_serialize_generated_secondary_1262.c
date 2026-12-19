@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: int answer_1262\(void\)
 // CCCC_REJECT_STDOUT: (?:#include <iso646\.h>|#define CCCC_1262_SECONDARY_LEAK)
 //
-// Ticket #1262: `cccc -c=generated` auto-captured every command-line
+// `cccc -c=generated` auto-captured every command-line
 // input's own top-level preprocessor directives, so a `.c` module passed
 // only so its function bodies could be forwarded into the comptime program
 // leaked its `#include` / `#define` lines into the serialized output --

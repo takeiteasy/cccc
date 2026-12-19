@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: \(up to date\) cccc_cache_app
 // CCCC_EXPECT_STDOUT: cccc_cache_ok
 //
-// #1133: a CcccExecutable target caches per target (there is no per-source
+// a CcccExecutable target caches per target (there is no per-source
 // .o). Two Build() calls on the same target within one build_main: the
 // second must report the target "(up to date)" and must not touch the
 // binary. Mirrors test_build_link_staleness's double-Build pattern.

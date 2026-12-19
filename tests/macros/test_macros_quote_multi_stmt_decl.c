@@ -1,4 +1,4 @@
-// Ticket #955: an unbraced multi-statement template that starts with a
+// an unbraced multi-statement template that starts with a
 // declaration ("int t = $1; ...") must still keep every statement -- stmt()
 // alone does not parse declarations, only compound_stmt() does, so this
 // exercises the fact that the fix routes unbraced multi-statement templates

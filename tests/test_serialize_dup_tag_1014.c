@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: struct DyGC1014__cccc_dup[0-9]+ \{[\s\S]*double d;
 // CCCC_REJECT_STDOUT: struct DyGC1014 \{[\s\S]*\};\n\nstruct DyGC1014 \{
 //
-// #1014: two translation units each independently completing a same-named
+// two translation units each independently completing a same-named
 // but differently-shaped struct tag (the opaque-handle idiom used
 // per-backend -- a shared header forward-declares
 // `typedef struct DyGC1014 DyGC1014;`, each .c privately supplies its own
@@ -13,12 +13,12 @@
 // (src/serialize.c) already correctly treats the two shapes as distinct
 // types (tag matches, member-wise comparison fails), so collect_type()
 // never wrongly deduped them. There was simply no tag-level analogue of
-// rename_colliding_static_names() (#1002, which only renames colliding
+// rename_colliding_static_names (which only renames colliding
 // Obj/function/variable names, never a struct/union/enum tag).
 //
 // Fixed with rename_colliding_type_tags() (src/serialize.c): every
 // colliding group but one is renamed to `<name>__cccc_dup<N>` (sharing
-// #1002's suffix and counter). At most one group can keep the plain
+// suffix and counter). At most one group can keep the plain
 // spelling -- the output still replays the shared header's own `#include`,
 // which binds its `DyGC1014` textually, so the "header-exposed" group
 // (here, fixtures/dup_tag_1014_impl.c, whose gc_open_1014/gc_val_1014

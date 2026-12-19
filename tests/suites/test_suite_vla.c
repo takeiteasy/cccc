@@ -110,7 +110,7 @@ static int test_multiple_returns() {
 
 // [from test_vla_param]
 // Test: VLA array parameters decay to pointer (C99 §6.7.6.3p7)
-// Ticket: #413 — void f(int n, int a[n]) previously errored "undefined variable
+// Ticket: — void f(int n, int a[n]) previously errored "undefined variable
 // 'n'" Expected return: 42
 
 static int sum(int n, int a[n]) {
@@ -344,7 +344,7 @@ int test_vla_cleanup_simple(void) {
 }
 
 // [from test_vla_with_constructor]
-// Regression #588: VLA + __attribute__((constructor)) must not SIGSEGV.
+// VLA + __attribute__((constructor)) must not SIGSEGV.
 [[cccc::test(return = 42)]]
 int test_vla_with_constructor(void) {
     __attribute__((constructor)) static void init_thing588(void) {}
@@ -359,7 +359,7 @@ int test_vla_with_constructor(void) {
     return vla_sink(buf, 42);
 }
 
-// Regression #971: subscripting a multi-dimensional VLA used to SIGSEGV.
+// subscripting a multi-dimensional VLA used to SIGSEGV.
 // `v[i]` (a row of a 2-D VLA) is itself VLA-typed -- the inner ND_DEREF must
 // leave its computed row *address* alone rather than loading through it, or
 // the outer subscript dereferences garbage. Both dimensions variable.
@@ -376,7 +376,7 @@ int test_vla_2d_subscript(void) {
     return v[0][0] + v[0][1] + v[0][2] + v[1][0] + v[1][1] + v[1][2] - 9;
 }
 
-// #971: only the outer dimension is variable -- the element type is a plain
+// only the outer dimension is variable -- the element type is a plain
 // TY_ARRAY (already worked before the fix), kept as a control alongside the
 // other shapes below.
 [[cccc::test(return = 42)]]
@@ -387,7 +387,7 @@ int test_vla_2d_variable_outer_dim(void) {
     return v[1][2];
 }
 
-// #971: only the inner dimension is variable -- a constant outer bound still
+// only the inner dimension is variable -- a constant outer bound still
 // makes the whole type a TY_VLA chain (array_dimensions' `ty->kind == TY_VLA`
 // propagation), so this shape crashed before the fix too.
 [[cccc::test(return = 42)]]
@@ -398,7 +398,7 @@ int test_vla_2d_variable_inner_dim(void) {
     return v[1][2];
 }
 
-// #971: a VLA row decays to a pointer just like an array row does -- reading
+// a VLA row decays to a pointer just like an array row does -- reading
 // back through the decayed pointer must see the same storage.
 [[cccc::test(return = 42)]]
 int test_vla_2d_row_decay(void) {
@@ -409,7 +409,7 @@ int test_vla_2d_row_decay(void) {
     return v[1][2];
 }
 
-// #971: three dimensions, all variable -- exercises the middle dimension's
+// three dimensions, all variable -- exercises the middle dimension's
 // vla_size (m*k, not just k) and two levels of address-only ND_DEREF.
 [[cccc::test(return = 42)]]
 int test_vla_3d_subscript(void) {
@@ -419,7 +419,7 @@ int test_vla_3d_subscript(void) {
     return v[1][2][3];
 }
 
-// #973: `&v` on a VLA local must yield the array's data address, not the
+// `&v` on a VLA local must yield the array's data address, not the
 // frame slot that holds the alloca'd pointer -- `(void*)&v` and `(void*)v`
 // (the array's own decay-to-pointer value) must be the same address.
 [[cccc::test(return = 42)]]
@@ -429,7 +429,7 @@ int test_vla_addr_equals_decay(void) {
     return (void *)&v == (void *)v ? 42 : 1;
 }
 
-// #973: `int (*p)[n] = &v;` must let `(*p)[i]` read/write the same storage
+// `int (*p)[n] = &v;` must let `(*p)[i]` read/write the same storage
 // as `v[i]` -- before the fix, `p` pointed at the frame slot instead of the
 // VLA's data, so `(*p)[i]` read garbage.
 [[cccc::test(return = 42)]]
@@ -444,7 +444,7 @@ int test_vla_addr_row_pointer_round_trip(void) {
     return (*p)[2] - (v[0] - 8);
 }
 
-// #973: `&v` has type `int (*)[n]` (pointer-to-VLA-row), which does NOT
+// `&v` has type `int (*)[n]` (pointer-to-VLA-row), which does NOT
 // decay to `int *` the way a fixed-size array's `&a` does -- `&v + 1` must
 // stride a whole row (n * sizeof(int)), not one element.
 [[cccc::test(return = 42)]]
@@ -455,7 +455,7 @@ int test_vla_addr_stride_is_whole_row(void) {
     return stride == (long)(n * sizeof(int)) ? 42 : 1;
 }
 
-// #973: `sizeof(*p)` for `int (*p)[n] = &v` must be the VLA's runtime row
+// `sizeof(*p)` for `int (*p)[n] = &v` must be the VLA's runtime row
 // size, confirming &v's pointee type is the VLA itself, not its element.
 [[cccc::test(return = 42)]]
 int test_vla_addr_sizeof_deref(void) {
@@ -465,7 +465,7 @@ int test_vla_addr_sizeof_deref(void) {
     return sizeof(*p) == n * sizeof(int) ? 42 : 1;
 }
 
-// #973: the same &v value/type rules apply to a 2-D VLA -- &v's row pointer
+// the same &v value/type rules apply to a 2-D VLA -- &v's row pointer
 // still reaches the same storage as the array itself.
 [[cccc::test(return = 42)]]
 int test_vla_2d_addr_equals_decay(void) {
@@ -474,7 +474,7 @@ int test_vla_2d_addr_equals_decay(void) {
     return (void *)&v == (void *)v ? 42 : 1;
 }
 
-// #973 control: `&v[1]` (address of an inner VLA row reached by pointer
+// control: `&v[1]` (address of an inner VLA row reached by pointer
 // arithmetic, not the VLA variable itself) was already address-based and
 // correct before this fix -- must keep working unchanged.
 [[cccc::test(return = 42)]]
@@ -486,7 +486,7 @@ int test_vla_2d_addr_of_row(void) {
     return v[1][0];
 }
 
-// #976: `&v[1] - &v[0]` on a 2-D VLA must divide the byte difference by the
+// `&v[1] - &v[0]` on a 2-D VLA must divide the byte difference by the
 // row's runtime size (vla_size), not TY_VLA's placeholder pointer-sized
 // `size` (8) -- and the pre-existing "VLA - num" arm must not intercept a
 // pointer rhs before this ptr-ptr arm ever runs (it used to, unconditionally,
@@ -499,7 +499,7 @@ int test_vla_2d_row_ptr_sub(void) {
     return d1 == 1 ? 42 : 1;
 }
 
-// #976: the negative direction specifically discriminates the ty_ulong
+// the negative direction specifically discriminates the ty_ulong
 // division trap -- vla_size is an unsigned long Obj, so dividing a signed
 // byte difference by it without a cast to a signed type promotes the whole
 // division to unsigned, turning -1 into a huge positive garbage value. A
@@ -512,7 +512,7 @@ int test_vla_2d_row_ptr_sub_negative(void) {
     return d0 == -1 ? 42 : 1;
 }
 
-// #976 control: plain "VLA - num" pointer arithmetic (not ptr-ptr) must
+// control: plain "VLA - num" pointer arithmetic (not ptr-ptr) must
 // still work after guarding that arm against a pointer rhs.
 [[cccc::test(return = 42)]]
 int test_vla_row_ptr_minus_num(void) {
@@ -524,7 +524,7 @@ int test_vla_row_ptr_minus_num(void) {
     return v[0][0];
 }
 
-// #977: a multi-dimensional VLA brace initializer used to be silently
+// a multi-dimensional VLA brace initializer used to be silently
 // dropped -- create_lvar_init had no TY_VLA case, so a nested row's brace
 // group (whose own type is TY_VLA, not a scalar/aggregate create_lvar_init
 // already handled) fell through to the generic "no top-level expr" check
@@ -536,7 +536,7 @@ int test_vla_2d_brace_init(void) {
     return v[0][0] + v[0][1] + v[1][0] * 10 + v[1][1] * 10 == 3 + 70 ? 42 : 1;
 }
 
-// #977: a ragged/short row (fewer initializers than the row width) must
+// a ragged/short row (fewer initializers than the row width) must
 // zero-fill the remainder, same as a fixed-size array's partial row.
 [[cccc::test(return = 42)]]
 int test_vla_2d_brace_init_ragged(void) {
@@ -546,7 +546,7 @@ int test_vla_2d_brace_init_ragged(void) {
                                                                         : 1;
 }
 
-// #977: a short outer initializer (fewer rows than the array's outer
+// a short outer initializer (fewer rows than the array's outer
 // dimension) must zero-fill the missing rows entirely.
 [[cccc::test(return = 42)]]
 int test_vla_2d_brace_init_short(void) {

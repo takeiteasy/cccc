@@ -1,4 +1,4 @@
-// Regression for #1155: incidental whitespace immediately inside a
+// incidental whitespace immediately inside a
 // captured #include's angle brackets/quotes ("#include < glob.h>", note the
 // space) is tolerated by CCCC's own preprocessor -- join_tokens()/
 // read_include_filename() skip the separator before the first filename

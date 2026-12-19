@@ -1,4 +1,4 @@
-// Ticket #287: global-generation macros can receive fixed string parameters
+// global-generation macros can receive fixed string parameters
 // beyond the first 8.
 
 [[cccc::comptime]]

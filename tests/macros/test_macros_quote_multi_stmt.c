@@ -1,4 +1,4 @@
-// Ticket #955: an unbraced multi-statement Quote() template used to silently
+// an unbraced multi-statement Quote template used to silently
 // drop every statement after the first (the trailing "return" here would
 // have been discarded, leaving the generated function falling through with
 // no return value). Verifies both statements survive and the generated

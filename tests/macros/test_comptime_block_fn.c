@@ -1,4 +1,4 @@
-// Ticket #292: #pragma cccc comptime begin...end makes enclosed functions
+// #pragma cccc comptime begin...end makes enclosed functions
 // implicitly [[cccc::comptime]] without requiring the attribute.
 
 #pragma cccc comptime begin

@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1188: atomic_thread_fence/atomic_signal_fence used to expand to nothing
+// atomic_thread_fence/atomic_signal_fence used to expand to nothing
 // (both empty macros in include/stdatomic.h). Harmless under the VM's GIL,
 // but a real reordering hazard under -c=native's genuine thread parallelism
 // -- code relying on a fence for publish/subscribe ordering had no guarantee

@@ -1,4 +1,4 @@
-// Ticket #683: a #pragma cccc comptime begin block left unclosed at the end
+// a #pragma cccc comptime begin block left unclosed at the end
 // of an included header is auto-closed and should emit -Wcomptime-block-leak.
 // CCCC_FLAGS: -Wcomptime-block-leak
 // CCCC_EXPECT_STDERR: warning:.*unclosed #pragma cccc comptime

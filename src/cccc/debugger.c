@@ -706,7 +706,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
             }
         }
         // Print a variable by name, recursively formatting structs/unions/
-        // arrays via the shared cc_dump_value formatter (#666/#958)
+        // arrays via the shared cc_dump_value formatter
         // instead of hand-rolling struct/array printing here.
         else if (STREQ_LIT(cmd, "print") || STREQ_LIT(cmd, "p")) {
             char expr[128];
@@ -930,7 +930,7 @@ static void debugger_stop(VirtualMachine *vm, const DbgStop *why) {
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n
 #include "../include/cccc/reflection.h"
-extern int local_align_log(Obj *var);           // codegen_emit.c (#1137)
+extern int local_align_log(Obj *var);           // codegen_emit.c
 extern bool param_slot_holds_pointer(Type *ty); // codegen_emit.c
 extern Obj *new_lvar(VirtualMachine *vm, char *name, int name_len,
                      Type *ty);       // parse_core.c
@@ -1012,7 +1012,7 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
                         // its operand for us (unlike parse.c's new_cast), and
                         // once typed_ptr wraps addr in a CAST, add_type would
                         // never reach it again (see the node->ty note below).
-        // #1137: an over-aligned local lives at the slot address rounded up
+        // an over-aligned local lives at the slot address rounded up
         // to its alignment, mirroring LEA3's align field.
         int align_log = local_align_log(var);
         if (align_log) {

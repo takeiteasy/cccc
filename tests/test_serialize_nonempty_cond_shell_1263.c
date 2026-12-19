@@ -4,7 +4,7 @@
 // CCCC_EXPECT_STDOUT: #endif
 // CCCC_EXPECT_STDOUT: int live_shell_answer_1263\(void\)
 //
-// Ticket #1263 guard: the empty-conditional-shell drop must not touch a
+// guard: the empty-conditional-shell drop must not touch a
 // conditional whose body actually survives. Here no `-D LIVE_1263` is
 // passed, so the `#define` inside the guard is kept by CCCC's preprocessor
 // and the whole `#ifndef` / `#define` / `#endif` group must be replayed

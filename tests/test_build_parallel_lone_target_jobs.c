@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build --out-dir=build/test_lonepar_out --jobs=4
 // CCCC_EXPECT_STDOUT: build succeeded \(1 target, 0 errors\)
 //
-// Regression guard for target-level parallelism (#557): a single target with
+// Regression guard for target-level parallelism: a single target with
 // multiple sources and -j4 must still use source-level parallelism
 // (runs in-process, not forked with jobs=1).  Correctness only; timing is not
 // asserted.

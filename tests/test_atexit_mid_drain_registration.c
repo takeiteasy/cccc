@@ -1,4 +1,4 @@
-// #738 regression: a handler that itself calls atexit() while running must
+// regression: a handler that itself calls atexit while running must
 // have the newly-registered handler also run before termination (verified
 // against real glibc). cc_run_atexit_entries (vm.c) re-derefs
 // vm->atexit_handlers/atexit_count fresh every loop iteration rather than

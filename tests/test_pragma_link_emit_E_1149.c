@@ -5,7 +5,7 @@
 // Same as test_pragma_link_emit_1149.c but for -E (preprocessed output),
 // the other site cc_output_preprocessed re-emits a queued
 // `#pragma cccc link("m")` -- also now CCCC's own round-tripping spelling,
-// not `#pragma comment(lib, "m")` (#1149).
+// not `#pragma comment(lib, "m")`.
 
 #pragma cccc link("m")
 

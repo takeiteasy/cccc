@@ -1,4 +1,4 @@
-// Ticket #889: a #if/#else/#endif written directly inside a
+// a #if/#else/#endif written directly inside a
 // #pragma cccc comptime begin/end block used to desync the block's
 // begin/end tracking, reporting the block's own closing "end" as a
 // "stray end without matching begin" error. The actual trigger was

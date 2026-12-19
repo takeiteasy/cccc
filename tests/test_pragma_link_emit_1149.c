@@ -7,7 +7,7 @@
 // looks portable but isn't an input form cccc itself understands
 // (handle_pragma_body, src/core/preprocess.c, has no `comment` branch), so
 // re-feeding the generated output back to cccc silently dropped the link
-// requirement (#1149). Now re-emitted as `#pragma cccc link("m")`, which IS
+// requirement. Now re-emitted as `#pragma cccc link("m")`, which IS
 // parsed back on input by the same handler, so the queue round-trips.
 
 #pragma cccc link("m")

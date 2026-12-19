@@ -17,7 +17,7 @@ struct tc_compound_assign_comprehensive_Point {
     int y;
 };
 
-// [from ticket #960]
+// [from]
 // A designated initializer targeting a field of an *anonymous union*
 // member (reached via a top-level designator, both in a compound literal
 // and a plain brace initializer, and at both local and global scope) used
@@ -61,7 +61,7 @@ union tc_anon_union_desig_NestedUnion {
 // TY_UNION arm rather than create_lvar_init's.
 struct tc_anon_union_desig_S tc_anon_union_desig_global = {.i = 7, .tag = 1};
 
-// [from ticket #962, found while investigating #961]
+// [from, found while investigating]
 // A *top-level* union object with more than one comma-separated designator
 // in its own brace initializer -- `union U u = {.i = 1, .i = 2};` -- used
 // to be a hard parse error ("expected '}'"): union_initializer()'s
@@ -152,7 +152,7 @@ struct tc_designated_summary_Rect {
 
 // [from test_indexed_store_call_index]
 // Regression: indexed loads/stores at -O2+ go through the fused
-// LDR_INDEX/STR_INDEX opcodes. Two distinct codegen bugs lived here (#581):
+// LDR_INDEX/STR_INDEX opcodes. Two distinct codegen bugs lived here:
 //
 //   1. An *unsigned* post-increment index `buf[n++]` lowers to
 //      `(unsigned)((n += 1) - 1)`, which evaluates to `1 + 0xFFFFFFFF ==
@@ -546,7 +546,7 @@ int test_init(void) {
 // test_anon_union_designator_960
 [[cccc::test(return = 42)]]
 int test_anon_union_designator_960(void) {
-    // Ticket #960's exact repro: compound literal, designator on an
+    // exact repro: compound literal, designator on an
     // anonymous union field.
     struct tc_anon_union_desig_S r =
         (struct tc_anon_union_desig_S){.i = 7, .tag = 1};
@@ -618,7 +618,7 @@ int test_union_multi_designator_962(void) {
         return 4;
 
     // A union reached through a named struct member, multiple designators
-    // -- the shape that already worked before #962 (targeting the union
+    // -- the shape that already worked before (targeting the union
     // is a nested designation() recursion, not union_initializer()'s own
     // top-level parse), kept here as a control.
     struct tc_union_multi_desig_Wrap w = {.u = {.i = 1, .l = 42}, .tag = 7};

@@ -1,4 +1,4 @@
-// Fixture TU1 for tests/test_serialize_static_name_collision.c (#1002).
+// Fixture TU1 for tests/test_serialize_static_name_collision.c.
 static int collide_1002(void) {
     return 20;
 }

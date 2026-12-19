@@ -1,4 +1,4 @@
-// Test ticket #229: global macro calls run pre-parse, so generated
+// global macro calls run pre-parse, so generated
 // functions are visible everywhere regardless of source order.
 
 [[cccc::comptime]]

@@ -1,4 +1,4 @@
-// #680: __attribute__((destructor)) functions now also run on an explicit
+// __attribute__((destructor)) functions now also run on an explicit
 // guest exit() call, not only on normal return from main() -- via wrap_exit's
 // drain_destructors_nested (stdlib.c). Same ordering as
 // test_destructor_priority.c's normal-return case: default group first,

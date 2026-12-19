@@ -1,7 +1,7 @@
-// Ticket #1058: serialize_expr's ND_NUM TY_DOUBLE arm printed a bare
+// serialize_expr's ND_NUM TY_DOUBLE arm printed a bare
 // `%.17g` of the folded value with no ".0"-if-integral fixup -- unlike the
 // TY_FLOAT/TY_LDOUBLE arms right next to it, which already apply exactly
-// that fixup (#1038, format_float_literal/format_ldouble_literal). An
+// that fixup (format_float_literal/format_ldouble_literal). An
 // integral double like 55.0 therefore serialized as the text "55", which a
 // real host compiler reads back as an *integer* literal, not a double one.
 //
@@ -15,9 +15,9 @@
 // for. Deliberately uses a real host variadic function (snprintf, reached
 // via the auto-captured `#include <stdio.h>`) rather than a
 // CCCC-implemented variadic function -- this exercises the call-site
-// argument-marshalling path independently of #1018's stdarg.h/va_list
+// argument-marshalling path independently of stdarg.h/va_list
 // translation (a separate, not-yet-fixed gap), isolating this ticket's own
-// defect. Found while root-causing #1018.
+// defect. Found while root-causing.
 //
 // Confirmed against the pre-fix binary: -c=native on this exact file
 // mis-prints "55.0"/"100.0"/etc as bare "55"/"100", snprintf reads a

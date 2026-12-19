@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1282: `f().member` on a function returning a struct/union by value --
+// `f.member` on a function returning a struct/union by value
 // legal C (6.5.2.3p3: a function-call result is not an lvalue, but member
 // access on it is still permitted) that cccc's own gen_addr rejected with
 // "not an lvalue", since its switch had no case for ND_FUNCALL. A

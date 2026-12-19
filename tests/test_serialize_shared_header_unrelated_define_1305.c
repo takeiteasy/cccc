@@ -1,5 +1,5 @@
-// #1305 (follow-up to #1304): push_emit_directive()'s (src/core/preprocess.c)
-// #1304 dedup-relocation fix scanned for a #define/#undef captured
+// (follow-up to): push_emit_directive's (src/core/preprocess.c)
+// dedup-relocation fix scanned for a #define/#undef captured
 // ANYWHERE between the two occurrences of an identical #include line, not
 // just ones the SECOND occurrence's own TU captured. A totally unrelated
 // #define -- captured by the FIRST (kept) TU for a completely different
@@ -7,7 +7,7 @@
 // the same relocation, moving the shared header's replay position past
 // every use the first TU had already made of it.
 //
-// Found via #1132's self-hosting spike round 14: src/stdlib/format.h (a
+// Found via self-hosting spike round 14: src/stdlib/format.h (a
 // plain, non-IMPLEMENTATION-style shared header, exactly this shape) is
 // #include'd by both format_printf.c and format_scanf.c. format_printf.c
 // (processed first) uses format.h's CCCC_DECFMT_* macros inside
@@ -33,7 +33,7 @@
 // set once per TU in main.c's per-TU loop) -- only a #define/#undef the
 // SECOND occurrence's own TU captured ahead of its own #include can mean
 // "this TU configured the header before including it"; an earlier TU's
-// unrelated capture never qualifies. #1304's own scenario (the configuring
+// unrelated capture never qualifies. own scenario (the configuring
 // #define IS within the second TU's own range) still relocates correctly --
 // see tests/test_serialize_vendored_multi_tu_include_1304.c, re-verified
 // green by this fix.

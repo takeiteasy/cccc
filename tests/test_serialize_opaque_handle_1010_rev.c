@@ -2,12 +2,12 @@
 // CCCC_EXPECT_STDOUT: struct DyAtoms1010 \{[\s\S]*int x;[\s\S]*\};
 // CCCC_REJECT_STDOUT: struct DyAtoms1010;\n|unsupported expr kind
 //
-// #1010 defect B: the reverse ordering of test_serialize_opaque_handle_1010.c
+// the reverse ordering of test_serialize_opaque_handle_1010.c
 // -- the use-site TU (this test's fixture, fixtures/opaque_handle_1010_use.c,
 // input_files[0]) is parsed *before* the TU that completes the struct (this
 // file, input_files[1]). collect_type() (src/serialize.c) dedups by
 // same_type_or_origin(), which treats a tagged incomplete aggregate as
-// equal to the tagged complete one (#892) -- so whichever Type* is walked
+// equal to the tagged complete one -- so whichever Type* is walked
 // first claims ctx->seen/ctx->defs' slot. With the use-site TU walked
 // first, the member-less incomplete Type* won the slot and
 // serialize_struct_def emitted a bare `struct DyAtoms1010;` instead of the

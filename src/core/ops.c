@@ -981,7 +981,7 @@ static inline int op_FDIV3_fn(VirtualMachine *vm) {
     // IEEE-754 finite/0.0 is well-defined (a correctly-signed infinity,
     // raising FE_DIVBYZERO) and 0.0/0.0 is NaN (raising FE_INVALID) --
     // neither is UB, unlike integer division by zero, so this is a plain
-    // divide by default (#773). -ftrap-fp-divzero opts back into the old
+    // divide by default. -ftrap-fp-divzero opts back into the old
     // abort-on-any-zero-divisor behavior for debugging.
     if ((vm->flags & CCCC_TRAP_FP_DIVZERO) &&
         cccc_freg_get_f64(vm, rs2) == 0.0) {
@@ -1052,7 +1052,7 @@ static inline int op_FDIV3_F32_fn(VirtualMachine *vm) {
     DECODE_RRR(operands, rd, rs1, rs2);
 
     // See op_FDIV3_fn above -- IEEE-754 finite/0.0 division is well-defined,
-    // not UB, so this only traps when explicitly opted in (#773).
+    // not UB, so this only traps when explicitly opted in.
     if ((vm->flags & CCCC_TRAP_FP_DIVZERO) &&
         cccc_freg_get_f32(vm, rs2) == 0.0f) {
         printf("\n========== DIVISION BY ZERO ==========\n");
@@ -1248,7 +1248,7 @@ static inline int op_NEG3_fn(VirtualMachine *vm) {
 // structs, char-buffer aliasing, flexible array members), and dereferencing it
 // as a wider type is undefined behaviour on the host — it happens to work on
 // aarch64/x86_64 but UBSan flags it and it would SIGBUS on strict-alignment
-// targets (#577). __builtin_memcpy of a constant size lowers to the same single
+// targets. __builtin_memcpy of a constant size lowers to the same single
 // load/store the compiler would emit for an aligned access. The signed integer
 // loads return long long so the narrow->wide conversion sign-extends, matching
 // the original `*(short*)`/`*(int*)` semantics.
@@ -1759,7 +1759,7 @@ static inline int op_I2F3_F32_fn(VirtualMachine *vm) {
 
 static inline int op_F2I3_fn(VirtualMachine *vm) {
     // Float to int: regs[rd] = (long long)fregs[rs], saturating on
-    // NaN/out-of-range with FE_INVALID raised (#775) -- see
+    // NaN/out-of-range with FE_INVALID raised -- see
     // cccc_f64_to_i64 in internal.h for why a bare cast is UB here.
     // Format: [F2I3] [rd:8|rs:8|unused:48]
     long long operands = cc_read_word(vm);
@@ -1772,7 +1772,7 @@ static inline int op_F2I3_fn(VirtualMachine *vm) {
 }
 
 static inline int op_F2I3_F32_fn(VirtualMachine *vm) {
-    // Float to int: regs[rd] = (long long)fregs[rs], saturating (#775).
+    // Float to int: regs[rd] = (long long)fregs[rs], saturating.
     long long operands = cc_read_word(vm);
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
@@ -1794,7 +1794,7 @@ static inline int op_U2F3_fn(VirtualMachine *vm) {
 
 static inline int op_F2U3_fn(VirtualMachine *vm) {
     // Float to unsigned int: regs[rd] = (unsigned long long)fregs[rs],
-    // saturating on NaN/out-of-range with FE_INVALID raised (#780) -- see
+    // saturating on NaN/out-of-range with FE_INVALID raised -- see
     // cccc_f64_to_u64 in internal.h for why a bare cast is UB here.
     // Format: [F2U3] [rd:8|rs:8|unused:48]
     long long operands = cc_read_word(vm);
@@ -1818,7 +1818,7 @@ static inline int op_U2F3_F32_fn(VirtualMachine *vm) {
 
 static inline int op_F2U3_F32_fn(VirtualMachine *vm) {
     // Float to unsigned int: regs[rd] = (unsigned long long)fregs[rs],
-    // saturating (#780).
+    // saturating.
     long long operands = cc_read_word(vm);
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
@@ -1985,7 +1985,7 @@ static inline int op_CALLT_fn(VirtualMachine *vm) {
     // about to push its own frame entry at this exact same bp (the frame
     // is reused, not freed), and a heap-resident VLA/alloca pointer passed
     // as one of the tail call's own arguments can legally still be read by
-    // the callee -- #716/#718's can_emit_tail_call guard only rejects a
+    // the callee's can_emit_tail_call guard only rejects a
     // tail-call argument carrying a *stack-frame* address, not a heap
     // pointer, so this storage must be treated as still live. It is freed by
     // an older mark, or by the callee's frame exit.
@@ -2047,7 +2047,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
     int       returns_half   = (int)((meta >> 15) & 1);
     int       returns_double = (int)((meta >> 16) & 1);
     int       returns_float  = (int)((meta >> 17) & 1);
-    // #874/#875: callsite-declared variadic shape, so both the
+    // callsite-declared variadic shape, so both the
     // DynamicSymbol and FFI-token branches below can tell fixed flonum
     // params (FREG_A0+) from variadic-tail doubles (bit pattern in
     // REG_A0+) and thread is_variadic through to the FFI ABI. See
@@ -2197,7 +2197,7 @@ static inline int op_JMPI_fn(VirtualMachine *vm) {
 
     // JMPI (computed goto: `goto *expr`) carries a single operand word --
     // no per-callsite nargs/masks the way CALL/CALLN do -- so there is no
-    // sound way to dispatch a foreign function from here (#874). A target
+    // sound way to dispatch a foreign function from here. A target
     // landing on a dlopen'd symbol or an FFI token means the guest took
     // the address of a foreign function and jumped to it directly, which
     // is not a supported use of computed goto; report it instead of
@@ -2417,7 +2417,7 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
     return ptr;
 }
 
-// Plain (non-internal) allocation -- the pre-#979 shape, kept so the
+// Plain (non-internal) allocation -- the earlier shape, kept so the
 // existing malloc/aligned_alloc/posix_memalign call sites below are
 // untouched. Internal automatic storage (alloca/VLA/__block) goes through
 // vm_heap_alloc_ex directly with ALLOC_KIND_FRAME/ALLOC_KIND_BLOCK_BOX
@@ -2431,7 +2431,7 @@ static inline void *vm_heap_alloc(VirtualMachine *vm,
 
 // Shared by op_MALC_fn (direct `malloc(...)` calls, routed here by codegen's
 // is_extern_func_name special-casing) and cccc_ffi_malloc (src/stdlib/
-// stdlib.c, #865) -- a bare `malloc` value escaping into a function pointer
+// stdlib.c) -- a bare `malloc` value escaping into a function pointer
 // and called indirectly bypasses codegen's syntactic routing entirely, so it
 // needs the identical VM-heap-aware implementation available as a plain
 // callable function rather than only as register-based opcode glue.
@@ -2452,7 +2452,7 @@ static inline int op_MALC_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// Backs the ALCA opcode: bare `__builtin_alloca` storage (#979/#981 -- see
+// Backs the ALCA opcode: bare `__builtin_alloca` storage (see
 // ALCA's own comment in src/cccc.h for the full ALLOC_KIND_ALLOCA vs.
 // ALLOC_KIND_FRAME split). A VLA's own storage goes through the sibling
 // cccc_vm_heap_alloc_vla/ALCV below instead.
@@ -2526,7 +2526,7 @@ static inline int op_HREL_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// Backs the ALCB opcode: __block variable heap boxes (#981). Identical
+// Backs the ALCB opcode: __block variable heap boxes. Identical
 // register/ABI shape to ALCA/MALC (size=A0, result=A0) -- the only
 // difference is ALLOC_KIND_BLOCK_BOX. Split out from
 // ALCA so reclamation can never sweep a __block box:
@@ -2551,7 +2551,7 @@ static inline int op_ALCB_fn(VirtualMachine *vm) {
 }
 
 // Shared by op_MALCA_fn (direct `aligned_alloc(...)` calls) and
-// cccc_ffi_aligned_alloc (stdlib.c, #865) -- see cccc_vm_heap_malloc above.
+// cccc_ffi_aligned_alloc (stdlib.c) -- see cccc_vm_heap_malloc above.
 void *cccc_vm_heap_malloc_aligned(VirtualMachine *vm, long long requested_size,
                                   size_t alignment) {
     // aligned_alloc requires a power-of-two alignment; reject anything else.
@@ -2586,7 +2586,7 @@ static inline int is_vm_heap_ptr(VirtualMachine *vm, void *ptr) {
 }
 
 // Shared by op_MFRE_fn (direct `free(...)`/`free_sized(...)`/
-// `free_aligned_sized(...)` calls) and cccc_ffi_free (stdlib.c, #865) -- a
+// `free_aligned_sized(...)` calls) and cccc_ffi_free (stdlib.c) -- a
 // bare `free` value escaping into a function pointer and called indirectly
 // bypasses codegen's syntactic routing entirely. Returns 0 on success, -1 if
 // a fatal heap-safety violation (double free, or a pointer that does not
@@ -2662,9 +2662,9 @@ static inline int op_MSET_fn(VirtualMachine *vm) {
 // ========== Wide _BitInt(N>64) multi-word arithmetic/shifts ==========
 // Thin dispatch into the existing runtime helpers in src/stdlib/wide_bitint.c
 // (still used directly by the FFI/CALLF path for AND/OR/XOR/CMP/casts) —
-// bypasses CALLF argument marshalling for the 8 hot ops in #456. Declared in
+// bypasses CALLF argument marshalling for the 8 hot ops in. Declared in
 // internal.h (shared with parse_analysis.c's compile-time wide-const folder,
-// #1122).
+//).
 
 // Comptime operand checks for the wide-bitint ops, whose operand
 // sizes ride in registers.
@@ -2867,7 +2867,7 @@ static inline int op_CALC_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// #865: cccc_ffi_calloc/realloc (stdlib.c) back a bare
+// cccc_ffi_calloc/realloc (stdlib.c) back a bare
 // calloc/realloc value escaping into a function pointer and
 // called indirectly -- unlike op_CALC_fn/op_REALC_fn above,
 // these are NOT register-based opcode glue but fresh, small orchestrations
@@ -3918,7 +3918,7 @@ static void call_host(VirtualMachine *vm, CcHostCall *unlocked, ffi_cif *cif,
         cccc_host_call_end(vm, unlocked);
 }
 
-// #768: how many bytes are safe to read starting at `p`, or 0 if `p` isn't
+// how many bytes are safe to read starting at `p`, or 0 if `p` isn't
 // inside any segment the VM knows the extent of. CCCC has no guest/host
 // address translation -- a guest pointer already *is* a host pointer  -- so this is a plain range check, mirroring
 // is_valid_vm_address (src/cccc/debugger.c). Checked in likely-hit order: data
@@ -4133,7 +4133,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         } else if ((sig && i < sig->nargs &&
                     sig->arg_kinds[i] == FFI_SLOT_LDOUBLE) ||
                    (i < 64 && (ldouble_arg_mask & (1ULL << i)))) {
-            // #1180: widen the carried 8-byte double bit pattern to a real
+            // widen the carried 8-byte double bit pattern to a real
             // host `long double` object for libffi to read.
             double d;
             memcpy(&d, &args[i], sizeof d);
@@ -4251,7 +4251,7 @@ typedef enum {
     FFI_SHADOW_PRINTF, // printf family: writes only out_arg (if any), UNLESS
                        // the format string (fmt_arg) contains %n -- then every
                        // pointer-shaped argument is unknown-write and falls
-                       // back to FFI_SHADOW_DEFAULT. See #768.
+                       // back to FFI_SHADOW_DEFAULT. See.
 } FfiShadowClass;
 
 typedef struct FfiShadowRule {
@@ -4281,7 +4281,7 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     // Folds in what used to be two ad hoc strcmp(ff->name, ...) checks.
     {"memcpy", FFI_SHADOW_HANDLED, 0, -1, -1, 0, -1},
     {"memmove", FFI_SHADOW_HANDLED, 0, -1, -1, 0, -1},
-    // #769: wrap_qsort (src/stdlib/stdlib.c) does its own shadow bookkeeping
+    // wrap_qsort (src/stdlib/stdlib.c) does its own shadow bookkeeping
     // around the host qsort() call -- preserves the shadow across the sort
     // when the array's elements carry a uniform shadow pattern (checked
     // both before and after, to catch a comparator that writes through its
@@ -4306,9 +4306,9 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     {"atoi", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
     {"atol", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
     {"atof", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
-    // #769: the host bsearch() writes through no argument at all -- only
+    // the host bsearch writes through no argument at all -- only
     // reads the array to find a match. Its comparator runs guest code via
-    // the same #738 trampoline as qsort's, and that code is fully
+    // the same trampoline as qsort's, and that code is fully
     // shadow-tracked like any other guest execution, so there's no
     // unobserved write to account for here.
     {"bsearch", FFI_SHADOW_READONLY, 0, -1, -1, 0, -1},
@@ -4324,7 +4324,7 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     {"strncpy", FFI_SHADOW_BOUNDED, 0, 2, -1, 0, -1},
     // strtol/strtod and the rest of the strto*/wcsto* family write a single
     // pointer (*endptr) through arg 1, a fixed sizeof(char*) bytes --
-    // there's no argument to read a length from. #839: strtof/strtold/
+    // there's no argument to read a length from.: strtof/strtold/
     // strtoll/strtoul/strtoull and the wcsto* family take the identical
     // (const {char,wchar_t} *nptr, {char,wchar_t} **endptr, ...) shape as
     // strtol/strtod and were missing this entry, falling through to the
@@ -4351,7 +4351,7 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     {"wcstoul", FFI_SHADOW_BOUNDED, 1, -1, -1, sizeof(char *), -1, true},
     {"wcstoull", FFI_SHADOW_BOUNDED, 1, -1, -1, sizeof(char *), -1, true},
 
-    // #768: printf family. Every argument other than the designated output
+    // printf family. Every argument other than the designated output
     // buffer (if any) is read-only UNLESS the format string contains a %n
     // conversion, which can write through any pointer-shaped argument
     // (including a variadic one) -- ffi_shadow_backstop checks the format
@@ -4375,7 +4375,7 @@ static const FfiShadowRule ffi_shadow_rules[] = {
     // possible follow-up); struct out-params like stat/gettimeofday/
     // localtime_r/getaddrinfo/sigaction (safe by omission, which is the
     // point of this table: absence keeps today's sound-but-lossy default).
-    // qsort/bsearch (#769) are handled/classified above instead of falling
+    // qsort/bsearch are handled/classified above instead of falling
     // here: qsort restores shadow coverage across the sort in the common
     // uniform-element case via wrap_qsort's own bookkeeping rather than
     // this table's generic per-argument narrowing, and bsearch's host half
@@ -4393,7 +4393,7 @@ static const FfiShadowRule *ffi_shadow_classify(const char *name) {
     return NULL;
 }
 
-// #768: conservative %n scan -- true if `fmt` may contain a %n conversion,
+// conservative %n scan -- true if `fmt` may contain a %n conversion,
 // or if it can't be scanned with confidence at all (unreadable pointer, no
 // NUL within the readable bound, an unrecognised conversion character).
 // Only ever returns false when the format string is provably %n-free, which
@@ -4569,13 +4569,13 @@ static void ffi_for_written_ranges(VirtualMachine *vm, const char *name,
                       // %d/%s/%p values -- never writes through them.
 
         if (cls == FFI_SHADOW_BOUNDED && rule->other_args_readonly)
-            continue; // #839: every pointer arg besides out_arg is
+            continue; // every pointer arg besides out_arg is
                       // statically known to be read-only for this call
                       // (e.g. strtol's nptr) -- no clear needed.
 
         // Default: unclassified name, or a BOUNDED call's non-designated
         // pointer argument -- whole-object clear, heap or global
-        // (ffi_shadow_clear_extent, #914).
+        // (ffi_shadow_clear_extent).
         void  *base;
         size_t obj_len;
         if (ffi_shadow_clear_extent(vm, args[i], &base, &obj_len,

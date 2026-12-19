@@ -1,4 +1,4 @@
-// #1243: a [[cccc::comptime]] body may call an ordinary function defined
+// a [[cccc::comptime]] body may call an ordinary function defined
 // later in the same file, with no routing at all. Before the on-demand body
 // sweep the comptime declaration index resolved only runtimeadd's signature,
 // and the call failed at macro-bytecode patch time.

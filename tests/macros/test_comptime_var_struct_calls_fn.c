@@ -1,4 +1,4 @@
-// Ticket #192: struct comptime variable whose initializer calls a comptime
+// struct comptime variable whose initializer calls a comptime
 // function. The aggregate { compute_width(), 480 } is non-constant, so it
 // cannot be evaluated via init_data; __builtin_comptime_init emits a compound-
 // literal assignment: dims = (struct Dims){ compute_width(), 480 };

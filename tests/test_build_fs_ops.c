@@ -1,6 +1,6 @@
 // CCCC_FLAGS: build
 //
-// #569: CopyFile, MoveFile, DeleteFile, MkDir, DeleteDir build API helpers.
+// CopyFile, MoveFile, DeleteFile, MkDir, DeleteDir build API helpers.
 
 #include <string.h>
 

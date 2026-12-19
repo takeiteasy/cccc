@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: app output: build/bin/app
 // CCCC_EXPECT_STDOUT: gen output: src/generated.inc
 //
-// #842: TargetOutput() resolves the on-disk path a target will produce.
+// TargetOutput resolves the on-disk path a target will produce.
 // For a compiled target (exe/static/dynamic) that's <out_dir>/<path>
 // (explicit SetOutput() or the kind-appropriate default). For a RunCustom
 // target it's whatever DeclareOutput() recorded, taken verbatim (not joined

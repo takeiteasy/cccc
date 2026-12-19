@@ -1,6 +1,6 @@
-// -c=native regression (#1291): a header-declared `volatile` global must
+// -c=native regression: a header-declared `volatile` global must
 // keep its qualifier when -c=native re-spells the forward declaration (the
-// #918 forward-declare-every-global pass) and the definition -- serialize_
+// forward-declare-every-global pass) and the definition -- serialize_
 // type() used to never emit is_volatile at all (only is_const), so a
 // `static int g_vol_scalar = 0;` re-declaration collided with this file's
 // own `extern volatile int g_vol_scalar;` ("redeclaration ... with a

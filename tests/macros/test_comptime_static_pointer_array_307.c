@@ -1,4 +1,4 @@
-// Ticket #307: static const pointer arrays inside comptime functions.
+// static const pointer arrays inside comptime functions.
 
 #include <string.h>
 

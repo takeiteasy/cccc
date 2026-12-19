@@ -1,4 +1,4 @@
-// #815 (negative test): adjacent-but-non-overlapping case ranges and
+// (negative test): adjacent-but-non-overlapping case ranges and
 // distinct scalar case values must still compile and run normally.
 int main(void) {
     int r = 0;

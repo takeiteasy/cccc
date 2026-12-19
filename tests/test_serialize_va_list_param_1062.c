@@ -1,10 +1,10 @@
-// Ticket #1062: a va_list forwarded as an ordinary function *parameter*
+// a va_list forwarded as an ordinary function *parameter*
 // used to silently disagree between the VM and -c=native on glibc
 // specifically (macOS was already correct by coincidence).
 //
 // CCCC's own va_list (include/stdarg.h) is a plain struct, and every
 // struct/union by-value parameter is genuinely copied in the callee's own
-// prologue (#1078) -- so on the VM, `void helper(int n, va_list ap)` always
+// prologue -- so on the VM, `void helper(int n, va_list ap)` always
 // gets its own independent copy; the caller's own va_list is never
 // advanced by whatever the callee does with it.
 //
@@ -22,7 +22,7 @@
 // to __cccc_va_param_<name>, and the function body's own top gets an
 // injected `va_list <name>; va_copy(<name>, __cccc_va_param_<name>);` --
 // restoring the VM's own by-value semantics on every host, including
-// glibc. See src/serialize.c's own #1062 comment (type_is_cccc_va_list /
+// glibc. See src/serialize.c's own comment (type_is_cccc_va_list /
 // va_list_shim_param_name) for the full reasoning, including why this
 // approach (rather than an array-of-1-struct VM ABI change, or diagnosing/
 // rejecting the parameter under -c=native on Linux) was chosen.

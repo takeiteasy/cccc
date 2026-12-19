@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: cannot be used in expression position
 //
-// Ticket #1248 (root cause corrected -- the ticket's own $@N/brace-wrap
+// (root cause corrected -- the ticket's own $@N/brace-wrap
 // theory did not hold up, see SCRATCH.md): a comptime function whose
 // returned Node* is a statement (ND_BLOCK here, from Quote()'s multi-
 // statement brace-auto-wrap) is used in expression position (`int r =

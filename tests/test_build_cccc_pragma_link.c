@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: cccc_pragma_link_ran: 3
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #1133 / #1149: a source that queues a library via `#pragma cccc link(...)`
+// a source that queues a library via `#pragma cccc link(...)`
 // must still work when it reaches cccc through a CcccExecutable target.
 // build.c only lists the source files on the cccc command line; the pragma
 // is handled inside cccc exactly as for a direct a bare `cccc`

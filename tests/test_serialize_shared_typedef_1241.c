@@ -3,10 +3,10 @@
 // CCCC_EXPECT_STDOUT: #include "test_serialize_shared_typedef_1241\.h"[\s\S]*static const struct MyPair1241 my_pairs_1241\[2\];
 // CCCC_REJECT_STDOUT: static const (MyByte1241 my_table_1241|struct MyPair1241 my_pairs_1241)\[[0-9]\][\s\S]*#include "test_serialize_shared_typedef_1241\.h"
 //
-// Ticket #1241: `cccc -c=generated` exited 0 and wrote C that does not
+// `cccc -c=generated` exited 0 and wrote C that does not
 // compile when a published global's element type came from an
 // shared-block header -- the auto-generated forward-
-// declaration block (the #928 loop, cc_serialize_program) was written
+// declaration block (the loop, cc_serialize_program) was written
 // ahead of the replayed `#include` that supplies the type, for both a
 // typedef alias (MyByte1241) and a tagged struct (MyPair1241). Fixed by
 // replaying the leading run of plain, unconditional CCCC_EMIT_SOURCE

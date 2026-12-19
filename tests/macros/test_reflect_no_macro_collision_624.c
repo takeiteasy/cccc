@@ -1,4 +1,4 @@
-// Regression test for ticket #624: user TK_* macros (e.g. SQLite's
+// user TK_* macros (e.g. SQLite's
 // #define TK_FLOAT 154) must not corrupt reflection.h's TypeKind enum.
 // implicit_reflection_tokens() now snapshots and clears the user macro table
 // before preprocessing reflection.h, so user TK_* macros cannot interfere.

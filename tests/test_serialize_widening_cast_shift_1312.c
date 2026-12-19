@@ -1,4 +1,4 @@
-// #1312: found via #1132's self-hosting spike (stage (c) -- the linked
+// found via self-hosting spike (stage (c) -- the linked
 // self-hosted `cccc`'s VM read every guest function's incoming `int`
 // parameter as 0: `id(int a){return a;} id(42)` -> 0, `fib(10)` -> 0).
 //

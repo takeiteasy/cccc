@@ -43,7 +43,7 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
     // and repl_init_stack (src/cccc/repl.c). Previously checked [stack_seg,
     // stack_seg + poolsize), the low end of the much larger poolsize_max
     // reservation, which never actually holds live stack data
-    // (#958).
+    //.
     if (vm->stack_base && vm->initial_sp && ptr >= (long long)vm->stack_base &&
         ptr < (long long)vm->initial_sp)
         return 1;

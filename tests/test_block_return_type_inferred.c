@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// #965: a block literal with no explicit return type (`^{ ... }` /
+// a block literal with no explicit return type (`^{... }` /
 // `^(params){ ... }`) defaulted to TY_VOID at parse time -- harmless in the
 // VM (a block's result always comes back through REG_A0/FREG_A0 regardless
 // of the declared type), but wrong for the native serializer, which needs a

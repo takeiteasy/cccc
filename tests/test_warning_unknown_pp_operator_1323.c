@@ -1,5 +1,5 @@
 // Test that an unrecognized __has_*-shaped preprocessor operator warns by
-// name instead of silently degrading into a bogus function call (#1323).
+// name instead of silently degrading into a bogus function call.
 // CCCC_FLAGS: --testing -Wcpp
 // CCCC_EXPECT_STDERR: unknown preprocessor operator '__has_frobnicate_1323'; assuming 0
 

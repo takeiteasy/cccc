@@ -1,4 +1,4 @@
-// Ticket #1056: a bodyless block-scope function declaration used to
+// a bodyless block-scope function declaration used to
 // retroactively flip an already-defined, already-codegen'd file-scope
 // function to is_nested/is_static, corrupting the ABI of every call site
 // emitted afterward -- a real host static-link argument the callee's body
@@ -39,7 +39,7 @@ int helper3(int x) {
 }
 
 // (d) A genuine nested-function *definition* -- must still resolve its
-// static link correctly (regression guard for #1039/the static-link path
+// static link correctly (regression guard for/the static-link path
 // codegen_expr.c's calling_nested arm implements).
 static int outer_with_nested(int base) {
     int inner(int x) {

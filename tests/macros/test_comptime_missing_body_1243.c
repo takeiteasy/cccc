@@ -1,7 +1,7 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: no body is available to the comptime pass
 //
-// #1243: the on-demand body sweep only forwards a function that is actually
+// the on-demand body sweep only forwards a function that is actually
 // *defined* in one of cccc's input files. A function that is merely
 // declared -- here needs_link, called transitively from the comptime body
 // of forwarded() -- still fails, now with a diagnostic that names the two

@@ -1,5 +1,5 @@
 #include <string.h>
-// Ticket #893: build_macro_context_tokens used to drop every file-scope
+// build_macro_context_tokens used to drop every file-scope
 // declaration with a top-level '=' unconditionally, so an initialized
 // runtime global was completely invisible to a [[cccc::comptime]] body --
 // referencing one produced "undefined variable" even though the value is

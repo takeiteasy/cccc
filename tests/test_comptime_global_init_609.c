@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// Regression test for ticket #609: using a [[cccc::comptime]] function in a
+// using a [[cccc::comptime]] function in a
 // global variable initializer no longer crashes with SIGSEGV; it now produces
 // a clean compile error (global initializers require compile-time constants,
 // not macro-expanded values).

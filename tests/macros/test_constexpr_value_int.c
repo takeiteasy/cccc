@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --std=c23
-// Ticket #189: integer constexpr variable readable from a macro.
+// integer constexpr variable readable from a macro.
 
 constexpr int LIMIT = 100;
 constexpr int NEG   = -7;

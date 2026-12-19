@@ -303,16 +303,16 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     bool      is_const     = false;
     bool      is_volatile  = false;
 
-    // #1267: once a type specifier is already established (counter != 0), the
+    // once a type specifier is already established (counter != 0), the
     // token being probed here can only be this declaration's own declarator
     // name -- and if it is a plain identifier, declspec_kw() returns DK_NONE
     // and that branch's first act is `if (counter) goto declspec_done;`, so
-    // the lookup's result is discarded unconditionally. Suppressing the #894
+    // the lookup's result is discarded unconditionally. Suppressing
     // demand-driven splice in that case cannot change any accepted/rejected
     // program; it only stops a bare declarator name that happens to be in the
     // comptime declaration index (e.g. an anonymous `typedef enum { ... }
     // Name;` in a header reached both `an include in a comptime block` and via
-    // a #1243-forwarded second input) from re-splicing its whole declaration
+    // a-forwarded second input) from re-splicing its whole declaration
     // and redeclaring its enumerators.
     while (is_typename_ex(vm, tok, /*allow_splice=*/counter == 0) ||
            equal(tok, "__attribute__") ||
@@ -677,7 +677,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 break;
             case COMPLEX + LONG:
             case IMAGINARY + LONG:
-                // #1227: `_Complex`/`_Imaginary` seen before `double`.
+                // `_Complex`/`_Imaginary` seen before `double`.
                 // C23 6.7.2p2 makes specifier order irrelevant, so this is
                 // just `long double _Complex` mid-parse -- defer, exactly as
                 // the `LONG + DOUBLE` case above defers the mirror order.
@@ -705,7 +705,7 @@ declspec_done:
         warn_tok(vm, start, CCCC_WARN_IMPLICIT_INT,
                  "type specifier missing, defaults to 'int'");
 
-    // #1227: `COMPLEX + LONG` / `IMAGINARY + LONG` is deferred above so
+    // `COMPLEX + LONG` / `IMAGINARY + LONG` is deferred above so
     // `_Complex long double` parses regardless of specifier order. A bare
     // `_Complex long` / `_Imaginary long` that never reached `double` is
     // GNU's complex-integer extension -- cccc has no complex-integer type,
@@ -1013,7 +1013,7 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
         type_arr_mut(vm, ty)->vla_len_tok = expr_tok;
         return ty;
     }
-    // #1095: capture layout provenance from the *unfolded* node before
+    // capture layout provenance from the *unfolded* node before
     // array_of()'s own eval(vm, expr) discards it -- see
     // node_layout_const()'s own comment (parse_analysis.c). Serialization-
     // only: arr->array_len below is still the plain folded int, unchanged.
@@ -1120,9 +1120,9 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src);
 
 // Several bundled system headers define an ordinarily-a-variable name as an
 // object-like accessor macro that expands to a call:
-//   <getopt.h>  optarg optind opterr optopt optreset  (#736)
+//   <getopt.h> optarg optind opterr optopt optreset
 //   <errno.h>   errno
-//   <stdio.h>   stdin stdout stderr                    (#1040)
+//   <stdio.h> stdin stdout stderr
 // (kept in sync with native_accessor_shims[] in src/core/serialize_shims.c).
 // CCCC's preprocessor expands these everywhere the token appears -- including
 // in declarator position -- so a parameter, local, or struct member named
@@ -1647,7 +1647,7 @@ static Type *install_tag_definition(VirtualMachine *vm, Token *tag, Type *ty,
     Type *existing = find_tag_in_current_scope(vm, tag);
     if (!existing) {
         push_tag_scope(vm, tag, ty);
-        // #1010: this call site is only reached from struct_decl/union_decl/
+        // this call site is only reached from struct_decl/union_decl/
         // enum_specifier's `{ ... }` (definition) path -- a bare forward
         // reference (`struct Foo;`) never calls install_tag_definition at
         // all (see struct_union_decl/enum_specifier's own push_tag_scope
@@ -1665,18 +1665,18 @@ static Type *install_tag_definition(VirtualMachine *vm, Token *tag, Type *ty,
         (existing->kind == TY_ENUM && !type_agg(existing)->enum_constants &&
          type_agg(ty)->enum_constants)) {
         *existing = *ty;
-        // #906: completing a forward-declared tag (e.g. `typedef struct
+        // completing a forward-declared tag (e.g. `typedef struct
         // Alpha Alpha;` in a header, `struct Alpha { ... };` in the primary
         // file) must re-record the tag with the *definition's* declaration
         // token. The forward declaration's record -- created by
         // push_tag_scope with the header token -- has from_include true, so
-        // serialize_type.c's #891 filter (serialize_type_defs_for_owner) would
+        // serialize_type.c's filter (serialize_type_defs_for_owner) would
         // suppress the standalone definition from -m/a native build output on the
         // assumption the re-emitted #include supplies the header. Provenance
         // belongs to the definition, not the first mention (the same rule
-        // Type.struct_tag was added for in #892/#897).
+        // Type.struct_tag was added for in).
         record_type_name(vm, existing, tag->loc, tag->len, true, tag);
-        mark_last_type_name_as_definition(vm, existing); // #1010
+        mark_last_type_name_as_definition(vm, existing);
         return existing;
     }
 
@@ -1772,7 +1772,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
 
     // C23: optional underlying type `: integer-type`.
     bool parse_enum_base = equal(tok, ":");
-    // #1223: inside a _Generic association the `:` after a bare `enum Tag`
+    // inside a _Generic association the `:` after a bare `enum Tag`
     // is the association colon, not an underlying-type introducer -- an
     // enum *reference* may not restate its underlying type there (gcc/clang:
     // "'enum' underlying type may not be specified here"). A braced
@@ -1852,13 +1852,13 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     int                  i         = 0;
     int64_t              val       = 0;
     struct EnumConstant *enum_tail = NULL;
-    // #1175: widest/narrowest enumerator values seen, used below to select
+    // widest/narrowest enumerator values seen, used below to select
     // ty's underlying type when the enum has no C23 `: type` of its own.
     int64_t  min_val    = 0;
     uint64_t max_uval   = 0;
     bool     any_neg    = false;
     bool     first_enum = true;
-    // #1095: the previous iteration's own VarScope (NULL before the first,
+    // the previous iteration's own VarScope (NULL before the first,
     // and for a duplicate re-declaration that reused an existing one) --
     // kept around so an auto-incrementing enumerator that turns out to
     // depend on the previous one's value can retroactively clear that
@@ -1876,7 +1876,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         tok               = attribute_list(vm, tok, NULL, &enum_attr);
         tok               = c23_attribute_list(vm, tok, NULL, &enum_attr);
 
-        // #1095: reset every iteration -- an enumerator with no `= expr`
+        // reset every iteration -- an enumerator with no `= expr`
         // (auto-incrementing off the previous `val`) never carries layout
         // provenance of its own, regardless of what the previous
         // enumerator's `=` may have set.
@@ -1893,7 +1893,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
                 : enum_body_type(val, enum_tail ? enum_tail->body_ty : NULL,
                                  init_ty);
 
-        // #1095: this enumerator has no `=` of its own, so its value is
+        // this enumerator has no `=` of its own, so its value is
         // CCCC's own folded `<previous val> + 1` -- if the *previous*
         // enumerator was slated to re-materialize as sizeof/_Alignof, its
         // host-time value would then disagree with this one's still-folded
@@ -1937,7 +1937,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
             VarScope *sc             = push_scope(vm, name, name_len);
             sc->enum_ty              = ty;
             sc->enum_val             = val;
-            sc->enum_layout_ty       = val_layout_ty; // #1095
+            sc->enum_layout_ty       = val_layout_ty;
             sc->enum_layout_is_align = val_layout_is_align;
             sc->is_deprecated        = enum_attr.is_deprecated;
             sc->deprecated_msg       = enum_attr.deprecated_msg;
@@ -1951,7 +1951,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         memset(ec, 0, sizeof(struct EnumConstant));
         ec->name            = name;
         ec->value           = val;
-        ec->layout_ty       = val_layout_ty; // #1095
+        ec->layout_ty       = val_layout_ty;
         ec->layout_is_align = val_layout_is_align;
         ec->body_ty         = body_ty;
         ec->next            = NULL;
@@ -1963,7 +1963,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         }
         enum_tail = ec;
 
-        // #1175: track this enumerator's value for underlying-type
+        // track this enumerator's value for underlying-type
         // selection below, regardless of whether it came from `=` or
         // auto-increment -- an auto-incremented value can itself overflow
         // int32 (`enum { A = 0xFFFFFFFF, B };`).
@@ -1986,16 +1986,16 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     for (EnumConstant *ec = type_agg(ty)->enum_constants; ec; ec = ec->next)
         ec->body_ty = NULL;
 
-    // #1175/#1205: select the underlying type from the enumerator values
+    // select the underlying type from the enumerator values
     // actually seen, matching gcc-16/clang -- C23 6.7.2.2 requires the type
     // be able to represent every enumerator, and both reference compilers
     // widen past `int` for this as an extension predating C23. Only when the
     // enum has no explicit `enum E : type` of its own (ty->enum_base_type
     // set above, which must keep winning unconditionally).
     //
-    // #1205: an all-non-negative enum that fits `int` is `unsigned int` on
+    // an all-non-negative enum that fits `int` is `unsigned int` on
     // gcc-16/clang too -- verified directly, not just the >INT32_MAX case
-    // #1175 already handled. C17/C23 6.7.2.2p3 still gives each *enumerator
+    // already handled. C17/C23 6.7.2.2p3 still gives each *enumerator
     // identifier* type `int` even when the enum's own compatible type is
     // `unsigned int` (unlike a fixed `: type` base, which the enumerators
     // take on too) -- ty->enum_members_are_int records that split so the
@@ -2055,12 +2055,12 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
             ty->is_unsigned = true;
         } else {
             // Non-negative and fits `int` (<= INT32_MAX) or `unsigned int`
-            // (<= UINT32_MAX) either way -- both stay 4/4 unsigned; #1205's
+            // (<= UINT32_MAX) either way -- both stay 4/4 unsigned;
             // fix is folding the <= INT32_MAX case into this arm instead of
             // leaving it plain signed `int`.
             ty->is_unsigned = true;
             if (max_uval <= INT32_MAX)
-                ty->enum_members_are_int = true; // #1205
+                ty->enum_members_are_int = true;
         }
     }
 
@@ -2230,7 +2230,7 @@ static void check_alignas_request(VirtualMachine *vm, Token *tok, Type *ty,
                   ty->align);
 }
 
-// #1163: the *explicit* alignment a single declarator requests, or 0 if it
+// the *explicit* alignment a single declarator requests, or 0 if it
 // carries no alignment attribute at all. This is effective_decl_align()
 // below minus the "fall back to the type's own natural alignment" step --
 // splitting it out lets callers (struct/union layout, under `packed`) tell
@@ -2243,7 +2243,7 @@ static void check_alignas_request(VirtualMachine *vm, Token *tok, Type *ty,
 // `attr->align` (an _Alignas *assignment*) can request less than the type's
 // natural alignment; C17 6.7.5p4 forbids that outright ("cannot reduce
 // alignment"), matching gcc/clang, so it's rejected here via error_tok
-// rather than silently accepted the way #1160 originally left it.
+// rather than silently accepted the way originally left it.
 int explicit_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                         VarAttr *attr) {
     int align = 0;
@@ -2289,13 +2289,13 @@ void set_var_align(VirtualMachine *vm, Obj *var, Token *tok, Type *ty,
     var->align_set = true;
 }
 
-// #1160: resolve the alignment a single declarator actually requests, once
+// resolve the alignment a single declarator actually requests, once
 // _Alignas (declspec, `attr->align`), GNU aligned(N) (declspec
 // `attr->gnu_align`, or declarator-suffix `ty->decl_align`) have all been
 // parsed. `ty->align` itself -- the type's own natural alignment -- is
 // deliberately left out of explicit_decl_align()'s max() by name only to
 // make the base term explicit; it's exactly what `attr->align ? ... :
-// mem->ty->align` already fell back to before #1160, so behavior for a
+// mem->ty->align` already fell back to before, so behavior for a
 // declarator carrying no attribute at all is unchanged.
 int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
                          VarAttr *attr) {
@@ -2350,7 +2350,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
     StaticAssertRecord **asserts = &type_agg_mut(vm, ty)->member_asserts;
 
     while (!equal(tok, "}")) {
-        // #1173: a `#pragma pack` between two members of one struct changes
+        // a `#pragma pack` between two members of one struct changes
         // GCC's per-member alignment mid-declaration, a form this
         // implementation doesn't support -- reject it explicitly rather than
         // silently applying the struct's opening pack value to every member
@@ -3664,7 +3664,7 @@ Token *attribute_list(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr) {
 }
 
 // c23-attribute = ("[[" attribute-list "]]")*
-// #1160: `allow_ty_align` distinguishes the two struct_union_decl call
+// `allow_ty_align` distinguishes the two struct_union_decl call
 // sites that pass a real `ty` -- verified against gcc-16: GNU-syntax
 // `struct S { ... } __attribute__((aligned(16)));` after the closing brace
 // *does* raise the struct's alignment, but the C23 spelling
@@ -3739,7 +3739,7 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     *is_definition = false;
     Type *ty       = struct_type(vm);
     ty->kind       = kind;
-    // #1173: the #pragma pack(N) alignment cap in effect at the
+    // the #pragma pack(N) alignment cap in effect at the
     // struct/union keyword, stamped by the preprocessor onto every token
     // (src/core/preprocess.c). `tok` here is the token immediately after that
     // keyword; no pragma can appear between the keyword and this token, so
@@ -3801,7 +3801,7 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     struct_members(vm, &tok, tok, ty);
     vm->compiler.agg_body = body;
     tok = attribute_list(vm, tok, ty, NULL);
-    // #1160: unlike the GNU spelling (still handled above), gcc does not
+    // unlike the GNU spelling (still handled above), gcc does not
     // apply a trailing [[gnu::aligned(N)]]/[[gnu::packed]] here -- see
     // c23_attribute_list_ex()'s comment.
     *rest          = c23_attribute_list_ex(vm, tok, ty, NULL,
@@ -3810,9 +3810,9 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     return ty;
 }
 
-// #1176 follow-up (#1211): whether an *unnamed* bit-field contributes
+// whether an *unnamed* bit-field contributes
 // its declared type's alignment (and, for a union, its size) to the
-// enclosing aggregate is not a gcc-vs-clang split as #1176 originally
+// enclosing aggregate is not a gcc-vs-clang split as originally
 // concluded -- it is the real AAPCS64 rule, true on AArch64 everywhere
 // *except* Darwin. Measured directly (gcc-16/clang, both `struct{char c;
 // int:0; char d;}` and `struct{char c; int:3; char d;}`, both compilers):
@@ -3863,7 +3863,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // struct's own alignment to its declared type's is the
             // CCCC_ALIGN_ANON_BITFIELDS arch split above (see its comment):
             // true under real AAPCS64, false on x86_64 and Darwin/arm64,
-            // and (unlike a plain unnamed member, #1127) this survives BOTH
+            // and (unlike a plain unnamed member) this survives BOTH
             // `packed` and `#pragma pack(N)` wherever it applies at all
             // (`#pragma pack(1) struct{char c; int:0; char d;}` is 8/4 on
             // Linux/aarch64, not capped to 1/1 or 2/1).
@@ -3873,12 +3873,12 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
         } else if (mem->is_bitfield) {
             int sz = mem->ty->size;
 
-            // #1165: an explicit aligned(N) (struct_members(),
+            // an explicit aligned(N) (struct_members,
             // parse_types.c) on a bit-field aligns its *storage unit* --
             // verified against gcc-16/clang: `int b : 5
             // __attribute__((aligned(16)))` starts b's unit at the next
             // 16-byte boundary, same as an ordinary member's explicit
-            // alignment (#1163). mem->explicit_align is 0 for every
+            // alignment. mem->explicit_align is 0 for every
             // ordinary bit-field (struct_members() rejects _Alignas on a
             // bit-field outright, and only a suffix aligned(N) sets it), so
             // this is a no-op for the common case.
@@ -3892,7 +3892,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             mem->bit_offset  = bits % (sz * 8);
             bits            += mem->bit_width;
 
-            // #1127: clang/gcc round a bitfield struct's size/alignment up to
+            // clang/gcc round a bitfield struct's size/alignment up to
             // cover the declared member type's own storage unit -- an
             // "int f : 5" reserves a full 4-byte int-sized slot, not just the
             // 5 bits actually used, even though the standard treats this as
@@ -3905,12 +3905,12 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // host compiler itself lays out, a real heap overflow, not a
             // cosmetic-only mismatch).
             //
-            // #1127: a nonzero-width bit-field's declared type's natural
+            // a nonzero-width bit-field's declared type's natural
             // alignment contributes to the struct's own alignment, same as
             // an ordinary member -- true for a *named* bit-field on every
             // target. For an *unnamed* one, this is the same
             // CCCC_ALIGN_ANON_BITFIELDS arch split as the width-0 arm above
-            // (#1176 follow-up): `struct{char c; int:3; char d;}` is 4/4
+            // (follow-up): `struct{char c; int:3; char d;}` is 4/4
             // under real AAPCS64 (matching a named `int x:3` exactly) and
             // 3/1 everywhere else (x86_64, Darwin/arm64 clang) -- verified
             // both compiler families agree on both sides. Suppressed by
@@ -3921,8 +3921,8 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // unconditionally on the targets where it contributes at all,
             // even under `packed`/`pack(N)`; see the width-0 arm above.
             //
-            // #1165: an *explicit* aligned(N) on a bit-field always raises
-            // ty->align and survives `packed` (like #1163's non-bit-field
+            // an *explicit* aligned(N) on a bit-field always raises
+            // ty->align and survives `packed` (like non-bit-field
             // case) -- for a *named* bit-field, on every target (verified:
             // `struct { char a; int x : 5 __attribute__((aligned(16))); int
             // c; }` is 32/16 under both gcc and clang, every arch). For an
@@ -3934,8 +3934,8 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             int contributed = mem->explicit_align ? mem->explicit_align
                               : !ty->is_packed    ? mem->align
                                                   : 0;
-            // #1173: unlike `packed` (which an explicit aligned(N) always
-            // overrides, #1165 above), #pragma pack(N) caps EVERY
+            // unlike `packed` (which an explicit aligned(N) always
+            // overrides, above), #pragma pack(N) caps EVERY
             // contribution -- explicit or implicit -- at N. Verified
             // directly against gcc-16/clang: `#pragma pack(2) struct { char
             // a; int b : 5 __attribute__((aligned(16))); int c; }` has
@@ -3948,7 +3948,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
                 (mem->name || CCCC_ALIGN_ANON_BITFIELDS))
                 ty->align = contributed;
         } else {
-            // #1163: `packed` only suppresses a member's *implicit* (natural)
+            // `packed` only suppresses a member's *implicit* (natural)
             // alignment -- an *explicit* aligned(N)/_Alignas(N) request on
             // the member's own declarator still applies (verified against
             // gcc-16/clang: __attribute__((packed)) struct { char a; int b
@@ -3962,7 +3962,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
                 mem_align = mem->explicit_align ? mem->explicit_align : 1;
             } else {
                 mem_align = mem->align;
-                // #1173: unlike `packed` just above (which an explicit
+                // unlike `packed` just above (which an explicit
                 // aligned(N)/_Alignas(N) always overrides), #pragma
                 // pack(N) caps EVERY contribution at N, explicit included
                 // -- verified directly against gcc-16/clang: `#pragma
@@ -3973,7 +3973,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
                     mem_align = ty->pack_align;
             }
 
-            // #1164: this align_to() must run even for a flexible array
+            // this align_to must run even for a flexible array
             // member. It used to be skipped for one ("FAMs don't get
             // padding *before* them"), but that conflated two different
             // things: a FAM's *implicit* natural-alignment padding (which
@@ -4023,7 +4023,7 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     if (ty->size < 0)
         return ty;
 
-    // See the matching comment in struct_decl above (#897).
+    // See the matching comment in struct_decl above.
     if (!is_definition)
         return ty;
 
@@ -4031,7 +4031,7 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     // are already initialized to zero. We need to compute the
     // alignment and the size though.
     //
-    // #1176 follow-up: an *unnamed* bit-field member (width-0 or not) must
+    // an *unnamed* bit-field member (width-0 or not) must
     // not feed either ty->align or ty->size here except under the same
     // CCCC_ALIGN_ANON_BITFIELDS arch split as struct_decl's bit-field arms
     // above -- verified directly: `union{char c; int:0;}` and `union{char
@@ -4042,7 +4042,7 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     // unaffected on every target and keeps contributing unconditionally
     // below.
     //
-    // #1163: unlike struct_decl above, this loop previously had no
+    // unlike struct_decl above, this loop previously had no
     // is_packed check at all, so `packed` had no effect on a union's own
     // alignment. Match struct_decl's rule: a member's *implicit* alignment
     // is suppressed under packed, but an *explicit* aligned(N)/_Alignas(N)
@@ -4055,7 +4055,7 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
             mem_align = mem->explicit_align ? mem->explicit_align : 1;
         } else {
             mem_align = mem->align;
-            // #1173: unlike `packed` above, #pragma pack(N) caps every
+            // unlike `packed` above, #pragma pack(N) caps every
             // contribution -- explicit included -- at N (verified against
             // gcc-16/clang; see the matching comment in struct_decl).
             if (ty->pack_align && ty->pack_align < mem_align)
@@ -4084,7 +4084,7 @@ Member *get_struct_member(Type *ty, Token *tok) {
             continue;
         }
 
-        // Pre-existing bug (unrelated to #1164/#1165, found and fixed while
+        // Pre-existing bug (unrelated to, found and fixed while
         // testing them): an unnamed bit-field (`int : 5;`) is neither named
         // nor an anonymous struct/union, so it fell through to the "regular
         // struct member" branch below and dereferenced a NULL mem->name --

@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: _Atomic _Bool f
 // CCCC_REJECT_STDOUT: atomic_flag
 //
-// #1109: atomic_flag is the one bundled-header typedef whose host meaning
+// atomic_flag is the one bundled-header typedef whose host meaning
 // diverges structurally -- C11 7.17 makes it a *struct* type (macOS SDK,
 // glibc), while CCCC's own stdatomic.h spells an integer-flavoured
 // `typedef _Atomic _Bool atomic_flag;`. Generated C re-includes

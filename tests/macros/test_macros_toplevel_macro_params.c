@@ -1,4 +1,4 @@
-// Test ticket #122: file-scope macro call publishes generated parameters.
+// file-scope macro call publishes generated parameters.
 
 [[cccc::comptime]]
 Node *generate_add(void) {

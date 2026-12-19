@@ -1,4 +1,4 @@
-// #1257 fixture: a 40-deep transitive call chain. Passed to cccc as a separate
+// fixture: a 40-deep transitive call chain. Passed to cccc as a separate
 // command-line input; comptime code calls deep_chain_1, and the forwarding
 // sweep pulls in deep_chain_2..40 one per fixed-point round (each body reveals
 // the next reference). Ordered callee-before-caller so no forward decls are

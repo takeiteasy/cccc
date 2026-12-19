@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: saw CCCC_TEST_ENV_MARKER=hello_from_build_script
 // CCCC_EXPECT_STDOUT: build succeeded
 //
-// #842: SetTargetEnv() puts an environment variable in the compiler child's
+// SetTargetEnv puts an environment variable in the compiler child's
 // environment only (threaded through run_step()/run_argv_env()) -- the case
 // this exists for is AFL_USE_ASAN=1, which afl-clang-fast reads at
 // invocation time to decide whether to link ASan. Verified with a small

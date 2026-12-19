@@ -1,4 +1,4 @@
-// Test ticket #285: inline variadic macros can forward their tail as an array.
+// inline variadic macros can forward their tail as an array.
 
 int sum3(int a, int b, int c) {
     return a + b + c;

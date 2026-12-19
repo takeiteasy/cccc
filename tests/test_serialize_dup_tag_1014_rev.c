@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: struct DyGC1014__cccc_dup[0-9]+ \{[\s\S]*double d;
 // CCCC_REJECT_STDOUT: struct DyGC1014 \{[\s\S]*\};\n\nstruct DyGC1014 \{
 //
-// #1014's input-order-independence proof: the reverse of
+// input-order-independence proof: the reverse of
 // test_serialize_dup_tag_1014.c -- the private, non-header-exposed TU
 // (fixtures/dup_tag_1014_private.c, input_files[0]) is listed and hence
 // *created* before the header-exposed implementation TU

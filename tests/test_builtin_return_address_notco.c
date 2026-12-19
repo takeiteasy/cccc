@@ -2,11 +2,11 @@
 // CCCC_FLAGS: --testing
 // Not run natively: uses __builtin_pc_function_name, which resolves a VM
 // bytecode offset via the VM's own symbol table and has no native
-// equivalent (#969)
+// equivalent
 //
 // Tests for __builtin_return_address(n) and __builtin_pc_function_name that
 // depend on a *non-tail-call* two-deep helper chain (see below). Split out of
-// test_builtin_return_address.c / test_builtin_pc_symbolize.c (#835). Tail
+// test_builtin_return_address.c / test_builtin_pc_symbolize.c. Tail
 // calls are eliminated unconditionally, so `return inner();` would become a
 // CALLT and collapse the caller's frame -- already covered, on purpose, by
 // test_builtin_return_address_callt.c. Each helper here instead assigns the

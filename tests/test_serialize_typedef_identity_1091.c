@@ -1,10 +1,10 @@
 // Expected return: 42
-// #1091: -c=native's serializer collapsed structurally-identical-but-
+// -c=native's serializer collapsed structurally-identical-but-
 // nominally-distinct typedef'd structs into one printed type, keyed off
 // same_type_or_origin()'s deliberately structural (member-wise) fallback --
-// load-bearing for #1006/#1046's own same-declaration-reparsed dedup, but
+// load-bearing for own same-declaration-reparsed dedup, but
 // wrong here: two UNRELATED typedefs sharing a shape are still two
-// different C types. Found verifying #1090's div/ldiv/lldiv fix (a native
+// different C types. Found verifying div/ldiv/lldiv fix (a native
 // round-trip using both ldiv_t and lldiv_t in one TU -- long and long long
 // share a representation on every 64-bit target this project supports, so
 // CCCC's own ldiv_t/lldiv_t are byte-identical).
@@ -23,7 +23,7 @@
 //   3. ldiv_t/lldiv_t themselves, exercised end to end.
 //
 // All four aggregates are used by value (assigned from a same-named local
-// function's return, matching the shape #1090's own repro needed) so a
+// function's return, matching the shape own repro needed) so a
 // pre-fix build fails outright under -c=native (redefinition or "assigning
 // to X from incompatible type Y" from the host compiler), not just prints
 // wrong text -- this is the round-trip proof, see

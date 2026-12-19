@@ -2,12 +2,12 @@
 //
 // The VM eliminates eligible tail calls unconditionally, so the VM leg
 // ignores the -O2 above; it is retained for the -c=native round-trip leg,
-// where -O<n> is forwarded verbatim to the host cc (#1159) and
+// where -O<n> is forwarded verbatim to the host cc and
 // test_762_identity_cast_tail_recursion_still_tco's 1M-deep recursion needs
 // an optimising host -O to not overflow the native stack. -O2 (not -O1) so
 // both gcc-16 and clang eliminate the call -- gcc's -O1 heuristic does not.
 //
-// #762: the parser always wraps a `return` expression in ND_CAST, even for
+// the parser always wraps a `return` expression in ND_CAST, even for
 // identity conversions. To reach the underlying ND_FUNCALL for
 // can_emit_tail_call, ND_RETURN codegen used to strip through *every*
 // ND_CAST wrapper unconditionally, then emit only the un-cast funcall as the

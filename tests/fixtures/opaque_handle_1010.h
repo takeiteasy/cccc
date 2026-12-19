@@ -1,5 +1,5 @@
 // Shared header for tests/test_serialize_opaque_handle_1010.c and
-// tests/test_serialize_opaque_handle_1010_rev.c (#1010).
+// tests/test_serialize_opaque_handle_1010_rev.c.
 //
 // The opaque-handle idiom: this header only forward-declares the tag via a
 // typedef -- exactly one translation unit ever supplies `struct DyAtoms1010

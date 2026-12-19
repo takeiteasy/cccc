@@ -102,7 +102,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         Type    *ty = declarator(vm, &tok, tok, basety, &dn);
         if (!dn.tok)
             error_tok(vm, dn.pos, "typedef name omitted");
-        // #999: for a plain typedef of a builtin scalar (`typedef unsigned
+        // for a plain typedef of a builtin scalar (`typedef unsigned
         // long DyValue;`), declarator() above returns `basety` itself
         // unmodified (type_suffix() is a no-op with no `[`/`(` following
         // the identifier) -- one of the shared singleton Type objects
@@ -328,7 +328,7 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
 // can refer a label that appears later in the function.
 // So, we need to do this after we parse the entire function.
 //
-// #1255: a label whose only goto comes from a Quote() template is
+// a label whose only goto comes from a Quote template is
 // not bound until cc_resolve_body_label_refs() runs after macro expansion, so
 // when comptime macros exist (`defer_unused`) the "unused label" warning is
 // queued for cc_flush_deferred_unused_labels() instead of emitted here.
@@ -430,7 +430,7 @@ static FnDecl find_fn_decl(VirtualMachine *vm, char *name, int name_len,
     return d;
 }
 
-// #696: __attribute__((sentinel)) / [[gnu::sentinel]] only makes sense on a
+// __attribute__((sentinel)) / [[gnu::sentinel]] only makes sense on a
 // variadic function -- warn (under -Wattributes, matching GCC) when it's
 // applied to one that isn't, instead of silently relying on
 // validate_sentinel_call()'s per-call-site bounds guard to notice.
@@ -961,7 +961,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // Save parent's locals - we're about to start a new locals chain
         saved_locals        = vm->compiler.locals;
         saved_nesting_depth = vm->compiler.fn_nesting_depth;
-        // #642: the nested function gets its own pending __builtin_object_size
+        // the nested function gets its own pending __builtin_object_size
         // query list; resolve_objsize_queries resets it to NULL when the
         // nested body finishes, so the parent's in-flight queries must be
         // parked here rather than lost.
@@ -969,18 +969,18 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         vm->compiler.objsize_queries = NULL;
     }
 
-    // #1075: a nested function *definition* must never merge with an
+    // a nested function *definition* must never merge with an
     // outer, same-named file-scope function -- C17 6.2.1p4 treats scope and
-    // linkage as separate axes, and #1039 already established nested
+    // linkage as separate axes, and already established nested
     // functions are implicitly static (invisible outside their own scope).
-    // #1056's own fix (the `attr->is_static` arm's sibling reasoning)
+    // own fix (the `attr->is_static` arm's sibling reasoning)
     // established the opposite requirement for a *bodyless* block-scope
     // declaration: it has external linkage (C17 6.2.2p5) and must still
     // resolve through the whole-chain find_func() to bind to the outer
     // function. `defines_body` distinguishes the two: checked the same way
     // as the existing bodyless early-return below (consume(";")), not
-    // equal(tok, "{"), since that would miss a K&R definition (#1043's
-    // lesson, called out in #1056's own comment on this same function).
+    // equal(tok, "{"), since that would miss a K&R definition
+    // lesson, called out in own comment on this same function).
     bool   defines_body = !equal(tok, ";");
     bool   scoped       = is_nested && !defines_body;
     check_fn_storage_class(vm, attr, dn.tok, defines_body);
@@ -1127,7 +1127,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
     obj_attr_mut(vm, fn)->def_ty = ty;
 
-    // #1056: nested-function tracking must only apply when a body actually
+    // nested-function tracking must only apply when a body actually
     // follows (checked above, via the early "no body" return) -- not to a
     // bare block-scope declaration/prototype. A block-scope function
     // declaration with no storage-class specifier has *external* linkage
@@ -1145,25 +1145,25 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         obj_fn_mut(vm, fn)->parent_fn     = parent_fn;
         fn->is_nested     = true;
         obj_fn_mut(vm, fn)->nesting_depth = vm->compiler.fn_nesting_depth + 1;
-        // #1039: nested functions are implicitly static (not visible
+        // nested functions are implicitly static (not visible
         // outside) -- except when an asm("symbol") label is present.
         if (!obj_attr(fn)->asm_label)
             fn->is_static = true;
-        // #1076: record the parent's locals snapshot the same way a block
+        // record the parent's locals snapshot the same way a block
         // literal does (parse_blocks.c) so a block literal defined *inside*
         // this nested function can climb past it to capture a variable
         // owned by one of its own ancestors -- see the matching ancestor
         // walk in block_literal() (parse_blocks.c) that now keys off
         // is_nested rather than is_block.
         obj_blk_mut(vm, fn)->block_outer_locals = saved_locals;
-        // #1081: register `fn` as one of parent_fn's nested_children --
+        // register `fn` as one of parent_fn's nested_children
         // compound_stmt() (parse_stmt.c) never appends an AST node for a
         // nested function definition, so this is the only way a block
         // literal's own transitive-capture climb (block_literal(),
         // parse_blocks.c) can reach a variable referenced only inside a
         // nested function defined directly in the block's own body.
         // parent_fn may itself be a block (Obj.is_block) -- that's the
-        // exact shape #1081 is about.
+        // exact shape is about.
         obj_fn_mut(vm, fn)->next_nested_sibling    = obj_fn(parent_fn)->nested_children;
         obj_fn_mut(vm, parent_fn)->nested_children = fn;
     } else {
@@ -1300,7 +1300,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         new_lvar(vm, "__alloca_size__", 15, pointer_to(vm, ty_char));
     Node *param_vla_inits = param_vla_init_stmts(vm, obj_fn(fn)->params);
 
-    // #1043: for a K&R-form definition, is_definition was set from
+    // for a K&R-form definition, is_definition was set from
     // equal(tok, "{") back at :494/:526 -- before the K&R declaration-list
     // loop above ran, when tok was still sitting on that list's leading
     // type, not "{". Re-set it now that the body is confirmed to be next;
@@ -1340,7 +1340,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // Negative test: body is expected to fail compilation with a specific
     // error. Compile in error-collection mode and absorb all errors regardless
     // of match. A nested setjmp catches fatal error_tok() longjmps so they are
-    // treated the same as recoverable errors (#615): the function body is
+    // treated the same as recoverable errors: the function body is
     // entered, any error terminates it, and the error is counted and matched
     // normally.
     resolve_test_returns(vm, fn->name, ty->return_ty);
@@ -1355,7 +1355,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         vm->error_jmp_buf           = &neg_jmp_buf;
 
         // Save the opening '{' position so we can skip past the body if a
-        // fatal longjmp fires and leaves tok stranded inside it (#615).
+        // fatal longjmp fires and leaves tok stranded inside it.
         Token *body_start = tok;
         // ...and the parser state an error can leave mid-change.
         Scope *body_scope      = vm->compiler.scope;
@@ -1370,7 +1370,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
             resolve_goto_labels(vm, /*defer_unused=*/false);
             resolve_objsize_queries(vm, obj_fn(fn)->body);
             mark_addr_escapes(obj_fn(fn)->body, fn);
-            // check_nonnull_flow() runs post-parse now (#688) -- see the
+            // check_nonnull_flow runs post-parse now -- see the
             // loop in parse() -- so a forward-referenced callee's summary
             // is available. This negative-test path nulls fn->body below
             // regardless, so the function is simply skipped by that loop.
@@ -1422,7 +1422,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                          neg_rec->expect_errors, err_count);
             } else if (!neg_rec->error_pat) {
                 // expect_compile_error = true and no pattern: any error passes
-                // (#615)
+
                 neg_rec->neg_passed = 1;
             } else {
                 // Second check: error message pattern
@@ -1479,12 +1479,12 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         resolve_goto_labels(vm, vm->compiler.macro_fns != NULL);
         resolve_objsize_queries(vm, obj_fn(fn)->body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
-        // #836: mark this nested function's captures on whichever enclosing
+        // mark this nested function's captures on whichever enclosing
         // function(s) they belong to, so later analyses over those functions
         // see a complete picture of which locals a nested function mutates.
         if (is_nested)
             mark_nested_captures(fn, obj_fn(fn)->body);
-        // check_nonnull_flow() runs post-parse now (#688) -- see the loop
+        // check_nonnull_flow runs post-parse now -- see the loop
         // in parse() -- so a caller of a later-defined function still sees
         // that callee's may-return-null summary.
     }
@@ -1533,7 +1533,7 @@ static void check_object_redecl(VirtualMachine *vm, Obj *prev, Type *ty,
         error_tok(vm, name_tok, "conflicting types for '%s'", prev->name);
 }
 
-// #957: fold a redeclaration of an existing global variable (`prev`) into
+// fold a redeclaration of an existing global variable (`prev`) into
 // it, rather than creating a second Obj. Every rule below only strengthens
 // prev's state -- never clears something a prior declaration established --
 // because C allows any order of `extern`/definition/tentative redeclarations
@@ -1782,7 +1782,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             }
         }
 
-        // #957: -Wredundant-decls must be evaluated against the pre-merge
+        // -Wredundant-decls must be evaluated against the pre-merge
         // state (find_var, a scope-visibility question, not a linkage
         // question) -- evaluating it after merge_global_decl below would
         // always see is_definition already folded in and never fire.
@@ -1793,7 +1793,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             warn_tok(vm, dn.tok, CCCC_WARN_REDUNDANT_DECLS,
                      "redundant redeclaration of '%s'", var_name);
 
-        // #957: canonicalize by name within this translation unit so every
+        // canonicalize by name within this translation unit so every
         // reference (offset-based, not name-patched -- see gen_addr) lands
         // on one Obj. See merge_global_decl() for the field-merge rules.
         Obj *prev = hashmap_get(&vm->compiler.global_decl_map, var_name);
@@ -2088,7 +2088,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // Mark with a stable flag: codegen identifies VLA-lowered alloca calls by
     // this flag rather than pointer identity, because declare_builtin_functions
     // re-runs on every parse() (incl. the macro-expansion re-parse) and would
-    // otherwise leave AST nodes pointing at a stale builtin_alloca Obj (#588).
+    // otherwise leave AST nodes pointing at a stale builtin_alloca Obj.
     vm->compiler.builtin_alloca->is_builtin_alloca = true;
 
     // strlen(s) -> long  (private stub; not in global scope so it doesn't
@@ -2103,13 +2103,13 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     strcmp_ty->params->next     = pointer_to(vm, ty_char);
     vm->compiler.builtin_strcmp = new_private_func_obj(vm, "strcmp", strcmp_ty);
 
-    // #1144: __builtin_memset/memcpy/memmove/memcmp -- GCC/clang recognise
+    // __builtin_memset/memcpy/memmove/memcmp -- GCC/clang recognise
     // these as ordinary aliases of the libc functions of the same name
     // (minus the __builtin_ prefix), forwarded here the same way
     // __builtin_strlen/__builtin_strcmp already are: a private stub Obj,
     // not in global scope, so it doesn't conflict with (or require) the
     // user's own <string.h> declaration for the VM path. Signatures mirror
-    // include/string.h's own memset/memcpy/memmove/memcmp exactly. #1154
+    // include/string.h's own memset/memcpy/memmove/memcmp exactly.
     // fixed the matching a native build/-m/--lowered gap: serialize_expr.c's
     // ND_VAR case now prints these (and strlen/strcmp above) using their
     // literal __builtin_ spelling, the same way it already did for
@@ -2210,7 +2210,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     // setjmp(jmp_buf) -> int
     // jmp_buf is an array type, but we'll treat it as a pointer for now.
     // The pointee type here (void) is just the VM-side parameter shape;
-    // it does not need to (and, under a native build, must not -- see #1054)
+    // it does not need to (and, under a native build, must not -- see)
     // agree with the real host jmp_buf ABI. serialize_type.c suppresses the
     // implicit cast to `long *` at each of these four call sites and
     // prints `(void *)` instead, so the emitted C never claims the arg is
@@ -2285,7 +2285,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
 
     // free(void*) -> void
     // Ensures Block_release always resolves even when <stdlib.h> is not
-    // included (#458).  Named "free" so codegen's is_extern_func_name("free")
+    // included. Named "free" so codegen's is_extern_func_name("free")
     // check routes it to MFRE (CCCC_VM_HEAP) or the host free() via FFI.
     Type *free_ty                            = func_type(vm, ty_void);
     free_ty->params                          = pointer_to(vm, ty_void);
@@ -2307,7 +2307,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
 // NOT enter/leave scope, reset globals, or run any post-parse passes -- it
 // is the shared unit of work behind parse()'s top-level loop, REPL top-level
 // declarations (cc_parse_repl_unit), and demand-driven comptime declaration
-// splicing (splice_comptime_decl, #894).
+// splicing (splice_comptime_decl).
 // A file-scope `asm("...")` is basic asm outside any function; `asm("sym")`
 // after a declarator is a label and is handled by the declarator, not here.
 static bool is_file_scope_asm(Token *tok) {
@@ -2374,7 +2374,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
             char  *msg      = NULL;
             int    msg_len  = 0;
             tok = static_assert_decl(vm, tok, &cond, &msg, &msg_len);
-            // #1098: file scope leaves no Node to stash onto (unlike the
+            // file scope leaves no Node to stash onto (unlike the
             // block-scope arm in stmt()), so keep it in its own list on
             // Compiler for serialize_program.c to re-emit -- see
             // StaticAssertRecord's own comment.
@@ -2475,7 +2475,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
     return tok;
 }
 
-// #894: parse an already-materialized, EOF-terminated file-scope declaration
+// parse an already-materialized, EOF-terminated file-scope declaration
 // (produced by the comptime declaration index's splice path in macros.c)
 // into the comptime program's own file scope
 // (vm->compiler.macro_file_scope), regardless of where in the comptime
@@ -2510,7 +2510,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
         vm->compiler.scope = vm->compiler.runtime_file_scope;
     else if (vm->compiler.macro_file_scope)
         vm->compiler.scope = vm->compiler.macro_file_scope;
-    // #894: a splice can be triggered two ways -- during the comptime
+    // a splice can be triggered two ways -- during the comptime
     // *parse* (is_typename/find_tag/primary()'s hooks, in_macro_mode
     // already true) or during comptime *execution*, well after
     // compile_macro_program reset in_macro_mode to false (reflection.c's
@@ -2585,7 +2585,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     // Initialize global scope
     enter_scope(vm);
 
-    // #894: remember the comptime program's own file scope so a
+    // remember the comptime program's own file scope so a
     // demand-driven splice (splice_comptime_decl, below) can land its
     // declaration there even when the miss that triggered it happened deep
     // inside a comptime function body's block scope.
@@ -2597,7 +2597,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     reject_raw_text(vm, tok);
     declare_builtin_functions(vm);
     vm->compiler.globals = NULL;
-    // #957: reset the per-TU global-declaration canonicalization map. Must
+    // reset the per-TU global-declaration canonicalization map. Must
     // happen here, not just once at vm init, because main.c reuses one vm
     // across multiple input files (parse() runs once per TU) -- a stale
     // entry from a previous TU would otherwise alias an unrelated Obj by
@@ -2642,9 +2642,9 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
         }
     warn_unused_globals(vm);
 
-    // #688: run the flow-sensitive -Wnonnull/-Wmaybe-nonnull pass here,
+    // run the flow-sensitive -Wnonnull/-Wmaybe-nonnull pass here,
     // post-parse over every function, rather than inline as each
-    // definition finishes (the old #679/#687 scheme). This is what lets a
+    // definition finishes (the old scheme). This is what lets a
     // caller see the may-return-null summary of a callee defined *later*
     // in the translation unit -- summaries must be computed first so every
     // check_nonnull_flow() call below sees a complete picture regardless
@@ -2657,7 +2657,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
     return vm->compiler.globals;
 }
 
-// #1001: parse() itself is called from two very different contexts --
+// parse itself is called from two very different contexts
 // once per command-line input file, from main.c's parse loop via
 // cc_parse() (linker.c), and once per *synthetic comptime program*, from
 // compile_macro_program() (macros.c). The latter deliberately relies on
@@ -2681,7 +2681,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
 // stacked on the previous one and find_var() (parse_core.c) walked straight
 // through the whole chain: a second command-line input file could resolve
 // a first file's typedef, tag, or file-scope variable with no #include at
-// all. This is what let the include-guard half of #1001 go unnoticed for
+// all. This is what let the include-guard half of go unnoticed for
 // so long -- an already-guarded header re-#include'd by a later TU emits
 // nothing new, but that TU's own declarations were still visible via the
 // leaked scope chain, silently masking the guard leak.
@@ -2830,7 +2830,7 @@ void cc_init_parser(VirtualMachine *vm) {
 }
 
 // ---------------------------------------------------------------------
-// REPL support (ticket #661)
+// REPL support
 // ---------------------------------------------------------------------
 // Parse and classify one top-level unit against the *persistent* global
 // scope already installed on vm (see cc_run_repl in src/cccc/repl.c, which

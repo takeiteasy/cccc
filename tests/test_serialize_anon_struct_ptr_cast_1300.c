@@ -1,4 +1,4 @@
-// #1300 (item 3): found via #1132's round-13 self-hosting spike. A struct
+// (item 3): found via round-13 self-hosting spike. A struct
 // field whose declared type is a pointer to an *anonymous* struct/union
 // (src/cccc.h's `vm->compiler.call_patches` is the real shape) is assigned
 // realloc()'s `void *` result. The type checker inserts an implicit

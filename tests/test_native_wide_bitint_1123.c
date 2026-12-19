@@ -1,7 +1,7 @@
 // CCCC_VM_SKIP: _BitInt wider than 128 bits runs only under -c=native
 // CCCC_FLAGS: --testing
 //
-// #1123: multi-word _BitInt(N>128) lowering for -c=native/-m/-c=generated.
+// multi-word _BitInt(N>128) lowering for -c=native/-m/-c=generated.
 // Before this, any _BitInt/__int128 wider than 128 bits hard-errored at
 // serialize_type() ("exceeds 128 bits, which has no native/-m lowering") --
 // see tests/test_native_bitint_over_128.c, which pinned that refusal and is

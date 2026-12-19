@@ -109,7 +109,7 @@ typedef struct shell_io {
     void             *userdata;
 } shell_io;
 
-/* CCCC patch (#1325): returns an exit status (0 = success), not void, so a
+/* CCCC patch: returns an exit status (0 = success), not void, so a
  * builtin's real result reaches command_execute() instead of a hardcoded 0. */
 typedef int (*shell_builtin_func_t)(int argc, char **argv);
 
@@ -119,7 +119,7 @@ typedef struct shell_builtin_entry {
     struct shell_builtin_entry *next;
 } shell_builtin_entry_t;
 
-/* #1322: cap on how many pipeline stages eval_pipeline() can defer waiting
+/* cap on how many pipeline stages eval_pipeline can defer waiting
  * on at once (see shell_ctx.deferred_pids below). Kept outside the struct
  * body so a future re-vendor of this file against the upstream original
  * diffs cleanly on the struct itself. */
@@ -143,7 +143,7 @@ typedef struct shell_ctx {
     int output_fd;
     int bg;
 
-    /* #1322: pipeline concurrency. When set, command_execute() records a
+    /* pipeline concurrency. When set, command_execute records a
      * forked stage's pid instead of waiting on it immediately, so
      * eval_pipeline() can fork every stage before waiting on any of them
      * (fixing the sequential fork+wait deadlock on payloads bigger than a

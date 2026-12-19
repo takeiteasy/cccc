@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --testing
 //
-// #1124: the native/-m serializer applied no _BitInt(N) width masking --
+// the native/-m serializer applied no _BitInt(N) width masking
 // serialize_type's TY_BITINT case (src/serialize.c) picks a container
 // purely from ty->size (a plain char/short/int/long/__int128), and nothing
 // re-masked a computed value back down to N bits the way the VM's own
@@ -10,7 +10,7 @@
 // of merely being redundant with the container's own truncation.
 //
 // Kept standalone (not folded into tests/suites/test_suite_typesystem.c,
-// where the equivalent bitfield coverage for #1125 lives) -- #1124 is
+// where the equivalent bitfield coverage for lives) is
 // entirely about native/-m behavior, so keeping it isolated from that
 // suite's broader surface is the safer default.
 

@@ -16,7 +16,7 @@
 int global_const = 100;
 
 // [from test_const_correct_search]
-// Test C23 const-correct search functions in <string.h> (ticket #396)
+// Test C23 const-correct search functions in <string.h>
 // strchr, strrchr, strstr, strpbrk, memchr preserve const-ness of their
 // pointer argument in the return type via _Generic dispatch macros.
 
@@ -125,7 +125,7 @@ static int _funcptr_simple_multiply(int a, int b) {
 }
 
 // [from test_restrict_derived_locals]
-// Test #269: restrict derived-local alias analysis.
+// restrict derived-local alias analysis.
 // Locals provably derived from restrict params (q = p + 1) inherit the
 // non-aliasing property so the deref cache can treat *q like p[1].
 
@@ -265,7 +265,7 @@ static void test_derived_multi_assign(void) {
 }
 
 // [from test_restrict_indexed_const]
-// Test p[const] restrict deref cache extension (#267 follow-on).
+// Test p[const] restrict deref cache extension (follow-on).
 // Cache key is (restrict_param, byte_offset); p[0], p[1], etc. get separate
 // slots.
 
@@ -429,7 +429,7 @@ static void test_plain_deref_still_works(void) {
 }
 
 // ------------------------------------------------------------------
-// Array parameter with restrict qualifier (post-#397 decay enables cache)
+// Array parameter with restrict qualifier (earlier decay enables cache)
 // ------------------------------------------------------------------
 
 static int sum_first_two(int n, int a[restrict n]) {
@@ -446,7 +446,7 @@ static void test_array_param_restrict_decay(void) {
 }
 
 // [from test_restrict_memcpy_loop]
-// Test #268: restrict memcpy loop lowering.
+// restrict memcpy loop lowering.
 // for (size_t i = 0; i < n; i++) dst[i] = src[i]
 // with restrict dst and src must be lowered to MCPY.
 
@@ -549,7 +549,7 @@ static void test_sizet_copy(void) {
 }
 
 // [from test_restrict_memcpy_types]
-// Test #268: restrict memcpy lowering for various element types.
+// restrict memcpy lowering for various element types.
 // Verifies correctness after lowering across common element widths.
 
 static int tc_restrict_memcpy_types_passed = 0;
@@ -620,7 +620,7 @@ static void test_ptr(void) {
 }
 
 // [from test_restrict_noalias_opt]
-// Test #267: restrict deref cache — store through *q must not invalidate *p
+// restrict deref cache — store through *q must not invalidate *p
 // cache. Both p and q are restrict-qualified scalar pointer params (different
 // objects).
 

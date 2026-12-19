@@ -1,8 +1,8 @@
-// Fixture for tests/test_serialize_opaque_handle_1010.c (#1010).
+// Fixture for tests/test_serialize_opaque_handle_1010.c.
 //
 // The TU that completes the opaque handle's struct. Listed first on the
 // command line (input_files[0]) by that test's own CCCC_FLAGS, so this
-// exercises #1010 defect A: the completing definition's TU is parsed
+// exercises defect A: the completing definition's TU is parsed
 // *before* the use-site TU that only ever sees the header's forward
 // declaration.
 #include "opaque_handle_1010.h"

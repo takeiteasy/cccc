@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --std=c23
-// Ticket #189: float constexpr variable readable from a macro.
+// float constexpr variable readable from a macro.
 
 constexpr double SCALE = 3.5;
 constexpr float  HALF  = 0.5f;

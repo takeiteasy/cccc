@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: enum E1015__cccc_dup[0-9]+ \{\n    AA1015__cccc_dup[0-9]+ = 5,
 // CCCC_REJECT_STDOUT: AA1015 = 1,\n    BB1015 = 2\n\};\n\nenum E1015__cccc_dup[0-9]+ \{\n    AA1015 =
 //
-// #1015: follow-up to #1014's rename_colliding_type_tags() (src/serialize.c),
+// follow-up to rename_colliding_type_tags (src/serialize.c),
 // which renames a colliding struct/union/enum *tag* apart across
 // translation units but does nothing about a second, independent
 // collision: two enums that share both a tag name and an enumerator name
@@ -17,13 +17,13 @@
 // groups, renames every group's copy but one to `<name>__cccc_dup<N>` via
 // a print-time lookup table (never by mutating EnumConstant.name itself,
 // which would break same_type_or_origin()'s own enumerator comparison for
-// every other consumer of that Type). Keeper selection mirrors #1014's own
+// every other consumer of that Type). Keeper selection mirrors own
 // tiers so the two passes always agree on which group keeps the plain
 // spelling.
 //
 // Verified this exact program printed `AA1015` unrenamed under both enums
 // before this fix -- a host "redefinition of enumerator" compile error,
-// even though #1014 had already renamed the colliding tag apart
+// even though had already renamed the colliding tag apart
 // (`enum E1015__cccc_dup0`). tests/test_native_dup_enum_1015_*.c are
 // the load-bearing proof that the resulting native binary actually links
 // and runs, since a colliding enumerator is a host *compile* failure no -m

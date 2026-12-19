@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
-// #689: with no `default`, the switch as a whole is skippable, so the
+// with no `default`, the switch as a whole is skippable, so the
 // pre-switch (null) entry state is itself a live predecessor of the exit
 // alongside both cases' non-null assignments -- MAYBE.
 void foo(int *p) __attribute__((nonnull));

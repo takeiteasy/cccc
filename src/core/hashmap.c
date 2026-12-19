@@ -100,8 +100,8 @@ static void rehash(HashMap *map) {
             // entry, silently reporting "not found" for a live key. This
             // corrupted every int-keyed HashMap in the VM under load
             // (ptr_tags, provenance, race_shadow,
-            // atomic_shadow, init_state, ...) -- see #674. Found while
-            // implementing #673's frame-epoch tracking, whose churn was
+            // atomic_shadow, init_state,...) -- see. Found while
+            // implementing frame-epoch tracking, whose churn was
             // the first workload to hit it reliably.
             HashEntry *e2 = get_or_insert_entry_int(&map2, (long long)ent->key);
             e2->val       = ent->val;
@@ -164,7 +164,7 @@ static HashEntry *get_or_insert_entry_raw(HashMap *map, char *key, int keylen) {
     // key is not already present further along the probe chain. Inserting at a
     // tombstone eagerly would create a duplicate entry whenever an existing
     // copy of the key sits past that tombstone, leaving a stale entry that
-    // survives a later delete (manifested as "#undef doesn't stick", #584).
+    // survives a later delete (manifested as "#undef doesn't stick").
     HashEntry *tombstone = NULL;
 
     for (int i = 0; i < map->capacity; i++) {
@@ -316,7 +316,7 @@ static HashEntry *get_or_insert_entry_int(HashMap *map, long long key) {
     uint64_t hash = int_hash(key);
 
     // See get_or_insert_entry_raw: defer tombstone reuse until we know the key
-    // is absent, otherwise a duplicate is created past the tombstone (#584).
+    // is absent, otherwise a duplicate is created past the tombstone.
     HashEntry *tombstone = NULL;
 
     for (int i = 0; i < map->capacity; i++) {

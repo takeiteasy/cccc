@@ -1,6 +1,6 @@
 // CCCC_FLAGS: --std=c89
 //
-// #1187: native_resolve_std_ladder() (src/cccc/main.c) used to forward the
+// native_resolve_std_ladder (src/cccc/main.c) used to forward the
 // literal std prefix the user typed -- `--std=c89` (no `gnu`) forwarded
 // real `-std=c89` to the host compiler, strict ISO C90 with no GNU/C99
 // extensions even as warnings. CCCC's own frontend only pedantic-warns on
@@ -17,7 +17,7 @@
 // (verified with /opt/homebrew/bin/gcc-16 locally; sr.ht's Linux CI runs
 // real GCC too). See tests/suites/test_suite_std_c89.c for the fuller
 // per-construct suite this mirrors; this file exists as a native-focused,
-// single-TU repro of the exact divergence #1187 reported.
+// single-TU repro of the exact divergence reported.
 
 struct point {
     int x, y;

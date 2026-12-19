@@ -1,4 +1,4 @@
-// Ticket #889 (minimal). The ticket's repro used #if defined(...) with an
+// (minimal). The ticket's repro used #if defined(...) with an
 // #else branch and pinned the bug on #else; that framing was incidental.
 // This is the minimal trigger: a bare #if defined(...) with no #else and no
 // #include, inside a comptime block, still desynced begin/end tracking

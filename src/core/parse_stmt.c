@@ -34,12 +34,12 @@ static bool decl_shaped(Token *tok) {
 }
 
 // Returns true if a given token represents a type. `allow_splice` gates the
-// #894 demand-driven comptime splice below: a caller that is only probing
+// demand-driven comptime splice below: a caller that is only probing
 // whether the *next* token continues a type-specifier list (declspec's loop
 // condition, once a specifier is already established) must pass false, so a
 // bare declarator identifier that happens to be registered in the comptime
 // declaration index does not drag its whole declaration in as a side effect
-// of a lookup whose result is about to be discarded (#1267).
+// of a lookup whose result is about to be discarded.
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     pthread_once(&typename_map_once, init_typename_map);
 
@@ -47,7 +47,7 @@ bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
         find_typedef(vm, tok))
         return true;
 
-    // #894: an unresolved identifier during the comptime parse may name a
+    // an unresolved identifier during the comptime parse may name a
     // typedef the demand-driven declaration index has seen but not yet
     // spliced in. Retry find_typedef() once after a successful splice --
     // deliberately NOT folded into find_typedef() itself, since the
@@ -345,7 +345,7 @@ long case_value(Type *cond_ty, int64_t v) {
     return (long)u;
 }
 
-// #815/#816: report a case label ("c") whose value range collides with any
+// report a case label ("c") whose value range collides with any
 // node already in "chain". Shared by the parser's switch epilogue below and
 // the comptime reflection switch builders (reflection.c's
 // __builtin_ast_switch_add_case), so hand-written and macro-generated
@@ -589,7 +589,7 @@ static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok,
     return in_substatement ? substatement(vm, rest, tok) : stmt(vm, rest, tok);
 }
 
-// #1098: out_cond/out_msg/out_msg_len (may be NULL, ignored) hand back the
+// out_cond/out_msg/out_msg_len (may be NULL, ignored) hand back the
 // parsed condition Node and its exact message text/length -- eval() folds
 // and discards val the same as before, but a caller that wants to
 // re-emit the assert for a native build (serialize_type.c's serialize_static_assert)
@@ -610,7 +610,7 @@ Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
         if (tok->kind != TK_STR)
             error_tok(vm, tok, "expected string literal, found '%.*s'",
                       tok->len, tok->loc);
-        // #1098: tok->len is the raw source span (quotes/backslashes
+        // tok->len is the raw source span (quotes/backslashes
         // included) -- tok->str is the already-decoded, NUL-terminated
         // buffer read_string_literal() built (tokenize.c), so its real
         // length is strlen(), not tok->len.
@@ -664,7 +664,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         char *msg     = NULL;
         int   msg_len = 0;
         *rest         = static_assert_decl(vm, tok, &cond, &msg, &msg_len);
-        // #1098: stash on the otherwise-empty ND_BLOCK -- serialize_stmt.c's
+        // stash on the otherwise-empty ND_BLOCK -- serialize_stmt.c's
         // ND_BLOCK case re-emits it for the host to re-check when the
         // condition folds a host-owned layout. See Node.static_assert_cond.
         Node *node                  = new_node(vm, ND_BLOCK, tok);
@@ -684,7 +684,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             warn_tok(vm, tok, CCCC_WARN_RETURN_TYPE,
                      "noreturn function should not return a value");
 
-        // #965: a block literal's return type may still be pending inference
+        // a block literal's return type may still be pending inference
         // (block_literal() hasn't seen the full body yet) -- its declared
         // return type is a placeholder `ty_void` at this point, so none of
         // the mismatch warnings/casts below are meaningful yet. The real
@@ -834,7 +834,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         warn_switch_fallthrough(vm, node);
 
-        // #815: the C standard requires every case label's constant
+        // the C standard requires every case label's constant
         // expression to compare unequal to every other one in the same
         // switch -- a duplicate (or, for GNU case ranges, an overlap) is a
         // constraint violation and must be a compile-time diagnostic, not
@@ -882,7 +882,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                     }
                 }
 
-                // #817 (mined from clang's Sema/switch.c test coverage):
+                // (mined from clang's Sema/switch.c test coverage):
                 // the reverse of the check above -- a case label whose
                 // value doesn't correspond to any enumerator of the
                 // switch's enum-typed condition. Both directions are
@@ -959,7 +959,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         node->lhs   = stmt_or_decl(vm, rest, tok, in_substatement);
         node_ctl_mut(vm, node)->begin = begin;
         node_ctl_mut(vm, node)->end   = end;
-        // #1095: see Node.case_begin_layout_ty's own comment.
+        // see Node.case_begin_layout_ty's own comment.
         node_ctl_mut(vm, node)->case_begin_layout_ty = begin_layout_ty;
         node_ctl_mut(vm, node)->case_end_layout_ty   = end_layout_ty;
         node_ctl_mut(vm, node)->case_begin_layout_is_align =
@@ -983,7 +983,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             return new_node(vm, ND_NULL_EXPR, tok);
         }
 
-        // #815: a second "default:" silently overwrote the first with no
+        // a second "default:" silently overwrote the first with no
         // diagnostic. Must be checked here at registration -- by the time
         // the switch epilogue runs, default_case has already been
         // clobbered and the first label is gone.
@@ -1045,7 +1045,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         tok = skip(vm, tok, ";");
 
         // DCE-aware suppression: for(;0; inc){body} — cond statically 0 makes
-        // both the increment expression and the body unreachable (#644, #646).
+        // both the increment expression and the body unreachable.
         bool for_cond_dead = node_ctl(node)->cond &&
                              vm->compiler.saw_diag_attr &&
                              static_branch_value(vm, node_ctl(node)->cond) == 0;
@@ -1139,7 +1139,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // #1130/NATIVE.md "asm(...) statement spelling is pending": accept
+    ///NATIVE.md "asm(...) statement spelling is pending": accept
     // the __-wrapped alternate-keyword spellings too, not just bare "asm"
     // -- matches is_asm_label_tok's acceptance of all three for asm("sym")
     // declarator labels (parse_types.c).
@@ -1168,7 +1168,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "break")) {
         if (!vm->compiler.brk_label) {
-            // #1249: a Quote()/QuoteN() template is parsed immediately, at
+            // a Quote/QuoteN template is parsed immediately, at
             // the Quote() call site, against whatever loop context happens
             // to be live there -- not the loop it is later spliced/attached
             // into. Point at the fix instead of leaving the reporter to
@@ -1204,7 +1204,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "continue")) {
         if (!vm->compiler.cont_label) {
-            // #1249: see the matching comment on the "break" arm above.
+            // see the matching comment on the "break" arm above.
             const char *stray_continue_msg =
                 vm->compiler.comptime_splice_active
                     ? "stray continue (a break/continue inside a Quote() "
@@ -1474,7 +1474,7 @@ static Node *expr_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node = new_node(vm, ND_EXPR_STMT, tok);
     node->lhs  = expr(vm, &tok, tok);
 
-    // #1242: name the fix when a quote placeholder ($k or $@k -- any of
+    // name the fix when a quote placeholder ($k or $@k -- any of
     // them, not only splice/lazy ones) in statement position is missing its
     // trailing ';' (e.g. a bare `{ $1 }` instead of `{ $1; }`), rather than
     // the generic "expected ';'" -- scoped to quote placeholders (their name

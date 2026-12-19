@@ -178,7 +178,7 @@ typedef struct shell_lexer {
     char          *error;
     unsigned char *input_begin;
     size_t         error_pos;
-    /* #1311: the sandbox context substituted commands run under, so
+    /* the sandbox context substituted commands run under, so
      * `$(cmd)` inherits the same allowlist/blacklist as the command it
      * appears in. NULL for a lexer that never calls
      * shell_lexer_with_ctx() -- command substitution is simply unavailable
@@ -283,7 +283,7 @@ static void shell_lexer(shell_lexer_t *l, unsigned char *line) {
     l->ctx              = NULL;
 }
 
-/* #1311: like shell_lexer(), but records the sandbox context so
+/* like shell_lexer, but records the sandbox context so
  * expand_cmd_subst() can run a substituted `$(...)` command under the same
  * allowlist/blacklist as the command it appears in. */
 static void shell_lexer_with_ctx(shell_lexer_t *l, unsigned char *line,
@@ -292,7 +292,7 @@ static void shell_lexer_with_ctx(shell_lexer_t *l, unsigned char *line,
     l->ctx = ctx;
 }
 
-/* #1311: bounds `$(echo $(echo $(...)))`-style nesting. Each level forks a
+/* bounds `$(echo $(echo $(...)))`-style nesting. Each level forks a
  * fresh process (see expand_cmd_subst()), and this counter is inherited
  * across that fork -- incrementing it before the inner shell_with_ctx()
  * call and forking means the child that lexes the inner command already
@@ -390,7 +390,7 @@ static inline bool is_name_char(wchar_t c) {
     return is_name_start_char(c) || (c >= '0' && c <= '9');
 }
 
-/* #1311: `$(cmd)` command substitution. Assumes the '$' has already been
+/* `$(cmd)` command substitution. Assumes the '$' has already been
  * consumed and the cursor is positioned on '('. Captures the raw text up to
  * the matching ')' -- honoring nested parens and quotes, so a `)` inside
  * e.g. a quoted argument to the inner command doesn't terminate the
@@ -828,14 +828,14 @@ static inline shell_ast_t *handle_redirection(shell_parser    *p,
     return ast;
 }
 
-// #1311: a simple command may carry any number of redirections, in any mix
+// a simple command may carry any number of redirections, in any mix
 // and order (`cmd < in > out`, `cmd > out < in`, ...) -- loop rather than
 // checking '<'/'>' once each, which only ever absorbed a single redirect
 // and left the rest of the tokens unconsumed, tripping shell_eval_parser()'s
 // whole-input check and failing the whole command with no diagnostic
 // (SHELL_ERR_EVAL, exit 253).
 //
-// #1326: each new redirect is spliced *innermost* -- just above the command
+// each new redirect is spliced *innermost* -- just above the command
 // node, below every earlier redirect -- so `cmd > o1 > o2` parses to
 // REDIR_OUT(o1) -> REDIR_OUT(o2) -> CMD. eval_redirection() descends
 // outer-to-inner, opening (and O_TRUNC'ing) o1 first then o2, so the fd the
@@ -966,7 +966,7 @@ typedef struct shell_command {
 /* Forward declare internal AST executor */
 static int ast_exec(shell_ctx *ctx, shell_ast_t *ast);
 
-/* #1327: mark an fd close-on-exec. macOS has no pipe2(), so eval_pipeline()
+/* mark an fd close-on-exec. macOS has no pipe2, so eval_pipeline
  * creates plain pipe()s and sets FD_CLOEXEC here; dup2() clears it on the
  * destination, so a stage keeps its own dup2'd stdin/stdout across exec()
  * while every unrelated inherited pipe end closes automatically. */
@@ -1004,7 +1004,7 @@ static void command_argv_from_ast(shell_command_t *cmd, shell_ast_t *ast) {
     cmd->argv[cmd->argc] = NULL;
 }
 
-/* CCCC patch (#1325): builtins return an int exit status (0 = success)
+/* CCCC patch: builtins return an int exit status (0 = success)
  * instead of void, so command_execute() can report what a builtin actually
  * did rather than an unconditional 0. */
 static int builtin_exit(int argc, char **argv) {
@@ -1133,7 +1133,7 @@ static int command_execute(shell_ctx *ctx, shell_command_t *cmd) {
     /* 2. Check Builtins (User defined builtins override everything; always
      * allowed).
      *
-     * #1325: a builtin honours the stage's redirect/pipe fds and reports its
+     * a builtin honours the stage's redirect/pipe fds and reports its
      * real exit status. Inside a pipeline it runs in a forked subshell
      * (POSIX semantics -- `cd x | y` doesn't change the step's later
      * commands, and an in-process builtin writing more than one pipe buffer
@@ -1171,7 +1171,7 @@ static int command_execute(shell_ctx *ctx, shell_command_t *cmd) {
                     close(cmd->output_fd);
                 }
                 /* This child does not exec(), so the FD_CLOEXEC on the
-                 * other stages' pipe ends (#1327) doesn't fire here -- but
+                 * other stages' pipe ends doesn't fire here -- but
                  * the builtins (cd/pwd/exit) all terminate immediately on
                  * their own, so no downstream reader is left waiting. */
                 int brc = builtin->func(cmd->argc, cmd->argv);
@@ -1260,7 +1260,7 @@ static int command_execute(shell_ctx *ctx, shell_command_t *cmd) {
 
     /* Parent */
     if (!cmd->bg) {
-        /* #1322: under a pipeline (ctx->defer_wait), record the pid and
+        /* under a pipeline (ctx->defer_wait), record the pid and
          * return immediately instead of waiting here -- eval_pipeline()
          * needs every stage forked before it waits on any of them, or a
          * stage whose output exceeds one pipe buffer deadlocks (this
@@ -1344,7 +1344,7 @@ static int eval_redirection(shell_ctx *ctx, shell_ast_t *ast) {
         return SHELL_ERR_PERM;
     }
 
-    /* #1322: save the fds this node is about to overwrite, so they can be
+    /* save the fds this node is about to overwrite, so they can be
      * restored on the way out instead of being hardcoded to -1. A
      * redirect nested inside a pipeline stage (`a | b > f | c`) must not
      * wipe out the pipe fd eval_pipeline() put here before descending into
@@ -1380,7 +1380,7 @@ static int eval_redirection(shell_ctx *ctx, shell_ast_t *ast) {
     return rc;
 }
 
-/* #1322: reaps every pid this pipeline forked, in order, and returns the
+/* reaps every pid this pipeline forked, in order, and returns the
  * exit status of the last stage (matching command_execute()'s own
  * WEXITSTATUS/WTERMSIG convention).
  *
@@ -1392,7 +1392,7 @@ static int eval_redirection(shell_ctx *ctx, shell_ast_t *ast) {
  * branch, which forks, doesn't wait, and returns 0 immediately without
  * touching ctx->deferred_pids at all).
  * (Builtins used to be another such case -- they ran synchronously before
- * the fork -- but #1325 makes a builtin in a pipeline fork a subshell and
+ * the fork -- but makes a builtin in a pipeline fork a subshell and
  * push a pid like any other stage.) Any stage with
  * `stage_deferred[i] == false` already carries its final result in
  * `stage_rc[i]` and must not consume a pid. */
@@ -1433,7 +1433,7 @@ static int wait_deferred_pipeline(shell_ctx *ctx, const int *stage_rc,
 
 /* CCCC patch: returns the exit code of the last command in the pipeline.
  *
- * #1322: forks every stage before waiting on any of them (ctx->defer_wait,
+ * forks every stage before waiting on any of them (ctx->defer_wait,
  * see command_execute()) -- the original code forked and waited on one
  * stage at a time, so a stage writing more than one pipe buffer's worth of
  * output (~16KB macOS / 64KB Linux) blocked in write() with nobody yet
@@ -1484,7 +1484,7 @@ static int eval_pipeline(shell_ctx *ctx, shell_ast_t *ast) {
         _perror("pipe");
         goto cleanup;
     }
-    set_cloexec(pipefd[0]); /* #1327 */
+    set_cloexec(pipefd[0]); /* */
     set_cloexec(pipefd[1]);
 
     ctx->input_fd  = -1;
@@ -1501,7 +1501,7 @@ static int eval_pipeline(shell_ctx *ctx, shell_ast_t *ast) {
             _perror("pipe");
             goto cleanup;
         }
-        set_cloexec(pipefd[0]); /* #1327 */
+        set_cloexec(pipefd[0]); /* */
         set_cloexec(pipefd[1]);
         ctx->output_fd = pipefd[1];
         PIPELINE_RUN_STAGE(ast->left);
@@ -1519,7 +1519,7 @@ static int eval_pipeline(shell_ctx *ctx, shell_ast_t *ast) {
 
     /* Close the parent's own copy of the final read end *before* waiting,
      * not after -- every other pipe fd this function creates is closed as
-     * soon as no stage needs it. #1327: combined with set_cloexec() on
+     * soon as no stage needs it.: combined with set_cloexec on
      * every pipe end above, this is what lets an early-exiting reader
      * (`producer | head`) actually stop a still-running producer: each
      * forked stage's own copies of the unrelated pipe ends now close
@@ -1828,7 +1828,7 @@ static int posix_shell_with_io(const char *cmd, shell_io *io, shell_ctx *ctx) {
         shell_token_array_t tokens = shell_parse(&lexer);
 
         if (!tokens.data || lexer.error) {
-            /* #1311: this used to _exit() with no diagnostic at all -- the
+            /* this used to _exit with no diagnostic at all -- the
              * only visible symptom was "build: custom step 'x' failed (exit
              * 253)" with no hint of what was malformed, even though the
              * lexer already records the reason and offset. stderr is
@@ -1859,7 +1859,7 @@ static int posix_shell_with_io(const char *cmd, shell_io *io, shell_ctx *ctx) {
         shell_token_array_free(&tokens);
         free_ast(ast);
         free(cmd_copy);
-        /* #1325: a builtin (cd/pwd/exit) that ran in-process here wrote to
+        /* a builtin (cd/pwd/exit) that ran in-process here wrote to
          * this child's fully-buffered stdout; _exit() would discard it, so
          * `$(pwd)` and `pwd`-into-a-capture came back empty. */
         fflush(NULL);
@@ -1990,7 +1990,7 @@ static int posix_shell_inline(const char *cmd, shell_ctx *ctx) {
 
     shell_ast_t *ast = shell_eval_parser(tokens);
     if (!ast) {
-        /* #1311: was silent here too. */
+        /* was silent here too. */
         printf("error: syntax error\n");
         shell_token_array_free(&tokens);
         free(cmd_copy);

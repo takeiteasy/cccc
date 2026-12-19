@@ -1,4 +1,4 @@
-// #1272: a [[cccc::test]] function alongside main() with no --testing/cccc build
+// a [[cccc::test]] function alongside main with no --testing/cccc build
 // flag. The attribute-position scan auto-injects testing.h (Assert* + the
 // __builtin_assert_* runtime) so the file compiles, but the test itself is
 // never run -- only main() executes. Also exercised by the native sub-suite,

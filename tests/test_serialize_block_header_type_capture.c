@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: #include <time\.h>[\s\S]*struct __cccc_block_env_
 //
-// #993: serialize_block_preamble() used to run ahead of the #include
+// serialize_block_preamble used to run ahead of the #include
 // replay, so a by-value capture of a header-declared type (struct tm) was
 // serialized while that type wasn't complete yet. The preamble now runs
 // after the #include replay, so the header's own #include must appear in
@@ -11,7 +11,7 @@
 //
 // Note: this test only exercises -m (serializer shape), not a VM/native
 // round trip -- the VM's own block-capture codegen truncates a by-value
-// aggregate capture larger than 8 bytes to a single word (#994,
+// aggregate capture larger than 8 bytes to a single word
 // pre-existing, unrelated to this fix), and struct tm is larger than 8
 // bytes on every supported platform.
 

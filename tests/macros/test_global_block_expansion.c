@@ -1,4 +1,4 @@
-// Ticket #233: ND_BLOCK returned from a file-scope macro call is unwrapped and
+// ND_BLOCK returned from a file-scope macro call is unwrapped and
 // its declarations are spliced directly into global scope.
 
 [[cccc::comptime]]

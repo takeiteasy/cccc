@@ -15,7 +15,7 @@
 //
 // Every assertion here is sizeof/offsetof/_Alignof, cross-checked directly
 // against gcc-16 and clang while writing these tests, not just VM-internal
-// consistency -- see #1129's test suite for the same discipline. Deliberately
+// consistency -- see test suite for the same discipline. Deliberately
 // its own file for the same reason as test_suite_attributes_layout_1129.c:
 // needs to round-trip cleanly through the `test_native` pass.
 
@@ -205,7 +205,7 @@ int test_pack_declared_before_and_after_unaffected(void) {
 }
 
 // --- Composed with an explicit member aligned(N): unlike
-// __attribute__((packed)) (#1163, where an explicit request always wins
+// __attribute__((packed)) (where an explicit request always wins
 // outright), #pragma pack(N) caps EVERY contribution, explicit included --
 // confirmed directly against gcc-16/clang while writing this test. ---
 

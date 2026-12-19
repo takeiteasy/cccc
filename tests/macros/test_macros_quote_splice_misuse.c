@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// Test ticket #172: using $@N as an expression operand (outside a statement
+// using $@N as an expression operand (outside a statement
 // list) must produce a compile-time error.
 
 [[cccc::comptime]]

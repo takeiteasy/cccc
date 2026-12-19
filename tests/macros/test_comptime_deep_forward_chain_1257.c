@@ -1,4 +1,4 @@
-// #1257: the body-forwarding sweep pulls a deep transitive call chain into
+// the body-forwarding sweep pulls a deep transitive call chain into
 // the comptime program one helper per fixed-point round. Only deep_chain_1 is
 // named by comptime code; deep_chain_2..40 are forwarded transitively, one
 // helper per fixed-point round (each spliced body reveals the next reference).

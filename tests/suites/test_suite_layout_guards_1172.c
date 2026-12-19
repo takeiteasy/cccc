@@ -3,11 +3,11 @@
 // then emits the aggregate definition alongside those folded literals --
 // correct only if the host compiler independently arrives at the same
 // layout CCCC did. Where it doesn't, the emitted C compiled clean, ran, and
-// wrote out of bounds, with no diagnostic on either side (#1170) -- and the
+// wrote out of bounds, with no diagnostic on either side -- and the
 // native round-trip corpus couldn't see it: every affected test passed
 // while doing exactly this.
 //
-// This is the systematic detector #1170 asked for: every emitted aggregate
+// This is the systematic detector asked for: every emitted aggregate
 // definition (struct/union/enum) now gets a `_Static_assert` guard next to
 // it (sizeof, _Alignof, and __builtin_offsetof for each named non-bitfield
 // member), converting any disagreement -- including ones nobody has found
@@ -42,7 +42,7 @@ struct tc_layoutguard_plain g_layoutguard_plain;
 
 // jmp_buf (include/setjmp.h: `typedef long long jmp_buf[40];`) is
 // deliberately widened to a safe upper bound covering every supported host
-// (#1054/#1059) -- CCCC's own folded size is intentionally NOT the real
+// -- CCCC's own folded size is intentionally NOT the real
 // host's, so a guard on a struct containing one would fire on every host,
 // gcc and clang alike. Excluded (type_contains_compiler_owned_layout()).
 struct tc_layoutguard_with_jmp {

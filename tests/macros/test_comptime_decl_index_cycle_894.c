@@ -1,4 +1,4 @@
-// Ticket #894: mutually recursive struct tags across an unrouted,
+// mutually recursive struct tags across an unrouted,
 // decl-only header. Splicing "A894" (triggered by find_tag()'s hook) must
 // itself trigger a nested splice of "B894" (a pointer member), which loops
 // back to "A894" -- the CD_IN_PROGRESS cycle guard must let this terminate

@@ -2,8 +2,8 @@
 // CCCC_REJECT_STDOUT: \.L\.\.
 // CCCC_EXPECT_STDOUT: static struct FPt __cccc_
 // CCCC_EXPECT_STDOUT: static int __cccc_
-// Ticket #928: file-scope CompoundLiteral/InitArray/InitStruct anon globals
-// (ticket #304, test_ast_builders_304.c) must also serialize cleanly under
+// file-scope CompoundLiteral/InitArray/InitStruct anon globals
+// (test_ast_builders_304.c) must also serialize cleanly under
 // -c=generated, not just -m/-c=native. reflect_new_anon_gvar()'s `.L..N`
 // name must be renamed to a real identifier and given a real definition
 // even on the -c=generated emit-event path, and the definition must come
@@ -33,7 +33,7 @@ Node *gen_gvar_cl(void) {
 }
 gen_gvar_cl();
 
-// ---- InitArray outside WithFn -- also exercises the #928 array-cast fix -
+// ---- InitArray outside WithFn -- also exercises array-cast fix -
 [[cccc::comptime]]
 Node *gen_gvar_arr(void) {
     Type *int_ty = GetType("int");

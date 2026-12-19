@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
 // Both branches assign a definitely-non-null value, so the join stays
-// NN_NONNULL -- no false positive from the new per-branch merge (#687).
+// NN_NONNULL -- no false positive from the new per-branch merge.
 void foo(int *p) __attribute__((nonnull));
 void foo(int *p) {}
 int main(void) {

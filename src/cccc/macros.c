@@ -22,7 +22,7 @@
 // macro calls in the AST
 
 #include "./internal.h"
-#include "./parse_internal.h" // find_tag_in_current_scope, #18 buffalo tracker
+#include "./parse_internal.h" // find_tag_in_current_scope, buffalo tracker
 
 // Prototypes for the comptime builtins registered below (CC_BUILTIN).
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
@@ -149,7 +149,7 @@ static Token *copy_macro_token(VirtualMachine *vm, Token *tok) {
 // forward "while (!tok->at_bol)" to find the end of a directive line) walk
 // straight through the chunk boundary, off the end of the synthesized list,
 // and dereference NULL -- or, on a multi-line body, walk past a
-// TK_MACRO_SCOPE_PUSH/POP marker and desync the isolation stack (#283).
+// TK_MACRO_SCOPE_PUSH/POP marker and desync the isolation stack.
 static Token *copy_macro_token_bol(VirtualMachine *vm, Token *tok) {
     Token *copy  = copy_macro_token(vm, tok);
     copy->at_bol = true;
@@ -189,7 +189,7 @@ static Token *new_macro_eof(VirtualMachine *vm, Token *tmpl) {
 
 // Synthesize a marker token consumed by preprocess2 to snapshot/restore
 // vm->compiler.macros around a single comptime function body's tokens,
-// isolating its #define/#undef from sibling comptime functions (#283).
+// isolating its #define/#undef from sibling comptime functions.
 static Token *new_macro_scope_marker(VirtualMachine *vm, TokenKind kind,
                                      Token *tmpl) {
     Token *tok = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
@@ -291,7 +291,7 @@ static bool starts_file_scope_call(Token *tok) {
     return tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, "(");
 }
 
-// #890: a file-scope declaration is forwarded to the comptime pass if it
+// a file-scope declaration is forwarded to the comptime pass if it
 // comes from the primary source file, OR from any file that itself defines
 // a comptime entity: a [[cccc::comptime]] function, captured in macro_fns,
 // or a [[cccc::comptime]] variable, captured in comptime_vars. Narrower than
@@ -306,7 +306,7 @@ static bool starts_file_scope_call(Token *tok) {
 // must behave identically to one appended directly to that file. This is
 // deliberately narrower than "any non-system header": declarations in a
 // third file that defines no comptime code of its own still need a shared block
-// to reach the comptime pass, matching #551/#552's isolation intent.
+// to reach the comptime pass, matching isolation intent.
 // A reload tokenizes the primary file again, into a new File whose name may
 // spell the path differently.
 static bool in_primary_file(VirtualMachine *vm, const File *f) {
@@ -336,7 +336,7 @@ static bool comptime_ctx_file_allowed(VirtualMachine *vm,
     return false;
 }
 
-// #893: true if every token strictly between `eq` (the top-level '=') and
+// true if every token strictly between `eq` (the top-level '=') and
 // `semi` (the terminating ';') is a literal, punctuator, or keyword --
 // never a bare identifier. Tokens here are already macro-expanded (this
 // runs on the same preprocessed streams cc_execute_inline_macros hands to
@@ -354,9 +354,9 @@ static bool initializer_is_self_contained(Token *eq, Token *semi) {
 }
 
 // ---------------------------------------------------------------------
-// #894: demand-driven comptime declaration index.
+// demand-driven comptime declaration index.
 //
-// Earlier revisions of this file (#890/#893) took an eager, file-scoped
+// Earlier revisions of this file took an eager, file-scoped
 // snapshot of "safe" file-scope declarations up front and prepended it to
 // every comptime program, filtered by a file-identity heuristic (forward a
 // declaration only from the primary source file, or from a file that
@@ -406,14 +406,14 @@ typedef struct ComptimeDecl {
     int         input; // input stream the declaration is in
     bool        has_top_level_eq;
     bool initializer_self_contained; // meaningful only if has_top_level_eq
-    // #1247: true when this range is a function *definition*'s signature --
+    // true when this range is a function *definition*'s signature
     // `last` is the body's '{' (not a ';', there isn't one), left out so a
     // definition never has its body copied into the spliced-in program.
     // materialize_comptime_range appends a synthetic ';' in this case, since
     // cc_parse_splice_range expects an ordinary terminated declaration.
     bool              synth_semi;
     ComptimeDeclState state;
-    // #1243: for a function *definition* only, the '}' that closes its body
+    // for a function *definition* only, the '}' that closes its body
     // (NULL for every other declaration kind). The
     // ordinary resolver paths above splice the signature only (`last` /
     // `synth_semi`); this range is used by splice_missing_macro_fn_bodies()
@@ -512,7 +512,7 @@ static Token *enum_body_brace(Token *after, Token *semi) {
 // position rather than a true backward walk.
 //
 // Two things a naive '['/']' depth counter gets wrong, both fixed here
-// (#951):
+//:
 //
 //  - An array member inside an anonymous struct/union body declared in the
 //    same statement as its own declarator (e.g. "typedef struct { char
@@ -707,7 +707,7 @@ static bool names_syntax_macro(VirtualMachine *vm, Token *from, Token *to) {
 // Register one already-delimited file-scope declaration [start, semi]
 // (`semi` is the terminating ';') into the comptime declaration index.
 // `has_top_level_eq`/`eq_tok` come from cc_comptime_index_build's own
-// depth-tracked scan (below), letting #893's initializer rule be applied
+// depth-tracked scan (below), letting initializer rule be applied
 // later, per name, at splice time (comptime_index_splice) rather than
 // eagerly here. Conservative throughout: any segment whose declared name
 // can't be confidently identified is simply not registered, which just
@@ -752,7 +752,7 @@ static void index_declaration(VirtualMachine *vm, Token *start, Token *semi,
     decl->synth_semi   = is_definition;
     decl->state        = CD_NEW;
     decl->from_session = vm->compiler.indexing_session;
-    // #1243: record the full definition range (through the closing '}') so a
+    // record the full definition range (through the closing '}') so a
     // later call from comptime code can pull the whole body in, not just the
     // signature. `semi` is the body's opening '{' when is_definition.
     decl->def_last = NULL;
@@ -936,7 +936,7 @@ static void index_input(VirtualMachine *vm, Token *tok) {
 
                     if (equal(tok, "{") && prev_sig && equal(prev_sig, ")")) {
                         is_function_body = true;
-                        // #1247: a function *definition*'s signature was
+                        // a function *definition*'s signature was
                         // previously invisible to the index -- only a
                         // separately written prototype ("void f(void);")
                         // registered as CDK_PROTO, so a Quote()d/reflected
@@ -1032,7 +1032,7 @@ void cc_comptime_index_body(VirtualMachine *vm, Token *brace, Token *close) {
 // Copy [start, end) (taken from a ComptimeDecl) into a fresh,
 // EOF-terminated token list via copy_macro_token, so the runtime stream
 // itself is never mutated or re-linked by the reentrant parse. `synth_semi`
-// (ComptimeDecl.synth_semi, #1247) appends a synthetic ';' before the EOF --
+// (ComptimeDecl.synth_semi) appends a synthetic ';' before the EOF
 // `end` there is a function definition's '{', so the copied range is just
 // the bare signature and needs its own terminator for
 // cc_parse_splice_range (parse_decl.c) to see an ordinary declaration.
@@ -1182,22 +1182,22 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         has_internal_linkage(decl))
         return false;
 
-    // #890/#893 object-splice gate: types, prototypes, and enum constants
+    // object-splice gate: types, prototypes, and enum constants
     // splice freely once indexed (index-build time already excluded system
     // headers), but a plain OBJECT declarator
     // is real storage -- init_macro_globals zero-fills the macro program's
     // data segment for it, so an ungated splice would let a comptime body
     // silently read back 0 for a global it should never have been able to
     // see, replacing today's loud "undefined variable". Apply the same
-    // #890/#893 rule this project has always applied to initialized
+    // rule this project has always applied to initialized
     // globals: no initializer -> primary file or a comptime-defining file
     // (comptime_ctx_file_allowed); has an initializer -> primary file only,
     // and only when the initializer is a self-contained constant. Anything
     // else is refused. A refused *initialized* global is recorded for the
-    // "declared but not forwarded" diagnostic hint (#893,
+    // "declared but not forwarded" diagnostic hint
     // cc_is_dropped_comptime_global, parse.c) -- that hint's wording
     // specifically describes an initializer, so a refused *uninitialized*
-    // global (out-of-scope file, #890's rule) is deliberately left off the
+    // global (out-of-scope file, rule) is deliberately left off the
     // list and falls through to the ordinary bare "undefined variable"
     // message instead.
     if (pick->kind == CDK_OBJECT && !runtime_object) {
@@ -1238,14 +1238,14 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     Token *materialized =
         materialize_comptime_range(vm, decl->start, end, decl->synth_semi);
 
-    // #1267: this splice is speculative -- it fires from a lookup miss, and
+    // this splice is speculative -- it fires from a lookup miss, and
     // that lookup may be discarded whether or not it resolves (e.g. declspec's
     // continuation probe on a declarator name). cc_parse_splice_range is not
     // transactional: a failed parse leaves the errors it recorded, which
     // aborts the whole comptime compile (compile_macro_program's
     // vm->error_count > saved check), and can leave a half-parsed Obj on
     // vm->compiler.globals that init_macro_globals / Step-2 gen_function would
-    // then walk (the #1261 hazard). Snapshot both and rewind them on failure,
+    // then walk (the hazard). Snapshot both and rewind them on failure,
     // mirroring splice_missing_macro_fn_bodies. The residual partial scope
     // registration the caller already tolerates via CD_FAILED stays tolerated.
     Obj          *globals_before = vm->compiler.globals;
@@ -1301,7 +1301,7 @@ static bool comptime_resolve_typename(VirtualMachine *vm, Token *name_tok) {
                                  1u << CDK_TYPEDEF);
 }
 
-// #894: plain-string variants of the resolvers above, for reflection.c API
+// plain-string variants of the resolvers above, for reflection.c API
 // entry points (GetType(), VarRef(), ...) that a comptime program calls at
 // bytecode-execution time with a name string rather than a source token --
 // there is no identifier token to intercept on a miss there, so
@@ -1418,7 +1418,7 @@ static ComptimeAggregateCast comptime_aggregate_cast(ComptimeVar *cv) {
 }
 
 // True if this comptime var's initializer should be evaluated via
-// __builtin_comptime_init (ticket #191/#192/#193) rather than the constant
+// __builtin_comptime_init rather than the constant
 // init_data path. Both build_combined_macro_tokens and
 // build_comptime_init_fn_tokens call this so they agree on which vars are
 // routed through the init fn.
@@ -1661,7 +1661,7 @@ static Token *build_combined_macro_tokens(VirtualMachine *vm,
     cur         = append_token_list(vm, cur, reflection_tokens);
 
     // Inject routed comptime directives so they are processed by the comptime
-    // preprocessing pass (#196/#368).
+    // preprocessing pass.
     for (int i = 0; i < vm->compiler.comptime_pending_includes.len; i++) {
         char *src = arena_format(
             vm, "%s\n", vm->compiler.comptime_pending_includes.data[i]);
@@ -1681,7 +1681,7 @@ static Token *build_combined_macro_tokens(VirtualMachine *vm,
     }
 
     // Inject comptime variable declarations as file-scope globals.
-    // Vars routed through __builtin_comptime_init (ticket #191/#192) have their
+    // Vars routed through __builtin_comptime_init have their
     // initializer stripped so the parser never sees a non-constant expression
     // as a global initializer (which would hard-error via eval2). The stripped
     // var is declared as a zero-initialized global; __builtin_comptime_init
@@ -1957,7 +1957,7 @@ static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
             // Scalar: read from data segment unconditionally. The value is
             // valid after init_macro_globals allocates storage — it was either
             // written by a constant-initializer memcpy (init_data path), by
-            // __builtin_comptime_init (ticket #191 non-constant path), or is
+            // __builtin_comptime_init (non-constant path), or is
             // zero for an uninitialised var.
             read_comptime_scalar(vm, obj, &cv->is_float, &cv->int_val,
                                  &cv->float_val);
@@ -2290,15 +2290,15 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
     }
 }
 
-// #1243: after the comptime program has been parsed, some of its file-scope
+// after the comptime program has been parsed, some of its file-scope
 // declarations may be functions the comptime code calls but for which only a
-// signature was ever spliced in (comptime_index_splice / #1247 forward the
+// signature was ever spliced in (comptime_index_splice / forward the
 // prototype range, never the body). Without a body those calls would fail at
 // patch_macro_call_addresses with "no body ... available to the comptime
 // pass". If the function is actually *defined* somewhere in the command-line
 // input set, the comptime declaration index recorded that definition's full
 // range (ComptimeDecl.def_end); splice the whole body in here so the call
-// resolves -- matching what #894 already does for declarations.
+// resolves -- matching what already does for declarations.
 //
 // Runs while in_macro_mode is still true (so spliced-in globals get
 // data-segment storage in init_macro_globals and spliced-in bodies get
@@ -2339,7 +2339,7 @@ static ComptimeDecl *find_comptime_fn_definition(VirtualMachine *vm,
 // Record every Obj referenced from `root`'s tree -- as a call, an address-of,
 // or a bare mention -- into `refs` (int-keyed by Obj pointer). An ordinary-
 // recursion walk would blow the host stack on a deep tree, so use an explicit
-// worklist (the same lesson as the labels-as-values static walker, #1044);
+// worklist (the same lesson as the labels-as-values static walker);
 // pointer identity on node->var catches every reference form (ND_FUNCALL's
 // callee is an ND_VAR in its lhs, &fn is ND_ADDR over the same, a function-
 // pointer table entry is a bare ND_VAR). `self` is never recorded -- a
@@ -2389,7 +2389,7 @@ static void collect_node_refs(Node *root, Obj *self, HashMap *refs) {
         free(stack);
 }
 
-// #1257: (re)build the reference sets from every comptime-program object whose
+// (re)build the reference sets from every comptime-program object whose
 // outgoing references have not been harvested yet -- or that has gained a body
 // since the last pass. function() (parse_decl.c) attaches a spliced body onto
 // the existing in-scope prototype Obj, so an object first seen bodyless must
@@ -2398,7 +2398,7 @@ static void collect_node_refs(Node *root, Obj *self, HashMap *refs) {
 // while bodyless", 2 for "harvested with a body". Positive membership in
 // `refs`/`ref_names` is permanent (nothing is ever removed from the comptime
 // program), so this only ever adds -- replacing the old O(rounds x prototypes
-// x program-nodes) re-walk (#1243 forwarding is still demand-driven; #1261's
+// x program-nodes) re-walk (forwarding is still demand-driven;
 // "do not speculatively forward an unreferenced prototype" rule is unchanged).
 static void harvest_macro_prog_refs(Obj *macro_prog, HashMap *scanned,
                                     HashMap *refs, HashMap *ref_names) {
@@ -2416,7 +2416,7 @@ static void harvest_macro_prog_refs(Obj *macro_prog, HashMap *scanned,
             collect_node_refs(obj_fn(o)->body, o, refs);
         if (obj_init(o)->init_expr)
             collect_node_refs(obj_init(o)->init_expr, o, refs);
-        // A comptime-side static function-pointer table (#309) names its
+        // A comptime-side static function-pointer table names its
         // targets through relocations, with no Node behind the reference.
         for (Relocation *r = obj_init(o)->rel; r; r = r->next)
             if (r->label && *r->label)
@@ -2456,7 +2456,7 @@ static bool splice_fn_body(VirtualMachine *vm, Obj *fn, ComptimeDecl *def,
         // already-in-scope prototype Obj, which is NOT on the
         // globals-head being rewound below. Restore the whole struct
         // so a half-parsed error body can't reach Step-2 codegen
-        // (#1261). fn->next is unchanged by the splice (new_gvar
+        //. fn->next is unchanged by the splice (new_gvar
         // prepends to the head, rewound separately), so a plain
         // whole-struct copy-back is safe.
         *fn                  = fn_before;
@@ -2571,7 +2571,7 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
         // splice transiently prepends half-parsed objects onto
         // vm->compiler.globals before rewinding them, and harvesting those
         // would seed `refs` with references that do not exist -- resurrecting
-        // exactly the speculative forwarding #1261 removed. A successful
+        // exactly the speculative forwarding removed. A successful
         // splice's new body is simply picked up on the next round.
         harvest_macro_prog_refs(*macro_prog, &scanned, &refs, &ref_names);
         OutsideRefs outside = {vm, *macro_prog, &ref_names, false};
@@ -2846,7 +2846,7 @@ static MacroFnSlot *collect_fn_slots(VirtualMachine *vm, Obj *prog, int *n) {
 // program, so a failed comptime compile leaves the runtime TU exactly as it
 // would have been without the attempt. Used by all three of that function's
 // abort points (parse-returned-NULL, a captured MacroFn missing from the
-// parsed program, and -- #887 -- the comptime program having collected
+// parsed program, and -- the comptime program having collected
 // parse/type errors via error_tok_recover despite parse() still returning a
 // non-NULL tree).
 static void restore_macro_compile_state(VirtualMachine *vm, Obj *saved_locals,
@@ -3005,7 +3005,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.include_guards  = (HashMap){};
     hashmap_foreach(&vm->compiler.guard_macros, undefine_guard_macro_iter,
                     &vm->compiler.macros);
-    // #887: any error collected while preprocessing/parsing the comptime
+    // any error collected while preprocessing/parsing the comptime
     // program (e.g. an undefined identifier caught by error_tok_recover)
     // must abort the comptime compile rather than let a program built from
     // ty_error placeholder nodes reach gen_function and execute as garbage
@@ -3052,7 +3052,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
         if (macros[i]->is_attribute_handler)
             check_attribute_handler(vm, macros[i]);
 
-    // #1243: pull in the bodies of ordinary functions the comptime code
+    // pull in the bodies of ordinary functions the comptime code
     // calls but only has a signature for (definitions living in another
     // command-line input file, or reached only via a declaration-only
     // header). Must run before Step 1 so any globals those bodies declare
@@ -3102,7 +3102,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
 
     // Step 3: apply global relocations now that every macro function has a
     //         code_addr, so static initializer tables can reference comptime
-    //         function addresses (ticket #309).
+    //         function addresses.
     apply_macro_global_relocations(vm, macro_prog, kept, n_kept, NULL);
 
     // Step 4: patch call addresses so __builtin_comptime_init can call comptime
@@ -3110,7 +3110,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     patch_macro_call_addresses(vm, macro_prog);
 
     // Step 5: run __builtin_comptime_init to evaluate scalar comptime var
-    //         initializers (ticket #191). This writes results into the data
+    //         initializers. This writes results into the data
     //         segment via normal VM store instructions.
     run_comptime_var_initializers(vm, macro_prog);
 
@@ -3159,7 +3159,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
             vm->compiler.globals = shadow;
         }
     }
-    // #1049: each ComptimeVar's shadow Obj (cv->ptr_obj,
+    // each ComptimeVar's shadow Obj (cv->ptr_obj,
     // make_comptime_shadow_obj above) used to be prepended here onto
     // vm->compiler.globals -- the *scratch* per-TU list, not the durable
     // macro_globals chain main.c splices into merged_prog before this ever
@@ -3185,7 +3185,7 @@ static bool compile_macro_program(VirtualMachine *vm) {
     return compile_macro_program_ex(vm, NULL);
 }
 
-// #884: a bodyless `[[cccc::comptime]] ret name(params);` declaration is a
+// a bodyless `[[cccc::comptime]] ret name(params);` declaration is a
 // no-op (forward declarations are unnecessary -- compile_all_macros already
 // emits prototypes for every captured function before any definition). But
 // if the name was never captured with an attributed definition, that's a
@@ -3236,7 +3236,7 @@ static void compile_all_macros(VirtualMachine *vm) {
     // Register reflection API as FFI
     register_reflection_ffi(vm);
 
-    // #887: compile_macro_program's own failure paths (including the
+    // compile_macro_program's own failure paths (including the
     // collected-error check) already report the real diagnostics via the
     // normal error-collection mechanism, printed in source order once the
     // caller reaches cc_print_all_errors. Printing a generic warning here
@@ -3830,7 +3830,7 @@ static void setup_macro_call_slots(VirtualMachine *vm, long long *fixed_args,
 }
 
 // Execute a macro function and return the generated AST node
-// #966: describes the expansion frame execute_macro_fn should push while
+// describes the expansion frame execute_macro_fn should push while
 // this call runs. NULL (the common case, via the wrapper below) means an
 // ordinary EXPANSION_MACRO_CALL frame named after pm->name.
 typedef struct ExpansionFrameHint {
@@ -3899,7 +3899,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     int    saved_vararg_count       = vm->compiler.macro_vararg_count;
     bool   saved_vararg_string_mode = vm->compiler.macro_vararg_string_mode;
 
-    // #966: push an expansion frame and stamp macro_call_tok with a copy of
+    // push an expansion frame and stamp macro_call_tok with a copy of
     // call_tok carrying it, so every builder-created node this macro
     // produces (reflection.c:672 defaults new nodes' tok to macro_call_tok)
     // inherits an origin that survives past this function's return. Never
@@ -4024,7 +4024,7 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
 }
 
 // Plain macro-call wrapper (EXPANSION_MACRO_CALL frame) -- kept as the name
-// every pre-#966 call site already uses.
+// every earlier call site already uses.
 static Node *execute_macro_fn(VirtualMachine *vm, MacroFn *pm, Token *call_tok,
                               Node *args, int arg_count,
                               long long *fixed_arg_values,
@@ -4215,7 +4215,7 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
         vm->compiler.macro_vararg_string_mode = false;
     }
 
-    // #966: describe the attribute-handler frame -- target_desc is e.g.
+    // describe the attribute-handler frame -- target_desc is e.g.
     // "struct Point", target_tok is the decl's own token (falls back to the
     // @attr token itself, use->tok, when the target has none). The
     // struct/union/enum tag comes from the underlying Type when the target
@@ -4309,7 +4309,7 @@ static Node *execute_in_macro_scope(VirtualMachine *vm, MacroFn *pm,
     return result;
 }
 
-// Ticket #277: Lisp-style single-step macro expansion (macroexpand-1).
+// Lisp-style single-step macro expansion (macroexpand-1).
 // Expands the outermost ND_MACRO_CALL exactly once; identity for anything else.
 CC_BUILTIN(__builtin_macroexpand_1, 1);
 Node *__builtin_macroexpand_1(Node *node) {
@@ -4325,7 +4325,7 @@ Node *__builtin_macroexpand_1(Node *node) {
     return result ? result : node;
 }
 
-// Ticket #277: Lisp-style full macro expansion (macroexpand).
+// Lisp-style full macro expansion (macroexpand).
 // Repeatedly expands the outermost node via macroexpand_1 until it is no
 // longer an ND_MACRO_CALL (i.e. until the form is stable at the top level).
 // Does not recurse into child nodes — only the top-level call is expanded.
@@ -4359,7 +4359,7 @@ Node *__builtin_macroexpand(Node *node) {
 // branch below, or a macro's own re-expanded result inheriting that
 // context) -- it is the sole signal that determines whether a macro
 // returning a statement-kind node (ND_BLOCK, ND_IF, ...) is being used
-// somewhere that can actually hold one (#1248).
+// somewhere that can actually hold one.
 static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
                             bool stmt_pos);
 
@@ -4442,7 +4442,7 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
             return placeholder;
         }
 
-        // #1248: a macro returning a statement-kind node (ND_BLOCK from a
+        // a macro returning a statement-kind node (ND_BLOCK from a
         // multi-statement Quote(), an `if`/`for`/`return`/..., -- see
         // node_is_stmt_kind()) can only be spliced where a statement is
         // valid. Statement position lifts it via the ND_EXPR_STMT branch
@@ -4522,7 +4522,7 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
         transform_node(vm, node_ctl(node)->init, depth, false);
     node_ctl_mut(vm, node)->inc =
         transform_node(vm, node_ctl(node)->inc, depth, false);
-    // #1018: va_ap/va_last/va_src (Node.va_form's annotation trees,
+    // va_ap/va_last/va_src (Node.va_form's annotation trees,
     // src/cccc.h) are independently-parsed subtrees, not aliases into this
     // node's own lhs/rhs/etc -- a macro call inside one of them needs the
     // same expansion pass as any other child field.
@@ -4593,7 +4593,7 @@ static void init_vm_segments_for_macros(VirtualMachine *vm) {
     // cc_compile() (src/core/bytecode.c) -- macro/comptime compilation runs
     // before the main program's cc_compile(), so without this the first
     // emit_source_location() call during macro codegen finds
-    // source_map_capacity == 0 and corrupts the heap (ticket #405).
+    // source_map_capacity == 0 and corrupts the heap.
     if (vm->flags & CCCC_ENABLE_DEBUGGER) {
         vm->dbg.source_map_capacity = 1024;
         vm->dbg.source_map =
@@ -4615,7 +4615,7 @@ static void init_vm_segments_for_macros(VirtualMachine *vm) {
 // Inline macro pre-parse execution
 // ---------------------------------------------------------------------------
 
-// #18 (buffalo tracker): the forward declaration synthesize_forward_decl_
+// (buffalo tracker): the forward declaration synthesize_forward_decl_
 // tokens() builds below is prepended to the *head* of every input token
 // stream, ahead of the file's own declarations -- so for a struct/union
 // return type or param it always has to be spelled `struct %s`/`union %s`
@@ -4677,11 +4677,11 @@ static void install_tag_alias_for_reparse(VirtualMachine *vm, Type *ty) {
     if (type_tag_token(ty) || !name)
         return; // already tagged, or no name at all to reference by
 
-    // #997-style redefinition guard: if a distinct tag of this name already
+    // style redefinition guard: if a distinct tag of this name already
     // exists in the current scope (vanishingly unlikely -- it would mean
     // the source itself declares e.g. both `struct Pair {...};` and
     // `typedef struct {...} Pair;` -- but cheap to check), leave it
-    // alone; the existing #18 bug (an incomplete synthesized tag) is a far
+    // alone; the existing bug (an incomplete synthesized tag) is a far
     // smaller problem than corrupting an unrelated tag's scope entry.
     if (find_tag_in_current_scope(vm, name))
         return;
@@ -4796,7 +4796,7 @@ static Token *synthesize_forward_decl_tokens(VirtualMachine *vm, Obj *fn) {
     char *p   = buf;
     char *end = buf + sizeof(buf) - 2; // leave room for ";\n\0"
 
-    // #18: see install_tag_alias_for_reparse()'s own comment.
+    // see install_tag_alias_for_reparse's own comment.
     install_tag_alias_for_reparse(vm, fn->ty->return_ty);
     for (Type *pt = fn->ty->params; pt; pt = pt->next)
         install_tag_alias_for_reparse(vm, pt);
@@ -4853,7 +4853,7 @@ static Token *synthesize_global_decl_tokens(VirtualMachine *vm, Obj *var) {
 
     p          += snprintf(p, end - p, var->is_static ? "static " : "extern ");
 
-    // #18: see synthesize_forward_decl_tokens's identical call.
+    // see synthesize_forward_decl_tokens's identical call.
     install_tag_alias_for_reparse(vm, var->ty);
 
     // For array types, emit base_type name[len1][len2]... syntax.
@@ -5194,7 +5194,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         bool saved_emit_recording =
                             vm->compiler.macro_emit_recording;
                         vm->compiler.macro_emit_recording = true;
-                        // #966: pre-parse file-scope generation is a
+                        // pre-parse file-scope generation is a
                         // distinct mechanism from AST-splice macro calls
                         // (transform_node) -- tag its frame accordingly so
                         // the note chain reads "in file-scope generation
@@ -5216,7 +5216,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                             scope_before->next = saved_scope_next;
                         vm->compiler.scope = scope_before;
 
-                        // Ticket #233: if the macro returned an ND_BLOCK,
+                        // if the macro returned an ND_BLOCK,
                         // splice its body tokens into the stream so they are
                         // re-parsed at global scope instead of being silently
                         // discarded. The block came from Quote("{ ... }") so
@@ -5564,7 +5564,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
         return;
     }
 
-    // #894: build the demand-driven declaration index. Nothing is forwarded
+    // build the demand-driven declaration index. Nothing is forwarded
     // to the comptime program up front any more (that was the eager
     // build_macro_context_tokens snapshot, removed) -- declarations resolve
     // lazily, on a lookup miss, via is_typename/find_tag/primary()'s hooks
@@ -5927,7 +5927,7 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
         // ND_EXPR_STMT branch marks statement position per-element.
         obj_fn_mut(vm, fn)->body = transform_node(vm, obj_fn(fn)->body, 0, false);
 
-        // #1253: bind any `goto host_label` / `&&host_label` a Quote() template
+        // bind any `goto host_label` / `&&host_label` a Quote template
         // spliced into this body left as a free reference.
         cc_resolve_body_label_refs(vm, fn);
 
@@ -5936,7 +5936,7 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
         adopt_generated_globals(vm, prog);
     }
 
-    // #1255: every template-spliced `goto host_label` is bound now, so the
+    // every template-spliced `goto host_label` is bound now, so the
     // "unused label" warnings resolve_goto_labels() deferred can be decided.
     cc_flush_deferred_unused_labels(vm);
 
@@ -5958,10 +5958,10 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
     // Finalize any global variable initializers whose scalar expression
     // contained an ND_MACRO_CALL at parse time (deferred by gvar_initializer).
     // Now that all macros are compiled and all symbols are defined, we can
-    // safely expand and serialize those pending initializers (#613).
+    // safely expand and serialize those pending initializers.
     cc_finalize_macro_gvar_inits(vm, prog);
 
-    // #1049: append every comptime variable's shadow Obj (cv->ptr_obj,
+    // append every comptime variable's shadow Obj (cv->ptr_obj,
     // make_comptime_shadow_obj in compile_macro_program above) onto the end
     // of `prog` -- this is the first point after compile_macro_program runs
     // where `prog` is both known and still mutable in place (cc_compile,

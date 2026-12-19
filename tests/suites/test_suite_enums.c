@@ -406,13 +406,13 @@ int test_enum_switch(void) {
     }
 }
 
-// #1175/#1205: an enum with no fixed `: type` underlying type now widens
+// an enum with no fixed `: type` underlying type now widens
 // past the plain-`int` default when an enumerator wouldn't fit in 32 bits
-// (#1175), and an all-non-negative enum that fits `int` becomes `unsigned
-// int` rather than staying signed (#1205) -- both match gcc-16/clang
+//, and an all-non-negative enum that fits `int` becomes `unsigned
+// int` rather than staying signed -- both match gcc-16/clang
 // exactly (both widen/unsign as an extension predating C23's own 6.7.2.2
 // "must be able to represent every enumerator" requirement). Values already
-// survived before #1175 (stored as int64_t) -- this pins the
+// survived before (stored as int64_t) -- this pins the
 // sizeof/_Alignof/signedness selection specifically. Verified against
 // gcc-16/clang for every shape below, `-std=c17` and default C23 alike.
 enum tc_1175_wide_unsigned { TC_1175_WU = 0x100000000LL };
@@ -422,8 +422,8 @@ enum tc_1175_narrow_unsigned { TC_1175_NU = 0x80000000ULL };
 // stored as int64_t (see the comment above and docs/coverage.md:185), a
 // separate, pre-existing representation limit that already loses
 // information for a value past INT64_MAX (e.g. 0xFFFFFFFFFFFFFFFFULL folds
-// to -1 before #1175's own underlying-type selection ever runs) -- out of
-// #1175's scope, not exercised here.
+// to -1 before own underlying-type selection ever runs) -- out of
+// scope, not exercised here.
 enum tc_1175_wide_unsigned64 { TC_1175_WU64 = 0x7FFFFFFF00000000ULL };
 enum tc_1175_small { TC_1175_SMALL = 1 };
 enum tc_1175_neg { TC_1175_NEG = -1 };
@@ -447,7 +447,7 @@ int test_wide_enum_underlying_type(void) {
     if (!((enum tc_1175_wide_mixed) - 1 < 0))
         return 2; // must be signed
     if ((TC_1175_WM >> 32) != 1)
-        return 3; // value itself already survived pre-#1175
+        return 3; // value itself already survived earlier
 
     // Fits in unsigned int (> INT32_MAX but <= UINT32_MAX) -- stays 4
     // bytes, becomes unsigned.
@@ -462,7 +462,7 @@ int test_wide_enum_underlying_type(void) {
     if ((enum tc_1175_wide_unsigned64) - 1 < 0)
         return 5; // must be unsigned
 
-    // #1205: a small all-non-negative enum -- gcc/clang give `unsigned int`
+    // a small all-non-negative enum -- gcc/clang give `unsigned int`
     // here, and cccc now matches (previously stayed plain signed `int`, see
     // git history for the old deliberate-divergence comment this replaced).
     // sizeof/_Alignof already agreed at 4/4 either way; the new part is the
@@ -472,7 +472,7 @@ int test_wide_enum_underlying_type(void) {
     if ((enum tc_1175_small) - 1 < 0)
         return 6; // must be unsigned
 
-    // #1205: the enumerator IDENTIFIER's own type is still plain `int` per
+    // the enumerator IDENTIFIER's own type is still plain `int` per
     // C17/C23 6.7.2.2p3 even though the enum type itself (above) is
     // `unsigned int` -- only a fixed `enum E : type` base changes the
     // enumerators' own type. `-1 < TC_1175_SMALL` must stay true (int vs.
@@ -482,14 +482,14 @@ int test_wide_enum_underlying_type(void) {
     if (!(-1 < TC_1175_SMALL))
         return 8;
 
-    // A small negative-only enum was already correct before #1175 --
+    // A small negative-only enum was already correct before
     // regression guard.
     _Static_assert(sizeof(enum tc_1175_neg) == 4, "cccc");
     _Static_assert(_Alignof(enum tc_1175_neg) == 4, "cccc");
     if (!((enum tc_1175_neg) - 1 < 0))
         return 7;
 
-    // #1205: a completed body must adopt a forward declaration's fixed
+    // a completed body must adopt a forward declaration's fixed
     // base rather than re-guess -- stays signed `int`, matching `: int`.
     _Static_assert(sizeof(enum tc_1205_fwd_decl) == 4, "cccc");
     _Static_assert(_Alignof(enum tc_1205_fwd_decl) == 4, "cccc");

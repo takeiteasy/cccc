@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: gen/generated\.c
 //
-// #542: AddSourceStr writes inline source content to <out_dir>/gen/<name> and
+// AddSourceStr writes inline source content to <out_dir>/gen/<name> and
 // adds it to the target's compile list.  Verified via dry-run: the generated
 // path (containing "gen/generated.c") must appear in the cc command line.
 

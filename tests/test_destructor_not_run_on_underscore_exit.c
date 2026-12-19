@@ -1,4 +1,4 @@
-// #680: _Exit() must NOT run destructors -- matching GCC/ISO C (C23
+// _Exit must NOT run destructors -- matching GCC/ISO C (C23
 // 7.24.4.4: _Exit terminates without running atexit handlers or destructors,
 // only exit() and normal return from main() do). If the destructor below
 // ran, it would _Exit(1); reaching the process's own _Exit(42) instead

@@ -3,7 +3,7 @@
 // CCCC_EXPECT_STDOUT: build failed \(1 error\)
 // CCCC_EXPECT_STDOUT: skipped:
 //
-// Verify parallel keep-going behaviour (#557): a failed target's dependent is
+// Verify parallel keep-going behaviour: a failed target's dependent is
 // skipped (not attempted) and reported in the summary as "skipped:", while an
 // independent target still succeeds.  Failure count must reflect only the
 // directly-failed target, not the skipped dependents.

@@ -83,7 +83,7 @@ static int check_noreturn(void) {
 
 // [from test_pragma_link]
 // #pragma cccc link("name") queues a library for FFI resolution, the same
-// as -l/--library (#357).
+// as -l/--library.
 
 #pragma cccc link("m")
 
@@ -232,7 +232,7 @@ void test_enum_attribute_positions(void) {
 #pragma cccc suite end
 
 // [from test_at_attribute.c]
-// Tests for @identifier attribute syntax (ticket #234).
+// Tests for @identifier attribute syntax.
 #pragma cccc suite begin "attributes/at_syntax"
 
 [[cccc::comptime]] int at_double_val(int x) {
@@ -270,8 +270,8 @@ void test_at_macro_inline(void) {
 #pragma cccc suite end
 
 // [from test_attr_cleanup.c]
-// Tests for __attribute__((cleanup(fn))) scope-exit callbacks (tickets #218,
-// #480).
+// Tests for __attribute__((cleanup(fn))) scope-exit callbacks
+//).
 #include <stdbool.h>
 
 #pragma cccc suite begin "attributes/cleanup"
@@ -657,7 +657,7 @@ static void test_cleanup_after_pointer_star_applies_to_variable(void) {
 
 // [from test_attribute_test_gnu.c]
 // Tests for bare __attribute__((test)) / __attribute__((test_setup)) /
-// __attribute__((test_teardown)) forms (ticket #348).
+// __attribute__((test_teardown)) forms.
 #pragma cccc suite begin "attributes/gnu_test"
 
 static int gnu_setup_count    = 0;
@@ -772,7 +772,7 @@ int test_attr_format_spellings(void) {
 #error expected __has_attribute(noreturn)
 #endif
 
-// [ticket #681] These attributes are fully implemented in src/parse.c but
+// These attributes are fully implemented in src/parse.c but
 // were missing from known_attrs[], so __has_attribute wrongly reported 0.
 // Verified against real GCC/Clang, which return 1 for all of these.
 #if !__has_attribute(cleanup)
@@ -851,7 +851,7 @@ int test_attr_format_spellings(void) {
 #error expected __has_builtin(__builtin_offsetof)
 #endif
 
-// [ticket #682] These builtins are parser special forms with dedicated
+// These builtins are parser special forms with dedicated
 // codegen in src/parse.c but were missing from the __has_builtin table.
 #if !__has_builtin(__builtin_choose_expr)
 #error expected __has_builtin(__builtin_choose_expr)
@@ -919,7 +919,7 @@ int test_has_attribute_builtins(void) {
     return 42;
 }
 
-// [ticket #657] Architecturally inert GCC attributes (no ELF/linker/inliner/
+// Architecturally inert GCC attributes (no ELF/linker/inliner/
 // TBAA in a bytecode VM) are still parsed-and-ignored and
 // should report as recognized by __has_attribute, matching real GCC/Clang.
 #if !__has_attribute(visibility)

@@ -1,6 +1,6 @@
-// #816: __builtin_ast_switch_set_default bypasses the parser entirely, so a
+// __builtin_ast_switch_set_default bypasses the parser entirely, so a
 // second SwitchSetDefault must be rejected itself instead of silently
-// overwriting the first default label -- same bug class as #815, just
+// overwriting the first default label -- same bug class as, just
 // reachable from comptime macros.
 // EXPECT_COMPILE_ERROR
 // CCCC_EXPECT_STDERR: multiple default labels in one switch

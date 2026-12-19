@@ -8,9 +8,9 @@
 #include <setjmp.h>
 
 // [from test_deep_nested_expr_587]
-// Regression test for ticket #587: deeply nested / right-leaning binary
+// deeply nested / right-leaning binary
 // expression trees exhausted the fixed temp-register pool (11 regs, T0-T10).
-// Ticket #295 fixed only the left spine; the right spine still grew O(depth)
+// fixed only the left spine; the right spine still grew O(depth)
 // live temps. The codegen now spills the LHS to the stack under register
 // pressure, bounding peak register use regardless of tree shape.
 

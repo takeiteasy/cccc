@@ -1,5 +1,5 @@
 // Expected return: 42
-// #1088: call_once used to be a guest-side macro (a plain, non-atomic
+// call_once used to be a guest-side macro (a plain, non-atomic
 // `if (!*flag) { *flag = 1; func(); }`), safe only under the VM's own GIL --
 // bytecode execution is serialized there, so the flag check and the call
 // were atomic *from the VM's perspective* even though the C source wasn't.

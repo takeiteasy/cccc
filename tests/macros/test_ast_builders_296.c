@@ -1,4 +1,4 @@
-// Test ticket #296: CompoundLiteral, InitArray, InitStruct AST builders.
+// CompoundLiteral, InitArray, InitStruct AST builders.
 // Exercises comptime macros used at both file scope and expression position.
 
 struct CLPoint {

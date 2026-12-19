@@ -1,4 +1,4 @@
-// Test ticket #275: file-scope macro call with a string literal argument.
+// file-scope macro call with a string literal argument.
 // A comptime macro that receives a char* name generates a function with
 // that name; the call happens before the main parse.
 

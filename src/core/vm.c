@@ -22,7 +22,7 @@
 */
 
 #include "./internal.h"
-#include <fenv.h>   // host fenv.h -- #832, cc_run()'s pre-execution reset
+#include <fenv.h>   // host fenv.h, cc_run's pre-execution reset
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <pthread.h>
 #include <sched.h>
@@ -554,7 +554,7 @@ int cc_vm_profile_write_json(VirtualMachine *vm, FILE *f, const char *mode,
 }
 
 /* Whether a fatal VM error should drop into the interactive debugger instead
- * of returning to the caller (ticket #405). Active whenever the debugger is
+ * of returning to the caller. Active whenever the debugger is
  * enabled (explicit -g, or auto-enabled for an interactive TTY session) and
  * the user hasn't opted out via --no-debug-on-crash. */
 static inline bool vm_crash_trap_active(VirtualMachine *vm) {
@@ -562,7 +562,7 @@ static inline bool vm_crash_trap_active(VirtualMachine *vm) {
            !(vm->flags & CCCC_NO_DEBUG_ON_CRASH);
 }
 
-// #1013: record that an opcode handler aborted execution with a fatal
+// record that an opcode handler aborted execution with a fatal
 // safety violation, so a caller like --testing (src/cccc/testing.c) can tell a
 // genuine trap apart from a guest function that legitimately returns -1
 // through REG_A0 -- vm_eval's own return value can't distinguish the two.
@@ -622,7 +622,7 @@ dispatch:
             __atomic_load_n(&_cccc_any_pending, __ATOMIC_RELAXED) != 0, 0)) {
         __atomic_store_n(&_cccc_any_pending, 0, __ATOMIC_RELAXED);
         bool _still_pending = false;
-        /* #95: a handler asked this thread to unwind; here no host code is
+        /* a handler asked this thread to unwind; here no host code is
            mid-way through. Another thread's request stays raised. */
         if (__builtin_expect(_cccc_unwind_pending != 0, 0)) {
             void (*_jump)(void) = cccc_unwind_take();
@@ -638,7 +638,7 @@ dispatch:
             }
             _still_pending = true;
         }
-        /* #1585: a thread of an abandoned test ends here. While one is being
+        /* a thread of an abandoned test ends here. While one is being
            reaped every other thread keeps the request alive, in case the
            thread it is aimed at runs next. */
         if (__builtin_expect(vm->abandon_epoch != 0, 0)) {
@@ -1250,7 +1250,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->compiler.url_to_path.buckets  = NULL;
     vm->compiler.url_to_path.used     = 0;
     vm->compiler.url_cache_dir   = NULL;  // Initialized on first URL include
-    vm->compiler.url_mirror_used = false; // #1324
+    vm->compiler.url_mirror_used = false;
 
     // Initialize include_cache HashMap
     vm->compiler.include_cache.capacity = 0;
@@ -1778,7 +1778,7 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->compiler.diag_stack_werror)
         free(vm->compiler.diag_stack_werror);
 
-    // Free #pragma pack stack (#1173)
+    // Free #pragma pack stack
     if (vm->compiler.pack_stack_names) {
         for (int i = 0; i < vm->compiler.pack_stack_depth; i++)
             free(vm->compiler.pack_stack_names[i]);
@@ -1799,7 +1799,7 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->compiler.suite_len_stack)
         free(vm->compiler.suite_len_stack);
 
-    // Free macro-scope snapshot stack (#283)
+    // Free macro-scope snapshot stack
     if (vm->compiler.macro_scope_stack)
         free(vm->compiler.macro_scope_stack);
 
@@ -1812,11 +1812,11 @@ void cc_destroy(VirtualMachine *vm) {
     // Free guard_macros HashMap (set of macro names used as include guards)
     hashmap_deinit(&vm->compiler.guard_macros);
 
-    // Free command_line_inputs HashMap (#1002 investigation) -- borrowed
+    // Free command_line_inputs HashMap (investigation) -- borrowed
     // keys (main.c's input_files[] strings), so _borrowed is correct here.
     hashmap_deinit_borrowed(&vm->compiler.command_line_inputs);
 
-    // Free dynamic patch tables (#555)
+    // Free dynamic patch tables
     if (vm->compiler.call_patches)
         free(vm->compiler.call_patches);
     if (vm->compiler.func_addr_patches)
@@ -1930,12 +1930,12 @@ void cc_destroy(VirtualMachine *vm) {
             free(vm->compiler.emit_directives.data[i]);
         free(vm->compiler.emit_directives.data);
     }
-    free(vm->compiler.emit_directives_tu_starts); // #1305/#1306
+    free(vm->compiler.emit_directives_tu_starts);
 
     // Free comptime_pending_includes data array (strings are arena-allocated)
     free(vm->compiler.comptime_pending_includes.data);
 
-    // Free pragma_link_libs (strdup'd strings + data array; #357)
+    // Free pragma_link_libs (strdup'd strings + data array;)
     if (vm->compiler.pragma_link_libs.data) {
         for (int i = 0; i < vm->compiler.pragma_link_libs.len; i++)
             free(vm->compiler.pragma_link_libs.data[i]);
@@ -2146,7 +2146,7 @@ void cc_register_cfunc(VirtualMachine *vm, const char *name, void *func_ptr,
 }
 
 // Tri-state return-type encoding used by cc_register_cfunc[_ex|_variadic]
-// and cc_dlsym: 0 = long long, 1 = double, 2 = float (#406).
+// and cc_dlsym: 0 = long long, 1 = double, 2 = float.
 static void set_return_kind(ForeignFunc *ff, int returns_double_param) {
     ff->returns_double = (returns_double_param == 1);
     ff->returns_float  = (returns_double_param == 2);
@@ -2796,7 +2796,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 
 // Shared by cc_run_at (main-style argc/argv entry point) and cc_run_at1
 // (single register-argument entry point, used to drain TSS/pthread-key
-// destructors when pthread_exit() is called on the main thread -- #863).
+// destructors when pthread_exit is called on the main thread).
 // Everything from GIL acquire through vm_eval/teardown is common "run a
 // complete top-level VM execution cycle" setup; only how the two argument
 // registers are populated differs between the two callers.
@@ -2811,7 +2811,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     if (vm->gil_depth == 1)
         cccc_thrd_main_reclaim(vm);
     vm->dbg.host_fault_signal = 0;
-    // #1013: clear the previous run's fault marker so each cc_run_at cycle
+    // clear the previous run's fault marker so each cc_run_at cycle
     // starts clean -- otherwise a fault from an earlier call (e.g. a prior
     // test) could be misattributed to this one.
     vm->runtime_fault    = false;
@@ -2834,7 +2834,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;
 
-    // #981: a fresh top-level call means a fresh guest call stack, but a
+    // a fresh top-level call means a fresh guest call stack, but a
     // *previous* call can leave heap marks behind: a host-level longjmp out of
     // a failed __builtin_assert skips every abandoned frame's LEV3, so their
     // heap_marks entries (and the VLA/alloca storage they were tracking) are
@@ -3064,7 +3064,7 @@ static void cc_run_init_entries(VirtualMachine *vm, CCCCInitEntry *list,
         cc_run_at(vm, list[i].code_addr, 0, NULL);
 }
 
-// Drain vm->atexit_handlers in LIFO order on normal return from main() (#738)
+// Drain vm->atexit_handlers in LIFO order on normal return from main
 // -- ISO C requires atexit handlers to run here too, not only on an explicit
 // exit() call. Unlike wrap_exit's drain (stdlib.c), the GIL has already been
 // released by the time cc_run_at(main) returns and there is no live vm_eval
@@ -3108,10 +3108,10 @@ void cccc_reset_run_state(VirtualMachine *vm) {
 int cc_run(VirtualMachine *vm, int argc, char **argv) {
     cccc_reset_run_state(vm);
 
-    // #832: guarantee the guest program observes ISO C's startup contract
+    // guarantee the guest program observes ISO C's startup contract
     // (round-to-nearest, no pending FP exceptions) regardless of what the
     // *compile* phase left in the host FP environment. This is a real,
-    // independently-reproducible pre-existing issue, not something #832
+    // independently-reproducible pre-existing issue, not something
     // introduced: tokenize.c's convert_pp_number scans every floating (and
     // decimal) literal's extent via a host strtold() call whose *value* is
     // discarded, but whose side effect isn't -- on at least one verified
@@ -3126,7 +3126,7 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     fesetround(FE_TONEAREST);
     feclearexcept(FE_ALL_EXCEPT);
 
-    // #680: gates wrap_exit's (stdlib.c) destructor drain -- see the comment
+    // gates wrap_exit's (stdlib.c) destructor drain -- see the comment
     // on run_started/dtors_drained in cccc.h.
     vm->run_started = true;
 
@@ -3138,13 +3138,13 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     // for the former and not the latter -- cccc_thrd_run_main_tss_
     // destructors (stdlib/threads.c) tells the two apart via a flag set only
     // by an actual pthread_exit()/thrd_exit() call, and is a no-op otherwise
-    // (#863). Must run before atexit handlers, matching a real joined
+    //. Must run before atexit handlers, matching a real joined
     // pthread's destructors running at thread-exit time, well before any
     // later process-level atexit.
     cccc_thrd_run_main_tss_destructors(vm);
     // atexit handlers and destructors run here on normal return from main().
     // An explicit guest exit() reaches this point differently -- it drains
-    // both atexit_handlers and dtor_list itself (wrap_exit, stdlib.c, #680)
+    // both atexit_handlers and dtor_list itself (wrap_exit, stdlib.c)
     // before ever returning to the host libc exit() call, so this function
     // is never reached again in that case. _Exit()/quick_exit()/abort() are
     // untouched: they run neither atexit handlers nor destructors, matching
@@ -3269,14 +3269,14 @@ static char *find_cc_via_env_or_path(const char *env_name,
 
 // Selects the host compiler a native build hands its serialized C to. Reads
 // CCCC_NATIVE_CC only -- unrelated to which compiler builds cccc ITSELF
-// (see cccc_find_build_cc() below, #1198).
+// (see cccc_find_build_cc below).
 char *cccc_find_native_cc(void) {
     return find_cc_via_env_or_path("CCCC_NATIVE_CC", getenv("CCCC_NATIVE_CC"));
 }
 
 // Selects the host compiler `cccc build` uses to compile/link cccc's own (or
 // any build.c target's) object files. A separate env var from
-// CCCC_NATIVE_CC (#1198): the two used to be conflated via a shared
+// CCCC_NATIVE_CC: the two used to be conflated via a shared
 // cccc_find_native_cc() call, so pointing CCCC_NATIVE_CC at a different
 // compiler family to exercise a native build (e.g. Homebrew gcc-16 on macOS)
 // silently retargeted the bootstrap build too, which then failed to link
@@ -3289,7 +3289,7 @@ char *cccc_find_build_cc(void) {
 }
 
 // Locate a toolchain tool (e.g. "ar") for cccc build mode. An uppercased
-// CCCC_BUILD_<TOOL> env var overrides the PATH lookup (#1198: renamed from
+// CCCC_BUILD_<TOOL> env var overrides the PATH lookup (renamed from
 // CCCC_NATIVE_<TOOL> -- this is already build-mode-only, so it belongs in
 // the CCCC_BUILD_* family alongside CCCC_BUILD_CC, not CCCC_NATIVE_*).
 char *cccc_find_native_tool(const char *tool) {

@@ -1,7 +1,7 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_c8state
 //
-// #1141: <uchar.h>'s C11/C23 conversions (mbrtoc16/c16rtomb/mbrtoc32/
+// <uchar.h>'s C11/C23 conversions (mbrtoc16/c16rtomb/mbrtoc32/
 // c32rtomb/mbrtoc8/c8rtomb) are VM cfuncs (src/stdlib/wide.c) with no
 // definition reaching -c=native's output at all -- uchar.h is on
 // is_cccc_supplied_only_header() (preprocess.c), so its declarations are

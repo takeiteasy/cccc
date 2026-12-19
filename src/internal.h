@@ -26,7 +26,7 @@
 #include "comptime_policy.h"
 #include "float16.h"
 
-#include <fenv.h> // for feraiseexcept(FE_INVALID) in cccc_f64_to_i64/cccc_f32_to_i64 (#775)
+#include <fenv.h> // for feraiseexcept(FE_INVALID) in cccc_f64_to_i64/cccc_f32_to_i64
 
 #ifndef __has_include
 #define __has_include(x) 0
@@ -45,7 +45,7 @@
 // glibc's __extern_inline (`extern __inline __attribute__((__gnu_inline__))`),
 // leaving a bare `extern __inline` -- a C99 external definition under
 // -std=c23 -- so every TU reaching <ctype.h> emitted all 53 ctype/wctype
-// helpers and cccc build's own link died on duplicate symbols (#1199). Clang
+// helpers and cccc build's own link died on duplicate symbols. Clang
 // was never affected: its __header_inline resolves to plain `inline`, so
 // there was nothing for the strip to break. The strip only exists for
 // compilers with no __attribute__ support at all; keep it for those alone.
@@ -53,7 +53,7 @@
 #define __attribute__(x)
 #endif
 
-// Product release version (#883). Stamped by tools/release.sh into an
+// Product release version. Stamped by tools/release.sh into an
 // annotated git tag; it is not otherwise derived from git automatically.
 #ifndef CCCC_RELEASE_VERSION
 #define CCCC_RELEASE_VERSION "0.37.1"
@@ -225,7 +225,7 @@ static inline bool obj_is_inline_only(const Obj *fn) {
 // CHKPA's operand-word bit for the `p - n` form (the RR bytes use 16 bits).
 #define CHKPA_SUB ((InstrWord)1 << 16)
 
-// LEA3 alignment field (#1137): log2(A/8) of the alignment the address is
+// LEA3 alignment field: log2(A/8) of the alignment the address is
 // rounded up to (0 = none, 1..3 = 16/32/64), above the rd byte of LEA3's
 // operand word.
 #define LEA3_ALIGN_SHIFT 9
@@ -358,7 +358,7 @@ static inline void cccc_freg_convert_f32(VirtualMachine *vm, int rd, int rs) {
     vm->fregs[rd].f64 = (double)(float)vm->fregs[rs].f64;
 }
 
-// Defined float->integer conversion for F2I3/F2I3_F32 (#775) and the
+// Defined float->integer conversion for F2I3/F2I3_F32 and the
 // matching compile-time constant fold in parse.c's eval2(). A bare
 // "(long long)double_value" cast is undefined behavior in the *host* C
 // compiler that built cccc whenever the source is NaN, +-infinity, or
@@ -410,8 +410,8 @@ static inline long long cccc_f32_to_i64(float x) {
     return (long long)x;
 }
 
-// Defined float->unsigned-integer conversion for F2U3/F2U3_F32 (#780,
-// follow-up to #775). Same rationale as cccc_f64_to_i64/cccc_f32_to_i64
+// Defined float->unsigned-integer conversion for F2U3/F2U3_F32
+// follow-up to). Same rationale as cccc_f64_to_i64/cccc_f32_to_i64
 // above -- a bare "(unsigned long long)double_value" cast is undefined
 // behavior in the host compiler for NaN/out-of-range values -- but the
 // bounds differ from the signed helpers in two ways worth calling out:
@@ -546,7 +546,7 @@ static inline const char *cc_opcode_name(int op) {
     return names[op];
 }
 
-// #964: true for the `v = alloca(tmp)` assignment declaration() (parse.c)
+// true for the `v = alloca(tmp)` assignment declaration (parse.c)
 // builds for a VLA local -- new_vla_ptr() (parse.c) has exactly one
 // construction site, at that assignment's lhs, so this check is exhaustive.
 // Used by serialize_stmt.c to decide whether a block must stay unbraced when
@@ -561,7 +561,7 @@ static inline bool node_is_vla_ptr_assign(Node *n) {
     return n && n->kind == ND_ASSIGN && n->lhs && n->lhs->kind == ND_VLA_PTR;
 }
 
-// #973 follow-up: the initializer of a pointer-to-VLA local (see
+// the initializer of a pointer-to-VLA local (see
 // Obj.deferred_vla_ptr_init, cccc.h and the matching ND_EXPR_STMT case in
 // serialize_stmt()) -- the same "must stay in scope past this block" shape
 // as node_is_vla_ptr_assign, just for `int (*p)[n] = &v;` instead of a VLA's
@@ -578,8 +578,8 @@ static inline bool node_is_deferred_vla_ptr_init(Node *n) {
     return deferred_vla_ptr_init_of(n) != NULL;
 }
 
-// #964: true if any of blk's *immediate* statements is a VLA_PTR assignment
-// or (#973 follow-up) a deferred pointer-to-VLA initializer. declaration()
+// true if any of blk's *immediate* statements is a VLA_PTR assignment
+// or (follow-up) a deferred pointer-to-VLA initializer. declaration
 // bundles a statement's per-declarator initializers into one ND_BLOCK (e.g.
 // `int n = 4, v[n];` is a single ND_BLOCK holding both), so a block
 // containing such a declarator has to stay unbraced when serialized -- see
@@ -682,7 +682,7 @@ unsigned char *read_binary_file(VirtualMachine *vm, char *path,
 char *cccc_path_find_executable(const char *name);
 char *cccc_find_native_cc(void);
 char *cccc_find_build_cc(
-    void); // #1198: cccc build's own compiler, separate from a native build's
+    void); // cccc build's own compiler, separate from a native build's
 void define_std_macros(VirtualMachine *vm);
 const char *get_std_header(const char *filename);
 const char *get_stdlib_reg_fn_name(const char *header);
@@ -691,7 +691,7 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
                            bool is_system);
 Token *tokenize_private_header(VirtualMachine *vm, char *name, char *tag);
 void cc_scan_source_for_mode_attrs(const char *path, bool *wants_test,
-                                   bool *wants_build); // #1272
+                                   bool *wants_build);
 void init_macros(VirtualMachine *vm);
 void define_macro(VirtualMachine *vm, char *name, char *buf);
 void undef_macro(VirtualMachine *vm, char *name);
@@ -846,8 +846,8 @@ int libm_builtin_lookup(const char *name, int len, int *row, int *variant);
 bool libm_builtin_fold(int row, int variant, const double *args,
                        long double *out);
 int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok);
-// #1095: const_expr()'s own body, but surfacing sizeof/_Alignof-of-a-
-// from_include-type provenance (Node.layout_ty/layout_is_align, #1031) to
+// const_expr's own body, but surfacing sizeof/_Alignof-of-a-
+// from_include-type provenance (Node.layout_ty/layout_is_align) to
 // the caller instead of discarding it with the node -- see
 // node_layout_const()/const_expr_layout()'s own comments (parse_analysis.c).
 bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align);
@@ -856,7 +856,7 @@ int64_t const_expr_layout(VirtualMachine *vm, Token **rest, Token *tok,
 // As const_expr_layout, also giving the expression's own type.
 int64_t const_expr_typed(VirtualMachine *vm, Token **rest, Token *tok,
                          Type **out_ty, LayoutOp *out_align, Type **expr_ty);
-// #815/#816: shared duplicate/overlapping case-label check -- used by the
+// shared duplicate/overlapping case-label check -- used by the
 // switch-statement epilogue here and by the comptime reflection switch
 // builders in reflection.c.
 void check_case_conflict(VirtualMachine *vm, Type *cond_ty, Node *chain,
@@ -875,7 +875,7 @@ Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok);
 void debugger_reresolve_breakpoints(VirtualMachine *vm);
 Obj *reuse_root(Obj *obj); // codegen_regalloc.c
 void cc_leave_top_file_scope(
-    VirtualMachine *vm); // #1001, parse.c -- see comment there
+    VirtualMachine *vm); // parse.c -- see comment there
 void cc_note_builtin_signature(VirtualMachine *vm, const char *name,
                                const Type *fn_ty, const char *file);
 void cc_note_comptime_handle(VirtualMachine *vm, const void *p, int kind);
@@ -962,7 +962,7 @@ bool is_wide_bitint(Type *ty); // _BitInt(N), N > 64 -- multi-word storage
 // endian word arrays, "words" = ceil(N/64), "width" = exact bit count N.
 // Shared here (rather than duplicated per call site) so both the VM
 // interpreter fast path (ops.c) and the parser's compile-time constant
-// folder (parse_analysis.c, #1122) link against one declaration set.
+// folder (parse_analysis.c) link against one declaration set.
 void __cccc_bitint_trunc(uint64_t *dst, int words, int width);
 void __cccc_bitint_add(uint64_t *dst, const uint64_t *a, const uint64_t *b,
                        int words, int width);
@@ -1009,7 +1009,7 @@ long long __cccc_bitint_to_double(const uint64_t *a, int words, int width,
                                   int is_signed);
 void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int words,
                                int width, int is_signed);
-// #1125: byte-granular bitfield access for a wide _BitInt storage unit --
+// byte-granular bitfield access for a wide _BitInt storage unit
 // see src/stdlib/wide_bitint.c's own comment for why the scalar
 // shift/mask idiom can't represent this.
 void __cccc_bitfield_extract(uint64_t *dst, const unsigned char *base,
@@ -1119,7 +1119,7 @@ void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg);
 enum { LV_NO_BITFIELD = 1, LV_TEMP_COMMA = 2, LV_NO_ARRAY = 4 };
 bool node_is_lvalue(Node *n, int flags);
 Type *vla_of(VirtualMachine *vm, Type *base, Node *expr);
-// #973 follow-up: true if ty is TY_VLA, or a chain of TY_PTR/TY_ARRAY whose
+// true if ty is TY_VLA, or a chain of TY_PTR/TY_ARRAY whose
 // eventual base is TY_VLA (e.g. `int (*)[n]`) -- used to detect a local
 // whose C declarator reads a runtime-only variable and so can't be hoisted
 // to the top of its function. See Obj.deferred_vla_ptr_init (cccc.h).
@@ -1134,7 +1134,7 @@ Type *enum_type(VirtualMachine *vm);
 Type *struct_type(VirtualMachine *vm);
 Type *union_type(VirtualMachine *vm);
 Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params);
-// #994: size-aware block descriptor layout. A capture's slot is 8 bytes
+// size-aware block descriptor layout. A capture's slot is 8 bytes
 // (a scalar value, a __block heap-box pointer, or a TY_VLA's placeholder
 // pointer) or align_to(cap->ty->size, 8) for a wider by-value aggregate --
 // no longer a flat one-slot-per-capture array. codegen.c uses these
@@ -1465,7 +1465,7 @@ void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm);
 // is_extern_func_name special-casing) AND the cccc_ffi_* wrappers in
 // stdlib.c that a bare malloc/free/calloc/realloc/aligned_alloc
 // value resolves to when taken as a function pointer and
-// called indirectly (#865) -- that indirect path bypasses codegen's
+// called indirectly -- that indirect path bypasses codegen's
 // syntactic routing entirely, so it needs these as plain callable functions
 // rather than only as register-based opcode glue. cccc_vm_heap_calloc/
 // realloc are built from cccc_vm_heap_malloc/free rather than
@@ -1904,12 +1904,12 @@ void cc_dump_node(FILE *f, Node *node,
 const char *
 cc_node_kind_name(NodeKind kind); // kind→string (used by relfection.c)
 const char *
-cc_type_kind_name(TypeKind kind); // kind→string (used by the serializer's #963c
+cc_type_kind_name(TypeKind kind); // kind→string (used by the serializer'sc
                                   // hard-error arms)
 void cc_dump_type(FILE *f,
-                  Type *ty); // C-ish type spelling (used by the REPL, #661)
+                  Type *ty); // C-ish type spelling (used by the REPL)
 
-// Recursive aggregate/scalar value formatter (#666), shared between the REPL
+// Recursive aggregate/scalar value formatter, shared between the REPL
 // and (follow-up) the debugger's inspect/print commands. Neither prints a
 // "(type) " prefix or trailing newline -- callers add that themselves, since
 // the debugger will want "name = value" rather than "(type) value".
@@ -2018,13 +2018,13 @@ extern pid_t (*cc_run_fork)(void);
 extern void (*cc_run_reap)(pid_t);
 int run_argv_quiet(char *const argv[]);
 
-// Host `-std=` ladder (#1053/#1073/#1187/#1218/#1273/#1274): shared by
+// Host `-std=` ladder: shared by
 // a native build (src/cccc/main.c) and cccc build native targets (src/cccc/build.c). See the
 // rationale comment above build_std_candidates() in src/core/exec.c.
 enum {
     CCCC_STD_PROBE_EXPLICIT   = 1 << 0, // user named --std=: never descend
-    CCCC_STD_PROBE_PREFER_GNU = 1 << 1, // try gnu<NN> before c<NN> (#1187)
-    CCCC_STD_PROBE_C11_FLOOR  = 1 << 2, // never resolve below C11 (#1273)
+    CCCC_STD_PROBE_PREFER_GNU = 1 << 1, // try gnu<NN> before c<NN>
+    CCCC_STD_PROBE_C11_FLOOR  = 1 << 2, // never resolve below C11
 };
 // First -std=<spelling> `cc` accepts for this (vm, flags) request, or NULL
 // if none are. Memoized per (cc, flags).

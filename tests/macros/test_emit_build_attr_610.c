@@ -1,6 +1,6 @@
 // CCCC_FLAGS: build --dry-run
 // CCCC_EXPECT_STDOUT: emitted_default
-// Ticket #610: a @build factory inside an emit block must be registered and
+// a @build factory inside an emit block must be registered and
 // run by the build runner.
 
 BuildTarget *__builtin_build_executable(Builder *ctx, const char *name);

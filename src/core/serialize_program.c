@@ -20,10 +20,10 @@
 // Serialization: whole-program emission -- collision renames,
 // deferred-label collection, captured-#include replay, synthesized
 // declarations/helpers, nested-function/block preambles, test
-// harness, cc_serialize_program itself (#1150).
+// harness, cc_serialize_program itself.
 #include "./serialize_internal.h"
 
-// #1025: an asm("symbol") label names the real linker symbol directly,
+// an asm("symbol") label names the real linker symbol directly,
 // bypassing the compiler's own C-name-mangling -- which on Darwin adds a
 // leading '_' to every external symbol and on Linux/ELF does not. Writing
 // the label as a plain string literal (`asm("puts")`) only links on a
@@ -63,7 +63,7 @@ static void serialize_asm_prefix_preamble(FILE *f, Obj *prog) {
                "__cccc_asm_str1(__USER_LABEL_PREFIX__)\n\n");
 }
 
-// #1113(a): _Decimal32/64/128 declarations, literals (the `df`/`dd`/`dl`
+//(a): _Decimal32/64/128 declarations, literals (the `df`/`dd`/`dl`
 // suffix, serialize_expr.c's ND_NUM arm) and global initializers
 // (serialize_decl.c's serialize_init_bytes()) all pass through to native/-m
 // output as plain GNU decimal syntax -- there is no other option, since a
@@ -95,14 +95,14 @@ static void serialize_decimal_native_guard(FILE *f, SerializeContext *ctx) {
                "#endif\n\n");
 }
 
-// #925/#928: new_anon_gvar() (parse.c) and reflect_new_anon_gvar()
+// new_anon_gvar (parse.c) and reflect_new_anon_gvar
 // (reflection.c) both hand out the same `.L..N` name to string literals,
 // static locals, and compound literals alike -- a dot isn't a valid C
 // identifier character, so every non-string-literal use needs a real name
 // before anything below references it. Runs once, before any
 // collection/emission pass, so every later `is_string_literal`/dotted-name
 // check sees the final state. Also runs under generated_only (--lowered):
-// #928 found that reflection API compound-literal/init-struct globals built
+// found that reflection API compound-literal/init-struct globals built
 // while running under --lowered (e.g. a comptime macro calling
 // CompoundLiteral()/ InitArray()/InitStruct() at file scope) hit this exact gap
 // when renaming was skipped here -- the emit-event walk's own dotted-name skip
@@ -111,7 +111,7 @@ static void serialize_decimal_native_guard(FILE *f, SerializeContext *ctx) {
 static void rename_anon_globals(VirtualMachine *vm, Obj *prog,
                                 SerializeContext *ctx) {
     for (Obj *obj = prog; obj; obj = obj->next) {
-        // #965: a lifted block literal function (block_literal(), parse.c)
+        // a lifted block literal function (block_literal, parse.c)
         // is named ".L..N" from the same new_unique_name() counter as a
         // string literal or compound literal, but it's a *function* -- the
         // generic branch below is skipped for those (`obj->is_function`
@@ -140,7 +140,7 @@ static void rename_anon_globals(VirtualMachine *vm, Obj *prog,
                               : "anon";
         serialize_rename_global(obj, arena_format(vm, "__cccc_%s_%d", tag,
                                                   ctx->anon_global_counter++));
-        // #1286: this object has no declaration of its own -- obj->tok is a
+        // this object has no declaration of its own -- obj->tok is a
         // compound literal's token (via postfix()) or nothing at all (a
         // reflection-API anon global, reflect_new_anon_gvar()), and neither
         // names a real declaration site. Whatever
@@ -154,7 +154,7 @@ static void rename_anon_globals(VirtualMachine *vm, Obj *prog,
         obj->is_anon_synthesized = true;
         // An anonymous global (compound literal or static local) can never
         // be referenced from another translation unit -- internal linkage
-        // makes the #918 forward-declaration pass ahead of global
+        // makes forward-declaration pass ahead of global
         // definitions emit a valid `static T name;` + `static T name = ...;`
         // tentative-definition pair instead of `extern` plus an external
         // definition.
@@ -162,7 +162,7 @@ static void rename_anon_globals(VirtualMachine *vm, Obj *prog,
     }
 }
 
-// #1044: best-effort descent over every statement/expression child field a
+// best-effort descent over every statement/expression child field a
 // Node can have, used by collect_deferred_static_labels() below for two
 // purposes -- finding every ND_LABEL reachable from a function body, and
 // checking whether a given Obj is referenced from outside its supposed
@@ -226,7 +226,7 @@ static bool node_set_add(NodeSet *set, Node *n) {
     return true;
 }
 
-// #1302: was static/file-local (originally #1044, hence the suffix); shared
+// was static/file-local (originally, hence the suffix); shared
 // with serialize_decl.c's hoisted-local-vs-referenced-global collision check,
 // which needs the same iterative, pointer-identity-deduped walk (a naive
 // recursive walk loops forever over cccc's own heavily-shared Node graph).
@@ -336,7 +336,7 @@ void serialize_collect_outer_jumps(SerializeContext *ctx, Node *body) {
     free(seen.slots);
 }
 
-// #1253: a Quote() template that defines a label is hygienic --
+// a Quote template that defines a label is hygienic
 // two expansions of it in one function each get their own ND_LABEL with a
 // distinct `unique_label` but the *same* source spelling. That is fine for
 // the VM (labels match by unique_label pointer) but the serializer prints
@@ -471,7 +471,7 @@ static bool static_referenced_elsewhere(VirtualMachine *vm, Obj *prog, Obj *var,
     return false;
 }
 
-// #1044: an anonymous global whose relocation(s) resolve only against a
+// an anonymous global whose relocation(s) resolve only against a
 // label (never against a real Obj -- see serialize_reloc_init()'s own
 // comment) must be defined inside the one function that owns that label
 // instead of at file scope. Builds ctx->label_owners (every label in the
@@ -480,10 +480,10 @@ static bool static_referenced_elsewhere(VirtualMachine *vm, Obj *prog, Obj *var,
 // immediately after the renaming passes above and before anything else
 // reads obj->name/rel. A candidate referenced from more than one function
 // (a block literal or nested function lexically inside the owner, which
-// a native build lifts to its own separate file-scope C function, #965/#1074) is
+// a native build lifts to its own separate file-scope C function) is
 // deliberately left undeferred -- deferring it would only trade today's
 // clean "unresolved relocation target" diagnostic for a "use of undeclared
-// identifier" one from the host compiler, the opposite of the #918
+// identifier" one from the host compiler, the opposite of
 // fail-loudly policy this file follows throughout.
 static void collect_deferred_static_labels(VirtualMachine *vm, Obj *prog,
                                            SerializeContext *ctx) {
@@ -612,13 +612,13 @@ static void collect_deferred_local_type_statics(VirtualMachine *vm, Obj *prog,
     free(owners);
 }
 
-// #1032: two File records can spell the identical on-disk header two
+// two File records can spell the identical on-disk header two
 // different ways -- one command-line input given as an absolute path and
 // another as a relative one (the ordinary shape when a build/test harness
 // mixes both) causes each
 // TU's own #include resolution (dirname(including file) + the quoted
 // spelling) to record a differently-spelled-but-identical path for the same
-// shared header. A raw strcmp of File.name (the #1006 "no canonicalization,
+// shared header. A raw strcmp of File.name (the "no canonicalization,
 // exact command-line spelling" design, cc_file_is_command_line_input's own
 // comment) then wrongly treats the two as different files. Used only by
 // rename_colliding_static_names() below, where getting this wrong renames a
@@ -641,7 +641,7 @@ static bool files_are_same(const char *a, const char *b) {
     return strcmp(ra, rb) == 0;
 }
 
-// #1002: cc_link_progs (linker.c) deliberately never canonicalizes `static`
+// cc_link_progs (linker.c) deliberately never canonicalizes `static`
 // (internal-linkage) Objs across translation units -- two different .c
 // inputs each defining `static int helper(void)` contribute two distinct
 // Objs, both named "helper", into the one flat merged `prog` list this file
@@ -658,7 +658,7 @@ static bool files_are_same(const char *a, const char *b) {
 // a rename here is automatically consistent everywhere except the one
 // string-keyed lookup, serialize_find_global(); renames go through
 // serialize_rename_global() so its index is rebuilt before the next lookup.
-// #1075: a nested function is always Obj.is_static (#1039), but its name
+// a nested function is always Obj.is_static, but its name
 // may now legally collide with an ordinary, non-static, SAME-FILE outer
 // function (distinct scope+linkage, C17 6.2.1p4) -- something this pass
 // previously assumed could never happen (see the "same-file same-name
@@ -672,7 +672,7 @@ static bool files_are_same(const char *a, const char *b) {
 // see the nested name registered FIRST and rename the wrong (non-static)
 // side. A non-static name is never a rename candidate, so `anchors` is
 // populated once and never mutated again.
-// #1042(c): resolve the same platform-specific libc path find_libc()
+//(c): resolve the same platform-specific libc path find_libc
 // (src/core/vm.c) does, so this probe queries the SAME library the VM's own FFI
 // path would -- deliberately NOT RTLD_DEFAULT/dlopen(NULL): those also
 // search the main executable (this compiler process itself), so a static
@@ -718,7 +718,7 @@ static void *open_libc_handle_for_probe(void) {
 #endif
 }
 
-// #1042(c) regression found on Linux/glibc 2.39 (Ubuntu 24.04): glibc has
+//(c) regression found on Linux/glibc 2.39 (Ubuntu 24.04): glibc has
 // started exporting real symbols for some of the newer C23 <stdbit.h>
 // functions (confirmed directly -- `dlsym` finds `stdc_leading_zeros_ui`
 // there), so the probe below fired against a name that could never
@@ -930,7 +930,7 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
     HashMap anchors = {0}; // name -> the non-static Obj* that owns it
     HashMap claimed = {
         0}; // name -> first static Obj* claiming it (old semantics)
-    // #1042(c): tests/test_minilua.c's own `static int getmode(...)` is
+    //(c): tests/test_minilua.c's own `static int getmode(...)` is
     // legal C in the source's own declaration order (its `#include
     // <unistd.h>` comes AFTER the static definition -- a later, weaker
     // declaration of an already-defined static doesn't redefine it) --
@@ -984,7 +984,7 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
         if (!is_defining)
             continue;
 
-        // #1103: a static whose *definition* is never re-emitted -- it
+        // a static whose *definition* is never re-emitted -- it
         // reaches the output solely via a replayed `#include`, under its
         // original name (function_is_header_supplied(), defined below) --
         // must not be renamed by any tier past this point. Every call site
@@ -1009,7 +1009,7 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
 
         if (hashmap_get(&anchors, obj->name)) {
             // Collides with a non-static name -- the non-static side must
-            // keep it; always rename this one (covers #1075's nested
+            // keep it; always rename this one (covers nested
             // function shadowing a same-named outer function, same file or
             // not).
             serialize_rename_global(
@@ -1027,7 +1027,7 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
         // declared in different files -- needs renaming; same-file
         // same-name would already be a parse-time redefinition error for
         // two ordinary statics, EXCEPT when at least one is a nested
-        // function's own hoisted Obj (#1075's other shape: two distinct
+        // function's own hoisted Obj (other shape: two distinct
         // same-named nested functions, or a nested one colliding with an
         // outer static of the same name -- both now legal same-file C).
         const char *first_file =
@@ -1104,7 +1104,7 @@ static void mark_extern_refs(Obj *prog, TypeGroupIndex *gx, Type **reps,
     }
 }
 
-// #1014: two translation units can each independently *complete* a
+// two translation units can each independently *complete* a
 // same-named but differently-shaped struct/union/enum tag -- the
 // opaque-handle idiom, where a shared header only forward-declares the tag
 // and each .c privately completes it (e.g. one .c per backend
@@ -1139,7 +1139,7 @@ static void mark_extern_refs(Obj *prog, TypeGroupIndex *gx, Type **reps,
 // renamed) -- to `<name>__cccc_dup<N>`, sharing rename_colliding_static_
 // names()'s suffix and ctx->anon_global_counter. A from_include typedef
 // record is left untouched: serialize_typedef_alias() already suppresses
-// those (#891), and the header text supplying the plain spelling can't be
+// those, and the header text supplying the plain spelling can't be
 // rewritten anyway.
 static void rename_colliding_type_tags(VirtualMachine *vm, Obj *prog,
                                        SerializeContext *ctx) {
@@ -1235,7 +1235,7 @@ static void rename_colliding_type_tags(VirtualMachine *vm, Obj *prog,
         goto done;
 
     // Tier 1: header-exposed -- a from_include tag or typedef record names
-    // this group (from_include is command-line-input-keyed since #1006, so
+    // this group (from_include is command-line-input-keyed since, so
     // this is exactly "a replayed #include names this tag").
     for (int g = 0; g < groups_len; g++) {
         if (!collided[g])
@@ -1344,17 +1344,17 @@ done:
     free(collided);
 }
 
-// #1293: the tagless-typedef analogue of rename_colliding_type_tags() just
+// the tagless-typedef analogue of rename_colliding_type_tags just
 // above. That pass only ever walks ctx->tags, so it has nothing to say
 // about two unconnected TAGLESS typedefs sharing a name -- e.g. one TU's
 // header-supplied `typedef struct { int a, b; } Same;` next to another
 // TU's own, differently-shaped `typedef struct { double x, y, z; } Same;`.
-// typedef_name_is_header_supplied() (serialize_type.c, #1290/#1293)
+// typedef_name_is_header_supplied (serialize_type.c)
 // suppresses the non-header copy's body when the two shapes genuinely
 // match (the replayed #include really does supply it) -- but when they
 // DON'T match, that check now falls through and both bodies serialize
 // under the identical plain name, the same "redefinition" class of
-// failure #1014 exists to prevent for tagged structs. This pass gives the
+// failure exists to prevent for tagged structs. This pass gives the
 // losing group the `<name>__cccc_dup<N>` treatment instead.
 //
 // Restricted to TAGLESS aggregates (TY_STRUCT/TY_UNION/TY_ENUM with no
@@ -1364,7 +1364,7 @@ done:
 // same-representation type under same_type_strong() (type_is_complete_
 // tagged() is false for both sides, so the comparison degenerates to bare
 // same_type_or_origin() -- exactly the trap find_generated_uncaptured_
-// typedef()'s #1168/#1169 comment documents), so grouping scalars this way
+// typedef's comment documents), so grouping scalars this way
 // would falsely "collide" and rename unrelated typedefs apart. A TAGGED
 // typedef (`typedef struct Foo {...} Foo;`) is left to rename_colliding_
 // type_tags() above -- that pass renames the tag itself, and every
@@ -1377,11 +1377,11 @@ done:
 // a renamed tag group (see its own rename loop above), so this pass has to
 // see those names post-rename to avoid computing groups against a stale
 // spelling. Must run BEFORE serialize_type_index_reset() (cc_serialize_
-// program, #1283) -- like the tag pass, it mutates TypeName.name, an index
+// program) -- like the tag pass, it mutates TypeName.name, an index
 // key.
 //
 // TypeName carries no creation-order field (unlike rename_colliding_enum_
-// constants()'s own #1079-#1083 comment on the identical gap) -- array
+// constants's own- comment on the identical gap) -- array
 // position in ctx->typedefs is used as an approximate tiebreak instead,
 // same discipline, same caveat: "exact only within this one list, not a
 // true whole-program order".
@@ -1594,12 +1594,12 @@ static void rename_typedefs_shadowing_header(VirtualMachine   *vm,
     free(next);
 }
 
-// #1015: two translation units can each independently declare a same-named
+// two translation units can each independently declare a same-named
 // enumerator inside a differently-shaped enum -- reachable even when the
 // enclosing enum's own tag doesn't collide (different tags, same
 // enumerator) or has no tag at all (a tagless `typedef enum { ... } T;`,
 // which never forms a group in rename_colliding_type_tags() above, since
-// that pass only ever walks ctx->tags). Renaming the tag apart (#1014)
+// that pass only ever walks ctx->tags). Renaming the tag apart
 // does nothing for this: same_type_or_origin()'s TY_ENUM arm compares
 // enumerators by strcmp on EnumConstant.name, entirely independent of
 // whichever (possibly renamed) tag spelling ctx->tags now carries -- it's
@@ -1622,7 +1622,7 @@ static void rename_typedefs_shadowing_header(VirtualMachine   *vm,
 // but visibly incoherent output. Tier 1 here is a hard rule, not a
 // preference: a header-exposed group's enumerators are never renamed, full
 // stop -- the replayed #include binds AA textually inside the header's own
-// code, and renaming it there breaks the header (the same failure #1014
+// code, and renaming it there breaks the header (the same failure
 // verified by hand-compiling a renamed header-exposed tag).
 static void add_enum_rename(VirtualMachine *vm, SerializeContext *ctx,
                             Type *rep, const char *name) {
@@ -1647,7 +1647,7 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
         int   first_seen;
         bool  header_exposed;
         bool  extern_ref;
-        // #1017: the from_include record's file_path, captured alongside
+        // the from_include record's file_path, captured alongside
         // header_exposed below -- names the header in the residual warning
         // when this group collides with an un-renameable Obj. May stay NULL
         // (TypeName.file_path itself can be NULL), in which case the
@@ -1661,7 +1661,7 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
     TypeGroupIndex gx   = {0};
     int            cand_buf[SERIALIZE_CAND_CAP];
 
-    // #1016: neither this pass nor rename_colliding_type_tags()/
+    // neither this pass nor rename_colliding_type_tags/
     // rename_colliding_static_names() looks at the other's namespace, but C
     // has one ordinary identifier namespace at file scope -- an enumerator
     // can collide with a plain static/extern/function name just as easily
@@ -1670,9 +1670,9 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
     // Obj as a (single, un-renameable) "group" occupying a name. Must run
     // after rename_anon_globals()/rename_colliding_static_names() -- reading
     // obj->name here needs their final, possibly-already-renamed spelling,
-    // the same ordering requirement #1002's own comment documents for a
-    // different reason. Deliberately no is_defining filter (unlike #1002's
-    // own Obj scan just above): #1002 only cares about two *definitions*
+    // the same ordering requirement own comment documents for a
+    // different reason. Deliberately no is_defining filter (unlike
+    // own Obj scan just above): only cares about two *definitions*
     // colliding, but here a bare prototype (`int AA(void);`) or `extern`
     // declaration already occupies the ordinary-identifier namespace an
     // enum constant shares, so it must be in this set too.
@@ -1725,7 +1725,7 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
         }
     }
 
-    // #1016: a single enum group can still collide with an Obj name, so the
+    // a single enum group can still collide with an Obj name, so the
     // old groups_len < 2 bail-out (nothing to compare a lone group against)
     // is only safe when there are no Obj names to check it against either.
     if (groups_len < 1 || (groups_len < 2 && obj_names.used == 0)) {
@@ -1805,11 +1805,11 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
                     break;
                 }
         }
-        // #1016: does an emitted file-scope Obj already occupy this
+        // does an emitted file-scope Obj already occupy this
         // spelling? An Obj is never renamed by this pass (external linkage
         // makes that unsafe in general, see the function's own doc comment
         // above), so when true no enum group below can keep the plain name
-        // either -- the Obj holds it unconditionally. #1017: keep the Obj*
+        // either -- the Obj holds it unconditionally.: keep the Obj*
         // itself (not just a bool) so the tier-1 residual warning below can
         // name and point at it.
         Obj *colliding_obj = hashmap_get(&obj_names, name);
@@ -1844,14 +1844,14 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
             int idx = members[m];
             if (idx == keeper)
                 continue;
-            // #1016: tier 1 stays a hard rule even when an Obj occupies the
+            // tier 1 stays a hard rule even when an Obj occupies the
             // name -- a header-exposed group's enumerators are never
             // renamed (the replayed #include binds the name textually
-            // inside the header's own code, same reasoning #1014/#1015
+            // inside the header's own code, same reasoning
             // already established). The residual Obj-vs-header conflict is
             // genuinely unrepresentable in flat C (neither name can be
             // renamed without breaking something else) and is left for the
-            // host compiler to report; see docs/native.md. #1017: at
+            // host compiler to report; see docs/native.md.: at
             // least point at it first, since the host compiler's own
             // diagnostic names a deleted /tmp temp file under a native build
             // with no indication cccc's renamer is involved. Guard
@@ -1897,7 +1897,7 @@ static void rename_colliding_enum_constants(VirtualMachine *vm, Obj *prog,
     hashmap_deinit_borrowed(&obj_names);
 }
 
-// #1015: print-time lookup for serialize_enum_def()'s enumerator loop,
+// print-time lookup for serialize_enum_def's enumerator loop,
 // consulting the table rename_colliding_enum_constants() built above -- see
 // ctx->enum_renames' doc comment on SerializeContext for why this is a
 // lookup rather than an EnumConstant.name mutation. Returns `name`
@@ -1915,14 +1915,14 @@ const char *enum_const_spelling(SerializeContext *ctx, Type *ty,
     return name;
 }
 
-// #953: hashmap_foreach callback collecting
+// hashmap_foreach callback collecting
 // vm->compiler.captured_include_targets' keys (resolved paths whose text
 // the host compiler will actually see -- every directly auto-captured
-// #include target, plus, since #1297, a CCCC bundled header reached one
+// #include target, plus, since, a CCCC bundled header reached one
 // hop through a captured non-bundled includer) into ctx->captured_paths
 // for path_is_captured() to scan.
 //
-// #1292: the keys here are already canonicalized (cc_canonical_path_key(),
+// the keys here are already canonicalized (cc_canonical_path_key,
 // shared with `#pragma once`'s own key -- see its doc comment in
 // preprocess.c) at every mark_include_target_captured() call site, so a
 // header reached under two textual #include spellings (e.g. "./cccc.h"
@@ -1941,7 +1941,7 @@ static int collect_captured_path(char *key, int keylen, void *val,
     return 0;
 }
 
-// #965: does `node` (or anything reachable from it) directly call `target`
+// does `node` (or anything reachable from it) directly call `target`
 // -- matched by identity against the callee's own ND_VAR, the shape
 // Block_copy(block) lowers to (parse.c). Mirrors collect_node_types's
 // traversal shape. Used only to decide whether serialize_block_preamble
@@ -1964,7 +1964,7 @@ static bool node_calls_obj(Node *node, Obj *target) {
            node_calls_obj(node->next, target);
 }
 
-// #1050: a comptime builder (e.g. Memcpy()) can call memcpy/strlen/strcmp/etc
+// a comptime builder (e.g. Memcpy) can call memcpy/strlen/strcmp/etc
 // through reflection.h's own <string.h> include, which the user's TU never
 // wrote. The ordinary auto-capture machinery has nothing to replay for it,
 // and a native build would otherwise print a bare, undeclared call. Emit the real
@@ -1976,7 +1976,7 @@ static bool node_calls_obj(Node *node, Obj *target) {
 // for --lowered (generated_only returns earlier in cc_serialize_program,
 // replaying includes via CCCC_EMIT_SOURCE events instead) -- residual, not this
 // ticket's scope.
-// #1050: true if `prog` contains a *different* Obj, written in one of the
+// true if `prog` contains a *different* Obj, written in one of the
 // user's own command-line input files, sharing `name` -- i.e. the program
 // declares its own memcpy/strlen/strcmp/etc (however unusual; shadowing a
 // libc name at file scope is legal C). register_synth_libc_call()
@@ -2041,7 +2041,7 @@ static void serialize_synth_libc_includes(FILE *f, VirtualMachine *vm,
         fprintf(f, "\n");
 }
 
-// #1054/#1030: setjmp/longjmp (and their _setjmp/_longjmp POSIX-variant
+// setjmp/longjmp (and their _setjmp/_longjmp POSIX-variant
 // aliases, parse_decl.c) are on is_compiler_owned_header's list -- CCCC's
 // own jmp_buf is a VM-bytecode-specific 5-slot layout with no host ABI
 // equivalent (include/setjmp.h) -- but unlike every *other* owned header
@@ -2069,7 +2069,7 @@ static void serialize_synth_libc_includes(FILE *f, VirtualMachine *vm,
 // `_longjmp` document (parse_decl.c's own comment on this).
 
 // Does `node` (or anything reachable from it) call a reserved-name builtin
-// -- matched by name, not Obj identity. #1132 self-hosting spike:
+// -- matched by name, not Obj identity. self-hosting spike:
 // declare_builtin_functions() (parse_decl.c) runs once per TU, so a
 // multi-TU program has one independent Obj per TU for each of these names;
 // node_calls_obj's identity match against a single vm->compiler.builtin_*
@@ -2112,7 +2112,7 @@ static bool prog_calls_any_named(Obj *prog, const char **family, int n) {
 
 static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
                                          Obj *prog) {
-    // #1299: vm->compiler.setjmp_h_reached_transitively
+    // vm->compiler.setjmp_h_reached_transitively
     // (preprocess.c's mark_transitive_include_target(), set only for the
     // ac_transitive_capture case -- see that function's own comment) means a
     // real <setjmp.h> is already reachable in this TU through some OTHER
@@ -2148,11 +2148,11 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1068: real-floating -> non-floating cast helpers, emitted on demand for
+// real-floating -> non-floating cast helpers, emitted on demand for
 // a native build/-m output -- see the ND_CAST case in serialize_expr (above in
 // this file) for the full rationale. Near-verbatim ports of
 // cccc_f64_to_i64/cccc_f32_to_i64/cccc_f64_to_u64/cccc_f32_to_u64
-// (src/internal.h, #775/#780) so native output agrees with the VM's own
+// (src/internal.h) so native output agrees with the VM's own
 // F2I3/F2U3 opcodes by construction. Deliberately avoid <math.h>/<limits.h>:
 // <math.h> is a bundled header whose own polyfill content (isnan() among
 // it) would need the identical #include_next hand-off <fenv.h>/<setjmp.h>
@@ -2289,7 +2289,7 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
     fprintf(f, "\n");
 }
 
-// #1117: the bundled include/complex.h and include/tgmath.h spell every
+// the bundled include/complex.h and include/tgmath.h spell every
 // complex accessor as a cccc-internal builtin -- creal(z) -> __cccc_creal(z)
 // etc. (include/complex.h), and tgmath's type-generic _Generic arms reach
 // the l/f variants through cabsl/cargl (include/tgmath.h). Those names only
@@ -2307,7 +2307,7 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
 // exposed depending on host/std -- so the whole family is emitted, not just
 // the failing pair.
 //
-// Fix follows the #1050/#1054 synth-decl precedent: emit static inline
+// Fix follows synth-decl precedent: emit static inline
 // definitions mapping each helper straight onto its __builtin_*, whenever
 // the names are reachable. Reachable means ANY of:
 //   - a captured #include replay resolved to a bundled complex.h or
@@ -2324,7 +2324,7 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
 // accessors: the replayed complex.h spells _Complex_I/I and CMPLX() in
 // terms of them, so any macro text the host expands reaches them too.
 // Unused static inline functions cost no codegen, so over-triggering is
-// harmless; under-triggering is what produced #1117.
+// harmless; under-triggering is what produced.
 static const char *const complex_shim_defs[] = {
     "static inline double _Complex __cccc_cmplx(double re, double im) {\n"
     "    return __builtin_complex(re, im);\n"
@@ -2360,7 +2360,7 @@ static const char *const complex_shim_defs[] = {
 };
 
 // hashmap_foreach callback over emit_include_paths: true when any captured
-// include resolved to a bundled complex.h/tgmath.h (#1117 -- see the shim
+// include resolved to a bundled complex.h/tgmath.h (see the shim
 // table above for why those two specifically).
 static int collect_complex_header_path(char *key, int keylen, void *val,
                                        void *user_data) {
@@ -2439,7 +2439,7 @@ static void node_scan_complex_native(Node *node, bool *want,
 }
 
 // True when `name` is one of the cccc-internal complex helpers themselves
-// (#1117): reachable via a private-header parse (e.g. reflection.h's
+//: reachable via a private-header parse (e.g. reflection.h's
 // implicit includes), which is deliberately never auto-captured and hence
 // never replayed -- nothing else would define them for the host.
 static bool obj_name_is_complex_shim(const char *name) {
@@ -2484,7 +2484,7 @@ static void serialize_synth_complex_decls(FILE *f, VirtualMachine *vm,
     fprintf(f, "\n");
 }
 
-// #1057: type-name sibling of #1050's synth-libc-call mechanism just above.
+// type-name sibling of synth-libc-call mechanism just above.
 // A comptime builder can fold a standard scalar typedef name -- GetType(
 // "size_t")/"ptrdiff_t"/"wchar_t" -- into a generated function's signature
 // or body via cc_comptime_resolve_type_name()'s demand-driven splice
@@ -2533,7 +2533,7 @@ static const char *synth_typedef_header_for_name(const char *name,
     return NULL;
 }
 
-// #1057: pointer-identity lookup mirroring find_typedef_name_exact()'s #999
+// pointer-identity lookup mirroring find_typedef_name_exact's
 // ->origin-chain walk, deliberately *without* its name_visible() gate. That
 // gate answers "would this name resolve inside function X's own scope" --
 // the right question when deciding what to *print*, but the wrong one here:
@@ -2553,17 +2553,17 @@ static TypeName *find_typedef_record_any_scope(SerializeContext *ctx,
     return NULL;
 }
 
-// #1057: skip the compensating #include when the program already declares
+// skip the compensating #include when the program already declares
 // its own top-level typedef of the same name, however it's shaped -- type-
-// side analogue of #1050's has_colliding_user_decl(). An *identical*-shape
+// side analogue of has_colliding_user_decl. An *identical*-shape
 // user redeclaration is legal C either way (C11 6.7p3, confirmed: `typedef
 // unsigned long size_t;` alongside CCCC's own comptime-resolved size_t
 // compiles fine with or without this guard), but a differently-shaped one
 // (e.g. a user `typedef struct {...} size_t;`) turns the forced #include
 // into a hard "typedef redefinition with different types" that didn't exist
-// before this fix -- confirmed directly, not just by analogy to #1050.
+// before this fix -- confirmed directly, not just by analogy to.
 // Deliberately doesn't try to tell the two apart: any user declaration of
-// the name is enough to defer to it and skip the header, matching #1050's
+// the name is enough to defer to it and skip the header, matching
 // own "skip entirely" choice for the same shape of risk.
 static bool has_colliding_user_typedef(SerializeContext *ctx, const char *name,
                                        int name_len) {
@@ -2577,7 +2577,7 @@ static bool has_colliding_user_typedef(SerializeContext *ctx, const char *name,
     return false;
 }
 
-// #1057: does `ty` (or anything structurally reachable from it) resolve to
+// does `ty` (or anything structurally reachable from it) resolve to
 // one of synth_typedef_headers' names whose alias line is being suppressed
 // -- i.e. reached the program only through the comptime splice described
 // above, with no user #include for serialize_synth_typedef_includes()
@@ -2619,7 +2619,7 @@ static bool type_needs_synth_typedef_header(SerializeContext *ctx, Type *ty,
     return false;
 }
 
-// #1057: mirrors collect_node_types()'s traversal shape (see also #990/#993's
+// mirrors collect_node_types's traversal shape (see also
 // node_mentions_block, the same pattern for TY_BLOCK).
 static bool node_needs_synth_typedef_header(SerializeContext *ctx, Node *node,
                                             const char *header, TypeVec *seen) {
@@ -2654,7 +2654,7 @@ static bool node_needs_synth_typedef_header(SerializeContext *ctx, Node *node,
            node_needs_synth_typedef_header(ctx, node->next, header, seen);
 }
 
-// #1057: mirrors collect_obj_types()'s traversal shape.
+// mirrors collect_obj_types's traversal shape.
 static bool obj_needs_synth_typedef_header(SerializeContext *ctx, Obj *obj,
                                            const char *header, TypeVec *seen) {
     if (type_needs_synth_typedef_header(ctx, obj->ty, header, seen))
@@ -2690,7 +2690,7 @@ static void serialize_synth_typedef_includes(FILE *f, SerializeContext *ctx,
 
         bool needed = false;
         for (Obj *obj = prog; obj && !needed; obj = obj->next) {
-            // #1318: a bodiless function *declaration* (e.g. a real SDK
+            // a bodiless function *declaration* (e.g. a real SDK
             // prototype like setattrlistat/getattrlistbulk, forwarded as a
             // header-supplied declaration under --use-system-headers) still
             // reaches a native build output and can still reference a suppressed
@@ -2714,7 +2714,7 @@ static void serialize_synth_typedef_includes(FILE *f, SerializeContext *ctx,
         fprintf(f, "\n");
 }
 
-// #990/#993: does `ty` (or anything reachable from it) mention TY_BLOCK --
+// does `ty` (or anything reachable from it) mention TY_BLOCK
 // used to decide whether `struct __cccc_block` itself needs a definition
 // even when the TU declares no block *literal* (e.g. a function that only
 // takes a block parameter and calls Block_copy/Block_release/the block
@@ -2741,7 +2741,7 @@ static bool type_mentions_block(Type *ty) {
     return false;
 }
 
-// #990/#993: mirrors collect_node_types()'s traversal shape to find any node
+// mirrors collect_node_types's traversal shape to find any node
 // whose type -- or a var/member/func_ty attached to it -- mentions TY_BLOCK.
 static bool node_mentions_block(Node *node) {
     if (!node)
@@ -2755,7 +2755,7 @@ static bool node_mentions_block(Node *node) {
     if (node->func_ty && type_mentions_block(node->func_ty))
         return true;
 
-    // #1005: no ND_SWITCH/ND_CASE special case (see collect_node_types());
+    // no ND_SWITCH/ND_CASE special case (see collect_node_types);
     // the generic traversal below already reaches every case via node->then.
     return node_mentions_block(node->lhs) || node_mentions_block(node->rhs) ||
            node_mentions_block(node_ctl(node)->cond) ||
@@ -2767,7 +2767,7 @@ static bool node_mentions_block(Node *node) {
            node_mentions_block(node->next);
 }
 
-// #990/#993: mirrors collect_obj_types()'s traversal shape.
+// mirrors collect_obj_types's traversal shape.
 static bool obj_uses_block_type(Obj *obj) {
     if (type_mentions_block(obj->ty))
         return true;
@@ -2782,7 +2782,7 @@ static bool obj_uses_block_type(Obj *obj) {
     return node_mentions_block(obj_fn(obj)->body);
 }
 
-// #1074: does `var` belong to `fn`'s own locals list (which, for a
+// does `var` belong to `fn`'s own locals list (which, for a
 // function Obj, always includes its params and __static_link too -- see
 // parse_decl.c's `fn->params = vm->compiler.locals;`)? Independent copy of
 // parse_analysis.c's identically-shaped (and identically-named-in-spirit)
@@ -2795,7 +2795,7 @@ bool nested_var_is_own(Obj *fn, Obj *var) {
     return false;
 }
 
-// #1074: find (or, on first use, create) `owner`'s NestedEnvEntry.
+// find (or, on first use, create) `owner`'s NestedEnvEntry.
 static NestedEnvEntry *find_or_create_nested_env(VirtualMachine   *vm,
                                                  SerializeContext *ctx,
                                                  Obj              *owner) {
@@ -2817,7 +2817,7 @@ static NestedEnvEntry *find_or_create_nested_env(VirtualMachine   *vm,
     return e;
 }
 
-// #1074: record `var` (owned by `e`'s function) as an upvar if it isn't
+// record `var` (owned by `e`'s function) as an upvar if it isn't
 // already, returning its field index either way.
 static int add_nested_upvar(Obj ***upvars_out, int *len, int *cap, Obj *var) {
     Obj **upvars = *upvars_out;
@@ -2833,20 +2833,20 @@ static int add_nested_upvar(Obj ***upvars_out, int *len, int *cap, Obj *var) {
     return (*len)++;
 }
 
-// #1209: true when `var`'s own address can't exist until its in-place
+// true when `var`'s own address can't exist until its in-place
 // declaration runs -- a VLA local, a pointer-to-VLA local whose own
 // declarator reads a runtime variable (Obj.deferred_vla_ptr_init, cccc.h), or
 // a cleanup var (declared in place so its cleanup runs at scope exit).
 // Such an upvar's env field is filled at its declaration site
 // (serialize_stmt.c's node_is_vla_ptr_assign/node_is_deferred_vla_ptr_init
 // cases) instead of serialize_function's usual top-of-function loop
-// (serialize_decl.c) -- see record_nested_upvar()'s #1209 comment for why.
+// (serialize_decl.c) -- see record_nested_upvar's comment for why.
 bool nested_upvar_is_deferred(Obj *var) {
     return (var->ty && var->ty->kind == TY_VLA) ||
            obj_size(var)->deferred_vla_ptr_init != NULL || obj_attr(var)->cleanup_fn;
 }
 
-// #1209: the env-struct field type for upvar `var`. A VLA (or pointer-to-
+// the env-struct field type for upvar `var`. A VLA (or pointer-to-
 // VLA) upvar can't use its own declared type as the field type -- the
 // length expression it embeds isn't in scope at file scope, where the env
 // struct is defined -- so its outermost VLA extent is erased to an
@@ -2857,7 +2857,7 @@ bool nested_upvar_is_deferred(Obj *var) {
 // sized) before it ever reaches here, so nested_upvar_is_deferred() being
 // true is exactly the condition under which the erasure below applies.
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
-    // #1080: a __block-storage upvar's own C storage is already a pointer
+    // a __block-storage upvar's own C storage is already a pointer
     // to the shared heap box (T *) -- the env field holding its address is
     // one level deeper, T **, so serialize_nested_upvar_ref() can deref
     // twice to reach the value.
@@ -2871,7 +2871,7 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
     return pointer_to(vm, var->ty);
 }
 
-// #1074: `node` (inside nested function `fn`'s own body) reads/writes
+// `node` (inside nested function `fn`'s own body) reads/writes
 // `var`, which -- per the caller's own scan -- belongs to some ancestor of
 // `fn`, not to `fn` itself. Reject the three shapes serialize_nested_
 // preamble()'s env-struct lowering cannot represent (each needs `&var` to
@@ -2889,7 +2889,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
             owner = anc;
             break;
         }
-        // #1081: a block ancestor that does NOT directly own `var` is a
+        // a block ancestor that does NOT directly own `var` is a
         // hard boundary for outward resolution -- `var` belongs to one of
         // ITS OWN ancestors, which this climb must not chase past. Rather
         // than an env-struct upvar of the real, further-out owner, `var`
@@ -2927,9 +2927,9 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     if (!owner)
         return; // defensive only -- the real scope chain guarantees this
 
-    // #1209: a VLA's declaration can't be hoisted ahead of the point it
+    // a VLA's declaration can't be hoisted ahead of the point it
     // reads its own length expression -- serialize_function's hoist loop
-    // skips it for exactly this reason (#964) -- so no `&var` exists yet
+    // skips it for exactly this reason -- so no `&var` exists yet
     // when the owning function's env would ordinarily be initialized, at
     // the top of its body. Fixed by deferring both problems to the VLA's
     // own in-place declaration site instead (serialize_stmt.c's
@@ -2942,7 +2942,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     // (serialize_decl.c). A multi-dimensional VLA (every extent runtime-
     // sized, `int v[n][m]`) doesn't fit this: the field would need to be
     // `int (*)[][m]`, a pointer to an array of incomplete element type,
-    // which is illegal C -- still rejected below, tracked as #1221.
+    // which is illegal C -- still rejected below, tracked as.
     if (var->ty && var->ty->kind == TY_VLA) {
         if (type_contains_vla(var->ty->base)) {
             error_tok(vm, node->tok ? node->tok : fn->tok,
@@ -2958,9 +2958,9 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
         add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
         return;
     }
-    // #1209: same fix, for a pointer-to-VLA local whose own declarator
+    // same fix, for a pointer-to-VLA local whose own declarator
     // reads a runtime variable and is likewise emitted in place rather
-    // than hoisted (#973) -- the env field is `T (**)[]` (one more level
+    // than hoisted -- the env field is `T (**)[]` (one more level
     // of indirection than the VLA-local case, since `var` itself is
     // already a pointer). Rejected below for the same multi-dimensional
     // reason as above, on the VLA it points into.
@@ -2979,14 +2979,14 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
         add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
         return;
     }
-    // #965/#1080: a block descriptor local itself (block_desc_of) has no
+    // a block descriptor local itself (block_desc_of) has no
     // meaningful "value" to hand across a static link -- reject that one
     // shape outright. A __block-storage local's own C storage is already a
     // pointer (its slot holds the shared heap box), so the env field for it
     // is one level of indirection deeper (`T **` instead of `T *`,
     // serialize_nested_preamble()) and every read/write goes through an
     // extra dereference (serialize_nested_upvar_ref()) -- no longer
-    // rejected as of #1080.
+    // rejected as of.
     if (obj_blk(var)->block_desc_of) {
         error_tok(vm, node->tok ? node->tok : fn->tok,
                   "cannot serialize to native code: a block literal's own "
@@ -3000,7 +3000,7 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
 }
 
-// #1074: walks `fn`'s own body (a nested function) looking for two things:
+// walks `fn`'s own body (a nested function) looking for two things:
 // a reference to a local/param owned by an ancestor (an "upvar", handed to
 // record_nested_upvar()), and a bare reference to another nested function's
 // Obj that ISN'T the direct callee of a call to it -- e.g. `int (*p)(int) =
@@ -3009,14 +3009,14 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
 // `__static_link` parameter no real function-pointer type can express, so
 // it's rejected here rather than serialized wrong. The one legal bare
 // reference (a direct call's own callee, handled by ND_FUNCALL's own
-// emission -- see the #1074 comment there) is a leaf ND_VAR node with
+// emission -- see comment there) is a leaf ND_VAR node with
 // nothing beneath it to walk, so it's simply never descended into below,
 // rather than needing its own exemption flag.
 static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                                 Obj *fn, Node *node) {
     for (; node; node = node->next) {
         if (node->kind == ND_VAR && node->var) {
-            // #1074: the "is this an upvar of an ancestor" question only
+            // the "is this an upvar of an ancestor" question only
             // makes sense when `fn` is itself a nested function -- pass 2
             // now walks EVERY function's body (including ordinary
             // top-level functions and Apple block literals, is_block,
@@ -3042,7 +3042,7 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                           node->var->name);
         }
 
-        // #1080 (was a #1074-follow-up rejection): a block literal directly
+        // (was a-follow-up rejection): a block literal directly
         // inside a genuinely nested function (fn->is_nested && !fn->is_block)
         // that captures a variable belonging to one of THAT function's own
         // ancestors (an upvar of `fn`, not `fn`'s own local) now registers
@@ -3065,14 +3065,14 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
             node->lhs->kind == ND_VAR && node->lhs->var &&
             node->lhs->var->is_function && node->lhs->var->is_nested &&
             !node->lhs->var->is_block;
-        // #1081 residual (tracked separately, not fixed here): calling a
+        // residual (tracked separately, not fixed here): calling a
         // nested function whose own parent sits beyond a block ancestor of
         // `fn` (a sibling/cousin call reached only by climbing OUT of a
         // block first) needs the block's *enclosing frame*, which a
         // heap-copyable block's descriptor deliberately never stores (the
         // same reason a plain variable read through such a chain is
         // rejected in codegen -- see emit_static_chain_var_addr's own
-        // #1081 fix, codegen_addr.c). serialize_expr's ND_FUNCALL case
+        // fix, codegen_addr.c). serialize_expr's ND_FUNCALL case
         // (nested_env_ptr_expr) has no equivalent fix, so reject here
         // rather than let it cast a block descriptor as if it were an
         // ordinary nested-function env struct.
@@ -3135,7 +3135,7 @@ static void hoist_static_local_types(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1186: a compiler-synthesized temporary (empty name -- var->name[0] ==
+// a compiler-synthesized temporary (empty name -- var->name[0] ==
 // '\0', see serialize_decl.c's own __cccc_tmpN naming pass, run later than
 // this one) whose type is a genuinely anonymous struct/union (no tag, no
 // typedef, and no structurally-matching typedef anywhere --
@@ -3150,7 +3150,7 @@ static void hoist_static_local_types(FILE *f, VirtualMachine *vm,
 // under most compilers, but a hard error under GCC 14+/some clang
 // configurations (found via test_minilua.c, a real Lua interpreter
 // exercising exactly this compound-lvalue-through-a-union-member shape).
-// hoist_local_type_to_file_scope() (#989) already solves the identical
+// hoist_local_type_to_file_scope already solves the identical
 // problem one level up, for a block literal's captured-variable types --
 // this reuses it for every such temp, not just captures, so the whole class
 // gets a single, stably-named file-scope definition instead of a fresh
@@ -3172,7 +3172,7 @@ static void hoist_compiler_temp_anon_types(FILE *f, VirtualMachine *vm,
         for (Obj *var = obj_fn(obj)->locals; var; var = var->next) {
             if (var->is_param || !var->name || var->name[0] != '\0')
                 continue;
-            // #18/#19 buffalo: never declared (serialize_decl.c's hoist
+            // buffalo: never declared (serialize_decl.c's hoist
             // loop skips it outright), so its type never needs a file-scope
             // home either.
             if (var->is_ret_buffer)
@@ -3183,13 +3183,13 @@ static void hoist_compiler_temp_anon_types(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1074: emits one `struct __cccc_nenv_<name> { void *__up; T0 *__uv0; ...
+// emits one `struct __cccc_nenv_<name> { void *__up; T0 *__uv0;...
 // };` for every function that directly parents at least one nested
 // function -- even one with an empty upvars list still needs `__up`, to
 // carry an intervening level of a multi-level nest chain. Must run after
 // serialize_type_defs_for_owner(f, ctx, NULL) (file-scope types) so an
 // upvar whose own struct/union/enum type was declared inside a function can
-// be hoisted ahead of it here, mirroring #989's identical reasoning for a
+// be hoisted ahead of it here, mirroring identical reasoning for a
 // block capture's type -- see hoist_local_type_to_file_scope()'s own
 // comment. Called from cc_serialize_program next to serialize_block_
 // preamble(), in both branches, at the same point in the emission order.
@@ -3198,7 +3198,7 @@ static void serialize_nested_preamble(FILE *f, VirtualMachine *vm,
     for (Obj *obj = prog; obj; obj = obj->next) {
         // is_block reuses is_nested for VM codegen purposes (parse_blocks.c)
         // -- a block literal is not one of "our" nested functions (it has
-        // its own complete, separate lowering, #965) and must not trigger
+        // its own complete, separate lowering) and must not trigger
         // creating an env for its parent here.
         if (!obj->is_function || !obj->is_nested || obj->is_block ||
             !obj_fn(obj)->body)
@@ -3257,7 +3257,7 @@ static void serialize_nested_preamble(FILE *f, VirtualMachine *vm,
     }
 }
 
-// #1074: frees every NestedEnvEntry's own upvars array before freeing the
+// frees every NestedEnvEntry's own upvars array before freeing the
 // table itself -- the table's realloc'd blocks (env_struct_name is
 // arena-allocated, not heap) are the only per-entry heap allocation.
 static void free_nested_envs(SerializeContext *ctx) {
@@ -3266,7 +3266,7 @@ static void free_nested_envs(SerializeContext *ctx) {
     free(ctx->nested_envs);
 }
 
-// #965: emits, once, everything a lowered block literal needs at file
+// emits, once, everything a lowered block literal needs at file
 // scope: the common-initial-sequence `struct __cccc_block` every env
 // struct shares (so a block value's pointer type is well-defined
 // regardless of which block literal produced it), one
@@ -3277,7 +3277,7 @@ static void free_nested_envs(SerializeContext *ctx) {
 // FFI shim (its real implementation, src/stdlib/stdlib.c, exists only
 // inside the VM's host runtime and would otherwise leave a call to an
 // undeclared symbol in the generated C) / an `extern void free(void *);`
-// declaration (#990: vm->compiler.builtin_free has no obj->tok, so the
+// declaration (vm->compiler.builtin_free has no obj->tok, so the
 // prototype pass's from_primary filter always drops it). Runs after
 // rename_anon_globals() (block functions already have their final
 // __cccc_block_N names) and before type/prototype collection, so both the
@@ -3285,12 +3285,12 @@ static void free_nested_envs(SerializeContext *ctx) {
 // macro-generated block literal (via Quote(), unlikely but not excluded)
 // gets the same treatment as an ordinary one.
 //
-// #990/#993: `struct __cccc_block` itself, and the copy-impl/free
+// `struct __cccc_block` itself, and the copy-impl/free
 // declarations, are needed even in a TU with no block *literal* at all --
 // e.g. a function that only takes a block parameter and calls
 // Block_copy/Block_release/the block itself. Gated on `any_block ||
 // uses_block_type || copy_used || release_used` rather than `any_block`
-// alone; the env-struct loop (and its #989 hoist pass) still only makes
+// alone; the env-struct loop (and its hoist pass) still only makes
 // sense when there's an actual block literal to describe, so those stay
 // gated on `any_block`.
 static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
@@ -3306,7 +3306,7 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
             break;
     }
 
-    // #990: gated on the same `reachable` condition the #989 hoist loop
+    // gated on the same `reachable` condition hoist loop
     // below uses -- under generated_only (--lowered), a call inside an
     // ordinary (non-macro-generated) function never reaches the output, so
     // scanning it here would emit a copy-impl/free declaration nothing
@@ -3336,7 +3336,7 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
     if (!any_block)
         goto emit_copy_and_free;
 
-    // #989: hoist every capture's own struct/union/enum type to file scope
+    // hoist every capture's own struct/union/enum type to file scope
     // -- if it was declared inside a function, this env struct (below) is
     // emitted ahead of the function that would otherwise bring its tag into
     // scope, and serialize_type/serialize_anon_aggregate would otherwise
@@ -3347,7 +3347,7 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
     // ctx->hoisted (and already emitted) by the time serialize_type_decl
     // needs to spell a capture's field. Gated on the same `reachable`
     // condition the emit-event loop further down uses to decide what
-    // actually reaches the output (#969's precedent: hoist only what is
+    // actually reaches the output (precedent: hoist only what is
     // actually serialized, not what merely exists in `prog`) -- under
     // generated_only (--lowered), an ordinary (non-macro-generated)
     // block's code is never emitted at all, so hoisting its capture's type
@@ -3384,11 +3384,11 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
         for (int i = 0; i < obj_blk(obj)->num_captures; i++) {
             Obj *cap = obj_blk(obj)->captures[i];
 
-            // #989: a capture whose own struct/union/enum type was declared
+            // a capture whose own struct/union/enum type was declared
             // inside a function is already hoisted to file scope (with
             // renaming on collision) by the loop above, before this one
             // runs -- see hoist_local_type_to_file_scope(). Previously
-            // (#965) this was a hard error; the fix landed here.
+            // this was a hard error; the fix landed here.
             Type *field_ty =
                 cap->is_block_var ? pointer_to(vm, cap->ty) : cap->ty;
             char field_name[32];
@@ -3420,9 +3420,9 @@ emit_copy_and_free:
                 "    return __c;\n"
                 "}\n\n");
     }
-    // #990: vm->compiler.builtin_free is a synthesized `free` prototype
+    // vm->compiler.builtin_free is a synthesized `free` prototype
     // with no obj->tok (parse.c's Block_release path falls back to it when
-    // no user-visible `free` is in scope, #458) -- the prototype pass's
+    // no user-visible `free` is in scope) -- the prototype pass's
     // from_primary filter always drops a tok-less Obj, so without this the
     // generated C called an undeclared `free`. A redundant declaration
     // here is always compatible with a real <stdlib.h> one if both end up
@@ -3433,32 +3433,32 @@ emit_copy_and_free:
         fprintf(f, "extern void free(void *);\n\n");
 }
 
-// #999: a `static` function with a body, declared in a plain #include'd
-// header (not a command-line input file, not a cccc-only-routed one -- #896)
+// a `static` function with a body, declared in a plain #include'd
+// header (not a command-line input file, not a cccc-only-routed one)
 // rather than synthesized/macro-generated, is already supplied to the output by
 // that header's own auto-captured #include text. Emitting it again from
 // `prog` -- which holds one Obj *per TU* that included the header, since
 // `static` internal-linkage functions are deliberately left uncanonicalized
-// across translation units by cc_link_progs (#957) -- produces a
+// across translation units by cc_link_progs -- produces a
 // "redefinition" error the moment more than one input file shares that
 // header (dandy's `internal.h`, `static inline` NaN-boxing accessors,
-// #999). Mirrors the from_primary check the prototype pass already uses
+//). Mirrors the from_primary check the prototype pass already uses
 // for a *bodyless* declaration just below, generalized to also cover a
 // function that has one. In generated_only mode (--lowered), the same
 // header text is only in scope if it was actually auto-captured -- see
-// #953's identical reasoning for a struct/enum tag definition just above
+// identical reasoning for a struct/enum tag definition just above
 // this function -- so path_is_captured() gates it there; a plain -m/
 // a native build always replays every captured #include verbatim, so
 // from_primary alone is sufficient.
-// #1002 (investigation): true when `name` is the exact path of one of the
+// (investigation): true when `name` is the exact path of one of the
 // files the user listed on the command line, as opposed to a header any of
 // them #included. Replaces a plain `== vm->compiler.primary_file` token-file
 // comparison, which only ever names input_files[0] (cc_preprocess/linker.c
 // pin primary_file to the *first* input file forever) -- so a static
 // function or bodiless declaration written in input_files[1..N] used to be
 // misidentified as "supplied by a replayed header" and silently dropped
-// from a native build/-m output (found investigating #1002; not what that ticket
-// itself reported, but blocks it -- see CLAUDE.md). #1006: promoted to a
+// from a native build/-m output (found investigating; not what that ticket
+// itself reported, but blocks it -- see CLAUDE.md).: promoted to a
 // shared cc_file_is_command_line_input() (preprocess.c) so record_type_name()
 // (parse.c) and the auto-capture gate (preprocess.c) could adopt the exact
 // same test for their own primary_file-keyed drops; kept here as a thin
@@ -3467,14 +3467,14 @@ static bool file_is_command_line_input(VirtualMachine *vm, const char *name) {
     return cc_file_is_command_line_input(vm, name);
 }
 
-// #1301: Token.origin (src/cccc.h) links a macro-expanded token back to the
+// Token.origin (src/cccc.h) links a macro-expanded token back to the
 // token that invoked the macro -- expand_macro() (src/core/preprocess.c) stamps
 // it on every token of a macro body, `##`-pasted declarator names included,
 // specifically so file_macro()/line_macro() (src/core/preprocess.c) can walk it
 // to the root and make __FILE__/__LINE__ name the *expansion* site (where
 // the macro was written) rather than the *spelling* site (t->file, where
-// the macro body/definition lives) -- the exact distinction #1298 filed as
-// #1301 believing it didn't exist yet. Walking here answers the same
+// the macro body/definition lives) -- the exact distinction filed as
+// believing it didn't exist yet. Walking here answers the same
 // question for a declarator name: is this function's definition text
 // really written in a captured header (spelling == expansion, an ordinary
 // declaration), or does a captured header's macro merely *produce* the
@@ -3503,7 +3503,7 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     Token *t = obj->tok;
     if (!t || !t->file)
         return false;
-    // #1308: this early gate used to test `t->file` (obj->tok's own raw
+    // this early gate used to test `t->file` (obj->tok's own raw
     // spelling location) directly, unconditionally, ahead of EITHER
     // branch below -- including the external-linkage one, which only
     // consults `obj->body->tok`'s own expansion site (walked further
@@ -3520,7 +3520,7 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // linkage branch's own (correct) body_exp-based check ever ran --
     // "redefinition of 'cccc_stbsp_vsprintfcb'" et al under a native build
     // (the header's own replayed body collides with CCCC's own
-    // independently re-serialized one). #1301's own fixture never hit
+    // independently re-serialized one). own fixture never hit
     // this because its DECORATE macro is defined INSIDE the header, where
     // the paste's synthetic file already happens to equal the correct
     // answer. Walk to the expansion site here too -- identity for an
@@ -3534,19 +3534,19 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
         cc_file_is_cccc_only(vm, t_gate->file->name))
         return false;
 
-    // #999: a `static` (internal-linkage) function's body is always
+    // a `static` (internal-linkage) function's body is always
     // header-supplied once its declaring file passes the checks above --
-    // cc_link_progs (#957) deliberately leaves statics uncanonicalized
+    // cc_link_progs deliberately leaves statics uncanonicalized
     // across TUs, so its own file's replayed #include is the only thing
-    // that can supply it. #1308: t_gate (above) already is
-    // token_expansion_site(t) -- the #1301 walk this branch used to redo
+    // that can supply it.: t_gate (above) already is
+    // token_expansion_site(t) -- walk this branch used to redo
     // itself -- and the early gate already re-ran these same two checks
     // against it, so just reuse it instead of walking ->origin twice.
     if (obj->is_static)
         return !ctx->generated_only ||
                path_is_captured(ctx, t_gate->file->name);
 
-    // #1298/#1301: an ordinary *external*-linkage function is header-
+    // an ordinary *external*-linkage function is header-
     // supplied too, whenever the file whose text really produced its
     // definition -- a captured/replayed .c textual amalgamation
     // (src/core/vm.c's `#include "ops.c"`) OR a captured vendored single-header
@@ -3554,14 +3554,14 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // src/stdlib/format_printf.c's stb_sprintf.h) -- is itself captured.
     //
     // Keyed on obj->body->tok exclusively, not obj->tok: cc_link_progs
-    // (#957) merges an external-linkage Obj across every TU that so much
+    // merges an external-linkage Obj across every TU that so much
     // as declares it (a shared header's own bodiless prototype, reached
     // from an unrelated TU, counts), so obj->tok -- "the" representative
     // declaring token -- can end up pointing at whichever TU's declaration
-    // the linker kept last, e.g. the shared header itself (#1298
+    // the linker kept last, e.g. the shared header itself
     // residual). obj->body->tok always traces to the file that genuinely
     // contains the definition. Its own expansion site is walked too
-    // (#1301) since the body's leading token can itself be produced by a
+    // since the body's leading token can itself be produced by a
     // macro invoked elsewhere -- do_init(){ atomic_fetch_add(...); }
     // (tests/test_pthread_once_1278.c) is the confirmed real shape:
     // <stdatomic.h>'s macro attributed that token to its own defining
@@ -3572,9 +3572,9 @@ bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     // path_is_captured() asks the positive question a bare extension test
     // can't: whether this file's text is really reaching the host
     // compiler, rather than inferring it from file identity alone (the
-    // #999-era naive fix, dropping is_static outright, skipped this check
-    // and broke 7 tests -- the opaque-handle idiom #1010/#1014 and the
-    // global-block-splice #1034 case -- whose Objs trace to some
+    // era naive fix, dropping is_static outright, skipped this check
+    // and broke 7 tests -- the opaque-handle idiom and the
+    // global-block-splice case -- whose Objs trace to some
     // non-command-line-input file for unrelated reasons and are not
     // actually header-supplied). No .c-extension gate is needed once the
     // check is keyed on the body's own expansion site rather than
@@ -3613,35 +3613,35 @@ static void serialize_gnu_inline_weak(FILE *f, Obj *fn) {
         fprintf(f, "__attribute__((weak)) ");
 }
 
-// #1151: the bodiless-declaration counterpart of the from_input/
+// the bodiless-declaration counterpart of the from_input/
 // cccc_bundled_uncaptured test the prototype-emission loop below applies to
 // a `!obj->is_definition && !obj->body` Obj (a bare declaration, e.g. `extern
-// long strlen(const char *s);`). Factored out so the #999 reloc-forward-
+// long strlen(const char *s);`). Factored out so reloc-forward-
 // declare loop further up this file can ask the identical question for a
 // function only referenced by address in a global initializer (e.g. `static
 // FfiOps ops = {strlen, strcmp};`) -- that loop used to emit a signature
 // unconditionally, which for a real libc function like `strlen` re-declares
 // it with CCCC's own bundled-header spelling (`long` where the host's
 // string.h says `size_t`), conflicting with the real declaration the
-// replayed `#include <string.h>` already supplied (#1151).
+// replayed `#include <string.h>` already supplied.
 //
 // Returns true when `obj`'s bodiless declaration is NOT already supplied by
 // an ordinary replayed #include -- i.e. the caller still needs to emit its
 // own signature. Deliberately does not fold in the is_implicit/
 // is_macro_generated arms the caller (both loops) already special-cases:
 // those two have opposite-direction safety implications for a reloc target
-// (skipping there would reintroduce the undeclared-identifier bug #999
+// (skipping there would reintroduce the undeclared-identifier
 // fixed in the first place) and this helper does not decide them.
 static bool bodyless_decl_from_input_or_bundled(VirtualMachine   *vm,
                                                 SerializeContext *ctx,
                                                 Obj              *obj) {
     Token *t = obj->tok;
-    // #1303: a captured header's macro that only *declares* (never
+    // a captured header's macro that only *declares* (never
     // defines) a function when invoked -- e.g. a `##`-pasted declarator
     // name naming a real host libc function -- carries obj->tok's raw file
     // for the macro's own defining file (its spelling site), not the file
     // the macro was invoked from (its expansion site). Confirmed via a
-    // standalone repro mirroring #1301's own vendored-header shape: without
+    // standalone repro mirroring own vendored-header shape: without
     // this walk, such a declaration was misread as "already supplied by
     // that header's replayed #include" and silently dropped, a host
     // "call to undeclared library function" error. Directionally safe even
@@ -3658,9 +3658,9 @@ static bool bodyless_decl_from_input_or_bundled(VirtualMachine   *vm,
     return from_input || cccc_bundled_uncaptured;
 }
 
-// #1047: the global-variable counterpart to function_is_header_supplied()
+// the global-variable counterpart to function_is_header_supplied
 // just above. Unlike functions, globals had no include-provenance gate at
-// all -- the #918 forward-declare-every-global pass and serialize_global_var
+// all -- forward-declare-every-global pass and serialize_global_var
 // both only checked is_function/is_string_literal/init_data-presence, so a
 // header declaring `static int x = 0;` produced three copies of `x` in
 // a native build output: the replayed `#include`, the forward declaration, and
@@ -3678,7 +3678,7 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
                                Obj *obj) {
     if (obj->is_macro_generated)
         return false;
-    // #1286: same rationale as is_macro_generated just above -- an anon
+    // same rationale as is_macro_generated just above -- an anon
     // global rename_anon_globals() synthesized (a compound literal's
     // backing store, or a reflection-API anon global) has no declaration of
     // its own to collide with. Its obj->tok, if any, is inherited from its
@@ -3697,13 +3697,13 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     if (file_is_command_line_input(vm, t->file->name) ||
         cc_file_is_cccc_only(vm, t->file->name))
         return false;
-    // #1303: same latent gap #1301 fixed for function_is_header_supplied()'s
+    // same latent gap fixed for function_is_header_supplied's
     // is_static arm -- a captured header's macro that *defines* a global
     // when invoked (e.g. `#define DEFINE_G(n) int g_##n = 21;`) carries
     // obj->tok's raw file for the macro's own defining file (its spelling
     // site), not the file the macro was invoked from (its expansion site).
     // Confirmed via a standalone repro: without this walk, such a global
-    // was silently dropped from both the #918 forward-declare pass and its
+    // was silently dropped from both forward-declare pass and its
     // own definition, an "undeclared identifier" from the host compiler at
     // its own use site. See token_expansion_site()'s own comment above.
     Token *t_exp = token_expansion_site(t);
@@ -3714,14 +3714,14 @@ bool global_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
     return !ctx->generated_only || path_is_captured(ctx, t_exp->file->name);
 }
 
-// #1064: classify `line` (a raw captured directive line, `#...`, from
+// classify `line` (a raw captured directive line, `#...`, from
 // copy_raw_directive_line() in preprocess.c) as
 // a conditional-group directive -- see the call site in
 // cc_serialize_program()'s emit_directives loop for why these are dropped
 // from ordinary replay. Matches on the directive word after `#` and
 // optional whitespace; deliberately textual rather than pp_directive()
 // (token-level, not available on this already-flattened string).
-// #1263: split into open/middle/close so the --lowered replay can pair an
+// split into open/middle/close so the --lowered replay can pair an
 // `#if*` with its matching `#endif` and drop a shell that CCCC's own
 // preprocessor already emptied (a `#define`-only include guard whose
 // `#define` a command-line `-D` pre-empted).
@@ -3769,12 +3769,12 @@ static bool line_is_conditional_directive(const char *line) {
     return conditional_directive_kind(line) != COND_NONE;
 }
 
-// #1304: true if `line` (a raw captured directive line) is a `#define` or
+// true if `line` (a raw captured directive line) is a `#define` or
 // `#undef` -- same two-keyword textual test as preprocess.c's identically
-// named helper (push_emit_directive's own #1304 fix), duplicated here rather
+// named helper (push_emit_directive's own fix), duplicated here rather
 // than shared across the two files. Used below to decide which of several
 // TUs' captured `#include` lines for one header should survive the
-// #1292 canonical-path dedup.
+// canonical-path dedup.
 static bool line_is_define_or_undef_directive(const char *line) {
     if (!line || line[0] != '#')
         return false;
@@ -3793,7 +3793,7 @@ static bool line_is_define_or_undef_directive(const char *line) {
     return false;
 }
 
-// #1264: true if `line` (a raw captured directive line) is an `#include`.
+// true if `line` (a raw captured directive line) is an `#include`.
 // The line is already spacing-normalized by normalize_include_operand_spacing
 // in preprocess.c, so identical includes compare equal as plain strings.
 // Textual match, same style as line_is_conditional_directive above.
@@ -3809,7 +3809,7 @@ static bool line_is_include_directive(const char *line) {
     return c == ' ' || c == '\t' || c == '<' || c == '"';
 }
 
-// #1313: true when `line` is a captured `#include` whose operand is a URL
+// true when `line` is a captured `#include` whose operand is a URL
 // (`#include "https://..."` or `#include <https://...>`) -- the shape
 // emit_url_include_rewrite() below must intercept before it ever reaches a
 // verbatim fprintf, since a real host cc has no concept of a URL #include.
@@ -3827,7 +3827,7 @@ static bool line_is_url_include_directive(VirtualMachine *vm,
     return vm->include_resolver && vm->include_resolver->claims(start + 1);
 }
 
-// #1313: shared choke point for every site that replays a captured
+// shared choke point for every site that replays a captured
 // directive line verbatim (the a native build/-m emit_directives loop and both
 // the leading-run and resumed halves of the --lowered CCCC_EMIT_SOURCE
 // replay) -- a URL #include must never reach the host cc as-is (it fetched
@@ -3854,7 +3854,7 @@ static bool emit_url_include_rewrite(FILE *f, VirtualMachine *vm,
     return true;
 }
 
-// #1263: `open` is a CCCC_EMIT_SOURCE event whose line is a COND_OPEN
+// `open` is a CCCC_EMIT_SOURCE event whose line is a COND_OPEN
 // directive (`#if`/`#ifdef`/`#ifndef`). Walk forward, tracking nesting
 // depth, and return the matching `#endif` event iff the whole span is
 // *empty* -- every event between the open and its close is either another
@@ -3894,7 +3894,7 @@ static EmitEvent *empty_conditional_span_end(EmitEvent *open) {
     return NULL; // unterminated -- leave the input untouched
 }
 
-// #1118: true if `line` (a raw captured directive line, `#...`, from
+// true if `line` (a raw captured directive line, `#...`, from
 // copy_raw_directive_line() in preprocess.c) is
 // a #define or #undef whose macro NAME starts with a non-ASCII byte (UTF-8
 // lead/continuation bytes -- emoji and other non-ASCII identifiers, a CCCC
@@ -3987,9 +3987,9 @@ static void undef_live_user_macros(FILE *f, char **lines, int n) {
     hashmap_deinit(&live);
 }
 
-// #1184-adjacent (found verifying #1157 on real sr.ht Linux hardware): a
+// adjacent (found verifying on real sr.ht Linux hardware): a
 // captured `#define once_flag ...`/`#define ONCE_FLAG_INIT ...`/
-// `#define call_once ...` line from include/threads.h's own #1183/#1184
+// `#define call_once...` line from include/threads.h's own
 // private-name aliases must never be replayed into a native build/-m output.
 // Unlike every other captured macro, these aliases are guest-side only by
 // construction -- every guest use of `once_flag`/`ONCE_FLAG_INIT`/
@@ -4013,7 +4013,7 @@ static void undef_live_user_macros(FILE *f, char **lines, int n) {
 // GUEST source's own subsequent use of any of these three names (the
 // alias and the guest's own preprocessing share one preprocessor, not a
 // native-output-only one), so the alias has to be dropped from replay
-// instead, the same way #1118 dropped non-ASCII macro names above.
+// instead, the same way dropped non-ASCII macro names above.
 // Matches by exact macro name after `#define`/`#undef`, not by
 // originating file, since the guest never legitimately defines/undefs
 // any of these three names itself (all reserved: ONCE_FLAG_INIT by C11
@@ -4052,7 +4052,7 @@ static bool line_is_threads_h_private_alias_directive(const char *line) {
     return false;
 }
 
-// #1033: real C operator text for a CmpOp, so a return= comparison can be
+// real C operator text for a CmpOp, so a return= comparison can be
 // baked directly into the generated C as `if (!(__ret <op> <expect>))`
 // instead of a runtime dispatch -- the operator is already known at
 // serialize time (r->ret_op), same as every other test-table field.
@@ -4074,7 +4074,7 @@ static const char *cmp_op_c_operator(CmpOp op) {
     }
 }
 
-// #1033: the ~28 __builtin_assert_* functions include/cccc/testing.h
+// the ~28 __builtin_assert_* functions include/cccc/testing.h
 // declares (a cccc-private header, never replayed to the host compiler --
 // see cc_serialize_program's #include-replay loop) transliterated into real
 // C with the same typed prototypes the guest program's own already-
@@ -4086,7 +4086,7 @@ static const char *cmp_op_c_operator(CmpOp op) {
 // declaration below for why a real jmp_buf type would conflict when the
 // same TU also lowers the guest setjmp builtin.
 static const char *const CCCC_TEST_ASSERT_RUNTIME_SRC =
-    // #1054/#1030: setjmp.h is compiler-owned (see
+    // setjmp.h is compiler-owned (see
     // serialize_synth_setjmp_decls's own comment) -- reuse its exact
     // raw-extern pattern (_setjmp/_longjmp over a void* buffer) instead of
     // #include <setjmp.h>, so a TU that also uses the guest setjmp builtin
@@ -4445,7 +4445,7 @@ static const char *const CCCC_TEST_ASSERT_RUNTIME_SRC =
     "    }\n"
     "}\n";
 
-// #1033: fork-per-test TAP harness. See cc_serialize_program's own
+// fork-per-test TAP harness. See cc_serialize_program's own
 // emit_test_harness gate for the CLI-side refusals (test_setup/teardown,
 // negative tests) that keep this function's own scope narrow -- by the
 // time this runs, vm->compiler.test_setups is guaranteed NULL and no
@@ -5170,7 +5170,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
 
     fputs("int main(int argc, char **argv) {\n", f);
     fprintf(f, "    int n = %d;\n", n);
-    // #1186: `for (int i = ...)` is a C99 declaration -- the harness main()
+    // `for (int i =...)` is a C99 declaration -- the harness main
     // this function emits is itself run through a compiled --std=c89 test
     // (test_suite_std_c89.c, whose own CCCC_FLAGS carry --testing, routed
     // to --testing=native under a native build), which rejects it outright
@@ -5338,7 +5338,7 @@ static void serialize_test_harness(FILE *f, VirtualMachine *vm, Obj *prog) {
     free(skip);
 }
 
-// #1272: an inline [[cccc::build]] function's body calls __builtin_build_* FFI that has no native lowering (the build runtime
+// an inline [[cccc::build]] function's body calls __builtin_build_* FFI that has no native lowering (the build runtime
 // is host-side only, see cc_load_build_runtime) -- so unlike [[cccc::test]]
 // bodies (which stay valid, inert C via CCCC_TEST_ASSERT_RUNTIME_SRC) a
 // build function must never reach generated/native output, or the downstream
@@ -5355,7 +5355,7 @@ static bool obj_is_build_fn(VirtualMachine *vm, const Obj *o) {
     return false;
 }
 
-// #1272: a [[cccc::test]] function, for the --no-emit-tests skip below.
+// a [[cccc::test]] function, for the --no-emit-tests skip below.
 static bool obj_is_test_fn(VirtualMachine *vm, const Obj *o) {
     if (!o->is_function || !o->name)
         return false;
@@ -5881,7 +5881,7 @@ static void serialize_init_dispatchers(FILE *f, VirtualMachine *vm,
 static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                                    bool generated_only, bool emit_test_harness,
                                    bool no_emit_tests) {
-    // #1266: `prog` is legitimately NULL for a translation unit that
+    // `prog` is legitimately NULL for a translation unit that
     // creates no globals -- an all-comptime file whose comptime code
     // publishes nothing and which defines no ordinary function. That must
     // still produce a valid (near-empty: banner plus any auto-captured
@@ -5892,7 +5892,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
 
     SerializeContext ctx = {.generated_only = generated_only,
                             .vm = vm};
-    // #1096: populated unconditionally now, not only under generated_only --
+    // populated unconditionally now, not only under generated_only
     // the bodiless-declaration prototype pass below needs path_is_captured()
     // to tell a *replayed* bundled-header #include (already supplying the
     // declaration) apart from an unreplayed one (which does not) in plain
@@ -5903,26 +5903,26 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // generated_only is false, exactly as before this change.
     hashmap_foreach(&vm->compiler.captured_include_targets,
                     collect_captured_path, &ctx);
-    // #1283: same_type_or_origin() is the whole-program-scale bottleneck in
+    // same_type_or_origin is the whole-program-scale bottleneck in
     // both collect_scope_names() (type_vec_find_nominal dedup scans) and
     // rename_colliding_type_tags() (pairwise same_type_strong over cccc's own
     // heavily-shared Type/Node/Obj graph). Its (a, b)-result memo is live for
     // the entire pass; only complete<->complete results are stored so the
-    // #1010 in-place completion swap during this collect walk can't stale it.
+    // in-place completion swap during this collect walk can't stale it.
     same_type_memo_begin();
     collect_scope_names(&ctx, vm);
     rename_anon_globals(vm, prog, &ctx);
     split_header_statics_per_input(vm, prog, &ctx);
-    rename_colliding_static_names(vm, prog, &ctx);   // #1002
-    rename_colliding_type_tags(vm, prog, &ctx);      // #1014
-    rename_colliding_typedef_names(vm, prog, &ctx);  // #1293
+    rename_colliding_static_names(vm, prog, &ctx);
+    rename_colliding_type_tags(vm, prog, &ctx);
+    rename_colliding_typedef_names(vm, prog, &ctx);
     rename_typedefs_shadowing_header(vm, &ctx);
-    rename_colliding_enum_constants(vm, prog, &ctx); // #1015
+    rename_colliding_enum_constants(vm, prog, &ctx);
     rename_colliding_local_type_names(vm, &ctx, ctx.tags, ctx.tags_len, true);
     rename_colliding_local_type_names(vm, &ctx, ctx.typedefs, ctx.typedefs_len,
                                       false);
     rename_colliding_local_enum_constants(vm, &ctx);
-    // #1283: build the type-name candidate index only now -- the passes above
+    // build the type-name candidate index only now -- the passes above
     // mutate Type.struct_tag (an index key) and TypeName.name in place. Reset
     // here rather than before collect_scope_names so a lazy build triggered
     // from inside a rename pass can't key on pre-rename tags, and so a process
@@ -5930,7 +5930,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // also mutated struct_tag out from under the memo -- clear it too.
     serialize_type_index_reset();
     same_type_memo_clear();
-    collect_deferred_static_labels(vm, prog, &ctx); // #1044
+    collect_deferred_static_labels(vm, prog, &ctx);
     for (Obj *obj = prog; obj; obj = obj->next) {
         if (generated_only_skips(generated_only, &ctx, obj))
             continue;
@@ -5938,7 +5938,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (!obj->is_function && obj->name[0] == '.')
             continue;
-        // #1167: layout_type_needs_collecting() (serialize_type.c) gates a
+        // layout_type_needs_collecting (serialize_type.c) gates a
         // folded sizeof/_Alignof's operand type on the same scope-visible
         // type_has_printable_name() check serialize_layout_const() itself
         // uses at emission time -- and that check is scope-sensitive
@@ -5949,15 +5949,15 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // printable name once ctx->current_fn matches -- collection must set
         // it the same way, or a struct referenced only via sizeof and
         // declared local to a function is wrongly judged unprintable here
-        // and silently dropped again (the very regression #1167 exists to
+        // and silently dropped again (the very exists to
         // fix), even though its own emission pass would have printed it
         // fine.
         ctx.current_fn = obj->is_function ? obj : NULL;
         collect_obj_types(&ctx, obj);
         ctx.current_fn = NULL;
     }
-    // #1167: file-scope _Static_assert conditions (StaticAssertRecord,
-    // #1098) live on their own standalone list, not on any Obj -- the
+    // file-scope _Static_assert conditions (StaticAssertRecord,
+    //) live on their own standalone list, not on any Obj -- the
     // collect_obj_types() loop above never reaches them. Collect
     // unconditionally, matching the same-ticket fix to collect_node_types()/
     // collect_type() for a folded sizeof/_Alignof re-materialized elsewhere
@@ -5967,7 +5967,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     for (StaticAssertRecord *sa = vm->compiler.static_asserts; sa;
          sa                     = sa->next)
         collect_static_assert_types(&ctx, sa->cond);
-    reorder_defs_by_byval_deps(&ctx); // #1042(a)
+    reorder_defs_by_byval_deps(&ctx); //(a)
     synthesize_anon_aggregate_tags(vm, &ctx);
     collect_deferred_local_type_statics(vm, prog, &ctx);
 
@@ -5975,8 +5975,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     fprintf(f, "/* Generated by CCCC pragma macro expansion */\n\n");
     if (!generated_only)
         serialize_feature_macros(f, vm);
-    // #1324: a URL #include reached only through an ordinary project header
-    // is replayed by its includer verbatim (never auto-captured, so #1313's
+    // a URL #include reached only through an ordinary project header
+    // is replayed by its includer verbatim (never auto-captured, so
     // emit_include_paths rewrite never sees it) and resolves only because
     // fetch_url_to_cache() (src/cccc/url_fetch.c) also mirrors the fetch under
     // a URL-shaped path in the cache directory. a native build forwards that
@@ -5989,7 +5989,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             "/* cccc: compile with -idirafter %s (URL #include mirror) */\n\n",
             vm->compiler.url_cache_dir);
 
-    // #1113(a): as early as possible, so a host compiler that can't lower
+    //(a): as early as possible, so a host compiler that can't lower
     // _Decimal (clang) reports cccc's own diagnostic first rather than
     // scrolling the user past every other line of generated output before
     // reaching the real "GNU decimal type extension not supported" error.
@@ -6006,7 +6006,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
 
     // Re-emit libraries queued via #pragma cccc link() using CCCC's own
     // spelling, so the queue round-trips if this output is ever re-fed to
-    // cccc itself (#1149). The previous "#pragma comment(lib, ...)" spelling
+    // cccc itself. The previous "#pragma comment(lib,...)" spelling
     // looked portable but wasn't an input form cccc understood either --
     // handle_pragma_body (src/core/preprocess.c) has no `comment` branch, so a
     // round-trip silently dropped the library requirement. gcc/clang ignore
@@ -6026,37 +6026,37 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             fprintf(f, "\n");
     }
 
-    // #965/#993: block env structs (see serialize_block_preamble) are
+    // block env structs (see serialize_block_preamble) are
     // emitted once both mechanisms that can bring a *capture's* type into
     // scope have already run: serialize_type_defs_for_owner(f, &ctx, NULL)
     // (file-scope struct/union/enum definitions -- including a
-    // cccc-only-routed include's type, which #896 deliberately re-derives
+    // cccc-only-routed include's type, which deliberately re-derives
     // here rather than re-emitting its #include) and, in the
     // !generated_only branch, the #include replay further down (a plain
     // captured header like <time.h>). Originally this call sat ahead of
     // everything (see history) -- a by-value capture of a *header-declared*
     // type (e.g. `struct tm`) was serialized while that type wasn't
     // complete yet, the mirror image of the function-local-type problem
-    // #989 fixed (there the env struct was ahead of the declaring function;
+    // fixed (there the env struct was ahead of the declaring function;
     // here it needed to be *behind* whichever mechanism brings the header
     // type into scope). Moving the include replay alone is not sufficient:
     // a cccc-only-routed include's type reaches the output via
-    // serialize_type_defs_for_owner, not the replay (#896), so both must
+    // serialize_type_defs_for_owner, not the replay, so both must
     // precede this call. Placed identically in both branches below, right
     // after each one's own serialize_type_defs_for_owner call.
     //
-    // This flips the #989 hoist (inside serialize_block_preamble) relative
+    // This flips hoist (inside serialize_block_preamble) relative
     // to serialize_type_defs_for_owner: a function-local capture type still
     // has owner_fn != NULL when the file-scope pass above runs, so it's
     // skipped there (not yet hoisted), then hoisted/emitted here -- verified
-    // no double-emission against the #989 regression case.
+    // no double-emission against regression case.
     //
-    // #1241: a shared-block header's typedef/tag can be referenced by a
-    // *published global's* forward declaration (the #928 loop just below) or
+    // a shared-block header's typedef/tag can be referenced by a
+    // *published global's* forward declaration (the loop just below) or
     // by serialize_type_defs_for_owner/serialize_nested_preamble themselves,
     // all of which run ahead of this
-    // branch's own CCCC_EMIT_SOURCE replay loop further down. Unlike #995,
-    // this case is fixable without touching #953's pinned interleave: every
+    // branch's own CCCC_EMIT_SOURCE replay loop further down. Unlike,
+    // this case is fixable without touching pinned interleave: every
     // auto-captured #include (and any other plain, unconditional emit
     // directive) is recorded during preprocessing, so it always sits in a
     // contiguous run at the *head* of emit_events_head, strictly before the
@@ -6066,7 +6066,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // main replay loop from where it left off (replay_start) so nothing is
     // printed twice. Stop at the first conditional-compilation shell
     // (an #ifdef in an emit block, test_emit_ordered_ifdef.c) -- that one
-    // must stay interleaved at its pinned position, matching #953.
+    // must stay interleaved at its pinned position, matching.
     EmitEvent *replay_start = vm->compiler.emit_events_head;
     if (generated_only && vm->compiler.emit_events_head) {
         bool printed_any = false;
@@ -6074,7 +6074,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
              ev && ev->kind == CCCC_EMIT_SOURCE &&
              !line_is_conditional_directive(ev->source);
              ev = ev->next) {
-            // #1264: the emit-event channel that feeds this --lowered
+            // the emit-event channel that feeds this --lowered
             // replay never deduped identical #include lines, unlike its
             // push_emit_directive sibling that feeds a native build/-m. A single
             // primary file that included the same header twice therefore
@@ -6113,11 +6113,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_synth_f2i_helpers(f, &ctx, prog, true);
         serialize_type_defs_for_owner(f, &ctx, NULL);
         serialize_block_preamble(f, vm, &ctx, prog);
-        serialize_nested_preamble(f, vm, &ctx, prog);      // #1074
-        hoist_compiler_temp_anon_types(f, vm, &ctx, prog); // #1186
+        serialize_nested_preamble(f, vm, &ctx, prog);
+        hoist_compiler_temp_anon_types(f, vm, &ctx, prog);
         hoist_static_local_types(f, vm, &ctx, prog);
-        // #928: forward-declare every macro-generated global before any
-        // definition, mirroring the #918 pass below (serialize_global_var's
+        // forward-declare every macro-generated global before any
+        // definition, mirroring pass below (serialize_global_var's
         // sibling loop, further down this function) and for the same
         // reason -- the drain that populates these emit events
         // (macros.c:2775-2783) walks vm->compiler.globals newest-first, so
@@ -6133,19 +6133,19 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             if (!obj || !obj->is_macro_generated || obj->is_function ||
                 obj->name[0] == '.')
                 continue;
-            // #1023: see type_needs_anon_aggregate's comment on the #918
+            // see type_needs_anon_aggregate's comment on
             // loop below -- an untagged, alias-less struct/union global
             // can't be forward-declared at all without re-deriving a
             // structurally distinct anonymous type.
             if (type_needs_anon_aggregate(&ctx, obj->ty))
                 continue;
-            // #1044: deferred into its owning function's own body -- see
+            // deferred into its owning function's own body -- see
             // collect_deferred_static_labels()'s own comment.
             if (var_is_deferred_label_static(&ctx, obj))
                 continue;
             if (global_is_static_tls(obj))
                 continue;
-            // #1241: this global's own type is a header typedef that
+            // this global's own type is a header typedef that
             // nothing in the generated output ever declares (the header
             // was reached only inside a comptime block, which is never
             // replayed into --lowered output). Ordering
@@ -6154,8 +6154,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // C the host compiler will reject with "unknown type name".
             TypeName *uncaptured =
                 find_generated_uncaptured_typedef(&ctx, obj->ty);
-            // #1241: an anonymous compiler-synthesized global (e.g. a
-            // file-scope CompoundLiteral()/InitArray() temp, #928) carries
+            // an anonymous compiler-synthesized global (e.g. a
+            // file-scope CompoundLiteral/InitArray temp) carries
             // no obj->tok at all -- fall back to the current macro
             // invocation's own call-site token (vm->compiler.macro_call_tok)
             // so the diagnostic still points somewhere real instead of
@@ -6170,11 +6170,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                           obj->name, uncaptured->name_len, uncaptured->name);
             serialize_opaque_attrs(f, obj);
             fprintf(f, obj->is_static ? "static " : "extern ");
-            if (obj->is_tls) // #1022: see serialize_global_var's own comment
+            if (obj->is_tls) // see serialize_global_var's own comment
                 fprintf(f, "_Thread_local ");
-            // #1136: see serialize_alignas_if_needed's own comment.
+            // see serialize_alignas_if_needed's own comment.
             serialize_alignas_if_needed(f, obj);
-            // #1095: same rule as serialize_global_var's own -- only when
+            // same rule as serialize_global_var's own -- only when
             // no byte-image initializer will follow for this object.
             ctx.allow_layout_dims = !obj->init_data;
             serialize_type_decl(f, &ctx, serialize_global_decl_type(vm, obj),
@@ -6183,7 +6183,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             serialize_asm_label(f, obj);
             fprintf(f, ";\n");
         }
-        // #956: forward-declare a macro-generated function's callees the
+        // forward-declare a macro-generated function's callees the
         // moment its own event is reached, rather than hoisting every
         // prototype up front -- emission order here follows
         // PublishNode/MakeFunction event order, which has no relation to
@@ -6193,7 +6193,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // guarantees: a prototype placed ahead of the #include that
         // defines one of its struct-tag types gets function-prototype
         // scope for that tag, conflicting with the type's real,
-        // later-in-scope definition (#953); and a function generated
+        // later-in-scope definition; and a function generated
         // inside an emit-block `#ifdef` (test_emit_ordered_
         // ifdef.c) needs its prototype to stay inside that block, not
         // float above it. Doing this on demand, scanning each function's
@@ -6202,14 +6202,14 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // ones exactly where they were and only forward-declares what a
         // caller actually needs.
         ObjVec declared = {0};
-        // #1241: resume after the leading run already replayed above --
+        // resume after the leading run already replayed above
         // replay_start is either the first conditional-shell CCCC_EMIT_SOURCE
         // event or the first CCCC_EMIT_OBJECT event, whichever comes first,
         // so nothing between emit_events_head and replay_start is an object
         // this loop would otherwise need to see.
         for (EmitEvent *ev = replay_start; ev; ev = ev->next) {
             if (ev->kind == CCCC_EMIT_SOURCE) {
-                // #1263: a captured `#if*`/`#endif` shell whose entire body
+                // a captured `#if*`/`#endif` shell whose entire body
                 // was resolved away by CCCC's own preprocessor (an include
                 // guard whose only `#define` a command-line `-D` pre-empted)
                 // is inert but noisy in the output. Drop the whole span --
@@ -6262,9 +6262,9 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                 serialize_global_var(f, vm, &ctx, obj);
             }
         }
-        serialize_type_stats_report(&ctx);           // #1283
-        serialize_type_index_reset();                // #1283
-        same_type_memo_end();                        // #1283
+        serialize_type_stats_report(&ctx);
+        serialize_type_index_reset();
+        same_type_memo_end();
         free(declared.data);
         free(ctx.seen.data);
         free(ctx.defs.data);
@@ -6289,7 +6289,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     }
 
     // Prepend preprocessor directives routed to generated output.
-    // #896: an auto-captured #include line whose resolved file (directly, or
+    // an auto-captured #include line whose resolved file (directly, or
     // transitively through its own plain #includes) contains cccc-only
     // pragma blocks (#pragma cccc comptime/shared/emit) is never re-emitted
     // here -- a downstream system compiler opening that file directly would
@@ -6297,7 +6297,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // serialize_typedef_alias / serialize_type_defs_for_owner compensate by no
     // longer treating that file's types as from_include, so their definitions
     // are still emitted below instead of being silently dropped.
-    // #1143 regression: the real host's <tgmath.h> (never intercepted --
+    // regression: the real host's <tgmath.h> (never intercepted
     // only math.h/float.h are, see the math.h/float.h substitution below)
     // includes the real host's own <math.h> internally to build its
     // type-generic macros (remquo, etc), sharing that real header's own
@@ -6312,12 +6312,12 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // math.h). Track whether tgmath.h was already replayed; only force
     // CCCC's own copy when it wasn't (or hasn't been reached yet in source
     // order) -- source order after tgmath.h falls back to the ordinary
-    // replay, matching the safe pre-#1143 behaviour for that ordering
+    // replay, matching the safe earlier behaviour for that ordering
     // (this file's own real declarations were always sufficient there,
     // since it doesn't call the C23 IEEE family this substitution exists
     // for).
-    // #1292: a native build/-m's #include-replay loop (unlike its --lowered
-    // sibling above, fixed by #1264) never deduped two *different* literal
+    // a native build/-m's #include-replay loop (unlike its --lowered
+    // sibling above, fixed by) never deduped two *different* literal
     // spellings of one on-disk header ("./cccc.h" vs "cccc.h" -- both
     // resolve to the same file). A header without its own guard/#pragma
     // once then gets replayed twice verbatim ("typedef redefinition",
@@ -6327,20 +6327,20 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // above) rather than the literal `resolved` string, so the two
     // spellings collapse to one key.
     //
-    // #1304: which OCCURRENCE survives matters too, for the identical
-    // reason push_emit_directive's own #1304 fix (preprocess.c) applies to
+    // which OCCURRENCE survives matters too, for the identical
+    // reason push_emit_directive's own fix (preprocess.c) applies to
     // an identically-spelled duplicate -- a vendored single-header
     // library's `#include` reached via two different spellings from two
     // TUs (one spelling per TU's own `#define FOO_IMPLEMENTATION` ahead of
     // its own #include) must keep the LAST such occurrence whenever a
     // #define/#undef was captured in between, so every TU's own
     // configuration macro is in effect once the survivor is replayed;
-    // first-wins is kept (as before #1304) whenever nothing intervenes, so
+    // first-wins is kept (as before) whenever nothing intervenes, so
     // this is a no-op for every existing single-spelling program. One
     // forward pass: `candidate_index` tracks the chosen index per key seen
     // so far, moved forward only past a #define/#undef line.
     //
-    // #1306: `last_define_idx` used to track the most recent #define/#undef
+    // `last_define_idx` used to track the most recent #define/#undef
     // ANYWHERE in the whole array, not just ones the CURRENT occurrence's
     // own TU captured -- so with dozens of TUs and thousands of intervening
     // #define/#undef lines for entirely unrelated headers (routine at
@@ -6358,15 +6358,15 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // #include landed AFTER reflection.h's own need for it --
     // "unknown type name 'Node'"/'Type'/'Obj'/'Token' under a native build.
     //
-    // #1307: scoping the check to the current occurrence's own TU (as
-    // #1306 first did, mirroring push_emit_directive's own #1305 fix) is
+    // scoping the check to the current occurrence's own TU (as
+    // first did, mirroring push_emit_directive's own fix) is
     // still not precise enough -- ANY #define that TU happens to capture
     // anywhere ahead of its own #include, not just one that actually
     // configures the header in question, still wins. src/stdlib/format.h
     // (reached identically by format_printf.c, format_scanf.c, AND
     // stdio.c) hits this exact residual: stdio.c's own, wholly unrelated
     // `#define CCCC_HAVE_NATIVE_PCT_B 1` -- guarding an unrelated feature
-    // probe, with a conditional-group `#endif` shell (#1064) as the
+    // probe, with a conditional-group `#endif` shell as the
     // directive immediately before its own #include "format.h" -- was
     // still (wrongly) treated as "this TU configured format.h" by the
     // whole-TU scan, relocating format.h's #include to stdio.c's position,
@@ -6376,7 +6376,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // BEFORE this occurrence (nothing but ordinary, uncaptured code lines
     // between them) and belongs to the same TU -- not merely "some define
     // exists somewhere earlier in this TU". A conditional-group shell is
-    // captured too (#1064) but is never itself a #define/#undef, so
+    // captured too but is never itself a #define/#undef, so
     // stdio.c's own `#endif` correctly fails this check.
     PreludeScan prelude = {0};
     prelude_collect(vm, &ctx, prog, &prelude);
@@ -6424,7 +6424,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         if (resolved && cc_file_is_cccc_only(vm, resolved)) {
             continue;
         }
-        // #1054/#1030: setjmp.h is *owned* (VM-specific jmp_buf ABI), not
+        // setjmp.h is *owned* (VM-specific jmp_buf ABI), not
         // cccc-only, so it doesn't take the branch above -- but it still
         // must never reach native/-m output verbatim, for a different
         // reason: relying on this replayed line to resolve to the real
@@ -6433,7 +6433,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // own comment (below) explains.
         if (resolved && path_basename_is(resolved, "setjmp.h"))
             continue;
-        // #1064: a captured conditional-group directive line
+        // a captured conditional-group directive line
         // (#if/#ifdef/#ifndef/#elif/#elifdef/#elifndef/#else/#endif) is
         // always an empty shell here -- CCCC's own preprocessor has already
         // resolved the guarded content (a skipped branch's body is never
@@ -6451,7 +6451,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // inside it captured.
         if (line_is_conditional_directive(line))
             continue;
-        // #1114: a captured #embed line must never be replayed. The
+        // a captured #embed line must never be replayed. The
         // directive's whole effect -- reading the file and splicing its
         // bytes (plus prefix/suffix/limit/if_empty) into the token stream --
         // already happened at parse time (handle_embed_directive,
@@ -6465,11 +6465,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // outright ("file not found").
         if (!strncmp(line, "#embed", 6))
             continue;
-        // #1184-adjacent: the collision this prevents is real (see
+        // adjacent: the collision this prevents is real (see
         // line_is_threads_h_private_alias_directive()'s own comment above).
         if (line_is_threads_h_private_alias_directive(line))
             continue;
-        // #1118: a captured #define/#undef whose macro NAME contains
+        // a captured #define/#undef whose macro NAME contains
         // non-ASCII bytes (emoji identifiers -- an accepted CCCC extension,
         // e.g. tests/suites/test_suite_misc.c's worm/snake operator macros)
         // must never be replayed: every in-AST use of the macro was already
@@ -6481,13 +6481,13 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // the host applies the same rejection there. The demand-driven
         // alternative (emit a captured define only when some other replayed
         // line references it) would be safer by construction against hidden
-        // consumers, but no consumer is known to remain post-#1114 (the
+        // consumers, but no consumer is known to remain earlier (the
         // LIMIT_EXPR-inside-#embed-limit case that motivated define replay
         // is gone), so the plain name filter matches the surrounding
         // per-line filters in both mechanism and cost.
         if (line_macro_name_is_non_ascii(line))
             continue;
-        // #1313: resolved is NULL for a URL #include (nothing in the
+        // resolved is NULL for a URL #include (nothing in the
         // per-basename substitutions above could have matched it either),
         // so this is the last chance to intercept it before the plain
         // verbatim replay below.
@@ -6522,7 +6522,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (vm->compiler.emit_directives.len > 0)
         fprintf(f, "\n");
 
-    // #1050: headers for comptime-synthesized libc calls with no #include
+    // headers for comptime-synthesized libc calls with no #include
     // of their own to auto-capture -- see serialize_synth_libc_includes's
     // own comment. Placed after the replayed user includes (so it can't
     // shadow them) and before the accessor shims (some of which reference
@@ -6530,10 +6530,10 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only) {
         serialize_synth_libc_includes(f, vm, prog);
         serialize_synth_setjmp_decls(f, vm, prog);
-        // #1068: the ND_CAST rewrite these helpers back are emitted
+        // the ND_CAST rewrite these helpers back are emitted
         // unconditionally (see serialize_expr's ND_CAST case).
         serialize_synth_f2i_helpers(f, &ctx, prog, false);
-        // #1117: the bundled complex.h/tgmath.h macros expand plain
+        // the bundled complex.h/tgmath.h macros expand plain
         // spelled accessors to cccc-internal names that need host-side
         // definitions no replay can supply. Sits after the f2i pass and
         // before the typedef/accessor-shim passes; nothing here references
@@ -6542,7 +6542,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_synth_complex_decls(f, vm, prog);
     }
 
-    // #1057: headers for comptime-folded standard typedef names (size_t/
+    // headers for comptime-folded standard typedef names (size_t/
     // ptrdiff_t/wchar_t) with no #include of their own to auto-capture --
     // see serialize_synth_typedef_includes's own comment. Same placement
     // rationale as the synth-libc-call pass just above; ctx->typedefs is
@@ -6551,14 +6551,14 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_synth_typedef_includes(f, &ctx, prog);
 
-    // #904: real symbols for internal host-accessor shims (stdout/errno/
+    // real symbols for internal host-accessor shims (stdout/errno/
     // etc) -- only meaningful once the real headers above are visible, and
     // only outside generated_only (--lowered), matching the from_include
     // filter's gating for the same reason (see the comment on this function).
     if (!generated_only) {
         serialize_native_accessor_shims(f, prog);
     }
-    // #1123: the __cccc_biK container(s) + wide-_BitInt runtime, whenever the
+    // the __cccc_biK container(s) + wide-_BitInt runtime, whenever the
     // program reaches a _BitInt wider than 128 bits. Unlike its neighbours in
     // this block, not !generated_only-gated -- see the function's own
     // comment (src/core/serialize_shims.c). Must run before
@@ -6578,7 +6578,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     // them.
     serialize_type_defs_for_owner(f, &ctx, NULL);
 
-    // #1088: real definitions for the C11 <threads.h> family -- run after
+    // real definitions for the C11 <threads.h> family -- run after
     // serialize_type_defs_for_owner just above (the shim bodies name mtx_t/
     // cnd_t/thrd_t/tss_t, re-derived there like any other cccc-only header's
     // types) and before the block/nested preambles below, which don't
@@ -6587,7 +6587,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_threads_shims(f, vm, prog);
 
-    // #1141: real definitions for <uchar.h>'s mbrtoc16/c16rtomb/mbrtoc32/
+    // real definitions for <uchar.h>'s mbrtoc16/c16rtomb/mbrtoc32/
     // c32rtomb/mbrtoc8/c8rtomb -- same placement rationale (and the same
     // !generated_only gating) as serialize_threads_shims just above.
     if (!generated_only)
@@ -6607,7 +6607,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_canonical_const_shims(f, vm, prog);
 
-    // #1105: real definitions for dlopen/dlsym/dlclose/dlerror that mirror
+    // real definitions for dlopen/dlsym/dlclose/dlerror that mirror
     // the VM's own dynamic-library registry (src/core/vm.c's cccc_rt_dl*)
     // rather than passing straight through to the host's -- specifically its
     // "dlclose refuses a handle with live callable symbols" policy. Same
@@ -6617,16 +6617,16 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only)
         serialize_dlfcn_shims(f, vm, prog);
 
-    // #965/#993: see the comment on the generated_only branch's own call
+    // see the comment on the generated_only branch's own call
     // above -- must run after both the #include replay and the file-scope
     // type-def pass just above, so a capture's type (however it reaches the
     // output) is already visible.
     serialize_block_preamble(f, vm, &ctx, prog);
-    serialize_nested_preamble(f, vm, &ctx, prog);      // #1074
-    hoist_compiler_temp_anon_types(f, vm, &ctx, prog); // #1186
+    serialize_nested_preamble(f, vm, &ctx, prog);
+    hoist_compiler_temp_anon_types(f, vm, &ctx, prog);
     hoist_static_local_types(f, vm, &ctx, prog);
 
-    // #918: forward-declare every global before any definition, mirroring
+    // forward-declare every global before any definition, mirroring
     // the function-prototype pass below and for the same reason -- a
     // global's initializer can take the address of another global that
     // appears later in `prog` (e.g. `int *p = &g;` parsed/emitted before
@@ -6641,7 +6641,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (obj->is_function || obj->name[0] == '.')
             continue;
-        // #1023: an untagged, alias-less struct/union global (e.g.
+        // an untagged, alias-less struct/union global (e.g.
         // `static const struct { ... } codes[74]`) can't be
         // forward-declared -- see type_needs_anon_aggregate's comment.
         // Skipping it here is strictly better than the alternative
@@ -6652,11 +6652,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // impossible) forward reference this pass exists to support.
         if (type_needs_anon_aggregate(&ctx, obj->ty))
             continue;
-        // #1044: deferred into its owning function's own body -- see
+        // deferred into its owning function's own body -- see
         // collect_deferred_static_labels()'s own comment.
         if (var_is_deferred_label_static(&ctx, obj))
             continue;
-        // #1047: a header-supplied global is already forward-visible via
+        // a header-supplied global is already forward-visible via
         // the replayed #include -- see global_is_header_supplied()'s
         // comment.
         if (global_is_header_supplied(vm, &ctx, obj))
@@ -6665,11 +6665,11 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         serialize_opaque_attrs(f, obj);
         fprintf(f, obj->is_static ? "static " : "extern ");
-        if (obj->is_tls) // #1022: see serialize_global_var's own comment
+        if (obj->is_tls) // see serialize_global_var's own comment
             fprintf(f, "_Thread_local ");
-        // #1136: see serialize_alignas_if_needed's own comment.
+        // see serialize_alignas_if_needed's own comment.
         serialize_alignas_if_needed(f, obj);
-        // #1095: same rule as serialize_global_var's own -- only when no
+        // same rule as serialize_global_var's own -- only when no
         // byte-image initializer will follow for this object, so the
         // forward declaration and the real definition further down never
         // disagree on how the dimension is spelled.
@@ -6681,21 +6681,21 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         fprintf(f, ";\n");
     }
 
-    // #999: forward-declare any function a global's initializer references
+    // forward-declare any function a global's initializer references
     // by address (`var->rel`, resolved the same way serialize_reloc_init
     // resolves it further down) -- e.g. `static const VT k = { .open =
     // none_open };` where `none_open` is a `static` function defined later
-    // in `prog`. The #918 loop just above only forward-declares *globals*;
+    // in `prog`. loop just above only forward-declares *globals*;
     // the function-prototype pass below (which would otherwise supply
     // `none_open`'s own declaration) doesn't run until after every global
     // definition has already been emitted, so a forward reference like this
     // one reached the output with nothing in scope yet ("use of undeclared
     // identifier"). Resolved on demand here rather than by moving the whole
-    // prototype pass above the global-definitions pass: #953 records that
+    // prototype pass above the global-definitions pass: records that
     // hoisting every prototype unconditionally can put a struct-tag
     // parameter type in function-prototype scope ahead of the #include that
     // actually defines it, conflicting with the tag's real, later
-    // definition -- the same reasoning #956 used for generated-function
+    // definition -- the same reasoning used for generated-function
     // forward declarations. Deduped so a vtable naming the same function
     // twice (or two vtables sharing one) doesn't declare it twice.
     {
@@ -6713,7 +6713,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                     target == vm->compiler.builtin_block_copy ||
                     obj_vec_contains(&reloc_fns, target))
                     continue;
-                // #1151: a header-supplied declaration (either a `static`
+                // a header-supplied declaration (either a `static`
                 // definition re-derived from its own replayed #include, or
                 // a bodiless extern like libc's own `strlen`/`strcmp`)
                 // already has a prototype in scope from that replay --
@@ -6723,7 +6723,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                 // skip an is_implicit or is_macro_generated target -- unlike
                 // the header-supplied case, dropping either of those here
                 // would leave the reloc'd initializer with nothing in scope
-                // at all, the exact undeclared-identifier bug #999 this loop
+                // at all, the exact undeclared-identifier this loop
                 // exists to prevent.
                 if (function_is_header_supplied(vm, &ctx, target) ||
                     (!target->is_definition && !obj_fn(target)->body &&
@@ -6738,7 +6738,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         free(reloc_fns.data);
     }
 
-    // #1098: file-scope _Static_assert/static_assert records. Placed here
+    // file-scope _Static_assert/static_assert records. Placed here
     // -- after tag forward decls, type definitions, and the #include
     // replay above, so an asserted type's own definition (or its replayed
     // #include) is already visible; before global-variable definitions,
@@ -6776,14 +6776,14 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (!obj->is_function)
             continue;
-        // #1272: [[cccc::build]] bodies never reach
+        // [[cccc::build]] bodies never reach
         // native/generated output (see obj_is_build_fn's comment); a
         // [[cccc::test]] body is dropped too when --no-emit-tests is set.
         if (obj_is_build_fn(vm, obj))
             continue;
         if (no_emit_tests && obj_is_test_fn(vm, obj))
             continue;
-        // #965: __cccc_block_copy_impl is a VM-only FFI shim (its real
+        // __cccc_block_copy_impl is a VM-only FFI shim (its real
         // implementation is host-side, src/stdlib/stdlib.c) -- it has no
         // obj->tok (none is set for this builtin prototype, see its
         // registration in parse.c), so the from_primary check just
@@ -6794,7 +6794,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // can never introduce a second, conflicting extern declaration.
         if (obj == vm->compiler.builtin_block_copy)
             continue;
-        // #999: a header-sourced `static` definition is already supplied
+        // a header-sourced `static` definition is already supplied
         // by that header's own replayed #include text -- see
         // function_is_header_supplied()'s comment. This is the "has a
         // body" counterpart to the from_primary check the bodyless branch
@@ -6802,7 +6802,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         if (function_is_header_supplied(vm, &ctx, obj))
             continue;
         if (!obj->is_definition && !obj_fn(obj)->body) {
-            // #901: a bare declaration with no body (e.g. `int abs(int
+            // a bare declaration with no body (e.g. `int abs(int
             // x);`) used to be dropped entirely here. The VM path needs
             // no native declaration -- it resolves the call as an FFI
             // symbol with a known signature -- but the downstream system
@@ -6810,22 +6810,22 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // undeclared-function error in the generated C. Emit it when
             // it was written in a command-line input file (or in a cccc-only-
             // routed include, whose own #include is never re-emitted --
-            // #896); a header-sourced declaration is left out, since the
+            //); a header-sourced declaration is left out, since the
             // auto-captured #include (see TypeNameRecord.from_include)
             // already supplies it to the native compiler. An implicit
             // declaration's guessed signature is skipped outright -- it
             // could conflict with the real one from a re-emitted header.
             if (obj->is_implicit)
                 continue;
-            // #956: a FnPrototype()+PublishNode() generated function
+            // a FnPrototype+PublishNode generated function
             // has no obj->tok (it was synthesized, not parsed from any
             // file), so the from_primary check below would always drop
             // it -- treat every macro-generated prototype as eligible
             // regardless of origin, matching the emit-event path's
             // unconditional hoist above.
-            // #1002 (investigation): file_is_command_line_input(), not a
+            // (investigation): file_is_command_line_input, not a
             // primary_file-only comparison -- see that function's comment.
-            // #1096: a declaration sourced from one of CCCC's own bundled
+            // a declaration sourced from one of CCCC's own bundled
             // headers (e.g. bundled fcntl.h's own `#include "unistd.h"`
             // declaring close()) is NOT supplied by the auto-captured
             // #include the way a real host header's transitively-reached
@@ -6845,9 +6845,9 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             // declaration whose signature the host's own header spells
             // slightly differently. is_used is set by the parser on any
             // identifier lookup (see its own doc comment on Obj), which is
-            // exactly "does this TU actually reference it". #1151: both
+            // exactly "does this TU actually reference it".: both
             // conditions factored into bodyless_decl_from_input_or_bundled()
-            // (this file) so the #999 reloc-forward-declare loop above can
+            // (this file) so reloc-forward-declare loop above can
             // ask the identical question for a function only referenced by
             // address.
             if (!obj->is_macro_generated &&
@@ -6859,13 +6859,13 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         fprintf(f, ";\n\n");
     }
 
-    // #1033: after every guest function's own prototype (just above) so the
+    // after every guest function's own prototype (just above) so the
     // harness's per-test wrapper functions -- which call test symbols
     // directly by name -- always see a prototype in scope, regardless of
     // where in `prog` the real definition sits.
     if (!generated_only && emit_test_harness)
         serialize_test_harness(f, vm, prog);
-    // #1272: [[cccc::test]] bodies reaching this native/generated output
+    // [[cccc::test]] bodies reaching this native/generated output
     // with no harness driving them (an inline [[cccc::test]] alongside main(),
     // or a native build with no --testing=native) still call __builtin_assert_* --
     // emit just that runtime, not the fork-per-test TAP harness, so the call
@@ -6880,7 +6880,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             continue;
         if (!obj->is_function)
             continue;
-        // #1272: mirrors the prototype loop's skip above.
+        // mirrors the prototype loop's skip above.
         if (obj_is_build_fn(vm, obj))
             continue;
         if (no_emit_tests && obj_is_test_fn(vm, obj))
@@ -6894,9 +6894,9 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                                no_emit_tests);
 
     serialize_type_stats_report(
-        &ctx);                    // #1283: no-op unless CCCC_TYPE_STATS set
-    serialize_type_index_reset(); // #1283: free the candidate index
-    same_type_memo_end();         // #1283: free the result memo
+        &ctx);                    // no-op unless CCCC_TYPE_STATS set
+    serialize_type_index_reset(); // free the candidate index
+    same_type_memo_end();         // free the result memo
 
     free(ctx.seen.data);
     free(ctx.defs.data);
@@ -6910,7 +6910,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     free(ctx.hoisted.data);
     free(ctx.emitted_defs.data);
     free(ctx.file_typedef_done);
-    free(ctx.enum_renames); // #1016: was missing from this list
+    free(ctx.enum_renames); // was missing from this list
     hashmap_deinit(&ctx.global_names);
     hashmap_deinit(&ctx.file_typedef_names);
     free(ctx.fenv_typedefs);
@@ -6942,6 +6942,6 @@ void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           emit_test_harness,
                           !emit_test_harness};
     // TODO: a deep chain still has a ceiling; walk left-associative chains in
-    // a loop (#116)
+    // a loop
     cc_on_large_stack(vm, serialize_program_adapter, &args);
 }

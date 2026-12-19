@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// #1129: __attribute__((packed))/__attribute__((aligned(N))) and a member's
+// __attribute__((packed))/__attribute__((aligned(N))) and a member's
 // _Alignas(N) were retained on Type (is_packed, align)/Member (align) but
 // never re-emitted by -c=native/-m, so a struct's native layout silently
 // diverged from the VM's -- see the admissibility-rule discussion in
@@ -10,7 +10,7 @@
 // Deliberately its own file, not folded into test_suite_attributes.c: that
 // suite also declares __attribute__((test_setup))/((test_teardown)) hooks
 // elsewhere in the same file, which makes the *whole file* native-skipped
-// (#1033 v1: no fork-safe native equivalent for a `once` setup hook) --
+// (v1: no fork-safe native equivalent for a `once` setup hook)
 // these tests need to actually round-trip through the `test_native` pass
 // to be worth anything, so they can't share a file with that gate.
 
@@ -95,7 +95,7 @@ int test_packed_union_layout(void) {
 
 // Anonymous (tagless, no typedef) packed struct -- exercises
 // serialize_anon_aggregate() rather than serialize_struct_def(), the other
-// of the two near-identical emitters #1129 touched.
+// of the two near-identical emitters touched.
 struct AnonPackedHolder1129 {
     struct {
         char a;
@@ -113,7 +113,7 @@ int test_anon_packed_aggregate_layout(void) {
     return 42;
 }
 
-// #1160: __attribute__((aligned(N))) in declarator-suffix position on a
+// __attribute__((aligned(N))) in declarator-suffix position on a
 // struct member -- distinct from Aligned1129Inner above, which is
 // __attribute__((aligned(N))) on the *struct itself*, and from
 // MemberAlignas1129 above, which is a member's own _Alignas(N). Neither of
@@ -156,7 +156,7 @@ int test_member_gnu_aligned_prefix_layout(void) {
 
 // C23 [[gnu::aligned(N)]] spelling, both declarator-suffix and
 // declspec-prefix position -- c23_attribute_list() had no "aligned" case at
-// all before #1160.
+// all before.
 struct MemberC23Aligned1160 {
     char a;
     int  b [[gnu::aligned(16)]];
@@ -232,7 +232,7 @@ int test_member_bare_aligned_layout(void) {
     return 42;
 }
 
-// File-scope variable, the other declarator-position case #1160 covers --
+// File-scope variable, the other declarator-position case covers
 // not member-specific. _Alignof takes a type, not an object, so check the
 // object's actual address instead.
 int global_gnu_aligned_1160 __attribute__((aligned(64)));
@@ -247,7 +247,7 @@ int test_global_gnu_aligned_layout(void) {
 // Pre-tag C23 attributes on a struct/union definition itself (as opposed to
 // a member) -- gcc-16 verified these ARE honored in this position (unlike
 // the trailing post-'}' position, where gcc silently ignores
-// [[gnu::aligned(N)]]/[[gnu::packed]] -- ticket #1160's investigation found
+// [[gnu::aligned(N)]]/[[gnu::packed]]'s investigation found
 // this, and c23_attribute_list_ex()'s `allow_ty_align` parameter exists to
 // keep cccc matching that split).
 struct [[gnu::packed]] PackedC231160 {
@@ -268,7 +268,7 @@ int test_c23_pretag_packed_aligned_layout(void) {
     return 42;
 }
 
-// #1163: `packed` must suppress only a member's IMPLICIT (natural)
+// `packed` must suppress only a member's IMPLICIT (natural)
 // alignment -- an EXPLICIT aligned(N)/_Alignas(N) request on a member's own
 // declarator still applies, and still widens the aggregate's own alignment,
 // exactly as it would outside a packed struct. Verified directly against
@@ -316,7 +316,7 @@ int test_packed_explicit_member_align_survives_1163(void) {
 // member's own NATURAL alignment must still survive `packed` -- a
 // "was this explicit?" test built on `mem->align > mem->ty->align` alone
 // can't tell this apart from no request at all (both resolve to the same
-// align value), which is exactly why #1163 needed a separate
+// align value), which is exactly why needed a separate
 // Member.explicit_align field. Verified against gcc-16: b@4, not b@1.
 struct PackedExplicitEqualsNatural1163 {
     char a;
@@ -356,7 +356,7 @@ int test_packed_explicit_aligned_isolation_1163(void) {
 }
 
 // Regression anchor: a packed struct with NO explicit member alignment
-// keeps the fully compact layout #1129 already established -- a naive
+// keeps the fully compact layout already established -- a naive
 // "always use mem->align under packed" fix would break this by reviving
 // every member's IMPLICIT alignment too.
 struct PackedNoExplicitAlign1163 {
@@ -406,7 +406,7 @@ int test_packed_inner_type_align_not_inherited_1163(void) {
     return 42;
 }
 
-// #1163: union_decl() previously had NO is_packed check at all, so
+// union_decl previously had NO is_packed check at all, so
 // `packed` had no effect on a union's own alignment either way. Verified
 // against gcc-16: a plain packed union's alignment drops to 1 (its size is
 // already max(member sizes) with no interior padding to remove, matching
@@ -435,7 +435,7 @@ int test_packed_union_alignment_1163(void) {
     return 42;
 }
 
-// #1164: a non-bit-field member directly following a bit-field run under
+// a non-bit-field member directly following a bit-field run under
 // `packed` used to have its byte offset computed as `bits / 8`, which
 // truncates instead of rounding up when `bits` isn't a whole byte --
 // overlapping the member with the bit-field run's own storage. The same
@@ -474,11 +474,11 @@ int test_packed_bitfield_run_byte_offset_1164(void) {
     return 42;
 }
 
-// #1165: a trailing __attribute__((aligned(N))) after a bit-field's width
+// a trailing __attribute__((aligned(N))) after a bit-field's width
 // (`int b : 5 __attribute__((aligned(16)));`) used to fail to parse at all
 // ("expected ','"). gcc-16/clang both parse it and *honor* it: it aligns
 // the bit-field's storage unit and raises the aggregate's own alignment,
-// surviving `packed` exactly like #1163's non-bit-field case. Only the
+// surviving `packed` exactly like non-bit-field case. Only the
 // NAMED-bit-field cases are asserted for size/_Alignof here (gcc and clang
 // agree on all of them) -- the unnamed-bit-field case, where gcc and clang
 // disagree, is pinned separately in a non-native test (see
@@ -503,7 +503,7 @@ struct __attribute__((packed)) PackedSuffixAlignedBitfield1165 {
 
 // A trailing aligned(N) on one bit-field in a comma-separated declarator
 // list must not leak onto a sibling sharing the same basety (mirrors
-// declarator()'s own copy_type() rule, #1160).
+// declarator's own copy_type rule).
 struct SiblingBitfieldNoLeak1165 {
     char a;
     int  b : 5 __attribute__((aligned(16))), d : 3;

@@ -1,9 +1,9 @@
 // Expected return: 42
-// #1136: declared alignment > 8 -- via explicit _Alignas and __int128's
-// natural 16-byte alignment (#1135) -- must be honoured by the
+// declared alignment > 8 -- via explicit _Alignas and __int128's
+// natural 16-byte alignment -- must be honoured by the
 // data-segment/TLS allocator, not silently rounded to a hardcoded 8.
 // Odd-sized padding globals are interleaved between the over-aligned ones so
-// this test actually discriminates: with the pre-#1136 hardcoded 8-byte
+// this test actually discriminates: with the earlier hardcoded 8-byte
 // rounding, at least one of g_align32/g_int128/g_align16 below would land on
 // an address that is 8-aligned but not aligned to its own declared/natural
 // alignment.

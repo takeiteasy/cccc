@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_EXPECT_STDERR: null value passed
-// #689: every case (including default) nulls the pointer and breaks -- null
+// every case (including default) nulls the pointer and breaks -- null
 // on every live path, so this warns under plain -Wnonnull, not just
 // -Wmaybe-nonnull.
 void foo(int *p) __attribute__((nonnull));

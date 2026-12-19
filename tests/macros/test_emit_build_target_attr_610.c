@@ -1,6 +1,6 @@
 // CCCC_FLAGS: build --dry-run --target=emitted_factory
 // CCCC_EXPECT_STDOUT: emitted_source\.c
-// Ticket #610: @build inside emit blocks must be registered
+// @build inside emit blocks must be registered
 // and selectable via --target.
 //
 // Executable/AddSource are preprocessor macros, so we use their underlying

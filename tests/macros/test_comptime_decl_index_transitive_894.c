@@ -1,4 +1,4 @@
-// Ticket #894: a comptime body referencing "Outer894" must transitively
+// a comptime body referencing "Outer894" must transitively
 // pull in Mid894 and Inner894, none of which are visible up front -- each
 // resolves only when the previous splice's own body asks for the next name.
 #include "comptime_decl_index_transitive_b_894.h"

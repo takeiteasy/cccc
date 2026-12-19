@@ -6,24 +6,24 @@
 // which is incompatible with the host va_list. When cccc-compiled code
 // forwards a va_list to a v*-family wrapper (vprintf, vsprintf, ...), the
 // wrapper receives a pointer to cccc's va_list struct as an int64 argument
-// -- the guest passes a struct va_list by the caller's own address (#714),
+// -- the guest passes a struct va_list by the caller's own address,
 // same as every other struct/union by-value argument, and there is no
-// FFI-side prologue to copy it the way #1078 gives a CCCC-emitted callee.
+// FFI-side prologue to copy it the way gives a CCCC-emitted callee.
 //
 // This helper extracts individual args from that struct using cccc's own
 // va_arg semantics, then dispatches them to the real host function via
 // ffi_prep_cif_var, which builds a genuine host variadic frame so the
-// callee's own va_start/va_arg work correctly. (#407)
+// callee's own va_start/va_arg work correctly.
 //
-// #1085: extraction must happen on a *snapshot*, never on the struct in
-// place. CCCC's own va_list is by-value semantics throughout (#1078) --
+// extraction must happen on a *snapshot*, never on the struct in
+// place. CCCC's own va_list is by-value semantics throughout
 // every wrapper below used to mutate through the caller's own pointer
 // (reg_count--/reg_ptr-=8/stack_ptr+=8), silently advancing the *caller's*
 // va_list. Confirmed directly on the VM on macOS (a two-forward repro
 // returned the wrong second value pre-fix); this code path is plain,
 // architecture-independent C with no host-specific branch, and the fixed
 // binary was separately verified clean on both Linux containers -- the
-// same class of bug #1062 fixed for a va_list passed to a CCCC-emitted
+// same class of fixed for a va_list passed to a CCCC-emitted
 // callee, just one layer further out. See CCCC_VA_LOCAL below.
 
 #ifndef CCCC_VA_FFI_HELPER_H
@@ -43,7 +43,7 @@ typedef struct {
     int   reg_count;
 } cccc_va_list_t;
 
-// #1085: declare a local snapshot of the caller's va_list and point `name`
+// declare a local snapshot of the caller's va_list and point `name`
 // at it, so every extraction site below advances only the copy. Always use
 // this instead of casting va_ptr to cccc_va_list_t * directly -- a direct
 // cast lets cccc_va_extract mutate the struct at the caller's own address.
@@ -53,8 +53,8 @@ typedef struct {
 
 #define CCCC_VAARG_INT    0 // int64 / pointer slot
 #define CCCC_VAARG_DOUBLE 1 // double slot
-// #1180: a %Lf/%Le/%Lg/%La argument. The guest still hands us an 8-byte
-// double slot (CCCC models long double at double precision, #491), but the
+// a %Lf/%Le/%Lg/%La argument. The guest still hands us an 8-byte
+// double slot (CCCC models long double at double precision), but the
 // re-dispatched host call must push a real ffi_type_longdouble so the
 // callee -- host printf, or CCCC's own stb engine which now reads
 // va_arg(va, long double) for %L -- reads the matching width.
@@ -132,8 +132,8 @@ cccc_parse_printf_fmt(const char *fmt, int *types, int max_args) {
             break;
 
         // Length modifiers (consume; all floats are passed as double slots,
-        // except %L<float> -- see CCCC_VAARG_LDOUBLE below and #1180).
-        // H/D/DD (#829, _Decimal32/64/128) are consumed here too, but fall
+        // except %L<float> -- see CCCC_VAARG_LDOUBLE below and).
+        // H/D/DD (_Decimal32/64/128) are consumed here too, but fall
         // through to the 'default' INT/pointer classification below same as
         // any other conversion -- a decimal variadic argument is always
         // passed by pointer (gen_decimal_arg_ptr), i.e. already exactly an
@@ -196,7 +196,7 @@ cccc_parse_scanf_fmt(const char *fmt, int *types, int max_args) {
         if (!*p)
             break;
 
-        // Length modifiers (H/D/DD, #829, consumed the same way as the
+        // Length modifiers (H/D/DD, consumed the same way as the
         // printf parser above)
         while (*p == 'h' || *p == 'l' || *p == 'j' || *p == 'z' || *p == 't' ||
                *p == 'L' || *p == 'H' || *p == 'D')
@@ -228,7 +228,7 @@ static void cccc_va_extract(cccc_va_list_t *va, const int *types, int n,
                             int64_t *vals) {
     for (int i = 0; i < n; i++) {
         if (types[i] == CCCC_VAARG_DOUBLE || types[i] == CCCC_VAARG_LDOUBLE) {
-            // #1180: %Lf included -- the guest slot is an 8-byte double
+            // %Lf included -- the guest slot is an 8-byte double
             // either way; cccc_ffi_call_variadic widens it if LDOUBLE.
             double d = cccc_va_next_f64(va);
             memcpy(&vals[i], &d, sizeof d);
@@ -250,7 +250,7 @@ static long long cccc_ffi_call_variadic(void *func_ptr, int num_fixed,
     // enough.
     ffi_type *arg_type_buf[CCCC_VA_MAX_ARGS + 8];
     void     *arg_ptr_buf[CCCC_VA_MAX_ARGS + 8];
-    // #1180: real host `long double` objects for any CCCC_VAARG_LDOUBLE arg,
+    // real host `long double` objects for any CCCC_VAARG_LDOUBLE arg,
     // widened from the 8-byte double the guest passed. On macOS arm64
     // ffi_type_longdouble aliases ffi_type_double so this is a no-op there.
     long double ld_buf[CCCC_VA_MAX_ARGS];

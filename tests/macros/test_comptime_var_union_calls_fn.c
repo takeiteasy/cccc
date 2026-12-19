@@ -1,4 +1,4 @@
-// Ticket #192: union comptime var whose initializer calls a comptime function.
+// union comptime var whose initializer calls a comptime function.
 // Exercises the (union Tag){ ... } compound-literal cast branch.
 
 [[cccc::comptime]]

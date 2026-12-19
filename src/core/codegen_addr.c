@@ -28,7 +28,7 @@
 // ========== Cleanup Scope Stack ==========
 // Per-block stack tracking vars with __attribute__((cleanup(fn))).
 // Parallels the parse-time cleanup_scope_depth. Shared file-scope state
-// (see ticket #139 note above about thread safety).
+// (see note above about thread safety).
 
 // CleanupScopeEntry is declared in codegen_internal.h (shared with
 // codegen_stmt.c and codegen_func.c); defined here.
@@ -563,7 +563,7 @@ int find_capture_index(Obj *block_fn, Obj *var) {
 }
 
 // Ensure parent->local_set is populated with all its locals and params.
-// Keyed by (long long)(intptr_t)var so membership is O(1). (#165)
+// Keyed by (long long)(intptr_t)var so membership is O(1).
 static void ensure_local_set(VirtualMachine *vm, Obj *parent) {
     if (parent->local_set_built)
         return;
@@ -577,7 +577,7 @@ static void ensure_local_set(VirtualMachine *vm, Obj *parent) {
 // Check if a variable belongs to an outer (enclosing) function.
 // Returns the owning function, or NULL if it belongs to the current function.
 // O(depth) using per-function lazy hash sets instead of O(depth * locals).
-// (#165)
+
 Obj *belongs_to_outer_function(VirtualMachine *vm, Obj *current_fn, Obj *var) {
     if (!current_fn || !current_fn->is_nested || !var || !var->is_local)
         return NULL;
@@ -602,19 +602,19 @@ static int calculate_chain_depth(Obj *current_fn, Obj *owner_fn) {
 
 // Emit dest_reg = address of `var`, owned by `owner_fn`, an ancestor of
 // `current_fn` reached by walking the static-link chain. `current_fn` must be
-// genuinely nested (have a __static_link local). #1076: factored out of
+// genuinely nested (have a __static_link local).: factored out of
 // gen_addr's own ND_VAR case (below) so the block-literal capture-population
 // loop (codegen_expr.c's ND_BLOCK_LITERAL case) can reuse the exact same
 // chase for a capture owned by the enclosing *nested function's* own
 // ancestor, rather than a second hand-written copy drifting from this one --
-// the same failure mode #994 already warned about for the capture-offset
+// the same failure mode already warned about for the capture-offset
 // layout.
 void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
                                 Obj *owner_fn, Obj *var, int dest_reg) {
     Obj *static_link = find_static_link_var(current_fn);
     if (!static_link)
         error("nested function missing __static_link");
-    // Compiler-internal chase (#676): every intermediate address here feeds
+    // Compiler-internal chase: every intermediate address here feeds
     // an immediate load, never escapes as a user-visible pointer.
     emit_lea3(vm, dest_reg, static_link->offset); // &__static_link
     emit_rr(vm, LDR_D, dest_reg, dest_reg); // load static_link (parent's bp)
@@ -623,7 +623,7 @@ void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
     // First link already loaded above, so start from 1. Each parent also has
     // its own __static_link, at hop bytes below its own bp.
     int hop = static_link_hop_bytes(vm);
-    // #1081: `anc` is the ancestor whose bp dest_reg currently holds --
+    // `anc` is the ancestor whose bp dest_reg currently holds
     // current_fn's immediate parent, right after the load above. Every hop
     // below reads THAT ancestor's own __static_link slot: for a genuine
     // nested function that slot holds its own parent's bp (the assumption
@@ -632,7 +632,7 @@ void emit_static_chain_var_addr(VirtualMachine *vm, Obj *current_fn,
     // codegen_expr.c, always passes the descriptor as its callee's A0/
     // __static_link). Reading it and continuing to add var->offset*8, as
     // if it were a frame bp, produced this ticket's own garbage address.
-    // Since #1081's parse-side fix (block_literal()'s transitive-capture
+    // Since parse-side fix (block_literal's transitive-capture
     // climb now also walks every nested_children function defined directly
     // inside a block, parse_blocks.c) guarantees `var` is captured by the
     // first block ancestor on this chain (if any), the chase terminates
@@ -692,7 +692,7 @@ bool is_simple_local_scalar(VirtualMachine *vm, Node *node) {
         return false;
     if (node->var->is_block_var)
         return false;
-    // Over-aligned locals (#1137) need LEA3's align-up; the fused ops address
+    // Over-aligned locals need LEA3's align-up; the fused ops address
     // bp+offset directly.
     if (local_align_log(node->var))
         return false;
@@ -845,7 +845,7 @@ void emit_scopeout(VirtualMachine *vm, int depth) {
     emit_word(vm, depth);
 }
 
-// Emit HMRK for a VLA-declaring block's heap-reclamation watermark (#981).
+// Emit HMRK for a VLA-declaring block's heap-reclamation watermark.
 void emit_hmrk(VirtualMachine *vm, int depth) {
     emit(vm, HMRK);
     emit_word(vm, depth);
@@ -905,14 +905,14 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                     Obj *static_link = find_static_link_var(current_fn);
                     if (!static_link)
                         error("block function missing __static_link");
-                    // #994: slot width/offset varies with the capture's type
+                    // slot width/offset varies with the capture's type
                     // (a by-value aggregate wider than 8 bytes gets a wider
                     // slot) -- shared with parse.c so the layout can't drift.
                     long cap_offset =
                         cc_block_capture_offset(current_fn, cap_idx);
                     // Compiler-internal: this LEA3 only materializes
                     // __static_link's own slot address to immediately load the
-                    // descriptor pointer out of it (#676) -- the slot address
+                    // descriptor pointer out of it -- the slot address
                     // itself never survives past the next instruction.
                     emit_lea3(vm, dest_reg,
                               static_link->offset); // &__static_link
@@ -930,7 +930,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
 
                     if (owner_fn) {
                         // Accessing outer function's variable via static chain.
-                        // #1076: shared with the block-literal capture loop
+                        // shared with the block-literal capture loop
                         // (codegen_expr.c) via emit_static_chain_var_addr.
                         emit_static_chain_var_addr(vm, current_fn, owner_fn,
                                                    node->var, dest_reg);
@@ -942,7 +942,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                         if (node->var->is_param &&
                             param_slot_holds_pointer(node->ty)) {
                             // Compiler-internal: slot address only feeds the
-                            // immediate load below (#676), not the struct's own
+                            // immediate load below, not the struct's own
                             // data address.
                             emit_lea3(vm, dest_reg,
                                       node->var->offset); // Slot address
@@ -951,7 +951,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                         } else if (node->var->is_block_var) {
                             // __block variable: slot contains pointer to
                             // heap-allocated wrapper. Compiler-internal: slot
-                            // address only feeds the immediate load (#676).
+                            // address only feeds the immediate load.
                             emit_lea3(vm, dest_reg,
                                       node->var->offset); // Slot address
                             emit_rr(vm, LDR_D, dest_reg,
@@ -961,14 +961,14 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                             // The address returned here IS this var's own base
                             // address, handed to whatever wanted it (&var,
                             // array/struct decay, member/subscript base, ...)
-                            // -- skip recording iff #676's escape analysis
+                            // -- skip recording iff escape analysis
                             // proved it never leaves this frame.
                             emit_lea3_var(vm, dest_reg, node->var);
                         }
                     }
                 }
             } else {
-                // Global variable (TLS or shared). #957: mark it referenced
+                // Global variable (TLS or shared).: mark it referenced
                 // here (codegen, not parse-time) so `extern int g; sizeof(g);`
                 // still compiles without a definition -- sizeof never reaches
                 // gen_addr.
@@ -1017,7 +1017,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
             // accessing the array
             if (node->var->is_local) {
                 // Never escapes: also retires a stale tag a dead frame left
-                // at this slot (#1447).
+                // at this slot.
                 emit_lea3(vm, dest_reg, node->var->offset);
             } else {
                 error_tok(vm, node->tok, "VLA must be local");
@@ -1214,7 +1214,7 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
         case ND_SUB:
         case ND_MUL:
         case ND_DIV: {
-            // #968: br/bi and t0-t2 used to be *fixed* registers (T5-T9), but
+            // br/bi and t0-t2 used to be *fixed* registers (T5-T9), but
             // this function recurses -- a right-hand-nested complex binop
             // (`a + (b + c)`, or the canonical `20.0 + 22.0 * I`) generated its
             // RHS into T5/T6 and then the nested call immediately reused T5/T6

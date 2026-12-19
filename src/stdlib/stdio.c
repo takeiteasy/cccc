@@ -9,7 +9,7 @@
 // absent on macOS and older glibc, where printf("%b", ...) prints a
 // literal 'b' and sscanf(..., "%b", ...) fails to match. On those
 // platforms, register the custom engines from format_printf.c/
-// format_scanf.c instead of the host libc functions (#394).
+// format_scanf.c instead of the host libc functions.
 #if defined(__GLIBC__)
 #include <features.h>
 #if __GLIBC_PREREQ(2, 35)
@@ -21,7 +21,7 @@
 // CCCC_HAVE_NATIVE_PCT_B is unset, but format_scanf.c is used unconditionally
 // (see the scanf-family registration below -- glibc's scanf only accepts
 // lowercase %b, not the C23 %B, even on glibc >= 2.35, so the custom
-// engine stays in use for the scan family regardless of this macro; #728).
+// engine stays in use for the scan family regardless of this macro;).
 #include "format.h"
 
 // Standard stream getters (since we can't easily register global pointers).
@@ -29,7 +29,7 @@
 // *guest*-facing macro targets (include/stdio.h expands stdin/stdout/stderr
 // to `(*__cccc_stdin())` etc.), and under self-hosting a host-side
 // definition spelled the same way collides with its own extern declaration
-// at parse time, then recurses into itself once that's reconciled (#1280).
+// at parse time, then recurses into itself once that's reconciled.
 static FILE *wrap_stdin(void) {
     return stdin;
 }
@@ -99,7 +99,7 @@ static long long wrap_setvbuf(long long stream, long long buf, long long mode,
 // V* variants (format functions that take va_list).
 // Extract args from cccc's va_list and re-dispatch via ffi_prep_cif_var to
 // the matching non-v* variadic function so all arguments arrive correctly,
-// not just the first. (#407)
+// not just the first.
 #ifdef CCCC_HAVE_NATIVE_PCT_B
 #include "va_ffi_helper.h"
 
@@ -202,7 +202,7 @@ void register_stdio_functions(VirtualMachine *vm) {
     // engine, even when CCCC_HAVE_NATIVE_PCT_B is set. glibc's scanf family
     // (>= 2.35) accepts the C23 %b conversion but rejects uppercase %B
     // outright, so the native path can't be used for scanf the way it can
-    // for printf. See format_scanf.c and #728.
+    // for printf. See format_scanf.c and.
     cc_register_variadic_cfunc(vm, "scanf", (void *)cccc_scanf, 1, 0);
     cc_register_variadic_cfunc(vm, "sscanf", (void *)cccc_sscanf, 2, 0);
     cc_register_variadic_cfunc(vm, "fscanf", (void *)cccc_fscanf, 2, 0);

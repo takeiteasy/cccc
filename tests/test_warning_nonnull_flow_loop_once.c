@@ -1,7 +1,7 @@
 // CCCC_FLAGS: -Wnonnull -Wmaybe-nonnull
 // CCCC_EXPECT_STDERR: may be null
 // CCCC_REJECT_STDERR: may be null[\s\S]*may be null
-// #689: exactly-once emission -- the loop's fixpoint iterates several times
+// exactly-once emission -- the loop's fixpoint iterates several times
 // internally (all quiet), and only the single final reporting pass may emit
 // a diagnostic for this one call site.
 void foo(int *p) __attribute__((nonnull));

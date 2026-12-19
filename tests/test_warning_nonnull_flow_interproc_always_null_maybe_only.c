@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wmaybe-nonnull
 // CCCC_REJECT_STDERR: nonnull
-// Follow-up to #688/#690/#693 (#692): always_null() is definitely null on
+// Follow-up to: always_null is definitely null on
 // every path, so it's now classified NN_NULL rather than NN_MAYBE -- same
 // convention as an unconditionally-null local variable (see
 // test_warning_nonnull_flow.c), which also stays silent under

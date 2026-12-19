@@ -1,4 +1,4 @@
-// Test ticket #271: unified PublishNode API.
+// unified PublishNode API.
 
 [[cccc::comptime]]
 void publish_proto(void) {

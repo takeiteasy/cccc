@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: int gen_locals_996\(void\) \{\s*\n\s*int
 // (x|y);\s*\n\s*int (x|y);
 //
-// Ticket #996: a MakeFunction()+FnSetBody(fn, Quote(...)) body built
+// a MakeFunction+FnSetBody(fn, Quote(...)) body built
 // without WithFn(fn) never attached its Quote()-declared locals to fn, so
 // fn->locals stayed empty and -m/-c=native emitted bare assignments to
 // undeclared variables (`{ x = 40; }`, no `int x;` anywhere) instead of real

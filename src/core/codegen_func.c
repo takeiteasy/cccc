@@ -268,9 +268,9 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
         if (var->is_block_var) {
             // Allocate heap memory for this __block variable via ALCB, not
-            // MALC (#979) -- the box is compiler-internal storage the guest
+            // MALC -- the box is compiler-internal storage the guest
             // never frees directly, so it must not appear in a leak report.
-            // ALCB (not ALCA -- #981's prerequisite) has MALC's exact
+            // ALCB (not ALCA's prerequisite) has MALC's exact
             // register shape (size=A0, result=A0), but tags the block
             // as ALLOC_KIND_BLOCK_BOX rather than ALLOC_KIND_FRAME, since a
             // __block box may legitimately outlive this frame (Block_copy)
@@ -279,7 +279,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             emit(vm, ALCB);
             // Store the heap pointer in the variable's stack slot
             int r_addr = alloc_temp_reg();
-            // Slot address only feeds the immediate store below (#676).
+            // Slot address only feeds the immediate store below.
             emit_lea3(vm, r_addr,
                       var->offset);             // Address of stack slot
             emit_rr(vm, STR_D, REG_A0, r_addr); // Store heap pointer in slot
@@ -287,7 +287,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         }
     }
 
-    // #1137: a slot-resident over-aligned scalar param (e.g. a 16-aligned
+    // a slot-resident over-aligned scalar param (e.g. a 16-aligned
     // long double) lives at its positional ENT3 spill slot, which is only
     // 8-aligned. assign_stack_offsets gave it a padded slot (param->offset);
     // copy the spilled value there so &param is correctly aligned.
@@ -307,7 +307,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         }
     }
 
-    // #1078: a struct/union-by-value parameter's slot holds a pointer to
+    // a struct/union-by-value parameter's slot holds a pointer to
     // the CALLER's own addressable storage (gen_addr's by-pointer aggregate
     // param branch, codegen_addr.c) -- nothing ever copied it, so a write
     // through the parameter inside this function silently aliased the
@@ -324,7 +324,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     // frame. Safe to clobber A0-A2 for the MCPY here: ENT3 has already
     // spilled every argument register into its own slot by this point.
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        // #1137: a wide _BitInt param is by-pointer too, but into the
+        // a wide _BitInt param is by-pointer too, but into the
         // caller's (unaligned) scratch temp; only worth the copy when the
         // param's address is observable and its type wants > 8 alignment.
         bool wants_aligned_copy =
@@ -340,7 +340,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         long long copy_off =
             alloc_aligned_temp(vm, param->ty->size, copy_align_log);
         int r_src = alloc_temp_reg();
-        // Slot address only feeds the immediate pointer load below (#676).
+        // Slot address only feeds the immediate pointer load below.
         emit_lea3(vm, r_src, param->offset);
         emit_rr(vm, LDR_D, r_src, r_src);         // caller's object address
         emit_lea3_aligned(vm, REG_A0, copy_off, copy_align_log); // copy dest
@@ -469,7 +469,7 @@ static void sort_init_entries(CCCCInitEntry *list, int count, bool ascending) {
 // slot 0 being unset -- so it is safe to call from gen()'s whole-program
 // pass, cc_repl_compile_new()'s incremental pass, and
 // compile_macro_program()'s comptime pass without double-allocating.
-// cc_repl_compile_new() must call this too: before #666 it never did, so
+// cc_repl_compile_new must call this too: before it never did, so
 // any REPL expression (or debugger conditional-breakpoint expression, which
 // shares cc_repl_compile_new) returning a struct/union hit "return
 // buffer pool was never allocated" at RETBUF-execution time.
@@ -536,7 +536,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
         if (!var->is_function) {
             long long size = storage_size(var);
             if (var->is_tls) {
-                // Thread-local variable: allocate in tls_template. #1136:
+                // Thread-local variable: allocate in tls_template.:
                 // rounded to the variable's own effective alignment (an
                 // explicit _Alignas overriding its type's), not a hardcoded
                 // 8 -- see cc_effective_align()'s own comment. The
@@ -554,7 +554,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
                            (size_t)size);
                 vm->tls_template_size = tls_offset + (size_t)size;
             } else {
-                // #1136: align data pointer to the variable's own effective
+                // align data pointer to the variable's own effective
                 // alignment, not a hardcoded 8 -- see cc_effective_align().
                 int align = cc_effective_align(var->align, var->ty->align);
                 long long offset = vm->data_ptr - vm->data_seg;
@@ -577,7 +577,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
         }
     }
 
-    // #957: propagate the canonical global's data-segment offset (and
+    // propagate the canonical global's data-segment offset (and
     // is_tls, which gen_addr also branches on for global loads/stores) onto
     // every non-canonical alias Obj that cc_link_progs left behind in a
     // non-canonical translation unit's own AST. Must run here: after the
@@ -692,7 +692,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
 
     hashmap_deinit(&static_defs);
 
-    // #957: cross-TU reference roll-up. A reference compiled in a
+    // cross-TU reference roll-up. A reference compiled in a
     // *non-defining* translation unit marks the alias Obj (gen_addr sets
     // is_referenced on whichever Obj the AST node points at), but aliases
     // are dropped from `prog` by cc_link_progs and so are invisible to the
@@ -706,7 +706,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
     }
 
     // Fourth pass: a global variable that is referenced but never defined
-    // (mirrors the "undefined function" check above -- see #957). Suppressed
+    // (mirrors the "undefined function" check above -- see). Suppressed
     // under -c/--compile for the same reason as the function case: the host
     // C compiler/linker is the one that actually knows whether the symbol
     // exists; a real miss surfaces as a link-time/runtime failure instead.
@@ -828,7 +828,7 @@ static void redirect_function_entry(VirtualMachine *vm, Obj *fn) {
     vm->text_seg[obj_fn(root)->code_addr]     = JMP;
 }
 
-// ========== Incremental Code Generation (REPL support, ticket #661) ==========
+// ========== Incremental Code Generation (REPL support) ==========
 //
 // gen() above is a whole-program pass: it resets text_ptr/data_ptr to zero and
 // regenerates every function and global from scratch every time it runs. That
@@ -1325,7 +1325,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
         }
     }
 
-    // #666: the RETBUF pool must exist before any incrementally-compiled
+    // the RETBUF pool must exist before any incrementally-compiled
     // expression executes a struct/union-returning call or return
     // statement -- allocated here (not inside the !vm->text_seg block
     // above) so it is correct regardless of whether this call or an earlier
@@ -1384,7 +1384,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                                        "cannot add thread-local '%s' while "
                                        "other threads are running",
                                        var->name);
-                // #1136: see gen()'s own comment on this same allocation
+                // see gen's own comment on this same allocation
                 // shape above.
                 int    align = cc_effective_align(var->align, var->ty->align);
                 size_t tls_offset =
@@ -1400,7 +1400,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
                                  0);
             } else {
-                // #1136: see gen()'s own comment on this same allocation
+                // see gen's own comment on this same allocation
                 // shape above.
                 int align = cc_effective_align(var->align, var->ty->align);
                 long long offset = *cursor - vm->data_seg;

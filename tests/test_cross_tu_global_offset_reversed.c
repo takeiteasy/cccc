@@ -1,7 +1,7 @@
 // CCCC_FLAGS: build
 // CCCC_EXPECT_STDOUT: exit=42
 //
-// #957: the reverse of test_cross_tu_global_offset.c's file order. That
+// the reverse of test_cross_tu_global_offset.c's file order. That
 // test alone could pass while this direction regressed -- the original bug
 // was order-dependent (a declaring-first invocation read a neighbouring
 // global's value; a declaring-second invocation read a constant unrelated

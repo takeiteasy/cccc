@@ -1,5 +1,5 @@
-// Ticket #1034 (cluster B): a file-scope macro call whose returned ND_BLOCK
-// gets spliced into the token stream for re-parse at global scope (#233,
+// (cluster B): a file-scope macro call whose returned ND_BLOCK
+// gets spliced into the token stream for re-parse at global scope
 // macros.c) used to ALSO drain its just-built Objs into macro_globals --
 // leaving two copies of every generated function/type in the merged
 // program. -c=native (and -c=generated) printed both: two prototypes, two

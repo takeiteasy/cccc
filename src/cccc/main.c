@@ -39,7 +39,7 @@
 #define CCCC_FILENO fileno
 #endif
 
-// --deps-file=PATH (#1308): write a make-style dependency rule naming every
+// --deps-file=PATH: write a make-style dependency rule naming every
 // on-disk file the front end opened -- primary sources, -include files, and
 // #includes resolved from disk (embedded standard headers go through
 // tokenize_string() and never enter vm->compiler.input_files, so they are
@@ -536,7 +536,7 @@ static void parse_warning_option(const char *arg, uint64_t *warnings,
 // NB: the index-of-first-operand parameter is deliberately NOT named `optind`.
 // The bundled <getopt.h> defines `optind` as an object-like accessor macro
 // (`#define optind (*__cccc_optind_ptr())`, aliasing the host's real getopt
-// state -- #736), and cccc's preprocessor expands it even in declarator
+// state), and cccc's preprocessor expands it even in declarator
 // position. When cccc compiles its own source (-I include, __CCCC__ defined)
 // a parameter named `optind` would become a bogus function-pointer parameter;
 // calling through it jumps to an integer. Any other declarator name is fine.
@@ -688,10 +688,10 @@ int main(int argc, const char *argv[]) {
     int          disassemble         = 0;    // -d
     int          verbose             = 0;    // -v
     uint32_t flags = CCCC_VM_HEAP; // CCCCFlags bitfield for runtime features;
-                                   // VM heap is on by default (#665)
+                                   // VM heap is on by default
     bool vm_heap_disable_requested =
         false; // True if -fno-vm-heap was passed (now toggles the heap off)
-               // (#665)
+
     uint32_t cli_flags_mask = 0; // Safety bits named on the command line; they
                                  // win over #pragma cccc config
     int   print_tokens        = 0;    // --emit=tokens
@@ -703,7 +703,7 @@ int main(int argc, const char *argv[]) {
     int   skip_stdlib         = 0;    // -S
     int   output_json         = 0;    // -j (general "emit JSON" flag)
     int   output_ffi_decls    = 0;    // --emit=decls
-    char *deps_file           = NULL; // --deps-file=PATH (#1308)
+    char *deps_file           = NULL; // --deps-file=PATH
     bool allow_url = false; // --allow-url
     bool        sandbox             = false; // --sandbox
     const char **sandbox_reads       = NULL;  // --sandbox-read
@@ -767,7 +767,7 @@ int main(int argc, const char *argv[]) {
     const char *test_only_opt = NULL; // last test-only option on the command line
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness a native build
-    // round-trip (#1033).
+    // round-trip.
     enum {
         TESTING_BACKEND_VM,
         TESTING_BACKEND_NATIVE
@@ -1230,7 +1230,7 @@ int main(int argc, const char *argv[]) {
                 if (optind > first_cli_arg)
                     test_only_opt = "--test-timeout";
                 break;
-            case 1124: // --deps-file=PATH (#1308)
+            case 1124: // --deps-file=PATH
                 free(deps_file);
                 deps_file = strdup(optarg);
                 break;
@@ -1528,7 +1528,7 @@ int main(int argc, const char *argv[]) {
 
     if (testing_backend == TESTING_BACKEND_NATIVE) {
         // --testing --native serializes the [[cccc::test]] harness itself and
-        // hands off to the host toolchain (#1033) -- it's a compile-then-run
+        // hands off to the host toolchain -- it's a compile-then-run
         // pipeline in the same spirit as a native build, not the
         // in-process cc_run_tests path --testing uses.
         if (build_mode || repl_mode ||
@@ -1641,7 +1641,7 @@ int main(int argc, const char *argv[]) {
         usage(argv[0], 1);
     }
 
-    // --deps-file (#1308) only makes sense for a mode that opens the full set
+    // --deps-file only makes sense for a mode that opens the full set
     // of source and header files and then exits without running the VM: it is
     // read by src/cccc/build.c to invalidate a CcccExecutable's cache. `dump_
     // expanded_only` covers both -m and --lowered.
@@ -1731,7 +1731,7 @@ int main(int argc, const char *argv[]) {
 
     // Auto-enable the interactive debugger when running interactively, so a
     // fatal runtime error traps into the debugger instead of just exiting
-    // (ticket #405). Excluded for --testing/--test/--test-suite since those
+    //. Excluded for --testing/--test/--test-suite since those
     // fork child processes (src/tests.c) that inherit the parent's TTY, and
     // an external test harness is expected to pass --no-debug-on-crash
     // itself if it invokes cccc directly.
@@ -2058,7 +2058,7 @@ int main(int argc, const char *argv[]) {
         goto BAIL;
     }
 
-    // --deps-file (#1308): every real on-disk file the front end opened is now
+    // --deps-file: every real on-disk file the front end opened is now
     // recorded in vm.compiler.input_files. Write the make-style rule before
     // handing off to the backend; a front-end error above bails first, so a
     // stale deps file is never left claiming a build that did not complete.
@@ -2109,7 +2109,7 @@ int main(int argc, const char *argv[]) {
     if (dump_expanded_only) {
         // --lowered defaults its output file the same way a native build
         // does (a.out), unlike plain -m which still falls back to stdout
-        // when -o is omitted (#936).
+        // when -o is omitted.
         if (compile_format == COMPILE_GENERATED && !out_file)
             out_file = strdup("a.gen.c");
         FILE *f = out_file ? fopen(out_file, "w") : stdout;
@@ -2118,10 +2118,10 @@ int main(int argc, const char *argv[]) {
             exit_code = 1;
             goto BAIL;
         }
-        // #999: this path (-m / --lowered) bails out before cc_compile()
+        // this path (-m / --lowered) bails out before cc_compile
         // ever runs, so vm.compiler.globals still holds whatever the *last*
         // TU's own parse() call left it as (each TU's parse() resets it to
-        // that TU's own list -- see the #957 comment in parse()), not the
+        // that TU's own list -- see comment in parse), not the
         // full merged, multi-TU program. serialize_find_global()
         // (src/core/serialize_decl.c) scans this list to resolve a Relocation's
         // target (e.g. a function pointer in a static const vtable
@@ -2133,7 +2133,7 @@ int main(int argc, const char *argv[]) {
         // and already sees the merged list) for the same reason.
         vm.compiler.globals = merged_prog;
         cc_serialize_program(f, &vm, merged_prog, emit_generated_only, false);
-        // #1017: as above (cc_native_build) -- a warning queued by
+        // as above (cc_native_build) -- a warning queued by
         // cc_serialize_program() itself (e.g. CCCC_WARN_NATIVE_NAME_COLLISION)
         // is otherwise silently dropped, since this path bails out to BAIL
         // right after without ever reaching the later cc_has_errors()/
@@ -2149,7 +2149,7 @@ int main(int argc, const char *argv[]) {
         }
         if (f != stdout) {
             fclose(f);
-            // #1260: don't advertise a written file when serialization
+            // don't advertise a written file when serialization
             // errored -- what's on disk is partial or empty.
             if (compile_format == COMPILE_GENERATED && exit_code == 0)
                 fprintf(stderr, "Generated C written to %s\n", out_file);
@@ -2158,7 +2158,7 @@ int main(int argc, const char *argv[]) {
     }
 
     // Merge libraries requested via #pragma cccc link(...) into the
-    // -l/--library list (#357), so they get FFI-resolved (and, for a native build,
+    // -l/--library list, so they get FFI-resolved (and, for a native build,
     // linked) the same as -l. Copies are made so `libs[]` and
     // vm.compiler.pragma_link_libs each own their own strings (both are freed
     // independently at cleanup).
@@ -2262,12 +2262,12 @@ int main(int argc, const char *argv[]) {
     // -c/--compile: hand off to native (or serialize generated C) and exit.
     // This runs BEFORE the legacy bare "-o with no -c" error branch below so
     // a native build can short-circuit out of the VM runtime path. The order is
-    // also the fix for ticket #300: previously `compile_only` short-circuited
+    // also the fix for: previously `compile_only` short-circuited
     // at `goto BAIL;` before that branch, silently swallowing `-c -o <file>`.
     // --testing --native skips cc_run_tests entirely -- there's no in-process
     // harness to run against; control falls through to the
     // compile_format == COMPILE_NATIVE dispatch below, which serializes the
-    // [[cccc::test]] harness itself into the generated C (#1033).
+    // [[cccc::test]] harness itself into the generated C.
     if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE) {
         CcTestOptions test_opts = {
             .test_glob    = test_glob,
@@ -2283,7 +2283,7 @@ int main(int argc, const char *argv[]) {
     }
 
     if (build_mode) {
-        // #1272: main(), if present, is simply ignored under build --
+        // main, if present, is simply ignored under build
         // cc_run_build() below never calls it, only the resolved build
         // entry/factory. This lets a single file carry both a runnable
         // main() and its own build recipe (see docs/build.md).
@@ -2352,7 +2352,7 @@ int main(int argc, const char *argv[]) {
                     goto BAIL;
                 }
             }
-            // #1033 v1 scope cuts, refused with a clear diagnostic rather
+            // v1 scope cuts, refused with a clear diagnostic rather
             // than silently mis-serialized: [[cccc::test_setup/teardown]]
             // hooks have no fork-safe native equivalent (a `once` hook
             // exists precisely so a mutation outlives one test, which

@@ -5,8 +5,8 @@
 // CCCC_REJECT_STDOUT: __cccc_dup
 // CCCC_EXPECT_STDERR: enumerator 'AA1017' is declared by an enum reached through a replayed #include .*enum_hdr_collision_1017\.h.* and cannot be renamed; the file-scope 'AA1017' declared here cannot be renamed either.*\[-Wnative-name-collision\]
 //
-// #1017: follow-up to #1016. #1016's rename_colliding_enum_constants()
-// widening never renames an Obj, and #1014/#1015's own tier-1 rule never
+// follow-up to. rename_colliding_enum_constants
+// widening never renames an Obj, and own tier-1 rule never
 // renames a header-exposed enumerator (the replayed #include binds it
 // textually inside the header's own text) -- so when a header-exposed
 // enum group's enumerator collides with a plain file-scope identifier in a
@@ -22,7 +22,7 @@
 // rename) but by pointing at the collision before the host compiler ever
 // sees it: rename_colliding_enum_constants() (src/serialize.c) already
 // computes every fact needed for this at the point it decides tier 1
-// forbids the rename (the `continue` right after the #1016 comment block)
+// forbids the rename (the `continue` right after comment block)
 // -- the colliding Obj, its token, the enum group, and (via a new
 // EnumGroup.header_path field, captured alongside header_exposed itself)
 // the header that exposes it. A new warning category,
@@ -45,11 +45,11 @@
 // This warning does not appear in tests/test_native_dup_enum_*.c: those
 // round trips assert VM 42 -> native 42, but this collision's whole point is
 // that the generated output does *not* compile, so there is nothing to
-// link or run. See docs/native.md's #1017 paragraph for the residual this
-// leaves for the host compiler to report, and the neighbouring #1016 tests
+// link or run. See docs/native.md's paragraph for the residual this
+// leaves for the host compiler to report, and the neighbouring tests
 // (tests/test_serialize_dup_enum_obj_1016.c,
 // tests/test_serialize_enum_obj_no_collision_1016.c) for the
-// false-positive canary proving this warning doesn't fire on cases #1016
+// false-positive canary proving this warning doesn't fire on cases
 // already fixed.
 int main(void) {
     return 42;

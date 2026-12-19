@@ -1,4 +1,4 @@
-// -c=native regression (#1115): global initializers of empty (0-byte) unions
+// -c=native regression: global initializers of empty (0-byte) unions
 // used to hit "cannot serialize initializer ... union has no member spanning
 // the full 0-byte object". The serializer now emits an empty brace
 // initializer for them; normal unions keep taking the largest-member path.

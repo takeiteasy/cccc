@@ -69,9 +69,9 @@ typedef enum {
     CCCC_TGT_EXE,
     CCCC_TGT_STATIC,
     CCCC_TGT_DYNAMIC,
-    CCCC_TGT_CUSTOM,      // arbitrary shell command (#544)
+    CCCC_TGT_CUSTOM,      // arbitrary shell command
     CCCC_TGT_NATIVE_CCCC, // whole-program compile via `cccc`
-                          // (#1133): the running cccc is the compiler, not a
+                          //: the running cccc is the compiler, not a
                           // host cc. No per-source .o — one invocation per
                           // target, cached per target.
     CCCC_TGT_OBJECT_CCCC, // `cccc -c`: one host object, no link
@@ -89,7 +89,7 @@ struct BuildTarget {
     char        *name;
     StringArray
         outputs; // CCCC_TGT_CUSTOM: DeclareOutput() paths, in call order
-                 // (#851); outputs.data[0] (or NULL) is what TargetOutput()
+                 //; outputs.data[0] (or NULL) is what TargetOutput
                  // returns. Kept alongside `output` below rather than replacing
                  // it, since EXE/STATIC/DYNAMIC targets still use `output`
                  // for their single SetOutput() path.
@@ -97,23 +97,23 @@ struct BuildTarget {
     char       *command; // CCCC_TGT_CUSTOM: shell command to run
     int         timeout_secs; // CCCC_TGT_CUSTOM: StepTimeout() wall-clock cap
                               // in seconds; 0 = no limit
-    StringArray inputs;  // CCCC_TGT_CUSTOM: AddInput() paths (#851) — declared
+    StringArray inputs;  // CCCC_TGT_CUSTOM: AddInput paths — declared
                          // prerequisites used for the "up to date" skip check;
                          // NOT invalidation-only like DeclareOutput's `outputs`
                          // used to be before this.
     char *profile; // "debug"|"release"|"relwithdebinfo"|"minsizerel", or NULL
-                   // (#548)
+
     char *cc_override;   // per-target compiler binary; NULL = use ctx->cross_cc
-                         // or global (#547)
+                         // or global
     char *target_triple; // per-target cross-compilation triple; NULL = inherit
-                         // from ctx (#547)
+                         // from ctx
     StringArray sources;
     StringArray
-        deferred_globs; // AddSourcesGlobDeferred() patterns (#851), expanded at
+        deferred_globs; // AddSourcesGlobDeferred patterns, expanded at
                         // the start of build_target() rather than declaration
                         // time, so a dependency's codegen step can create the
                         // matched files first.
-    StringArray excludes; // glob/path patterns excluded from sources (#542)
+    StringArray excludes; // glob/path patterns excluded from sources
     StringArray includes;
     StringArray defines;  // "NAME=VALUE" or "NAME"
     StringArray undefs;
@@ -122,16 +122,16 @@ struct BuildTarget {
     StringArray libs;     // bare -l names
     StringArray libpaths; // -L paths
     StringArray env;      // "NAME=VALUE" environment overrides for the
-                          // target's compiler/linker child (#842, SetTargetEnv)
+                          // target's compiler/linker child (SetTargetEnv)
     BuildTarget **deps;
     int *deps_link; // parallel to deps: 1=LinkWith (add -l), 0=DependsOn (order
                     // only)
     int deps_count, deps_cap;
     int visited;    // topo-sort marker: 0 unvisited, 1 in-progress, 2 done
-    int state;      // parallel dispatch state: see TARGET_* constants (#557)
+    int state;      // parallel dispatch state: see TARGET_* constants
 };
 
-// Parallel dispatch states for BuildTarget.state (#557).
+// Parallel dispatch states for BuildTarget.state.
 #define TARGET_PENDING  0 // not yet started
 #define TARGET_INFLIGHT 1 // forked child running
 #define TARGET_DONE     2 // built successfully
@@ -139,7 +139,7 @@ struct BuildTarget {
 #define TARGET_SKIPPED  4 // blocked: a dep failed/was skipped
 
 struct Builder {
-    VirtualMachine *vm;   // #1274: needed by push_compile_flags()'s -std= probe
+    VirtualMachine *vm;   // needed by push_compile_flags's -std= probe
     char           *root;
     char           *out_dir;
     const char     *host;
@@ -151,28 +151,28 @@ struct Builder {
     int   dry_run;
     int   jobs;       // -j=N: max parallel cc -c slots (<=1 = serial)
     char *cache_dir; // --cache[=PATH]: content-addressable cache root, or
-                     // NULL (#546)
+                     // NULL
     BuildTarget              **targets;
     int                        targets_count, targets_cap;
     const CcNativeCompileArgs *defaults; // CLI -I/-D/-U/--std/-l/-L forwarded
     int run_invoked;                     // set once a cccc_build_run* is called
     int failed;                          // non-zero once any build step fails
-    // Tool gating (#543): if tool_allow_count > 0, only listed tools may run
+    // Tool gating: if tool_allow_count > 0, only listed tools may run
     // via RunCustom / HaveTool / PkgConfig.  cc/ar/ld bypass this check (they
     // go through run_argv, not the shell).
     const char **tool_allow;
     int          tool_allow_count;
-    // [[cccc::build]] factory names (#540): copied from compiler state
+    // [[cccc::build]] factory names: copied from compiler state
     // before the entry runs; used by --list and factory-direct
     // --target=NAME invocation.
     const char **factory_names;
     int          factory_count;
-    const char  *profile; // --profile=NAME global default (#548)
+    const char  *profile; // --profile=NAME global default
     const char
-        *cross_triple;    // --triple=TRIPLE global target triple (#547)
-    const char *cross_cc; // --cc=COMPILER global CC override (#547)
+        *cross_triple;    // --triple=TRIPLE global target triple
+    const char *cross_cc; // --cc=COMPILER global CC override
     // Absolute path to the running cccc, resolved once at cc_run_build entry
-    // before any SetCwd() can move the process (#1133). A CCCC_TGT_NATIVE_CCCC
+    // before any SetCwd can move the process. A CCCC_TGT_NATIVE_CCCC
     // target spawns this exact binary as its compiler; its content hash also
     // folds into that target's cache key so a rebuilt cccc invalidates.
     const char *cccc_self;
@@ -184,18 +184,18 @@ struct Builder {
     // Strings returned by CaptureCommand/GlobFiles/ReadFile; freed at teardown.
     char **captures;
     int    captures_count, captures_cap;
-    // Build options from --opt=key=value CLI flags (#559)
+    // Build options from --opt=key=value CLI flags
     const char **build_options;
     int          build_options_count;
-    // Install support (#560)
+    // Install support
     char         *install_prefix; // default: PREFIX env or /usr/local
     BuildTarget **install_targets;
     int           install_count, install_cap;
     int           build_install;  // --install flag
-    // User args forwarded from -- on the CLI (#558)
+    // User args forwarded from -- on the CLI
     const char **user_args;
     int          user_args_count;
-    // CWD saved on first SetCwd call; restored at teardown (#569)
+    // CWD saved on first SetCwd call; restored at teardown
     char *original_cwd;
 };
 
@@ -217,7 +217,7 @@ static char *xstrdup(const char *s) {
     return p;
 }
 
-// Resolve the running cccc's own executable path to an absolute path (#1133),
+// Resolve the running cccc's own executable path to an absolute path,
 // so a CcccExecutable target invokes THIS cccc regardless of the build's cwd
 // (SetCwd) or the caller's `./cccc` spelling. `argv0` is the process argv[0].
 // realpath() handles a relative or ./-prefixed spelling; a bare "cccc" from
@@ -299,7 +299,7 @@ static char *join(const char *a, const char *b) {
 }
 
 // Forward declaration: defined with the other environment/filesystem
-// helpers below; needed early by TargetOutput() (#842).
+// helpers below; needed early by TargetOutput.
 static const char *builder_intern(Builder *ctx, char *s);
 
 // Default output path (relative to out_dir) for a target.
@@ -341,7 +341,7 @@ static char *resolved_target_output(Builder *ctx, const BuildTarget *t) {
 }
 
 // ============================================================================
-// Shell passthrough callbacks for RunCustom (#568)
+// Shell passthrough callbacks for RunCustom
 // ============================================================================
 
 // Passthrough stdout/stderr for posix_shell_with_io.  Both callbacks must be
@@ -593,7 +593,7 @@ static int run_custom_step(const BuildTarget *t, shell_io *sio,
 #endif
 
 // ============================================================================
-// Tool gating (#543)
+// Tool gating
 // ============================================================================
 
 // Returns 1 if `name` may be executed by RunCustom / HaveTool / PkgConfig.
@@ -683,7 +683,7 @@ static int run_capture(char *const argv[], char **out) {
 // ctx handle is ignored in favour of s_ctx.
 // ============================================================================
 
-// Target names must be unique (#842): two targets sharing a name silently
+// Target names must be unique: two targets sharing a name silently
 // share the same build/obj/<name> objdir and build/<default-output> path
 // (find_target_by_name() also just returns the first match), which is
 // exactly the failure mode a two-pass build (pass1/pass2 compiling the same
@@ -733,7 +733,7 @@ static long long impl_dynamic_lib(long long ctx, long long name) {
     return (long long)(intptr_t)new_target(CCCC_TGT_DYNAMIC,
                                            (const char *)name);
 }
-// #1133: an executable whose compiler is the running cccc, invoked
+// an executable whose compiler is the running cccc, invoked
 // `cccc <sources...> -o bin/<name>`. Whole-program: no
 // per-source .o, no host `cc -c`. Its sources may contain [[cccc::comptime]].
 static long long impl_cccc_executable(long long ctx, long long name) {
@@ -750,7 +750,7 @@ static long long impl_cccc_object(long long ctx, long long name) {
 }
 
 // Reject a builder call that has no meaning for a cccc-compiled target
-// (#1133). The invocation carries only -I/-D/-U/-L/-l/--std= and the link
+//. The invocation carries only -I/-D/-U/-L/-l/--std= and the link
 // words (AddLdFlag, objects), so silently dropping -Wall / -fsanitize=… / a
 // cross triple would be a quiet correctness change. Hard-error naming the
 // call, like check_name_unique() — declaration-time, fatal.
@@ -785,7 +785,7 @@ static long long impl_set_output(long long t, long long path) {
 
 // TargetOutput: the on-disk path build_target() will produce for this
 // target, so a RunCustom command can reference the binary a dependency just
-// built instead of hardcoding a path (#842).
+// built instead of hardcoding a path.
 //
 // For EXE/STATIC/DYNAMIC/BYTECODE targets this is always <out_dir>/<path> —
 // the explicit SetOutput() path if given, else the kind-appropriate default
@@ -795,7 +795,7 @@ static long long impl_set_output(long long t, long long path) {
 // For CCCC_TGT_CUSTOM targets there is no such convention: a RunCustom
 // command can write anywhere (e.g. a generator writing into the repo's
 // src/, not under out_dir). So a CUSTOM target's output is the *first*
-// path DeclareOutput() recorded (call order, not last-wins — #851 lets
+// path DeclareOutput recorded (call order, not last-wins lets
 // DeclareOutput be called more than once), returned verbatim (not joined onto
 // out_dir); "" if DeclareOutput() was never called.
 static long long impl_target_output(long long t) {
@@ -813,7 +813,7 @@ static long long impl_target_output(long long t) {
 // DeclareOutput: record a path a CCCC_TGT_CUSTOM step produces — taken
 // verbatim (see TargetOutput() above; not joined onto out_dir) — so
 // downstream DependsOn consumers are known to depend on it, and so AddInput
-// (#851, below) has something to check freshness against. May be called
+// (below) has something to check freshness against. May be called
 // more than once; each call appends rather than replacing.
 //
 // On its own (no AddInput calls) this is still invalidation metadata only —
@@ -836,14 +836,14 @@ static long long impl_declare_output(long long t, long long path) {
     return 0;
 }
 
-// AddInput: record a path a target reads but does not list as a source (#851).
+// AddInput: record a path a target reads but does not list as a source.
 // On a RunCustom target, combined with DeclareOutput it gives build_target() a
 // real "up to date" skip check: if every declared output exists and is at least
 // as new as every declared input, the command is skipped rather than re-run
 // unconditionally. A target with no AddInput calls keeps today's behaviour (the
 // check only activates once both inputs and outputs are declared).
 //
-// On a CcccExecutable target (#1133) it is the ONLY way to make a header — or a
+// On a CcccExecutable target it is the ONLY way to make a header — or a
 // comptime data file read via -D, which no depfile could ever see (there is no
 // -MMD under a bare `cccc` compile) — invalidate the target's cache. Its contents
 // fold into the per-target cache key.
@@ -872,7 +872,7 @@ static long long impl_add_input(long long t, long long path) {
 }
 
 // SetTargetEnv: set an environment variable ("NAME=VALUE") for this target's
-// compiler/linker child process only (#842) — e.g. AFL_USE_ASAN=1 for an
+// compiler/linker child process only — e.g. AFL_USE_ASAN=1 for an
 // afl-asan target. Threaded through run_step()/run_argv_env(); has no effect
 // on CCCC_TGT_CUSTOM targets, whose RunCustom command runs through the
 // vendored shell (build_shell.c), not run_argv.
@@ -956,7 +956,7 @@ static long long impl_link_with(long long t, long long dep) {
     return 0;
 }
 
-// DependsOn: ordering-only edge, no -l<dep> linker flag (#544).
+// DependsOn: ordering-only edge, no -l<dep> linker flag.
 static long long impl_depends_on(long long t, long long dep) {
     add_dep((BuildTarget *)(intptr_t)t, (BuildTarget *)(intptr_t)dep, 0);
     return 0;
@@ -975,14 +975,14 @@ static long long impl_add_libpath(long long t, long long path) {
 }
 
 // ============================================================================
-// #542 — source-set ergonomics
+// source-set ergonomics
 // ============================================================================
 
 // Shared by AddSourcesGlob (declaration-time) and the deferred expansion that
-// AddSourcesGlobDeferred triggers at build_target() start (#851). Expands
+// AddSourcesGlobDeferred triggers at build_target start. Expands
 // `pat` (relative to build root) and appends each match to `into`. POSIX
 // glob(3) only; a no-op with a diagnostic on non-POSIX platforms. Matches are
-// returned in sorted order (no GLOB_NOSORT, #851 item 4) so compile order —
+// returned in sorted order (no GLOB_NOSORT, item 4) so compile order —
 // and therefore --verbose output and object-file enumeration order —
 // is reproducible across machines/runs.
 static void glob_into(StringArray *into, const char *pat) {
@@ -1013,7 +1013,7 @@ static long long impl_add_sources_glob(long long t, long long pattern) {
     return 0;
 }
 
-// AddSourcesGlobDeferred (#851): like AddSourcesGlob, but expansion is
+// AddSourcesGlobDeferred: like AddSourcesGlob, but expansion is
 // deferred to the start of build_target() — after this target's dependencies
 // (e.g. a RunCustom codegen step) have already run — so a pattern can match
 // files a dependency creates during this same build. AddSourcesGlob expands
@@ -1080,7 +1080,7 @@ static long long impl_exclude_source(long long t, long long path) {
 }
 
 // ============================================================================
-// #543 — toolchain probing
+// toolchain probing
 // ============================================================================
 
 // HaveTool: returns 1 if `name` is executable (found in PATH) and allowed,
@@ -1179,7 +1179,7 @@ static long long impl_pkg_config(long long t, long long pkg) {
 }
 
 // ============================================================================
-// #544 — custom build steps
+// custom build steps
 // ============================================================================
 
 // RunCustom: register a custom shell-command step as a DAG node.
@@ -1341,7 +1341,7 @@ static long long impl_file_exists(long long ctx, long long path) {
 }
 
 // ============================================================================
-// #559 — FindTool, build options, AddFramework
+// FindTool, build options, AddFramework
 // ============================================================================
 
 // FindTool: like HaveTool but returns the full executable path (or NULL).
@@ -1391,14 +1391,14 @@ static long long impl_have_build_option(long long ctx, long long name) {
     return 0;
 }
 
-// BuildArgc: number of user args forwarded via -- on the CLI (#558).
+// BuildArgc: number of user args forwarded via -- on the CLI.
 static long long impl_build_argc(long long ctx) {
     (void)ctx;
     return s_ctx ? s_ctx->user_args_count : 0;
 }
 
 // BuildArgv: return the i-th user arg (0-based), or NULL if out of range
-// (#558).
+//.
 static long long impl_build_argv(long long ctx, long long i) {
     (void)ctx;
     if (!s_ctx || i < 0 || i >= s_ctx->user_args_count)
@@ -1423,7 +1423,7 @@ static long long impl_add_framework(long long t, long long name) {
 }
 
 // ============================================================================
-// #560 — SetInstallPrefix / InstallArtifact / BuildWantsInstall
+// SetInstallPrefix / InstallArtifact / BuildWantsInstall
 // ============================================================================
 
 static long long impl_set_install_prefix(long long ctx, long long path) {
@@ -1490,7 +1490,7 @@ static long long impl_build_wants_install(long long ctx) {
 }
 
 // ============================================================================
-// #561 — DirExists, GlobFiles, ReadFile, WriteFile
+// DirExists, GlobFiles, ReadFile, WriteFile
 // ============================================================================
 
 // DirExists: 1 if path exists and is a directory, 0 otherwise.
@@ -1607,7 +1607,7 @@ static long long impl_build_host(long long ctx) {
     (void)ctx;
     return (long long)(intptr_t)(s_ctx ? s_ctx->host : CCCC_BUILD_HOST);
 }
-// CcccPath: absolute path of the running cccc (#1133). A CcccExecutable target
+// CcccPath: absolute path of the running cccc. A CcccExecutable target
 // uses it as its compiler automatically; this exposes it to a RunCustom command
 // that wants to invoke the same cccc (e.g. for --lowered or -E). "" if
 // unresolved.
@@ -1627,7 +1627,7 @@ static long long impl_build_run_all(long long ctx);
 static long long impl_build_run_default(long long ctx);
 
 // ============================================================================
-// #547 — cross-compilation FFI impls
+// cross-compilation FFI impls
 // ============================================================================
 
 static long long impl_set_toolchain(long long t, long long cc) {
@@ -1657,7 +1657,7 @@ static long long impl_build_target_triple(long long ctx) {
 }
 
 // ============================================================================
-// #548 — profile FFI impls
+// profile FFI impls
 // ============================================================================
 
 static long long impl_set_profile(long long t, long long p) {
@@ -1665,7 +1665,7 @@ static long long impl_set_profile(long long t, long long p) {
     const char  *prof = (const char *)p;
     if (!tgt || !prof)
         return 0;
-    // #1133: a profile emits -g / -O2 / -Os as host-cc flags, which a cccc
+    // a profile emits -g / -O2 / -Os as host-cc flags, which a cccc
     // target's invocation does not carry.
     reject_for_cccc_target(tgt, "SetProfile");
     free(tgt->profile);
@@ -1679,7 +1679,7 @@ static long long impl_build_profile(long long ctx) {
 }
 
 // ============================================================================
-// #540 — @build factory reflection
+// @build factory reflection
 // ============================================================================
 
 // BuildTargetCount: returns the number of [[cccc::build]] factories
@@ -1822,7 +1822,7 @@ void cc_load_build_runtime(VirtualMachine *vm) {
                       (void *)impl_set_target_triple, 2, 0);
     cc_register_cfunc(vm, "__builtin_build_target_triple",
                       (void *)impl_build_target_triple, 1, 0);
-    // #559
+
     cc_register_cfunc(vm, "__builtin_build_find_tool", (void *)impl_find_tool,
                       2, 0);
     cc_register_cfunc(vm, "__builtin_build_get_build_option",
@@ -1831,19 +1831,19 @@ void cc_load_build_runtime(VirtualMachine *vm) {
                       (void *)impl_have_build_option, 2, 0);
     cc_register_cfunc(vm, "__builtin_build_add_framework",
                       (void *)impl_add_framework, 2, 0);
-    // #560
+
     cc_register_cfunc(vm, "__builtin_build_set_install_prefix",
                       (void *)impl_set_install_prefix, 2, 0);
     cc_register_cfunc(vm, "__builtin_build_install_artifact",
                       (void *)impl_install_artifact, 2, 0);
     cc_register_cfunc(vm, "__builtin_build_wants_install",
                       (void *)impl_build_wants_install, 1, 0);
-    // #558
+
     cc_register_cfunc(vm, "__builtin_build_argc", (void *)impl_build_argc, 1,
                       0);
     cc_register_cfunc(vm, "__builtin_build_argv", (void *)impl_build_argv, 2,
                       0);
-    // #561
+
     cc_register_cfunc(vm, "__builtin_build_dir_exists", (void *)impl_dir_exists,
                       2, 0);
     cc_register_cfunc(vm, "__builtin_build_glob_files", (void *)impl_glob_files,
@@ -1852,7 +1852,7 @@ void cc_load_build_runtime(VirtualMachine *vm) {
                       2, 0);
     cc_register_cfunc(vm, "__builtin_build_write_file", (void *)impl_write_file,
                       3, 0);
-    // #569
+
     cc_register_cfunc(vm, "__builtin_build_set_cwd", (void *)impl_set_cwd, 2,
                       0);
     cc_register_cfunc(vm, "__builtin_build_get_cwd", (void *)impl_get_cwd, 1,
@@ -1878,11 +1878,11 @@ Token *cc_inject_build_header(VirtualMachine *vm) {
 }
 
 // ============================================================================
-// Host-side runner (#535): topo-sort + per-target cc/ar/ld
+// Host-side runner: topo-sort + per-target cc/ar/ld
 // ============================================================================
 
 // ============================================================================
-// #547 — cross-compilation helpers
+// cross-compilation helpers
 // ============================================================================
 
 // Determine the effective compiler binary for a target:
@@ -1891,7 +1891,7 @@ Token *cc_inject_build_header(VirtualMachine *vm) {
 //   3. cccc_find_build_cc() (CCCC_BUILD_CC env var, else system default)
 // Returns a newly-allocated string; caller must free.
 //
-// #1198: this used to fall through to cccc_find_native_cc() (CCCC_NATIVE_CC)
+// this used to fall through to cccc_find_native_cc (CCCC_NATIVE_CC)
 // -- the same resolver a native build uses for the GUEST host compiler -- so
 // setting CCCC_NATIVE_CC to exercise a native build under a different compiler
 // family (e.g. Homebrew gcc-16 on macOS) silently retargeted the compiler
@@ -1916,12 +1916,12 @@ static void push_cross_flags(ArgVec *args, const Builder *ctx,
         t->target_triple ? t->target_triple : ctx->cross_triple;
     if (!triple || !*triple)
         return;
-    // Must be a single joined "--target=<triple>" token (#842): clang
+    // Must be a single joined "--target=<triple>" token: clang
     // accepts "--target=<triple>" or "-target <triple>" (single dash, two
     // tokens) but NOT "--target <triple>" (double dash, two tokens) --
     // verified against real clang, which reports "unknown argument
     // '--target'; did you mean '-target'?" for that form. First exercised by
-    // a real (non-dry-run) build when #842 added cross-compile targets to
+    // a real (non-dry-run) build when added cross-compile targets to
     // build.c.
     size_t len = strlen(triple) + 10;
     char  *f   = malloc(len);
@@ -1933,7 +1933,7 @@ static void push_cross_flags(ArgVec *args, const Builder *ctx,
 }
 
 // ============================================================================
-// #548 — build profiles
+// build profiles
 // ============================================================================
 
 // Push the compile-side flags for the named profile.  Called before the
@@ -1978,8 +1978,8 @@ static void push_compile_flags(ArgVec *args, const Builder *ctx,
                                const BuildTarget *t, const char *cc,
                                StringArray *owned) {
     const CcNativeCompileArgs *d = ctx->defaults;
-    // #1274: route through the same probed ladder a native build uses (#1073/
-    // #1187/#1218), restricted to alias spellings of the NAMED standard
+    // route through the same probed ladder a native build uses (/
+    //), restricted to alias spellings of the NAMED standard
     // only (no CCCC_STD_PROBE_PREFER_GNU, no CCCC_STD_PROBE_C11_FLOOR) --
     // unlike a native build's serializer output, a cccc build target compiles the
     // user's own source, so neither the "prefer GNU" nor the "C11 floor"
@@ -2025,7 +2025,7 @@ static void push_compile_flags(ArgVec *args, const Builder *ctx,
     push_profile_cflags(args, profile);
     push_profile_defines(args, profile);
 
-    // Cross-compilation triple (#547): --target=<triple> when set.
+    // Cross-compilation triple: --target=<triple> when set.
     push_cross_flags(args, ctx, t, owned);
 
     for (int i = 0; i < t->includes.len; i++) {
@@ -2069,7 +2069,7 @@ static void print_cmd(int n, int total, char *const argv[]) {
 // code.  `t` may be NULL (no per-target environment overrides); when it has
 // SetTargetEnv() entries (t->env), they are applied on top of the process
 // environment for this child only — e.g. AFL_USE_ASAN=1 for an afl-asan
-// target (#842).
+// target.
 static int run_step(Builder *ctx, int n, int total, ArgVec *args,
                     const BuildTarget *t) {
     if (!ctx->quiet || ctx->verbose || ctx->dry_run) {
@@ -2113,14 +2113,14 @@ static int source_is_excluded(const BuildTarget *t, const char *src) {
 }
 
 // ============================================================================
-// Incremental build cache (#546)
+// Incremental build cache
 // ============================================================================
 
 // FNV-1a 64-bit: simple, dependency-free content hash used for the CAS key.
 #define CACHE_FNV_OFFSET 0xcbf29ce484222325ULL
 #define CACHE_FNV_PRIME  0x00000100000001b3ULL
 
-// Host architecture tag folded into the native object cache (#730). A plain
+// Host architecture tag folded into the native object cache. A plain
 // native build emits no --target flag, so two same-OS cccc binaries built
 // for different architectures (e.g. an arm64 cccc vs an x86_64 cccc run
 // under Rosetta on the same macOS box) can produce identical
@@ -2164,10 +2164,10 @@ static uint64_t fnv1a_file(const char *path, uint64_t h) {
 }
 
 // Build a 64-bit cache key from the compile command + source content + the
-// content of every header prerequisite in `prereqs` (#851; from a -MMD .d
+// content of every header prerequisite in `prereqs` (from a -MMD.d
 // file -- see read_dep_prereqs below). Skips the -o <path> pair so the key
 // is output-path-agnostic. Folds in CCCC_HOST_ARCH_TAG so a cross-arch
-// cache/build-dir reuse misses (#730).
+// cache/build-dir reuse misses.
 //
 // `prereqs` may be NULL/empty, but a caller must only do that when no .d
 // file exists yet for this source in this objdir (see compile_sources()'s
@@ -2199,7 +2199,7 @@ static uint64_t source_cache_key(const char *src, char *const *argv,
 }
 
 // Read a Makefile-rule dependency file as produced by `-MMD -MF dfile`
-// (#851) and append each prerequisite path listed after the first ':' to
+// and append each prerequisite path listed after the first ':' to
 // `out`. Handles backslash-newline line continuations and backslash-space
 // escaped spaces within a path. Returns 1 if `dfile` existed and was parsed
 // (even with zero prerequisites found), 0 if it does not exist or cannot be
@@ -2298,7 +2298,7 @@ static int read_obj_prereqs(const BuildTarget *t, const char *dfile,
 }
 
 // Returns 1 if the existing ofile is at least as new as src AND at least as
-// new as every header prerequisite recorded in dfile (#851). No .d on disk
+// new as every header prerequisite recorded in dfile. No.d on disk
 // => not current: a first build, or an objdir compiled before this .d
 // tracking existed, must not be trusted by mtime alone once header tracking
 // is available -- this self-heals a stale objdir on its next build.
@@ -2329,7 +2329,7 @@ static int ofile_is_current(const BuildTarget *t, const char *ofile,
 }
 
 // AddInput/DeclareOutput "up to date" check for a CCCC_TGT_CUSTOM target
-// (#851). Requires at least one declared input AND one declared output —
+//. Requires at least one declared input AND one declared output —
 // a target with neither (today's default) always runs, as before. Every
 // output must exist and be at least as new as every input (>=, matching
 // ofile_is_current(): a fresh checkout gives inputs and committed outputs
@@ -2356,7 +2356,7 @@ static int custom_target_is_current(const BuildTarget *t) {
 // Per-target toolchain stamp (<objdir>/.cccc-toolchain): guards the Level 1
 // mtime fast path against serving objects that a different-arch OR
 // different-compiler cccc build produced into the same reused build/cache
-// directory (#730, widened by #1198). The mtime check alone never consults
+// directory (widened by). The mtime check alone never consults
 // the cache key, so without this stamp it would happily "cache hit" a
 // wrong-arch/wrong-toolchain .o that is merely newer than its source. Level
 // 2 (the CAS) already discriminates by compiler, since build_compile_argv()
@@ -2364,7 +2364,7 @@ static int custom_target_is_current(const BuildTarget *t) {
 // -- this stamp only needed to grow because Level 1 never looks at argv at
 // all. Content is two lines: CCCC_HOST_ARCH_TAG, then the resolved compiler
 // path. Compiler *version* drift on an unchanged path (e.g. `brew upgrade
-// gcc`) still isn't caught -- same gap as before #1198, out of scope here.
+// gcc`) still isn't caught -- same gap as before, out of scope here.
 static int toolchain_stamp_matches(const char *objdir, const char *cc) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/.cccc-toolchain", objdir);
@@ -2394,7 +2394,7 @@ static void toolchain_stamp_write(const char *objdir, const char *cc) {
 }
 
 // ============================================================================
-// Link-step staleness (#851)
+// Link-step staleness
 // ============================================================================
 // The compile-object cache above (Levels 1/2) had no equivalent at the
 // link/archive step: a native EXE/STATIC/DYNAMIC target relinked
@@ -2462,7 +2462,7 @@ static int link_output_is_current(const char *out_abs, char *const *obj_paths,
 }
 
 // ============================================================================
-// #1133 — CcccExecutable target: whole-program `cccc`
+// CcccExecutable target: whole-program `cccc`
 // ============================================================================
 
 // Compile-side flags a CcccExecutable target forwards to a bare
@@ -2551,7 +2551,7 @@ static char *linked_object_path(Builder *ctx, const BuildTarget *t, int i) {
     return resolved_target_output(ctx, t->deps[i]);
 }
 
-// Content hash of the running cccc binary, memoized on the Builder (#1133).
+// Content hash of the running cccc binary, memoized on the Builder.
 // ccccl declares eight CcccExecutable targets; without memoization each one
 // would re-read the multi-MB binary on every cccc build.
 static uint64_t cccc_self_content_hash(Builder *ctx) {
@@ -2590,11 +2590,11 @@ static void collect_policy_args(StringArray *out, const VirtualMachine *vm) {
 //   - a namespace prefix, so it can never collide with a source_cache_key()
 //   - CCCC_HOST_ARCH_TAG (kept, not exempted like the retired .c4 targets:
 //     a bare `cccc` output IS architecture-specific)
-//   - the running cccc's own content hash (the identity stamp #1133 requires:
+//   - the running cccc's own content hash (the identity stamp requires:
 //     rebuilding cccc's serializer must invalidate every CcccExecutable object)
 //   - every argv token except the -o <path> pair
 //   - the content of every source and every AddInput()-declared path
-//   - the content of every header prerequisite in `prereqs` (#1308; from the
+//   - the content of every header prerequisite in `prereqs` (from the
 //     `--deps-file` list cccc just wrote -- the equivalent of
 //     folding a host cc's -MMD .d into source_cache_key()). `prereqs` may be
 //     NULL, which a caller does only when no deps file exists yet for this
@@ -2767,7 +2767,7 @@ static int build_cccc_native_target(Builder *ctx, BuildTarget *t,
     for (int i = 0; i < t->ldflags.len; i++)
         argv_push(&host, t->ldflags.data[i]);
 
-    // #1308: ask cccc for the set of files its front end opened (sources +
+    // ask cccc for the set of files its front end opened (sources +
     // resolved #includes) so a header change invalidates the cached binary
     // without a hand-written AddInput(). Only when a cache is in play -- it is
     // the sole consumer, and the flag is folded into the cache key below.
@@ -2861,7 +2861,7 @@ static int copy_file(const char *src, const char *dst) {
 }
 
 // ============================================================================
-// Build filesystem helpers (#569)
+// Build filesystem helpers
 // ============================================================================
 
 static long long impl_set_cwd(long long ctx, long long path) {
@@ -3006,7 +3006,7 @@ static void cache_store(const char *cache_dir, uint64_t key, const char *ofile,
 }
 
 // Build the argv for compiling a single source, including -MMD/-MF header
-// tracking (#851). Shared by the lookup-key, actual-invocation, and
+// tracking. Shared by the lookup-key, actual-invocation, and
 // store-key call sites below so all three always agree on exactly the same
 // command line (source_cache_key skips the -o pair, so -MF's argument does
 // not need the same treatment).
@@ -3036,8 +3036,8 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
     // stamp matches both the arch cccc itself is running as AND the
     // compiler resolved for this build; otherwise a reused build dir from a
     // different-arch cccc binary, or the same arch under a different
-    // compiler (#1198: e.g. clang then gcc-16 into the same --cache),
-    // would look "up to date" by mtime alone (#730). On mismatch/first-use,
+    // compiler (e.g. clang then gcc-16 into the same --cache),
+    // would look "up to date" by mtime alone. On mismatch/first-use,
     // (re)write the stamp so subsequent builds in this objdir can use the
     // fast path again.
     int toolchain_ok = ctx->cache_dir && toolchain_stamp_matches(objdir, cc);
@@ -3048,7 +3048,7 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
     int jobs = ctx->jobs > 1 ? ctx->jobs : 1;
     if (jobs > 1 && !ctx->dry_run) {
         // Parallel pid pool: launch up to `jobs` cc -c children at once.
-        // No cache key is precomputed into the pool slot (#851): the
+        // No cache key is precomputed into the pool slot: the
         // store-time key must be built from the .d THIS compile just wrote,
         // not from whatever .d (if any) existed beforehand, so it is
         // recomputed at reap time from `src`/`ofile`/`dfile`.
@@ -3098,7 +3098,7 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
                         free(pool[j].ofile);
                         free(pool[j].dfile);
                     } else {
-                        // Level 2 store (#851): key from the .d this compile
+                        // Level 2 store: key from the.d this compile
                         // JUST wrote. Skip storing (rather than store under a
                         // header-less key) if somehow no .d resulted.
                         if (ctx->cache_dir) {
@@ -3202,7 +3202,7 @@ static int compile_sources(Builder *ctx, const char *cc, BuildTarget *t,
                 continue;
             }
             if (pid == 0) {
-                // #1309: the serial path applies SetTargetEnv (t->env) via
+                // the serial path applies SetTargetEnv (t->env) via
                 // run_step()/run_argv_env(); this pool forks and execs
                 // directly, so apply the overrides here in the child, where
                 // the mutation is private. putenv() takes no copy, but
@@ -3289,7 +3289,7 @@ serial_fallback:;
 
         rc = run_step(ctx, ++(*step), total, &a, t);
         if (rc == 0 && ctx->cache_dir) {
-            // Store-time key (#851): from the .d THIS compile just wrote,
+            // Store-time key: from the.d THIS compile just wrote,
             // not from whatever (if anything) existed before it — see
             // build_compile_argv's comment. Must run before free(a.data)
             // below since source_cache_key reads the argv. Skip storing if
@@ -3312,13 +3312,13 @@ serial_fallback:;
 // Build a single target (its sources already; deps assumed built).  Returns 0
 // ok. `cc` is the global fallback CC; per-target and cross_cc overrides are
 // applied inside this function via effective_cc_for_target. `total_p` is a
-// pointer (not a plain int) because deferred-glob expansion below (#851) can
+// pointer (not a plain int) because deferred-glob expansion below can
 // grow the step count for THIS target after count_steps() already ran; every
 // other use in this function reads it once into a local `total` since the count
 // is stable for the rest of the call.
 static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
                         int *total_p) {
-    // AddSourcesGlobDeferred (#851): expand now, after this target's deps
+    // AddSourcesGlobDeferred: expand now, after this target's deps
     // (e.g. a RunCustom codegen step) have already been built, so a pattern
     // can match files a dependency just created. Only native EXE/STATIC/
     // DYNAMIC targets bill one step per source (compile_sources()); CUSTOM
@@ -3355,12 +3355,12 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
     // Custom steps: run the shell command and return its exit code.
     if (t->kind == CCCC_TGT_CUSTOM) {
         if (t->command && *t->command) {
-            // #851: skip a declared-current step (AddInput + DeclareOutput
+            // skip a declared-current step (AddInput + DeclareOutput
             // both present, every output at least as new as every input).
             // Not gated on ctx->cache_dir — this is declared intent from the
             // build script, not a heuristic like the compile-object cache.
             // Dry-run always prints the plain (custom) line unconditionally,
-            // matching pre-#851 output byte-for-byte, since a dry run must
+            // matching earlier output byte-for-byte, since a dry run must
             // not depend on whether AddInput/DeclareOutput happen to be wired
             // up for a given target.
             if (!ctx->dry_run && custom_target_is_current(t)) {
@@ -3421,7 +3421,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
         return 1;
     }
 
-    // #1133: a CcccExecutable target is one whole-program bare `cccc`
+    // a CcccExecutable target is one whole-program bare `cccc`
     // invocation — no host cc, no per-source .o, no --std=
     // host probe. Handle it here, before effective_cc_for_target()/the --std=
     // probe both of which assume a host compiler.
@@ -3435,7 +3435,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
         return rc;
     }
 
-    // Resolve the effective compiler for this target (#547).
+    // Resolve the effective compiler for this target.
     char *eff_cc = effective_cc_for_target(ctx, t);
     if (!eff_cc) {
         fprintf(stderr, "build: could not find a C compiler for target '%s'\n",
@@ -3447,7 +3447,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
         return 1;
     }
 
-    // #1274: an explicit --std= must be probe-verified against THIS target's
+    // an explicit --std= must be probe-verified against THIS target's
     // own compiler before compile_sources() spends any work -- push_compile_
     // flags() (below, via build_compile_argv()) forwards whatever this
     // resolves to, and a target whose compiler honours none of the named
@@ -3479,7 +3479,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
         goto done;
     }
     // Snapshot the real object count before either branch below reuses
-    // `objs` as a scratch owner pool for "-l<dep>" strings (#851): the
+    // `objs` as a scratch owner pool for "-l<dep>" strings: the
     // link-staleness mtime check must only stat actual .o files.
     int n_real_objs = objs.len;
 
@@ -3505,7 +3505,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
             argv_push(&a, obj);
         }
         n_real_objs = objs.len;
-        // Link-step staleness check (#851): skip re-archiving when the .a is
+        // Link-step staleness check: skip re-archiving when the.a is
         // already newer than every .o and the ar argv is unchanged.
         if (ctx->cache_dir && !ctx->dry_run &&
             link_output_is_current(out_abs, objs.data, n_real_objs,
@@ -3591,7 +3591,7 @@ static int build_target(Builder *ctx, const char *cc, BuildTarget *t, int *step,
                 free(dep_lib);
             }
         }
-        // Link-step staleness check (#851): skip relinking when out_abs is
+        // Link-step staleness check: skip relinking when out_abs is
         // already newer than every .o and the link argv is unchanged.
         if (ctx->cache_dir && !ctx->dry_run && !deps_stale &&
             link_output_is_current(out_abs, objs.data, n_real_objs,
@@ -3654,7 +3654,7 @@ static int topo_visit(BuildTarget *t, BuildTarget **order, int *n) {
     return 0;
 }
 
-// Returns 1 if t is ready to build: PENDING with all deps DONE. (#557)
+// Returns 1 if t is ready to build: PENDING with all deps DONE.
 static int target_is_ready(BuildTarget *t) {
     if (t->state != TARGET_PENDING)
         return 0;
@@ -3665,7 +3665,7 @@ static int target_is_ready(BuildTarget *t) {
 }
 
 // Fixpoint pass: mark PENDING targets whose dep chain includes a FAILED or
-// SKIPPED target as SKIPPED so they are never attempted. (#557)
+// SKIPPED target as SKIPPED so they are never attempted.
 static void propagate_skipped(BuildTarget **order, int n) {
     int changed = 1;
     while (changed) {
@@ -3787,7 +3787,7 @@ static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
         return 1;
     }
 
-    // #1198: was cccc_find_native_cc() -- the a native build guest-compiler
+    // was cccc_find_native_cc -- the a native build guest-compiler
     // resolver, unrelated to cccc build. cccc_find_build_cc() reads its own
     // CCCC_BUILD_CC instead. This still resolves (and hard-fails on) a
     // global default even when every target already has its own
@@ -3812,7 +3812,7 @@ static int run_graph_set(Builder *ctx, BuildTarget *const *only, int n_only) {
         // Target-level parallel dispatch: fork up to `jobs` child processes for
         // simultaneously-ready targets.  The -j budget is shared: each forked
         // child runs source compilation serially (jobs=1) so the total number
-        // of concurrent compiler invocations never exceeds `jobs` (#557).
+        // of concurrent compiler invocations never exceeds `jobs`.
         TJob *inflight_jobs = calloc(ctx->jobs, sizeof(TJob));
         int   in_flight = 0, stop_dispatch = 0;
         fwd_pool_begin(ctx->jobs);
@@ -4062,7 +4062,7 @@ static void free_target(BuildTarget *t) {
     free(t);
 }
 
-// #1272: shared Builder-context setup used by all three cc_run_build()
+// shared Builder-context setup used by all three cc_run_build
 // drivers (factory-direct --target=NAME, the entry-less "run every
 // factory" fallback, and the ordinary entry-based flow) -- previously
 // duplicated verbatim across the first two. factory_names/factory_count are

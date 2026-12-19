@@ -1,4 +1,4 @@
-// Fixture for tests/test_empty_tu_999.c (#999).
+// Fixture for tests/test_empty_tu_999.c.
 //
 // Deliberately declares nothing but a typedef -- no variable, no function,
 // not even a bare prototype -- so parse() creates zero Objs for this TU

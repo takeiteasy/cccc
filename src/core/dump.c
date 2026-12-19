@@ -601,19 +601,19 @@ void cc_dump_ast(FILE *f, Obj *prog, int verbose) {
         dump_obj(f, obj, verbose);
 }
 
-// Public single-node entry point used by the reflection dump API (#58)
+// Public single-node entry point used by the reflection dump API
 void cc_dump_node(FILE *f, Node *node, int verbose) {
     if (!f || !node)
         return;
     dump_node(f, node, 0, verbose);
 }
 
-// Public access to the kind-name table used by the AST generator (#58)
+// Public access to the kind-name table used by the AST generator
 const char *cc_node_kind_name(NodeKind kind) {
     return node_kind_name(kind);
 }
 
-// Public access to the TypeKind name table (#963c) -- used by the
+// Public access to the TypeKind name table (c) -- used by the
 // serializer's default-case hard error to name an unhandled TypeKind, the
 // same way cc_node_kind_name names an unhandled NodeKind above.
 const char *cc_type_kind_name(TypeKind kind) {
@@ -622,15 +622,15 @@ const char *cc_type_kind_name(TypeKind kind) {
 
 // Public entry point for printing a Type as C-ish declarator syntax (e.g.
 // "int *", "struct Point", "unsigned long"). Used by the REPL's `:type`
-// command and result formatter (ticket #661).
+// command and result formatter.
 void cc_dump_type(FILE *f, Type *ty) {
     dump_type_simple(f, ty);
 }
 
 // ========================================================================
-// Recursive value formatter (#666) -- shared between the REPL's expression
+// Recursive value formatter -- shared between the REPL's expression
 // result printer (src/cccc/repl.c) and, per the follow-up ticket filed
-// alongside #666, the debugger's inspect/print commands (src/cccc/debugger.c).
+// alongside, the debugger's inspect/print commands (src/cccc/debugger.c).
 // LLDB-style multi-line braces, e.g.:
 //
 //   (struct Outer) {
@@ -693,7 +693,7 @@ static void dump_escaped_span(FILE *f, const char *data, size_t len) {
 // validating every byte's address before dereferencing it
 // (cc_is_valid_vm_address) so a garbage/uninitialized char* prints as hex
 // instead of crashing the REPL -- the case that motivated validating every
-// depth uniformly, not just the top-level result (#666).
+// depth uniformly, not just the top-level result.
 static void dump_c_string_at(FILE *f, VirtualMachine *vm, long long addr) {
     char   buf[CC_DUMP_MAX_STRING_LEN];
     size_t n         = 0;
@@ -740,7 +740,7 @@ static double read_float_from_mem(const void *addr, int size) {
     // double and ldouble: ldouble is read the same as double here, matching
     // the existing register-based (fval) path's precision, which has always
     // treated TY_LDOUBLE as a plain double (see repl_print_result's
-    // TY_FLOAT/TY_DOUBLE/TY_LDOUBLE case, unchanged by #666).
+    // TY_FLOAT/TY_DOUBLE/TY_LDOUBLE case, unchanged by).
     double v;
     memcpy(&v, addr, sizeof(v));
     return v;

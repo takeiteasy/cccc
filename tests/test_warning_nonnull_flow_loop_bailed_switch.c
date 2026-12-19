@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Wnonnull
 // CCCC_REJECT_STDERR: nonnull
-// #689: a switch containing a user goto/label bails to the barrier scheme
+// a switch containing a user goto/label bails to the barrier scheme
 // (pushing no jump-target frame of its own), nested inside an otherwise
 // precise loop. The switch's own `break` therefore can't find a matching
 // frame on the jump-target stack -- this must be treated as a safe,

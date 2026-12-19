@@ -1,4 +1,4 @@
-// Test ticket #51: __builtin_ast_assign, __builtin_ast_member,
+// __builtin_ast_assign, __builtin_ast_member,
 // __builtin_ast_funcall builders
 
 // ---- __builtin_ast_assign test

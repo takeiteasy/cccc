@@ -1,5 +1,5 @@
-// Ticket #894: a plain (unrouted) #include of a header that defines no
-// comptime code of its own -- the residual gap #890's file-identity filter
+// a plain (unrouted) #include of a header that defines no
+// comptime code of its own -- the residual gap file-identity filter
 // left behind. Point's typedef reaches the comptime body here purely on
 // demand: nothing forwards it up front, and the include needs no @shared.
 #include "comptime_decl_index_third_894.h"

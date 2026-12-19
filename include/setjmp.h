@@ -22,7 +22,7 @@
  * [12..15] - callee-saved float registers FS0-FS3
  * [16..] - reserved for future use / native-backend headroom (see below)
  *
- * Sizing under a native build (#1054/#1030):
+ * Sizing under a native build:
  * Under a native build, setjmp()/longjmp() are emitted as calls to the *real*
  * host libc setjmp()/longjmp() (setjmp.h is on is_compiler_owned_header's
  * list, but there is no VM-equivalent host ABI to translate to -- the VM's

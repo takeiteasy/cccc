@@ -70,7 +70,7 @@ static Node *new_alloca(VirtualMachine *vm, Node *sz) {
     node->func_ty = vm->compiler.builtin_alloca->ty;
     node->ty      = vm->compiler.builtin_alloca->ty->return_ty;
     node->args    = sz;
-    // #981: this helper is only ever called to back a VLA declaration's
+    // this helper is only ever called to back a VLA declaration's
     // lowering (see its one call site below), never for an explicit
     // `__builtin_alloca`/`__builtin_alloca_with_align` call -- those build
     // their own ND_FUNCALL directly in primary()/unary() and never go
@@ -381,7 +381,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             // Typed here: initializing_var names only the declarator being
             // parsed, so a later one would make this a const assignment.
             add_type(vm, expr);
-            // #973 follow-up: a pointer-to-VLA local's declarator reads a
+            // a pointer-to-VLA local's declarator reads a
             // runtime variable (`int (*p)[n]`), so it can't be hoisted to
             // the top of the function -- record this initializer as the
             // in-place declaration site (serialize_decl.c looks for it by
@@ -399,7 +399,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             // Don't clear here - will be cleared by next init or at end of
             // parsing
 
-            // #642: track `ptr = malloc-family(const size)` initializers so
+            // track `ptr = malloc-family(const size)` initializers so
             // __builtin_object_size can resolve the allocation size, provided
             // the pointer is never reassigned or address-taken (checked by
             // resolve_objsize_queries once the whole function is parsed).
@@ -423,7 +423,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                                  vm->compiler.current_fn) ||
                             (base->ty && base->ty->kind == TY_ARRAY &&
                              base->ty->size > 0))) {
-                    // #700: `q = p + const`, where p is itself alloc-tracked
+                    // `q = p + const`, where p is itself alloc-tracked
                     // (directly or transitively) and declared in the same
                     // function. q's effective size is resolved at query time
                     // by following objsize_derived_from -- see
@@ -435,7 +435,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                     // resolve (and freeze) before a later reassignment in the
                     // enclosing scope is even parsed.
                     //
-                    // #701: a base that is a statically-sized array object
+                    // a base that is a statically-sized array object
                     // (not itself alloc-tracked) is also accepted, without the
                     // same-function restriction -- an array's size is fixed at
                     // declaration and its name is never reassignable, so there
@@ -481,7 +481,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
     node->body          = head.next;
     node_ctl_mut(vm, node)->decl_vars      = dv.vars;
     node_ctl_mut(vm, node)->decl_var_count = dv.count;
-    node->is_decl_group = true; // #981: not a real C block scope, see the
+    node->is_decl_group = true; // not a real C block scope, see the
                                 // field's own comment (cccc.h)
     *rest = tok->next;
     return node;
@@ -1066,7 +1066,7 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
     // and that initializes the first union member by default.
     // You can initialize other member using a designated initializer.
     //
-    // #962: a union initializer can still have *multiple* comma-separated
+    // a union initializer can still have *multiple* comma-separated
     // designators (e.g. `{.i = 1, .i = 2}` or `{.i = 1, .f = 2}`) -- valid
     // C, accepted by gcc/clang, with the last designator's member winning
     // (union members alias, so this is exactly the same "last write wins"
@@ -1473,7 +1473,7 @@ static Node *init_desg_expr(VirtualMachine *vm, InitDesg *desg, Token *tok) {
 // associative — `(a,b),c` and `a,(b,c)` both evaluate a,b,c left-to-right and
 // yield the last value — so the shape is free to choose. A balanced shape keeps
 // every recursive AST pass (add_type, gen_expr, free, ...) at O(log n) stack
-// depth, so a large brace-initializer no longer overflows the C stack (#576).
+// depth, so a large brace-initializer no longer overflows the C stack.
 // Requires hi > lo.
 static Node *balanced_comma(VirtualMachine *vm, Node **items, int lo, int hi,
                             Token *tok) {
@@ -1593,12 +1593,12 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
 static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
                                     Type *ty, InitDesg *desg, bool over,
                                     Token *tok) {
-    // Multi-dimensional VLA (#977): a nested row's own type is TY_VLA (e.g.
+    // Multi-dimensional VLA: a nested row's own type is TY_VLA (e.g.
     // int v[n][m]'s outer dimension has a TY_VLA base), so a plain TY_ARRAY
     // recursion never reaches it -- this branch is what create_vla_init
     // (below) delegates to for both the outer VLA and any TY_VLA row nested
     // inside it. init->children is NULL-terminated (array_initializer1/2,
-    // #977) rather than sized by a compile-time array_len, since a VLA's
+    //) rather than sized by a compile-time array_len, since a VLA's
     // element count is only known at parse time from the initializer itself.
     if (ty->kind == TY_VLA && init->children) {
         int cnt_children = 0;
@@ -1629,7 +1629,7 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
         // emits no code (lvar_initializer already pre-zeroes the whole object
         // with a single ND_MEMZERO), so we drop them — both to avoid waste and
         // because they are exactly what makes a partial `= {0}` initialiser
-        // huge. See balanced_comma / #576.
+        // huge. See balanced_comma /.
         if (ty->array_len <= 0)
             return new_node(vm, ND_NULL_EXPR, tok);
         Node **items = malloc((size_t)ty->array_len * sizeof(Node *));
@@ -1814,7 +1814,7 @@ Node *node_expand_init_splice(VirtualMachine *vm, Node *splice, Node *chain) {
 // left to create_lvar_init's own TY_VLA branch to keep create_vla_init's
 // "no VLA initializer present" contract (returning NULL) unchanged for
 // var_definition()'s NULL check (parse.c ~4066); create_lvar_init itself
-// returns ND_NULL_EXPR, not NULL, for an empty initializer. #977 folded the
+// returns ND_NULL_EXPR, not NULL, for an empty initializer. folded the
 // former hand-rolled left-leaning comma spine (which built one ND_COMMA per
 // element and kept ND_NULL_EXPR children) into create_lvar_init's own
 // TY_VLA branch -- this now also correctly handles a multi-dimensional VLA
@@ -2080,7 +2080,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
 
                 char *loc = buf + offset + mem->offset;
                 if (mem->ty->size > 8) {
-                    // #1125: a bit-precise bitfield wider than 8 bytes (e.g.
+                    // a bit-precise bitfield wider than 8 bytes (e.g.
                     // `_BitInt(128) f : 100;`) used to RMW the whole
                     // storage-unit container (mem->ty->size bytes) as a word
                     // array -- but `buf` is only allocated var->ty->size
@@ -2112,7 +2112,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                 } else {
                     uint64_t oldval = read_buf(loc, mem->ty->size);
                     uint64_t newval = expr ? eval(vm, expr) : 0;
-                    // #1122: (1L << 64) is UB (and, being `1L`, was already
+                    // (1L << 64) is UB (and, being `1L`, was already
                     // wrong on an LP64 host for bit_width==63/64 -- the sign
                     // bit of the shift result overlaps the arithmetic).
                     // unsigned long long f : 64 in a global previously
@@ -2166,7 +2166,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     }
 
     if (ty->kind == TY_DOUBLE || ty->kind == TY_LDOUBLE) {
-        // #1122: TY_LDOUBLE (size 16) used to fall through to the >8-byte
+        // TY_LDOUBLE (size 16) used to fall through to the >8-byte
         // integer scalar tail and crash write_buf. This compiler stores
         // `long double` as a plain 8-byte double everywhere else (the VM's
         // FLDR_LOCAL/FSTR_LOCAL, serialize_init_bytes's TY_LDOUBLE arm) --
@@ -2183,10 +2183,10 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     }
 
     if (ty->kind == TY_COMPLEX) {
-        // #1122: TY_COMPLEX (size 8/16/32) used to fall through to the
+        // TY_COMPLEX (size 8/16/32) used to fall through to the
         // integer scalar tail and crash (or, for _Complex float at size 8,
         // silently write an eval2'd integer bit pattern into the real+imag
-        // pair). #1208: fold both parts. This compiler still has no
+        // pair).: fold both parts. This compiler still has no
         // imaginary-literal syntax (`3.5if` is a parse error), but
         // `I`/`_Complex_I`/`CMPLX()` from complex.h desugar to
         // `__cccc_cmplx(...)` (an ND_COMPLEX node), which eval_complex now
@@ -2213,7 +2213,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                   "supported on a variable of that type");
 
     if (is_integer(ty) && ty->size > 8) {
-        // #1122: __int128 / _BitInt(65..128). A relocation (the address
+        // __int128 / _BitInt(65..128). A relocation (the address
         // of a global +/- an offset) can't be represented in a wide integer
         // slot; eval_wide_node has no ND_ADDR/ND_LABEL_VAL arm, so an
         // attempt to initialize a wide integer that way falls through to
@@ -2304,9 +2304,9 @@ static void expand_init_expr(Initializer *init, void *ctx) {
 // Exception: if an initializer expression contains an ND_MACRO_CALL,
 // serialization is deferred to cc_finalize_macro_gvar_inits (called from
 // cc_expand_macros after all macros have been compiled and expanded).
-// See ticket #613.
+// See.
 void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
-    // See in_const_gvar_init's declaration (#720): any compound literal
+    // See in_const_gvar_init's declaration: any compound literal
     // parsed while this is set resolves to an anonymous constant global
     // rather than an auto-storage local, regardless of lexical scope.
     bool prev_in_const_gvar_init    = vm->compiler.in_const_gvar_init;
@@ -2322,7 +2322,7 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     // If an initializer expression contains a macro call, defer
     // write_gvar_data to cc_finalize_macro_gvar_inits (after cc_expand_macros).
     // This avoids premature compile_all_macros which would break ^^symbol
-    // forward-reference lookups in other comptime functions (#613).
+    // forward-reference lookups in other comptime functions.
     if (!var->is_constexpr && init_has_macro_call(init, var->ty)) {
         // Temporarily borrow constexpr_init (unused for non-constexpr vars) to
         // store the pending Initializer tree. constexpr_init_for_node() guards

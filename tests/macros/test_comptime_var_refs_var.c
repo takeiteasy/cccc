@@ -1,4 +1,4 @@
-// Ticket #191: comptime variable initializer references another comptime
+// comptime variable initializer references another comptime
 // variable (cross-var reference, evaluated in declaration order).
 
 [[cccc::comptime]]

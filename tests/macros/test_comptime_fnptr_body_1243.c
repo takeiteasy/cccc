@@ -1,4 +1,4 @@
-// #1243: the body sweep is driven by bodyless function Objs, so it also
+// the body sweep is driven by bodyless function Objs, so it also
 // covers a function whose address is taken in comptime code (a
 // func_addr_patch) rather than called directly. helper_double is defined in
 // a separate input file; the comptime body calls it through a pointer.

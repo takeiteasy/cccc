@@ -1,4 +1,4 @@
-// Ticket #1018 follow-up: va_arg(ap, T) printed T verbatim from the
+// va_arg(ap, T) printed T verbatim from the
 // user's own macro argument text, but a real host compiler's own
 // <stdarg.h> diagnoses an unpromoted promotable T as undefined behavior --
 // "second argument to 'va_arg' is of promotable type 'float'/'char'/...;
@@ -10,7 +10,7 @@
 // always reads a full 8-byte slot regardless of the requested width, so
 // this had no VM-visible symptom (this file passes on the VM path both
 // before and after the fix) -- only a native compiler diagnostic, found
-// by a second reviewer during a post-#1018 self-check.
+// by a second reviewer during a earlier self-check.
 //
 // Fixed by va_arg_promoted_type() (src/serialize.c): the VA_ARG print
 // site now maps TY_FLOAT -> double and any integer type narrower than
