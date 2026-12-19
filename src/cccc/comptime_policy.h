@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "comptime_access.h"
+
 typedef struct VirtualMachine VirtualMachine;
 typedef struct Node           Node;
 typedef struct Type           Type;
@@ -82,20 +84,6 @@ void cccc_comptime_registry_free(VirtualMachine *vm);
 // cc_register_cdata. A repeated base replaces its range.
 void cccc_comptime_host_range_add(const void *base, size_t len);
 size_t cccc_comptime_host_range_left(const void *p, bool write);
-
-// True when `p` lies in a VM segment (host ranges do not count).
-bool cccc_comptime_in_vm(VirtualMachine *vm, const void *p);
-
-// VM-memory containment (ops.c). `p` must lie wholly inside a VM segment or a
-// registered host range.
-bool cccc_comptime_addr_ok(VirtualMachine *vm, const void *p, size_t n,
-                           bool write);
-long long cccc_comptime_cstr_len(VirtualMachine *vm, const void *p,
-                                 size_t limit);
-int cccc_comptime_fault(VirtualMachine *vm, const char *what, const void *p,
-                        size_t n, bool write);
-
-int cccc_comptime_abort(VirtualMachine *vm, const char *msg);
 
 // Opaque compiler handles (Node *, Type *, ...) handed to comptime code. A
 // builtin rejects any handle it was not given. NULL is always accepted.

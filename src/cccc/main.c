@@ -19,6 +19,7 @@
 
 #include "cccc.h"
 #include "internal.h"
+#include "comptime_policy.h"
 #include "version.h"
 #include "config.h"
 #include "driver.h"

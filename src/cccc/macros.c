@@ -28,6 +28,7 @@
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n
 #include "../include/cccc/reflection.h"
+#include "comptime_policy.h"
 
 // `call` moved to the comptime source line that holds the instruction before
 // `pc`; `call` itself when no line is known.

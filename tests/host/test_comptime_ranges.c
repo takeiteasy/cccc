@@ -22,6 +22,7 @@
 // The addresses are never dereferenced.
 
 #include "internal.h"
+#include "comptime_policy.h"
 
 #include <stdio.h>
 

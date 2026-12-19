@@ -22,6 +22,7 @@
 // parsing/grant logic must behave.
 
 #include "internal.h"
+#include "comptime_policy.h"
 
 #include <stdio.h>
 #include <string.h>

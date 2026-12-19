@@ -25,6 +25,7 @@
 #define CCCC_REFLECTION_PROTOTYPES_ONLY
 #define __CCCC_TAG(n) n
 #include "../include/cccc/reflection.h"
+#include "comptime_policy.h"
 
 typedef enum {
     PAT_LITERAL,

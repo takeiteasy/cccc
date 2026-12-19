@@ -46,6 +46,7 @@
 
 #include "build_shell.h"
 #include "watch.h"
+#include "comptime_policy.h"
 
 #if defined(__APPLE__)
 #define CCCC_BUILD_HOST "darwin"

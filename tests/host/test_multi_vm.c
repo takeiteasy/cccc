@@ -30,6 +30,7 @@
 // state is well-formed and independent of the first.
 
 #include "internal.h"
+#include "comptime_policy.h"
 
 #include <stdio.h>
 #include <string.h>
