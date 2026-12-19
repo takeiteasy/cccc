@@ -284,7 +284,7 @@ static void add_cccc_flags_opt(Builder *ctx, BuildTarget *t, BuildTarget *bt,
         LinkWith(t, embed_lib(ctx, bt));
     // Git describe stamping for --version. Absent in release
     // tarballs (no .git) -- CCCC_GIT_DESC then falls back to "" (see
-    // src/internal.h) and --version shows CCCC_RELEASE_VERSION alone.
+    // src/core/version.h) and --version shows CCCC_RELEASE_VERSION alone.
     if (FileExists(ctx, ".git")) {
         const char *desc = CaptureCommand(
             ctx, "git describe --tags --always --dirty 2>/dev/null");

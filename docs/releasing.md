@@ -7,7 +7,7 @@ release process gates on.
 
 ## Version stamping
 
-`CCCC_RELEASE_VERSION` (`src/internal.h`) is the product version.
+`CCCC_RELEASE_VERSION` (`src/core/version.h`) is the product version.
 
 `--version` prints `CCCC_RELEASE_VERSION`, plus a git describe string
 (`CCCC_GIT_DESC`, stamped in by `build.c`/`Makefile` from `git describe
@@ -23,7 +23,7 @@ host: aarch64-darwin
 features: backtrace
 ```
 
-Bump `CCCC_RELEASE_VERSION` in `src/internal.h` and commit it before
+Bump `CCCC_RELEASE_VERSION` in `src/core/version.h` and commit it before
 tagging — `tools/release.sh` refuses to tag if the source constant doesn't
 match the version you're releasing. The bump and the tag are one operation,
 not two: a version bumped on `trunk` with no matching `v*` tag leaves

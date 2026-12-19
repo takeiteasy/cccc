@@ -20,9 +20,9 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 # 2. Version constant in source must match the requested tag.
-SRC_VERSION=$(grep -o 'CCCC_RELEASE_VERSION "[^"]*"' src/internal.h | sed 's/.*"\(.*\)"/\1/')
+SRC_VERSION=$(grep -o 'CCCC_RELEASE_VERSION "[^"]*"' src/core/version.h | sed 's/.*"\(.*\)"/\1/')
 if [ "$SRC_VERSION" != "$VERSION" ]; then
-    echo "release: src/internal.h has CCCC_RELEASE_VERSION \"$SRC_VERSION\", requested $VERSION" >&2
+    echo "release: src/core/version.h has CCCC_RELEASE_VERSION \"$SRC_VERSION\", requested $VERSION" >&2
     echo "release: update the #define and commit before tagging" >&2
     exit 1
 fi
