@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common.h"
 #include "frontend.h"
 #include "cccc_api.h"
 
@@ -440,3 +441,116 @@ int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o);
 #ifdef __cplusplus
 }
 #endif
+
+// A copy of `tok` alone, for handing a source token to comptime code; its
+// `next` would otherwise reach the rest of the file.
+Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
+
+// Where the running comptime code is, for an error a builtin reports; the
+// call that started the run when that is not known.
+Token *cc_comptime_site_tok(VirtualMachine *vm);
+
+// The same for the fault that ended a comptime run begun at `call`.
+Token *cc_comptime_fault_tok(VirtualMachine *vm, Token *call);
+
+//
+// debugger.c: the REPL UI
+//
+
+void debugger_disassemble_current(VirtualMachine *vm);
+void debugger_print_stack(VirtualMachine *vm, int count);
+void debugger_print_registers(VirtualMachine *vm);
+void debugger_reresolve_breakpoints(VirtualMachine *vm);
+Node *cc_ast_var_node(VirtualMachine *vm, Obj *var); // reflection.c
+
+typedef struct {
+    int bodies, depth;
+} CcBodyMark;
+// Bracket one comptime run, for the bodies it installs.
+CcBodyMark cc_comptime_bodies_begin(void);
+void       cc_comptime_bodies_end(VirtualMachine *vm, CcBodyMark mark, bool ok);
+char *cc_repl_read_unit_stdin(const char *prompt);
+const char *cc_function_source(const Obj *fn, size_t *len);
+int cc_debug_fix_edit(VirtualMachine *vm, const char *name, const char *editor);
+
+//
+// url_fetch.c
+//
+
+void init_url_cache(VirtualMachine *vm);
+
+// watch.c: the running cccc executable's absolute path.
+bool cccc_self_path(char *out, size_t cap);
+void clear_url_cache(VirtualMachine *vm);
+char *fetch_url_to_cache(VirtualMachine *vm, const char *url);
+
+//
+// stdlib
+//
+
+// reflection.c — the VM live for the current compile. Seeded by cc_init,
+// save/restored around macro execution windows in macros.c, cleared by
+// cc_destroy. Every comptime __builtin_* reads this instead of taking an
+// explicit VirtualMachine* parameter.
+extern VirtualMachine *__builtin_current_vm;
+
+// Preprocess include/cccc/testing.h and register CCCC_ASSERT* macros; see
+// cc_inject_test_header's definition (src/cccc/testing.c) for the full contract.
+Token *cc_inject_test_header(VirtualMachine *vm);
+
+// Preprocess include/cccc/building.h; see cc_inject_build_header's
+// definition (src/cccc/build.c) for the full contract.
+Token *cc_inject_build_header(VirtualMachine *vm);
+
+/* --watch: cc_watch_notify() requests a safe point (cc_request_safe_point)
+   from the watcher's thread; the dispatch loop then runs cc_watch_apply()
+   (src/cccc/reload.c) through the safe_point hook. */
+void cc_request_safe_point(void);
+void cc_watch_notify(void);
+void cc_watch_apply(VirtualMachine *vm);
+
+#define CC_BUILTIN_MAX_PARAMS 24
+#define CC_BUILTIN_SPEC_MAX   (CC_BUILTIN_MAX_PARAMS * 6 + 1)
+
+struct CcBuiltin {
+    const char  *name;
+    void        *fn;
+    int          nargs;
+    bool         variadic;
+    int          returns_double; // 0 = integer/pointer, 1 = double, 2 = float
+    CcBuiltinRet ret;
+    CcBuiltin   *next;
+    // Handle and pointer signature read from the reflection.h prototype at the
+    // first call site (cccc_builtin_note_signature). arg_spec uses the libc
+    // spec grammar of src/cccc/comptime_args.c.
+    bool    sig_ready;
+    char    arg_spec[CC_BUILTIN_SPEC_MAX];
+    uint8_t ret_kind;
+    uint8_t arg_kind[CC_BUILTIN_MAX_PARAMS];
+    int8_t  arg_count[CC_BUILTIN_MAX_PARAMS]; // count arg of an array
+};
+extern CcBuiltin *cc_builtins;
+
+// A host string or Node array a builtin returned, copied into the VM heap.
+void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret, void *host);
+
+// Highest splice index a Quote template references.
+int cc_quote_max_index(const char *tmpl);
+
+#define CC_BUILTIN_RET(fn, nargs, variadic, returns_double, ret)               \
+    static CcBuiltin cc_builtin_##fn = {                                       \
+        #fn, (void *)fn, nargs, variadic, returns_double, ret, NULL};          \
+    __attribute__((constructor)) static void cc_builtin_register_##fn(void) {  \
+        cc_builtin_##fn.next = cc_builtins;                                    \
+        cc_builtins          = &cc_builtin_##fn;                               \
+    }                                                                          \
+    extern CcBuiltin *cc_builtins
+#define CC_BUILTIN_EX(fn, nargs, variadic, returns_double)                     \
+    CC_BUILTIN_RET(fn, nargs, variadic, returns_double, CC_RET_HANDLE)
+#define CC_BUILTIN(fn, nargs)          CC_BUILTIN_EX(fn, nargs, false, 0)
+#define CC_BUILTIN_CSTR(fn, nargs)                                             \
+    CC_BUILTIN_RET(fn, nargs, false, 0, CC_RET_CSTR)
+#define CC_BUILTIN_NODES(fn, nargs)                                            \
+    CC_BUILTIN_RET(fn, nargs, false, 0, CC_RET_NODES)
+#define CC_BUILTIN_VARIADIC(fn, nargs) CC_BUILTIN_EX(fn, nargs, true, 0)
+#define CC_BUILTIN_DOUBLE(fn, nargs)   CC_BUILTIN_EX(fn, nargs, false, 1)
