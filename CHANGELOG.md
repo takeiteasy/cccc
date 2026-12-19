@@ -7,6 +7,16 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-19
+
+v0.38.0 was tagged but its release build failed, so it was never published; this release carries its changes (see 0.38.0 below).
+
+### Fixed
+
+- Fixed: the docs build (`doxygen Doxyfile`) passes; `building.h` no longer writes `@build` where Doxygen reads a command, and `__builtin_build_test_step` documents `ctx`.
+
+- Fixed: smoke scripts build their helper libraries with `$CCCC_NATIVE_CC` when it is set, so `tests/smoke/ffi_scalar_abi.sh` passes on a host whose `cc` is a gcc without `_BitInt`.
+
 ## [0.38.0] - 2026-12-19
 
 The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`src/core/`) and a comptime layer (`src/cccc/`), with the extension points (syntax macros, readers, operator, attribute and pragma definitions, the driver API) the removed features return on. The removals are listed under Removed below; run `cccc` as before, or `cccc run`/`cccc test`/`cccc build` for the subcommands.

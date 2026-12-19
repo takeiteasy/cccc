@@ -40,9 +40,9 @@ expect_fail() {
     fi
 }
 
-# real_cc: the host C compiler (cc, clang or gcc).
+# real_cc: the host C compiler ($CCCC_NATIVE_CC, else cc, clang or gcc).
 real_cc() {
-    for c in cc clang gcc; do
+    for c in ${CCCC_NATIVE_CC:-} cc clang gcc; do
         if command -v "$c" >/dev/null 2>&1; then
             command -v "$c"
             return 0
