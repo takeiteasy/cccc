@@ -3344,14 +3344,23 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     longjmp(*saved_jb, 1);
 }
 
-// Re-preprocessing a file queues its comptime includes again.
+// A captured declaration's text, without the `#line` that names where it was.
+static const char *pending_text(const char *entry) {
+    if (strncmp(entry, "#line ", 6))
+        return entry;
+    const char *nl = strchr(entry, '\n');
+    return nl ? nl + 1 : entry;
+}
+
+// Re-preprocessing a file queues its comptime includes and block text again;
+// the file may be named differently the second time.
 static void dedupe_pending_includes(VirtualMachine *vm, int from) {
     StringArray *p   = &vm->compiler.comptime_pending_includes;
     int          out = from;
     for (int i = from; i < p->len; i++) {
         bool seen = false;
         for (int j = 0; j < out && !seen; j++)
-            seen = !strcmp(p->data[j], p->data[i]);
+            seen = !strcmp(pending_text(p->data[j]), pending_text(p->data[i]));
         if (!seen)
             p->data[out++] = p->data[i];
     }

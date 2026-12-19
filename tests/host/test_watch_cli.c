@@ -183,13 +183,14 @@ static void test_comptime_reload(const char *dir) {
     reap(&c);
 }
 
-// A comptime block's declarations are queued once per reload, not stacked.
+// A comptime block's declarations, an untagged struct typedef included, are
+// queued once per reload, not stacked.
 static void test_comptime_block_reload(const char *dir) {
     static const char *FMT =
         "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
         "#include <cccc/reflection.h>\n"
         "#pragma cccc comptime begin\n"
-        "typedef struct Ctx { int v; } Ctx;\n"
+        "typedef struct { int v; } Ctx;\n"
         "#pragma cccc comptime end\n"
         "[[cccc::comptime]] Node *val(void) {\n"
         "    Ctx c = {%d};\n"

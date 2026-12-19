@@ -104,8 +104,6 @@ Node *lib_two(void) { return MakeIntLiteral(2); }   // comptime only
 
 A bare `#pragma cccc comptime` runs to the end of the file. The block's text, `#define`s and `#include`s never reach the runtime unit. The whole header is also read by the comptime pass, so its runtime part is visible to comptime code, as with a `shared` include. The bundled `<cccc/reflection.h>`, `<cccc/driver.h>` and `<cccc/comptime/*.h>` are bare comptime blocks, which is why a plain `#include` of them works.
 
-A `typedef struct { ... } T;` with no tag in a block cannot be reloaded by `--watch` or the REPL; give the struct a tag ([#306](https://github.com/takeiteasy/cccc/issues/306)).
-
 ### One-line form
 
 A single include needs no `begin`/`end`:
