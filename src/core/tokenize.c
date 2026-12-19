@@ -160,6 +160,18 @@ bool cccc_warning_is_group_name(const char *name) {
     return false;
 }
 
+void cccc_print_warning_names(FILE *out) {
+    size_t n = sizeof(warning_infos) / sizeof(*warning_infos);
+    for (size_t i = 0; i < n; i++) {
+        bool seen = false;
+        for (size_t j = 0; j < i && !seen; j++)
+            seen = !strcmp(warning_infos[j].name, warning_infos[i].name);
+        if (!seen)
+            fprintf(out, "%s%s\n", warning_infos[i].name,
+                    warning_infos[i].is_group ? "\tgroup" : "");
+    }
+}
+
 // Reports a diagnostic message in the following format.
 //
 // foo.c:10: x = y + 1;

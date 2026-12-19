@@ -98,6 +98,7 @@ const struct option cccc_long_options[] = {
     {"prelude-std", required_argument, 0, 1153},
     // System-header mode
     {"version", no_argument, 0, 1118},
+    {"list-warnings", no_argument, 0, 1172},
     {"no-config", no_argument, 0, 1142},
     {"show-config", no_argument, 0, 1143},
     {"trust", optional_argument, 0, 1144},

@@ -73,6 +73,7 @@ static const struct {
     {"e", CFG_CLI_ONLY},
     {"no-config", CFG_CLI_ONLY},
     {"show-config", CFG_CLI_ONLY},
+    {"list-warnings", CFG_CLI_ONLY},
     {"trust", CFG_CLI_ONLY},
     {"untrust", CFG_CLI_ONLY},
 

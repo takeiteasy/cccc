@@ -1,4 +1,4 @@
-int thrd_join(thrd_t thr, int *res) {
+static int thrd_join(thrd_t thr, int *res) {
     pthread_t host;
     __builtin_memcpy(&host, &thr, sizeof(host));
     void *retval = NULL;

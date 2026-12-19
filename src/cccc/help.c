@@ -170,6 +170,7 @@ static const Section sections[] = {
             {"-Wall, -Wextra", "Common and extra warning categories", ALL},
             {"-W<name>, -Wno-<name>", "Enable or disable one category", ALL},
             {"-w, --no-warnings", "Silence every warning", ALL},
+            {"--list-warnings", "Print the -W names, one per line", ALL},
             {"--Werror", "Treat enabled warnings as errors", ALL},
             {"-Werror=<name>", "Promote one category", ALL},
             {"-Wno-error=<name>", "Do not promote one category", ALL},

@@ -915,6 +915,9 @@ int main(int argc, const char *argv[]) {
             case 1118: // --version
                 print_version();
                 exit(0);
+            case 1172: // --list-warnings
+                cccc_print_warning_names(stdout);
+                exit(0);
             case 'o':
                 if (out_file) {
                     fprintf(stderr, "error: only one -o/--out allowed\n");

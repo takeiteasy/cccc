@@ -19,6 +19,12 @@ grep -q -- '-0 \.\. -3' build.txt && fail "build help lists safety levels"
 grep -q -- '--watch' repl.txt || fail "repl help lacks --watch"
 grep -q -- '--fail-fast' repl.txt && fail "repl help lists --fail-fast"
 
+# --list-warnings: one -W name per line, groups marked.
+"$CCCC" --list-warnings >warnings.txt || fail "cccc --list-warnings failed"
+grep -qx 'unused' warnings.txt || fail "--list-warnings lacks unused"
+grep -qx "all$(printf '\t')group" warnings.txt || fail "--list-warnings does not mark all as a group"
+[ "$(sort warnings.txt | uniq -d | wc -l)" -eq 0 ] || fail "--list-warnings repeats a name"
+
 # No option line is wider than the wrap column (the usage and example lines
 # carry the path the script was run as).
 for f in bare run build repl; do

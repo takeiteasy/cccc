@@ -67,7 +67,7 @@ A bare compile that builds nothing (`--emit=ast`) and `--testing` without `--nat
 
 ## cc letters
 
-`-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l` and `-w` mean what they do in `cc`, `-std=X` is `--std=X` and `-include` is `--prelude`. `-O`, `-g`, `-s` and `-x` are not options; pass them after `--`.
+`-c`, `-S`, `-o`, `-I`, `-D`, `-U`, `-L`, `-l` and `-w` mean what they do in `cc`, `-std=X` is `--std=X` and `-include` is `--prelude`. `-O`, `-g`, `-s` and `-x` are not options; pass them after `--`. For a full gcc command line (a Makefile's `CC`), use [`tools/cccc-cc`](cc-driver.md).
 
 ## -f flags
 
@@ -116,4 +116,4 @@ The same option read from `.cccc.toml` is skipped by a bare compile and applied 
 
 ## See also
 
-[getting-started.md](getting-started.md) · [config.md](config.md) · [native.md](native.md) · [testing-running.md](testing-running.md)
+[getting-started.md](getting-started.md) · [cc-driver.md](cc-driver.md) · [config.md](config.md) · [native.md](native.md) · [testing-running.md](testing-running.md)

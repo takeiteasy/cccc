@@ -1,4 +1,4 @@
-void __cccc_call_once(__cccc_once_flag *flag, void (*func)(void)) {
+static void __cccc_call_once(__cccc_once_flag *flag, void (*func)(void)) {
     int *raw = (int *)flag;
     int expected = 0;
     if (__atomic_compare_exchange_n(raw, &expected, 1, 0,

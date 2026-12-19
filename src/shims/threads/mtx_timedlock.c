@@ -1,4 +1,4 @@
-int mtx_timedlock(mtx_t *mtx, const struct timespec *ts) {
+static int mtx_timedlock(mtx_t *mtx, const struct timespec *ts) {
     pthread_mutex_t *host = __cccc_ensure_mtx(mtx);
     if (!host || !ts || !(mtx->__type & 2)) return __CCCC_THRD_ERROR;
     int rc;

@@ -14,6 +14,7 @@ Warnings inside cccc's own headers, including `testing.h`, are not reported. Nei
 | `-Werror`, `--Werror` | Promote every enabled warning to an error |
 | `-Werror=<name>` | Enable one category and make it an error |
 | `-Wno-error=<name>` | Keep one category a warning, even after `-Werror` |
+| `--list-warnings` | Print the accepted `<name>`s, one per line; a group name is followed by a tab and `group` |
 | `--json` | One JSON object per diagnostic on stderr ([below](#machine-readable-output)) |
 
 Options apply left to right. `-Werror=<name>` is sticky: a later `-Wno-error=<name>` has no effect, so use `-Wno-<name>` to remove the category and its promotion.

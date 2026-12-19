@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `tools/cccc-cc` takes a gcc/clang command line and runs `cccc` and the host compiler, so a Makefile builds with `CC=tools/cccc-cc` (`-c` per file, `-E`, `-MMD -MF -MT -MP`, link-only and mixed object links, `-W` names cccc does not know dropped). See `docs/cc-driver.md` and `examples/make`.
+
+- Added: `--list-warnings` prints the `-W` names cccc accepts.
+
+- Fixed: objects built by separate `cccc -c` runs link together when they use `<threads.h>`, `<uchar.h>` or `_BitInt` wider than 128 bits; the native shims no longer define the same symbols in each object.
+
 - Fixed: `va_arg(ap, struct T)` and `va_arg(ap, union U)` read the argument's address from its slot and return the wrong data in the VM.
 
 - Fixed: a native build under gcc no longer overruns the caller's stack when an initialised flexible-struct global larger than 16 bytes is passed by value.

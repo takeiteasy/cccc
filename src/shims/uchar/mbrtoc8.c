@@ -1,4 +1,4 @@
-size_t mbrtoc8(char8_t *pc8, const char *s, size_t n, mbstate_t *ps) {
+static size_t mbrtoc8(char8_t *pc8, const char *s, size_t n, mbstate_t *ps) {
     static mbstate_t internal_state;
     if (!ps) ps = &internal_state;
     __cccc_c8state st;

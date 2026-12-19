@@ -1,4 +1,4 @@
-size_t c8rtomb(char *s, char8_t c8, mbstate_t *ps) {
+static size_t c8rtomb(char *s, char8_t c8, mbstate_t *ps) {
     static mbstate_t internal_state;
     if (!ps) ps = &internal_state;
     if (!s) { __builtin_memset(ps, 0, sizeof(*ps)); return 0; }

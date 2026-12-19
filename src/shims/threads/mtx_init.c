@@ -1,4 +1,4 @@
-int mtx_init(mtx_t *mtx, int type) {
+static int mtx_init(mtx_t *mtx, int type) {
     if (!mtx || type < 0 || type > 3) return __CCCC_THRD_ERROR;
     mtx->__handle = NULL;
     mtx->__type = type;

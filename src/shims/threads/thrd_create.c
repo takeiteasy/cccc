@@ -1,4 +1,4 @@
-int thrd_create(thrd_t *thr, thrd_start_t func, void *arg) {
+static int thrd_create(thrd_t *thr, thrd_start_t func, void *arg) {
     struct __cccc_thrd_args *a = malloc(sizeof(*a));
     if (!a) return __CCCC_THRD_NOMEM;
     a->fn = func;

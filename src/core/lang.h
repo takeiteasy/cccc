@@ -11,6 +11,8 @@ noreturn void error(char *fmt, ...) __attribute__((cold, format(printf, 1, 2)));
 extern _Thread_local VirtualMachine *cc_embed_vm;
 uint64_t cccc_warning_mask_for_name(const char *name);
 bool cccc_warning_is_group_name(const char *name);
+// One accepted -W name per line, group names followed by a tab and "group".
+void cccc_print_warning_names(FILE *out);
 noreturn void error_at(VirtualMachine *vm, char *loc, char *fmt, ...)
     __attribute__((cold, format(printf, 3, 4)));
 noreturn void error_tok(VirtualMachine *vm, Token *tok, char *fmt, ...)

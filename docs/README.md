@@ -10,6 +10,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [features.md](features.md) | What CCCC does, one line per feature |
 | [install.md](install.md) | Building `cccc` from source: dependencies, `make`, `CCCC_HAS_*` options |
 | [cli.md](cli.md) | Subcommands, output modes, cc letters, VM-only options |
+| [cc-driver.md](cc-driver.md) | `tools/cccc-cc`: building a Makefile project with `CC=` set to cccc |
 | [config.md](config.md) | `.cccc.toml` files, the trust prompt, pinning an approval by hash |
 
 **Compile-time macros**

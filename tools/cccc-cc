@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""cccc-cc: a gcc/clang-style command line that runs cccc (docs/cc-driver.md).
+
+    make CC=tools/cccc-cc
+
+Options cccc has an equivalent for go to cccc; every other option goes to the
+host compiler, after cccc's `--`. Environment: CCCC (cccc binary), CCCC_NATIVE_CC
+(host compiler).
+"""
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+
+SELF = os.path.realpath(__file__)
+
+C_EXTS = {".c", ".i"}
+HOST_EXTS = {".s", ".S", ".sx", ".cc", ".cp", ".cpp", ".cxx", ".c++", ".C", ".CPP",
+             ".m", ".mm", ".M", ".ii", ".mi", ".h", ".hh", ".hpp", ".f", ".F", ".for",
+             ".f90", ".F90", ".f95", ".cu"}
+
+# Spellings of -std= that cccc does not know.
+STD_ALIASES = {
+    "c1x": "c11", "c9x": "c99", "c90": "c89", "c18": "c17", "iso9899:1990": "c89",
+    "iso9899:199409": "c89", "iso9899:1999": "c99", "iso9899:2011": "c11",
+    "iso9899:2017": "c17", "iso9899:2018": "c17", "gnu1x": "gnu11", "gnu9x": "gnu99",
+    "gnu90": "gnu89", "gnu18": "gnu17",
+}
+
+# Options that take the next argument, by where that pair goes.
+SEP_HOST = {"-arch", "-isysroot", "-target", "-Xassembler", "-Xpreprocessor", "-Xclang",
+            "-mllvm", "-imacros", "-iprefix", "-iwithprefix", "-iwithprefixbefore",
+            "-u", "-T", "-z", "-aux-info", "-gcc-toolchain"}
+SEP_LINK = {"-framework", "-Xlinker", "-rpath", "-install_name", "-current_version",
+            "-compatibility_version", "-undefined", "-exported_symbols_list",
+            "-force_load", "-filelist", "-weak_framework"}
+LINK_FLAGS = {"-shared", "-static", "-rdynamic", "-dynamiclib", "-bundle", "-nostdlib",
+              "-nodefaultlibs", "-nostartfiles", "-static-libgcc", "-pie", "-no-pie",
+              "-s", "-symbolic", "-export-dynamic", "-all_load", "-dead_strip"}
+HOST_LANGS = {"c++", "assembler", "assembler-with-cpp", "c-header", "c++-header",
+              "objective-c", "objective-c++", "c++-cpp-output", "f95", "f77"}
+INFO_FLAGS = {"-dM", "-dD", "-dN", "-dI", "-###", "-V", "-qversion", "-Q"}
+SYSTEM_PREFIXES = ("/usr/include/", "/usr/lib/", "/Library/Developer/",
+                   "/Applications/Xcode")
+MODE_RANK = {"link": 0, "c": 1, "S": 2, "E": 3, "M": 4}
+
+
+def die(msg, code=1):
+    sys.stderr.write("cccc-cc: error: %s\n" % msg)
+    sys.exit(code)
+
+
+def other_than_self(names):
+    for name in names:
+        for d in os.environ.get("PATH", "").split(os.pathsep):
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and os.access(p, os.X_OK) and os.path.realpath(p) != SELF:
+                return p
+    return None
+
+
+def find_cccc():
+    env = os.environ.get("CCCC")
+    if env:
+        return env
+    here = os.path.dirname(SELF)
+    for rel in ("../cccc", "../build/cccc"):
+        p = os.path.normpath(os.path.join(here, rel))
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return other_than_self(["cccc"]) or die("cannot find cccc; set CCCC")
+
+
+def find_host_cc():
+    env = os.environ.get("CCCC_NATIVE_CC")
+    if env:
+        return env
+    return other_than_self(["cc", "clang", "gcc"]) or die("no host C compiler found")
+
+
+class Job:
+    def __init__(self):
+        self.mode = "link"
+        self.out = None
+        self.fe = []        # words for cccc itself
+        self.host_pp = []   # -I/-D/-U/-include, for sources the host compiles
+        self.host = []      # words after cccc's `--`
+        self.link = []      # objects and link options, in order
+        self.inputs = []    # (kind, path); kind is "c" or "host"
+        self.sysdirs = []
+        self.warn = []
+        self.dep = False
+        self.dep_system = True
+        self.dep_file = None
+        self.dep_targets = []
+        self.dep_phony = False
+        self.dep_host = []  # dependency words, for sources the host compiles
+        self.verbose = False
+
+
+def expand_response_files(args):
+    out = []
+    for a in args:
+        if a.startswith("@") and len(a) > 1 and os.path.isfile(a[1:]):
+            with open(a[1:]) as f:
+                out += expand_response_files(shlex.split(f.read()))
+        else:
+            out.append(a)
+    return out
+
+
+def set_mode(j, mode):
+    if MODE_RANK[mode] > MODE_RANK[j.mode]:
+        j.mode = mode
+
+
+def add_input(j, path, lang):
+    ext = os.path.splitext(path)[1]
+    if lang is not None:
+        kind = "c" if lang in ("c", "cpp-output") else "host"
+    elif path == "-" or ext in C_EXTS:
+        kind = "c"
+    elif ext in HOST_EXTS:
+        kind = "host"
+    else:
+        j.link.append(path)
+        return
+    j.inputs.append((kind, path))
+
+
+def parse_wp(j, word):
+    """-Wp,-MMD,file,-DX: the preprocessor words that matter to a driver."""
+    parts = word[4:].split(",")
+    k = 0
+    while k < len(parts):
+        p = parts[k]
+        k += 1
+        if p in ("-MD", "-MMD"):
+            j.dep, j.dep_system = True, p == "-MD"
+            if k < len(parts) and not parts[k].startswith("-"):
+                j.dep_file = parts[k]
+                k += 1
+        elif p[:2] in ("-D", "-U", "-I"):
+            j.fe.append(p)
+            j.host_pp.append(p)
+
+
+def parse(args):
+    j = Job()
+    lang = None
+    i = 0
+
+    def need(opt):
+        nonlocal i
+        if i >= len(args):
+            die("missing argument to '%s'" % opt)
+        i += 1
+        return args[i - 1]
+
+    def with_value(a, names):
+        """(name, value) when `a` is one of `names`, alone or joined; else None."""
+        for name in names:
+            if a == name:
+                return name, need(name)
+            if a.startswith(name):
+                return name, a[len(name):]
+        return None
+
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if a == "-" or not a.startswith("-"):
+            add_input(j, a, lang)
+        elif a in ("-c", "-S", "-E"):
+            set_mode(j, a[1])
+        elif a in ("-M", "-MM"):
+            set_mode(j, "M")
+            j.dep_system = a == "-M"
+            j.dep_host.append(a)
+        elif a in ("-MD", "-MMD"):
+            j.dep, j.dep_system = True, a == "-MD"
+            j.dep_host.append(a)
+        elif a == "-MP":
+            j.dep_phony = True
+            j.dep_host.append(a)
+        elif a in ("-MG", "-MV"):
+            j.dep_host.append(a)
+        elif a[:3] in ("-MF", "-MT", "-MQ"):
+            opt, val = a[:3], a[3:] or need(a)
+            if opt == "-MF":
+                j.dep_file = val
+            else:
+                j.dep_targets.append((opt, val))
+            j.dep_host += [opt, val]
+        elif a == "-v":
+            j.verbose = True
+        elif a == "-o":
+            j.out = need(a)
+        elif a.startswith("-o") and len(a) > 2:
+            j.out = a[2:]
+        elif a == "-x" or a[:2] == "-x" and a[2:] in HOST_LANGS | {"c", "none", "cpp-output"}:
+            lang = a[2:] if a != "-x" else need(a)
+            lang = None if lang == "none" else lang
+        elif a == "-include":
+            v = need(a)
+            j.fe += [a, v]
+            j.host_pp += [a, v]
+        elif (m := with_value(a, ("-isystem", "-iquote", "-idirafter", "-I"))):
+            if m[0] == "-isystem":
+                j.sysdirs.append(m[1])
+            j.fe += ["-I", m[1]]
+            j.host_pp += [a, m[1]] if a == m[0] else [a]
+        elif (m := with_value(a, ("-D", "-U"))):
+            j.fe += [m[0], m[1]]
+            j.host_pp += [m[0], m[1]]
+        elif (m := with_value(a, ("-L", "-l"))):
+            j.link += [m[0] + m[1]]
+        elif a.startswith("-std=") or a.startswith("--std="):
+            std = a.split("=", 1)[1]
+            j.fe.append("-std=" + STD_ALIASES.get(std, std))
+        elif a == "-ansi":
+            j.fe.append("-std=c89")
+        elif a in ("-w", "-fms-extensions"):
+            j.fe.append(a)
+        elif a.startswith("-Wl,") or a in LINK_FLAGS:
+            j.link.append(a)
+        elif a.startswith("-Wp,"):
+            parse_wp(j, a)
+        elif a.startswith("-Wa,"):
+            j.host.append(a)
+        elif a.startswith("-W"):
+            j.warn.append(a)
+        elif a in SEP_LINK:
+            j.link += [a, need(a)]
+        elif a in SEP_HOST:
+            j.host += [a, need(a)]
+        else:
+            j.host.append(a)
+    return j
+
+
+def list_warnings(cccc):
+    """{name: is_group}; a conservative set when cccc cannot say."""
+    try:
+        out = subprocess.run([cccc, "--list-warnings"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True,
+                             check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {"all": True, "extra": True}
+    names = {}
+    for line in out.splitlines():
+        name, _, group = line.partition("\t")
+        names[name] = bool(group)
+    return names
+
+
+def warning_words(j, cccc):
+    """The -W words cccc knows, in order; the host runs with -w, so the rest are dropped."""
+    if not j.warn:
+        return []
+    names = list_warnings(cccc)
+    words = []
+    for w in j.warn:
+        body = w[2:]
+        if body == "error":
+            words.append("-Werror")
+        elif body == "":
+            if "extra" in names:
+                words.append("-Wextra")
+        elif body.startswith(("error=", "no-error=")):
+            head, _, name = body.partition("=")
+            if name in names and not names[name]:
+                words.append("-W%s=%s" % (head, name))
+        elif body != "no-error":
+            neg = body.startswith("no-")
+            name = (body[3:] if neg else body).split("=")[0]
+            if name in names:
+                words.append(("-Wno-" if neg else "-W") + name)
+    return words
+
+
+def say(j, cmd):
+    if j.verbose:
+        sys.stderr.write("+ " + " ".join(shlex.quote(c) for c in cmd) + "\n")
+        sys.stderr.flush()
+
+
+def call(j, cmd, stdout=None):
+    say(j, cmd)
+    try:
+        return subprocess.call(cmd, stdout=stdout)
+    except OSError as e:
+        die("cannot run '%s': %s" % (cmd[0], e.strerror), 127)
+
+
+def exec_last(j, cmd):
+    say(j, cmd)
+    sys.stdout.flush()
+    try:
+        os.execvp(cmd[0], cmd)
+    except OSError as e:
+        die("cannot run '%s': %s" % (cmd[0], e.strerror), 127)
+
+
+def make_escape(path):
+    return path.replace("\\", "\\\\").replace(" ", "\\ ").replace("#", "\\#").replace("$", "$$")
+
+
+def extra_libs(j):
+    """What objects built by cccc need at link time, unless the command line has it."""
+    return [lib for lib in ("-lm", "-pthread") if lib not in j.link + j.host]
+
+
+def read_prerequisites(text):
+    """The paths of cccc's one-line `target: path path...` rule."""
+    text = text.replace("\\\n", " ")
+    _, sep, body = text.partition(": ")
+    if not sep:
+        return []
+    items, cur, k = [], [], 0
+    while k < len(body):
+        ch = body[k]
+        k += 1
+        if ch == "\\" and k < len(body):
+            cur.append(body[k])
+            k += 1
+        elif ch in " \t\n":
+            if cur:
+                items.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        items.append("".join(cur))
+    return [p[2:] if p.startswith("./") else p for p in items]
+
+
+def render_rule(j, default_target, prereqs, main_source):
+    if not j.dep_system:
+        prereqs = [p for p in prereqs
+                   if p == main_source
+                   or not (os.path.abspath(p).startswith(SYSTEM_PREFIXES) or ".sdk/" in p
+                           or any(os.path.abspath(p).startswith(d.rstrip("/") + "/")
+                                  for d in j.sysdirs))]
+    targets = []
+    for opt, val in j.dep_targets:
+        targets.append(val if opt == "-MT" else make_escape(val))
+    if not targets:
+        targets = [make_escape(default_target)]
+    text = "%s: %s\n" % (" ".join(targets), " ".join(make_escape(p) for p in prereqs))
+    if j.dep_phony:
+        for p in prereqs:
+            if p != main_source:
+                text += "%s:\n" % make_escape(p)
+    return text
+
+
+def deps_tmp():
+    fd, path = tempfile.mkstemp(suffix=".d", prefix="cccc-cc-")
+    os.close(fd)
+    return path
+
+
+def default_out(src, ext):
+    stem = os.path.splitext(os.path.basename(src))[0] if src != "-" else "-"
+    return stem + ext
+
+
+def dep_dest(j, out):
+    return j.dep_file or os.path.splitext(out)[0] + ".d"
+
+
+def host_compile_cmd(j, host, src, out, flag):
+    return [host, flag] + j.host_pp + j.host + j.dep_host + [src, "-o", out]
+
+
+def run_preprocess(j, cccc, host):
+    out = open(j.out, "w") if j.out else None
+    try:
+        for kind, src in j.inputs:
+            if kind == "c":
+                cmd = [cccc(), "--emit=preprocessed"] + j.fe + [src]
+            else:
+                cmd = [host(), "-E"] + j.host_pp + j.host + [src]
+            rc = call(j, cmd, stdout=out)
+            if rc:
+                return rc
+    finally:
+        if out:
+            out.close()
+    return 0
+
+
+def run_deps_only(j, cccc, host):
+    text = ""
+    for kind, src in j.inputs:
+        if kind == "c":
+            tmp = deps_tmp()
+            try:
+                rc = call(j, [cccc(), "--emit=expanded"] + j.fe + [src, "--deps-file=" + tmp],
+                          stdout=subprocess.DEVNULL)
+                if rc:
+                    return rc
+                with open(tmp) as f:
+                    prereqs = read_prerequisites(f.read())
+            finally:
+                os.unlink(tmp)
+            text += render_rule(j, default_out(src, ".o"), prereqs, src)
+        else:
+            cmd = [host(), "-MM" if not j.dep_system else "-M"] + j.host_pp + [src]
+            rc = call(j, cmd)
+            if rc:
+                return rc
+    dest = j.dep_file or j.out
+    if dest:
+        with open(dest, "w") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def compile_c(j, cccc, src, out, flag, collect):
+    """cccc -c or -S; returns (status, prerequisites), the latter only when `collect`."""
+    cmd = [cccc(), flag] + j.fe + [src, "-o", out]
+    tmp = deps_tmp() if collect else None
+    try:
+        if tmp:
+            cmd.append("--deps-file=" + tmp)
+        if j.host:
+            cmd += ["--"] + j.host
+        rc = call(j, cmd)
+        if rc or not tmp:
+            return rc, []
+        with open(tmp) as f:
+            return 0, read_prerequisites(f.read())
+    finally:
+        if tmp:
+            os.unlink(tmp)
+
+
+def run_compile(j, cccc, host):
+    if len(j.inputs) > 1 and j.out:
+        die("cannot specify '-o' with '-c', '-S' or '-E' with multiple files")
+    if not j.inputs:
+        die("no input files")
+    flag = "-S" if j.mode == "S" else "-c"
+    for kind, src in j.inputs:
+        out = j.out or default_out(src, ".s" if j.mode == "S" else ".o")
+        if kind != "c":
+            rc = call(j, host_compile_cmd(j, host(), src, out, flag))
+        else:
+            rc, prereqs = compile_c(j, cccc, src, out, flag, j.dep)
+            if not rc and j.dep:
+                with open(dep_dest(j, out), "w") as f:
+                    f.write(render_rule(j, out, prereqs, src))
+        if rc:
+            return rc
+    return 0
+
+
+def run_link(j, cccc, host):
+    c_srcs = [p for k, p in j.inputs if k == "c"]
+    host_srcs = [p for k, p in j.inputs if k == "host"]
+    out_words = ["-o", j.out] if j.out else []
+    if not j.inputs:
+        return exec_last(j, [host()] + j.host + j.link + out_words + extra_libs(j))
+    if len(c_srcs) == 1 and not host_srcs and not j.dep:
+        cmd = [cccc()] + j.fe + c_srcs + out_words
+        if j.host or j.link:
+            cmd += ["--"] + j.host + j.link
+        return exec_last(j, cmd)
+
+    # Several sources: one object each, as with gcc, then the host links them.
+    tmp_dir = tempfile.mkdtemp(prefix="cccc-cc-")
+    objs, prereqs = [], []
+    try:
+        for n, (kind, src) in enumerate(j.inputs):
+            obj = os.path.join(tmp_dir, "%d.o" % n)
+            objs.append(obj)
+            if kind == "c":
+                rc, found = compile_c(j, cccc, src, obj, "-c", j.dep)
+                prereqs += [p for p in found if p not in prereqs]
+            else:
+                rc = call(j, [host(), "-c"] + j.host_pp + j.host + [src, "-o", obj])
+            if rc:
+                return rc
+        rc = call(j, [host()] + j.host + objs + j.link + out_words + extra_libs(j))
+        if not rc and j.dep:
+            out = j.out or "a.out"
+            with open(dep_dest(j, out), "w") as f:
+                f.write(render_rule(j, out, prereqs, c_srcs[0] if c_srcs else ""))
+        return rc
+    finally:
+        for obj in objs:
+            if os.path.exists(obj):
+                os.unlink(obj)
+        os.rmdir(tmp_dir)
+
+
+def lazy(fn):
+    box = []
+
+    def get():
+        if not box:
+            box.append(fn())
+        return box[0]
+    return get
+
+
+def main(argv):
+    args = expand_response_files(argv)
+    cccc, host = lazy(find_cccc), lazy(find_host_cc)
+    if "--version" in args:
+        return exec_last(Job(), [cccc(), "--version"])
+    j = parse(args)
+    if not j.inputs and not j.link or INFO_FLAGS & set(args) or any(
+            a.startswith(("-print-", "-dump")) for a in args):
+        return exec_last(j, [host()] + args)
+    if j.warn and any(kind == "c" for kind, _ in j.inputs):
+        j.fe += warning_words(j, cccc())
+    if j.mode == "E":
+        return run_preprocess(j, cccc, host)
+    if j.mode == "M":
+        return run_deps_only(j, cccc, host)
+    if j.mode in ("c", "S"):
+        return run_compile(j, cccc, host)
+    return run_link(j, cccc, host)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -185,6 +185,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [features.md](docs/features.md) | What CCCC does, one line per feature |
 | [install.md](docs/install.md) | Building `cccc` from source: dependencies, `make`, `CCCC_HAS_*` options |
 | [cli.md](docs/cli.md) | Subcommands, output modes, cc letters, VM-only options |
+| [cc-driver.md](docs/cc-driver.md) | `tools/cccc-cc`: building a Makefile project with `CC=` set to cccc |
 | [config.md](docs/config.md) | `.cccc.toml` files, the trust prompt, pinning an approval by hash |
 
 **Compile-time macros**
@@ -331,6 +332,7 @@ Warnings:
   -Wall, -Wextra         Common and extra warning categories
   -W<name>, -Wno-<name>  Enable or disable one category
   -w, --no-warnings      Silence every warning
+  --list-warnings        Print the -W names, one per line
   --Werror               Treat enabled warnings as errors
   -Werror=<name>         Promote one category
   -Wno-error=<name>      Do not promote one category
