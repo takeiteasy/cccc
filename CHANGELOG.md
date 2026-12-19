@@ -7,6 +7,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+- Added: `cc_call` calls a compiled function by name from an embedding host, with integer, floating and stack arguments (`CcArgs`). The core builds as a static library (`core_lib`, `make lib`) without the `src/cccc` headers, and `examples/embed/` shows a host that compiles C, registers a function and calls into it.
+
 - Added: embedding through `cccc.h` alone. `VirtualMachine` is opaque there; `cc_new`/`cc_free` make and free one, and `cc_compile_file`/`cc_compile_string` compile into it; a fatal compile error returns -1 instead of exiting the host. `cc_init`/`cc_destroy` still work on a VM the caller allocates when the internal headers are included.
 
 - Changed: compiler and test-harness messages no longer end in an old tracker number (`(#1081 residual)`, `(#1033 v1)`, `internal error (#1283)`); the wording is otherwise the same.

@@ -1,6 +1,6 @@
 # m1 step 17: Header split
 
-**Status: done, apart from the items under [Left for later](#left-for-later).** Part of [PLAN-m1.md](PLAN-m1.md), issue [#77](https://github.com/takeiteasy/cccc/issues/77). `src/cccc.h` is the public umbrella, `src/internal.h` is gone, and tooling state no longer sits in `VirtualMachine`/`Compiler`. Ticket-reference removal ([#262](https://github.com/takeiteasy/cccc/issues/262)) landed first, so this step is mostly moves.
+**Status: done.** Part of [PLAN-m1.md](PLAN-m1.md), issue [#77](https://github.com/takeiteasy/cccc/issues/77). `src/cccc.h` is the public umbrella, `src/internal.h` is gone, and tooling state no longer sits in `VirtualMachine`/`Compiler`. Ticket-reference removal ([#262](https://github.com/takeiteasy/cccc/issues/262)) landed first, so this step is mostly moves.
 
 ## Done when
 
@@ -46,7 +46,7 @@
 
 ## Left for later
 
-Nothing; Linux `test` has not been run.
+Nothing.
 
 ## Outcome
 
@@ -56,4 +56,4 @@ Nothing; Linux `test` has not been run.
 | `test_extra`, `test_native`, `make` (macOS) | Pass |
 | `tests/smoke/header_selfcontained.sh`, `core_seam.sh` | Pass |
 | `bench_compare` after the grouping | Within noise (-5.4% to +2.2% per benchmark; `matrix_mul` +2.2%) |
-| Linux | Not run |
+| Linux aarch64 `test` | Pass |
