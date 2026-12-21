@@ -34,7 +34,17 @@ printf '%s\n' '#include <stdlib.h>' 'abs(-5)' >session
 session -ffreestanding
 grep -q 'undefined function: abs' err.txt || fail "-ffreestanding still has an included abs"
 
+printf '%s\n' 'extern int getpid(void);' 'getpid() > 0' >session
+session -ffreestanding -lc
+expect_line '(int) 1'
+printf '%s\n' 'extern int no_such_symbol(void);' 'no_such_symbol()' '40 + 2' >session
+session -ffreestanding -lc
+grep -q 'undefined function: no_such_symbol' err.txt ||
+    fail "-lc left an unknown extern unreported"
+expect_line '(int) 42'
+
 expect_exit 1 "$CCCC" repl --prelude missing.h
+expect_exit 1 "$CCCC" repl -lno_such_library
 
 # Only the last expression of a line prints.
 printf '%s\n' 'int v; v = 40; v + 1; v + 2' >session

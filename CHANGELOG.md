@@ -16,6 +16,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: `cccc repl` ignored `-l` and `-L`. Libraries now load at start-up and bind the `extern` declarations typed at the prompt; a library that fails to load exits with status 1.
 - Fixed: a prototype in a `#pragma cccc comptime begin` block was taken for a variable, and printed `comptime var 'void' not found in macro program`.
 
 ## [0.38.2] - 2026-12-19

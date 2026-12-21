@@ -921,6 +921,8 @@ typedef struct Compiler {
     CStdVersion    c_std; // Selected standard version (default: CCCC_STD_C23)
     bool           c_std_gnu;   // True for gnuXX variants (gnu17, gnu11, …)
     bool           ms_extensions; // -fms-extensions
+    // REPL: binds new externs to the -l libraries; returns one left unresolved.
+    Obj *(*extern_link_hook)(VirtualMachine *vm);
     bool           freestanding;  // -ffreestanding: runtime code sees no library
     int            registering_stdlib; // >0 while library functions register
     bool           libc_requested; // -lc given to a freestanding program

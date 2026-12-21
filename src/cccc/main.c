@@ -403,6 +403,22 @@ static int count_params(Type *ty) {
     return n;
 }
 
+// A freestanding program gets libc only by asking for it with -lc, bound by
+// name like a header's link("c").
+static void take_libc_request(VirtualMachine *vm, const char **libs,
+                              int *libs_count, bool freestanding) {
+    for (int i = 0; freestanding && i < *libs_count; i++) {
+        if (strcmp(libs[i], "c"))
+            continue;
+        free((char *)libs[i]);
+        memmove(&libs[i], &libs[i + 1],
+                (size_t)(*libs_count - i - 1) * sizeof *libs);
+        (*libs_count)--;
+        vm->compiler.libc_requested = true;
+        i--;
+    }
+}
+
 static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
     // A prototype whose definition is elsewhere in the program is not extern.
     HashMap defined = {};
@@ -441,6 +457,32 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             .is_dynamic_placeholder = 1;
     }
     hashmap_deinit_borrowed(&defined);
+}
+
+static const char **repl_libs;
+static int          repl_libs_count;
+static const char **repl_lib_paths;
+static int          repl_lib_paths_count;
+
+// Each REPL entry may declare externs; a library opened again fills them in.
+static Obj *repl_link_externs(VirtualMachine *vm) {
+    register_dynamic_externs(vm, vm->compiler.globals);
+    if (load_requested_libraries(vm, repl_libs, repl_libs_count,
+                                 repl_lib_paths, repl_lib_paths_count))
+        return NULL;
+    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {
+        const char *name = obj_external_name(obj);
+        if (!name || obj->is_definition || obj->is_static)
+            continue;
+        if (obj->is_function) {
+            int i = ffi_index_by_name(vm, name);
+            if (i >= 0 && vm->compiler.ffi_table[i].is_dynamic_placeholder &&
+                (!vm->compiler.ffi_table[i].func_ptr ||
+                 vm->compiler.ffi_table[i].func_ptr == (void *)1))
+                return obj;
+        }
+    }
+    return NULL;
 }
 
 static int verify_dynamic_externs(VirtualMachine *vm) {
@@ -2141,6 +2183,19 @@ int main(int argc, const char *argv[]) {
         cc_load_stdlib(&vm);
         cc_unit_apply_options(&vm, unit);
         vm.compiler.skip_preprocess = skip_preprocess;
+        take_libc_request(&vm, libs, &libs_count, freestanding);
+        if (load_requested_libraries(&vm, libs, libs_count, lib_paths,
+                                     lib_paths_count) != 0) {
+            exit_code = 1;
+            goto BAIL;
+        }
+        if (libs_count > 0) {
+            repl_libs            = libs;
+            repl_libs_count      = libs_count;
+            repl_lib_paths       = lib_paths;
+            repl_lib_paths_count = lib_paths_count;
+            vm.compiler.extern_link_hook = repl_link_externs;
+        }
         if (watch) {
             // :load adds the files to watch; a save is applied at the prompt.
             CcWatchOptions watch_opts = {
@@ -2308,18 +2363,7 @@ int main(int argc, const char *argv[]) {
     // linked) the same as -l. Copies are made so `libs[]` and
     // vm.compiler.pragma_link_libs each own their own strings (both are freed
     // independently at cleanup).
-    // A freestanding program gets libc only by asking for it with -lc, bound
-    // by name like a header's link("c").
-    for (int i = 0; freestanding && i < libs_count; i++) {
-        if (strcmp(libs[i], "c"))
-            continue;
-        free((char *)libs[i]);
-        memmove(&libs[i], &libs[i + 1],
-                (size_t)(libs_count - i - 1) * sizeof *libs);
-        libs_count--;
-        vm.compiler.libc_requested = true;
-        i--;
-    }
+    take_libc_request(&vm, libs, &libs_count, freestanding);
     if (vm.compiler.libc_requested && !native_object)
         cc_bind_libc_program(&vm, merged_prog, NULL);
     for (int i = 0; !native_object && i < vm.compiler.pragma_link_libs.len;

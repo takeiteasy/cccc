@@ -45,6 +45,10 @@ the ones it made before, and a macro it no longer defines is gone.
 The standard library's functions are registered at startup, so a prototype
 typed by hand works too. `-S` turns that off.
 
+`-l` libraries load before the first prompt, and an `extern` declaration typed
+at the prompt binds to them. A library that fails to load ends the run with
+status 1; an `extern` no library defines is an error for that entry.
+
 [Prelude headers](headers.md#prelude-headers) run before the first prompt. A
 header that fails ends the run with status 1.
 

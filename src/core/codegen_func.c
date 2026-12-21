@@ -1340,6 +1340,13 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
         cc_code_mark_begin(vm, mark);
 
     size_incomplete_globals(vm);
+    if (vm->compiler.extern_link_hook) {
+        Obj *unresolved = vm->compiler.extern_link_hook(vm);
+        if (unresolved)
+            cc_undefined_error(vm, unresolved->tok,
+                               "unresolved dynamic library symbol: %s",
+                               unresolved->name);
+    }
     cc_bind_libc_program(vm, vm->compiler.globals, old_head);
 
     // Count and collect the new non-function globals, oldest-first (the list
