@@ -31,6 +31,10 @@ ERANGE ETIMEDOUT EWOULDBLOCK EXDEV EILSEQ
 
 {
     cat <<'C'
+#ifdef __linux__
+#define _DEFAULT_SOURCE 1
+#define _XOPEN_SOURCE 700
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
