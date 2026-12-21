@@ -94,4 +94,12 @@ extern size_t memalignment(const void *p);
 extern size_t __cccc_mb_cur_max(void);
 #define MB_CUR_MAX (__cccc_mb_cur_max())
 
+/* POSIX environment and temporary-file functions; the calls reach host libc. */
+#pragma cccc link("c")
+extern int   setenv(const char *name, const char *value, int overwrite);
+extern int   unsetenv(const char *name);
+extern int   mkstemp(char *tmpl);
+extern char *mkdtemp(char *tmpl);
+extern char *realpath(const char *path, char *resolved);
+
 #endif

@@ -350,7 +350,7 @@ static void *cccc_ffi_calloc(size_t nmemb, size_t size) {
     return calloc(nmemb, size);
 }
 
-static void *cccc_ffi_realloc(void *ptr, size_t size) {
+void *cccc_ffi_realloc(void *ptr, size_t size) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (ffi_vm_heap(vm))
         return cccc_vm_heap_realloc(vm, ptr, (long long)size);

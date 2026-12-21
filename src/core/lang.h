@@ -228,6 +228,11 @@ int attr_output_home(const char *name, size_t len);
 //
 
 bool is_flonum(Type *ty);
+
+// Binds the functions and data `prog` leaves undefined to the symbols libc has
+// (`#pragma cccc link("c")`); a name libc lacks stays undefined.
+int  cc_bind_libc_extern(VirtualMachine *vm, Obj *fn);
+void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
 void  cc_reject_dependent(VirtualMachine *vm, Node *node);
 Node *cc_find_dependent_call(Node *node);

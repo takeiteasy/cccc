@@ -26,7 +26,9 @@
 #include "vm_runtime.h"
 #include "comptime_policy.h"
 
+#include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failed = 0;
@@ -40,6 +42,46 @@ static int failed = 0;
             failed = 1;                                                        \
         }                                                                      \
     } while (0)
+
+
+// Every function a bundled POSIX header declares needs a capability class, so
+// a new declaration fails closed rather than being denied only by accident.
+static void check_header_functions(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        CHECK(0, "cannot read %s (run from the repository root)", path);
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    rewind(f);
+    char *text = calloc((size_t)n + 1, 1);
+    if (fread(text, 1, (size_t)n, f) != (size_t)n)
+        CHECK(0, "short read of %s", path);
+    fclose(f);
+
+    for (char *p = strstr(text, "extern "); p; p = strstr(p + 1, "\nextern ")) {
+        if (*p == '\n')
+            p++;
+        char *end   = strchr(p, ';');
+        char *paren = strchr(p, '(');
+        if (!end || !paren || paren > end)
+            continue;
+        char *name_end = paren;
+        while (name_end > p && isspace((unsigned char)name_end[-1]))
+            name_end--;
+        char *name = name_end;
+        while (name > p && (isalnum((unsigned char)name[-1]) || name[-1] == '_'))
+            name--;
+        char buf[128];
+        snprintf(buf, sizeof buf, "%.*s", (int)(name_end - name), name);
+        CHECK(buf[0] && cccc_comptime_class_of(buf) >= 0,
+              "'%s' is declared in %s but has no comptime capability class "
+              "(add it to src/cccc/comptime_policy.c)",
+              buf, path);
+    }
+    free(text);
+}
 
 int main(void) {
     VirtualMachine vm;
@@ -74,6 +116,13 @@ int main(void) {
               name);
     }
     CHECK(cccc_comptime_class_of("stdout") >= 0, "stdout unclassified");
+
+    static const char *const POSIX_HEADERS[] = {
+        "include/unistd.h",   "include/fcntl.h",   "include/dirent.h",
+        "include/spawn.h",    "include/sys/stat.h", "include/sys/wait.h",
+    };
+    for (size_t i = 0; i < sizeof POSIX_HEADERS / sizeof *POSIX_HEADERS; i++)
+        check_header_functions(POSIX_HEADERS[i]);
 
     CHECK(cccc_comptime_arg_spec("fopen") == NULL, "fopen is not spec'd");
     CHECK(strcmp(cccc_comptime_arg_spec("sqrtf"), "") == 0, "sqrtf spec");

@@ -47,7 +47,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Area | Status |
 |---|---|
 | Whole programs in the VM | Standard C only |
-| POSIX library, `--posix-emulation` | Not supported; the `LC_*` locale translation stays |
+| POSIX | Bundled headers over host libc: `unistd.h`, `fcntl.h`, `dirent.h`, `spawn.h`, `sys/{types,stat,wait}.h` and the POSIX extras of the C23 headers; more are added when needed (#321). Calls that take guest callbacks are #369; `fork` and async signal delivery are not supported. `--posix-emulation` is gone; the `LC_*` locale translation stays |
 | `<threads.h>`, `<stdatomic.h>` | The guest sees C11 threads; the VM implements them on host pthreads |
 | Locale and wide characters | Forwarded to host libc |
 | Generic FFI to host libraries | Supported, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) |
@@ -55,7 +55,8 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | VM heap (`-V`), `-fthread-safety`, `--trap-fp-divzero` | Supported |
 | `-c=native`, `-m`, `-c=generated` | One portable dialect (C23 plus the supported GNU subset). A bare `cccc file.c` builds natively, `cccc run` runs in the VM |
 | `--output-compiler`, `--emit-cccc`, `--use-system-headers`, `--sysroot`, `-F`/`--iframework`, `-i`/`--isystem` | Not supported |
-| Test mode (`[[cccc::test]]`), `cccc build` | Built into cccc as host natives |
+| Test mode (`[[cccc::test]]`) | Built into cccc; not a library |
+| `cccc build` | Built into cccc as host natives; a guest-C rewrite is #315 |
 | Debugger, REPL, watch, reload, source maps | Supported |
 | Config and trust, sandbox and comptime policy, URL includes (`CCCC_HAS_CURL`), fuzzing, libbacktrace crash traces | Supported |
 | `-W` warnings, `--ffi-decls`, cc drop-in flags (`tools/cccc-cc`) | Supported |

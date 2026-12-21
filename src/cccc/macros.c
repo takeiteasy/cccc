@@ -2535,6 +2535,9 @@ static void splice_missing_macro_fn_bodies(VirtualMachine *vm,
                 continue;
             ComptimeDecl *def = find_comptime_fn_definition(vm, fn->name);
             if (!def) {
+                if (!find_macro_function(*macro_prog, fn->name) &&
+                    cc_bind_libc_extern(vm, fn) >= 0)
+                    continue;
                 hashmap_put_int(&no_def, (long long)(intptr_t)fn, (void *)1);
                 progress |= add_pending_stub(vm, fn, macro_prog);
                 continue;

@@ -148,8 +148,48 @@ static long long wrap_vfprintf(FILE *stream, const char *fmt,
 
 #endif // CCCC_HAVE_NATIVE_PCT_B
 
+void *cccc_ffi_realloc(void *ptr, size_t size); // stdlib.c
+
+// The host's getdelim reallocates the buffer, which would be the host
+// allocator acting on a VM-heap block. The line is read into a host buffer and
+// copied into the program's.
+static long long wrap_getdelim(char **lineptr, size_t *n, int delim,
+                               FILE *stream) {
+    if (!lineptr || !n) {
+        errno = EINVAL;
+        return -1;
+    }
+    char   *line = NULL;
+    size_t  cap  = 0;
+    ssize_t len  = getdelim(&line, &cap, delim, stream);
+    if (len < 0) {
+        free(line);
+        return -1;
+    }
+    if (!*lineptr || *n < (size_t)len + 1) {
+        char *grown = cccc_ffi_realloc(*lineptr, (size_t)len + 1);
+        if (!grown) {
+            free(line);
+            errno = ENOMEM;
+            return -1;
+        }
+        *lineptr = grown;
+        *n       = (size_t)len + 1;
+    }
+    memcpy(*lineptr, line, (size_t)len + 1);
+    free(line);
+    return len;
+}
+
+static long long wrap_getline(char **lineptr, size_t *n, FILE *stream) {
+    return wrap_getdelim(lineptr, n, '\n', stream);
+}
+
 // Register all stdio.h functions
 void register_stdio_functions(VirtualMachine *vm) {
+    cc_register_cfunc(vm, "getdelim", (void *)wrap_getdelim, 4, 0);
+    cc_register_cfunc(vm, "getline", (void *)wrap_getline, 3, 0);
+
     // Standard streams
     cc_register_cfunc(vm, "__cccc_stdin", (void *)wrap_stdin, 0, 0);
     cc_register_cfunc(vm, "__cccc_stdout", (void *)wrap_stdout, 0, 0);

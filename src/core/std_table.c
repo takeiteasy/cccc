@@ -21,8 +21,10 @@
     X(std_complex_h, "complex.h", "include/complex.h",                         \
       "register_complex_functions")                                            \
     X(std_ctype_h, "ctype.h", "include/ctype.h", "register_ctype_functions")   \
+    X(std_dirent_h, "dirent.h", "include/dirent.h", 0)                         \
     X(std_dlfcn_h, "dlfcn.h", "include/dlfcn.h", 0)                            \
     X(std_errno_h, "errno.h", "include/errno.h", "register_errno_functions")   \
+    X(std_fcntl_h, "fcntl.h", "include/fcntl.h", 0)                            \
     X(std_fenv_h, "fenv.h", "include/fenv.h", "register_fenv_functions")       \
     X(std_float_h, "float.h", "include/float.h", 0)                            \
     X(std_inttypes_h, "inttypes.h", "include/inttypes.h", 0)                   \
@@ -34,6 +36,7 @@
     X(std_setjmp_h, "setjmp.h", "include/setjmp.h", 0)                         \
     X(std_signal_h, "signal.h", "include/signal.h",                            \
       "register_signal_functions")                                             \
+    X(std_spawn_h, "spawn.h", "include/spawn.h", 0)                            \
     X(std_stdalign_h, "stdalign.h", "include/stdalign.h", 0)                   \
     X(std_stdarg_h, "stdarg.h", "include/stdarg.h", 0)                         \
     X(std_stdatomic_h, "stdatomic.h", "include/stdatomic.h", 0)                \
@@ -48,11 +51,15 @@
     X(std_stdnoreturn_h, "stdnoreturn.h", "include/stdnoreturn.h", 0)          \
     X(std_string_h, "string.h", "include/string.h",                            \
       "register_string_functions")                                             \
+    X(std_sys_stat_h, "sys/stat.h", "include/sys/stat.h", 0)                   \
+    X(std_sys_types_h, "sys/types.h", "include/sys/types.h", 0)                \
+    X(std_sys_wait_h, "sys/wait.h", "include/sys/wait.h", 0)                   \
     X(std_tgmath_h, "tgmath.h", "include/tgmath.h", 0)                         \
     X(std_threads_h, "threads.h", "include/threads.h",                         \
       "register_threads_functions")                                            \
     X(std_time_h, "time.h", "include/time.h", "register_time_functions")       \
     X(std_uchar_h, "uchar.h", "include/uchar.h", "register_wide_functions")    \
+    X(std_unistd_h, "unistd.h", "include/unistd.h", 0)                         \
     X(std_wchar_h, "wchar.h", "include/wchar.h", "register_wide_functions")    \
     X(std_wctype_h, "wctype.h", "include/wctype.h", "register_wide_functions")
 

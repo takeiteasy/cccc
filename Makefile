@@ -129,7 +129,7 @@ ALL_HDRS := $(wildcard $(addsuffix /*.h,$(SRC_DIRS)))
 default: $(if $(filter 1,$(MINIMAL)),$(CORE_LIB),cccc$(EXE))
 lib: $(CORE_LIB)
 
-$(CORE_OBJS): $(CORE_OUT)/%.o: %.c $(ALL_HDRS) src/core/ops.c
+$(CORE_OBJS): $(CORE_OUT)/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -c -o $@ $<
 

@@ -224,7 +224,7 @@ if (__builtin_mul_overflow(a, b, &r))
 
 ### Standard Library Headers
 
-CCCC provides the C23 library headers and `<dlfcn.h>`. POSIX headers (`<unistd.h>`, `<pthread.h>`, `<sys/*.h>`, ...) are not provided; a call to a POSIX function is an undeclared-function error.
+CCCC provides the C23 library headers, `<dlfcn.h>` and a set of POSIX headers over the host's libc ([posix.md](posix.md)). POSIX headers it does not bundle (`<pthread.h>`, `<sys/socket.h>`, ...) are not provided; a call to one of their functions is an undeclared-function error.
 
 #### C89 / C90
 
@@ -232,7 +232,7 @@ CCCC provides the C23 library headers and `<dlfcn.h>`. POSIX headers (`<unistd.h
 |---|---|---|
 | `<assert.h>` | ✓ | |
 | `<ctype.h>` | ✓ | Character classification and conversion. |
-| `<errno.h>` | ✓ | `errno` aliases the host's real per-thread errno via an accessor function (`#define errno (*__cccc_errno_ptr())`, same pattern as `stdin`/`stdout`/`stderr` in `<stdio.h>`), so a failing host-backed call (`fopen`, `strtol`, etc.) is actually observable from guest code. Only the three C codes exist: `EDOM`, `ERANGE` and `EILSEQ` (the host's value). [^n9] |
+| `<errno.h>` | ✓ | `errno` aliases the host's real per-thread errno via an accessor function (`#define errno (*__cccc_errno_ptr())`, same pattern as `stdin`/`stdout`/`stderr` in `<stdio.h>`), so a failing host-backed call (`fopen`, `strtol`, etc.) is actually observable from guest code. `EDOM` and `ERANGE` are fixed; `EILSEQ` and the POSIX `E*` codes take the host's values. [^n9] |
 | `<float.h>` | ✓ | Correct single-precision (`FLT_*`) values distinct from `DBL_*`/`LDBL_*`, and `FLT16_*` for `_Float16` from C23. [^n10] |
 | `<limits.h>` | ✓ | Full `CHAR_BIT`/`SCHAR_*`/`UCHAR_MAX`/`SHRT_*`/`INT_*`/`LONG_*`/`LLONG_*`/`BITINT_MAXWIDTH` set, plus `CHAR_MIN`/`CHAR_MAX` defined in terms of `SCHAR_MIN`/`SCHAR_MAX` -- plain `char` is signed on every CCCC platform (`ty_char`, `src/core/type.c`), and a native build unconditionally forwards `-fsigned-char` to the host `cc`, so this holds on both the VM and native paths. [^n11] |
 | `<locale.h>` | ✓ | Host locale APIs registered (`setlocale`, `localeconv`, `struct lconv` with the C99 `int_*` members in the host's order). `LC_*` category constants use CCCC's own canonical numbering (`ALL`=0/`COLLATE`=1/`CTYPE`=2/`MONETARY`=3/`NUMERIC`=4/`TIME`=5), translated to the host's real values by `wrap_setlocale` (`src/stdlib/locale.c`) before calling the host `setlocale()`. [^n12] |
@@ -244,7 +244,7 @@ CCCC provides the C23 library headers and `<dlfcn.h>`. POSIX headers (`<unistd.h
 | `<stdio.h>` | ✓ | Standard C I/O. `stdin`/`stdout`/`stderr` alias the host's streams through accessor functions. `fpos_t`, `BUFSIZ`, `FILENAME_MAX`, `FOPEN_MAX`, `L_tmpnam` and `TMP_MAX` take the host's sizes and values. |
 | `<stdlib.h>` | ✓ | `MB_CUR_MAX` (C17 7.22.1) is genuinely runtime/locale-dependent, unlike `<limits.h>`'s compile-time `MB_LEN_MAX` above, so it's implemented as an accessor shim (`__cccc_mb_cur_max`, same `__cccc_stdout`/`__cccc_errno_ptr` pattern) rather than a macro constant. [^n21] |
 | `<string.h>` | ✓ | `strchr`, `strrchr`, `strstr`, `strpbrk` are const-correct via `_Generic` dispatch macros: return type matches const-ness of the input pointer. [^n22] |
-| `<time.h>` | ✓ | Time/date (`time`, `mktime`, `timegm`, `localtime`/`localtime_r`, `gmtime`/`gmtime_r`, `asctime`, `ctime`, `strftime`, `difftime`, `clock`, `timespec_get`), `struct tm` (the nine C members; room for the host's two extras follows as `__tm_gmtoff` and `__tm_zone`), `struct timespec`. |
+| `<time.h>` | ✓ | Time/date (`time`, `mktime`, `timegm`, `localtime`/`localtime_r`, `gmtime`/`gmtime_r`, `asctime`, `ctime`, `strftime`, `difftime`, `clock`, `timespec_get`), `struct tm` (the nine C members; room for the host's two extras follows as `__tm_gmtoff` and `__tm_zone`), `struct timespec`. The POSIX clocks (`clock_gettime`, `nanosleep`) are declared too ([posix.md](posix.md)). |
 
 #### C99
 

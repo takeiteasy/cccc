@@ -4156,12 +4156,14 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     if (callback_ptrs)
         cc_ffi_callback_take_fault();
-    // Only a host holding one of the program's callbacks can call back from
-    // a thread of its own. A comptime run, or a thread holding the GIL more
+    // A host holding one of the program's callbacks can call back from a
+    // thread of its own, and a host call that blocks must leave the program's
+    // other threads running. A comptime run, or a thread holding the GIL more
     // than once, keeps it.
     CcHostCall  host_call;
     CcHostCall *unlocked =
-        release_gil && vm->compiler.ffi_closures.used &&
+        release_gil &&
+                (vm->compiler.ffi_closures.used || vm->thread_records) &&
                 vm->comptime_depth == 0 && vm->gil_depth == 1 &&
                 cccc_gil_held(vm)
             ? &host_call

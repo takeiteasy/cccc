@@ -1340,6 +1340,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
         cc_code_mark_begin(vm, mark);
 
     size_incomplete_globals(vm);
+    cc_bind_libc_program(vm, vm->compiler.globals, old_head);
 
     // Count and collect the new non-function globals, oldest-first (the list
     // is built by prepending, so walking old_head..globals gives newest-first).

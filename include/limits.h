@@ -50,6 +50,17 @@
 #define LLONG_MAX  9223372036854775807LL
 #define ULLONG_MAX 18446744073709551615ULL
 
+/* POSIX path limits, with the host's values. */
+#ifdef __CCCC_PATH_MAX__
+#define PATH_MAX __CCCC_PATH_MAX__
+#endif
+#ifdef __CCCC_NAME_MAX__
+#define NAME_MAX __CCCC_NAME_MAX__
+#endif
+#ifdef __CCCC_PIPE_BUF__
+#define PIPE_BUF __CCCC_PIPE_BUF__
+#endif
+
 /* C23: maximum supported _BitInt width */
 #define BITINT_MAXWIDTH 65535
 

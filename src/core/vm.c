@@ -2609,6 +2609,105 @@ int cc_load_libc(VirtualMachine *vm) {
     return cc_dlopen(vm, libc_path);
 }
 
+int         ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
+const char *obj_external_name(Obj *obj);
+
+static bool links_libc(VirtualMachine *vm) {
+    for (int i = 0; i < vm->compiler.pragma_link_libs.len; i++)
+        if (!strcmp(vm->compiler.pragma_link_libs.data[i], "c"))
+            return true;
+    return false;
+}
+
+static void *libc_handle(void) {
+#ifdef _WIN32
+    return NULL;
+#else
+    static void *libc;
+    if (!libc)
+        libc = dlopen(find_libc(), RTLD_LAZY);
+    return libc;
+#endif
+}
+
+// FFI slot of the extern function `fn`, bound to its libc symbol now when
+// `#pragma cccc link("c")` is in effect, or -1. Comptime code runs before a
+// linked library loads, so it binds the symbols it calls here.
+int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
+    int idx = ffi_index_for_obj(vm, fn);
+    if (idx >= 0)
+        return idx;
+#ifdef _WIN32
+    return -1;
+#else
+    const char *name = obj_external_name(fn);
+    if (!fn->is_function || obj_fn(fn)->body || !name || !links_libc(vm))
+        return -1;
+    void *libc = libc_handle();
+    void *sym  = libc ? dlsym(libc, name) : NULL;
+    if (!sym)
+        return -1;
+    int   nargs = 0;
+    for (Type *p = fn->ty->params; p; p = p->next)
+        nargs++;
+    Type *ret    = fn->ty->return_ty;
+    int   double_ret = ret->kind == TY_FLOAT ? 2 : is_flonum(ret);
+    if (fn->ty->is_variadic)
+        cc_register_variadic_cfunc(vm, name, sym, nargs, double_ret);
+    else
+        cc_register_cfunc(vm, name, sym, nargs, double_ret);
+    // Host code like any linked library's: by-value arguments are described
+    // and the GIL is released around the call.
+    vm->compiler.ffi_table[vm->compiler.ffi_count - 1]
+        .is_dynamic_placeholder = 1;
+    return vm->compiler.ffi_count - 1;
+#endif
+}
+
+// Binds what the objects of `prog` before `stop` leave undefined (functions
+// and data) to the symbols libc has, for `#pragma cccc link("c")`. A name libc
+// lacks stays undefined, so it fails at its use like any other undefined name.
+void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
+#ifndef _WIN32
+    if (!links_libc(vm))
+        return;
+    // A name the program defines, even one a comptime function generated, is
+    // not libc's.
+    HashMap defined = {};
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_function && (obj->is_definition || obj_fn(obj)->body))
+            hashmap_put_borrowed(&defined, obj->name, (void *)1);
+    for (Obj *obj = prog; obj && obj != stop; obj = obj->next) {
+        if (obj->is_function) {
+            if (!obj_fn(obj)->body && !obj->is_definition &&
+                !hashmap_get(&defined, obj->name))
+                cc_bind_libc_extern(vm, obj);
+            continue;
+        }
+        const char *name = obj_external_name(obj);
+        if (!name || obj->is_static || obj->is_tls || obj->is_definition ||
+            obj->is_tentative || obj->init_data)
+            continue;
+#ifdef __APPLE__
+        if (obj_attr(obj)->asm_label && name[0] == '_')
+            name++;
+#endif
+        void *libc = libc_handle();
+        void *addr = libc ? dlsym(libc, name) : NULL;
+        if (addr && !find_cdata(vm, name)) {
+            HostData *hd = new_cdata(vm, name);
+            hd->placeholder = true;
+            hd->addr        = addr;
+        }
+    }
+    hashmap_deinit_borrowed(&defined);
+#else
+    (void)vm;
+    (void)prog;
+    (void)stop;
+#endif
+}
+
 // Load standard library (for backward compatibility)
 // This function is kept for programs that don't use #include,
 // or want all stdlib functions available regardless of includes

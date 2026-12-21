@@ -54,6 +54,14 @@
 #include <stdio.h> // host <stdio.h>, for init_stdio_macros()
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <dlfcn.h> // host <dlfcn.h>, for init_dlfcn_macros
+#include <fcntl.h>      // host POSIX headers, for init_posix_macros
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <spawn.h>
+#include <dirent.h>
+#include <time.h>
+#include <limits.h>
+#include <unistd.h>
 #endif
 
 #define MAX_PP_NESTING 1000
@@ -5909,7 +5917,13 @@ static Token *handle_pragma_link(VirtualMachine *vm, Token *sub) {
             error_tok(vm, p && p->kind != TK_EOF ? p : sub,
                       "expected a string literal library name in '#pragma cccc "
                       "link'");
-        strarray_push(&vm->compiler.pragma_link_libs, strdup(tok_lit(p)->str));
+        bool queued = false;
+        for (int i = 0; i < vm->compiler.pragma_link_libs.len; i++)
+            queued |= !strcmp(vm->compiler.pragma_link_libs.data[i],
+                              tok_lit(p)->str);
+        if (!queued)
+            strarray_push(&vm->compiler.pragma_link_libs,
+                          strdup(tok_lit(p)->str));
         p = p->next;
         if (equal(p, ",")) {
             p = p->next;
@@ -7959,6 +7973,29 @@ static void init_dlfcn_macros(VirtualMachine *vm) {
 #endif
 }
 
+// Host POSIX constants and opaque-type sizes for the bundled POSIX headers.
+// The headers redefine each in terms of __CCCC_<NAME>__, so a value is the
+// host's by construction; a name the host lacks is never defined and using it
+// is a compile error.
+static void init_posix_macros(VirtualMachine *vm) {
+#if !defined(_WIN32) && !defined(_WIN64)
+#define P(name)                                                                \
+    define_macro(vm, "__CCCC_" #name "__", arena_format(vm, "%d", (int)(name)));
+#include "posix_consts.inc"
+#undef P
+#define SZ(name, type)                                                         \
+    define_macro(vm, "__CCCC_SIZEOF_" name "__",                               \
+                 arena_format(vm, "%d", (int)sizeof(type)));                   \
+    define_macro(vm, "__CCCC_ALIGNOF_" name "__",                              \
+                 arena_format(vm, "%d", (int)_Alignof(type)))
+    SZ("POSIX_SPAWN_FILE_ACTIONS_T", posix_spawn_file_actions_t);
+    SZ("POSIX_SPAWNATTR_T", posix_spawnattr_t);
+#undef SZ
+#else
+    (void)vm;
+#endif
+}
+
 typedef struct {
     const char *stem; // INT64 -> __INT64_TYPE__, __INT64_MAX__, ...
     const char *type;
@@ -8162,6 +8199,7 @@ void init_macros(VirtualMachine *vm) {
     init_errno_macros(vm);
     init_stdio_macros(vm);
     init_dlfcn_macros(vm);
+    init_posix_macros(vm);
     define_macro(vm, "__C99_MACRO_WITH_VA_ARGS", "1");
     define_macro(vm, "__SIZEOF_DOUBLE__", "8");
     define_macro(vm, "__SIZEOF_FLOAT__", "4");

@@ -109,4 +109,15 @@ extern int feof(FILE *stream);
 extern int ferror(FILE *stream);
 extern void perror(const char *s);
 
+/* POSIX stream functions; the calls reach host libc. getline and getdelim
+ * grow the buffer with the program's own allocator. */
+#include "sys/types.h"
+#pragma cccc link("c")
+extern ssize_t getline(char **lineptr, size_t *n, FILE *stream);
+extern ssize_t getdelim(char **lineptr, size_t *n, int delim, FILE *stream);
+extern FILE   *popen(const char *command, const char *mode);
+extern int     pclose(FILE *stream);
+extern int     fileno(FILE *stream);
+extern FILE   *fdopen(int fd, const char *mode);
+
 #endif /* __STDIO_H */

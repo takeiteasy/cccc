@@ -282,6 +282,10 @@ static const struct {
     {"wmemmove", "w@2*=4 r@2*=4 -"},
     {"wmemset", "w@2*=4 - -"},
     {"wprintf", "g"},
+    {"clock_gettime", "- w=16"},
+    {"clock_getres", "- w=16?"},
+    {"strnlen", "n@1 -"},
+    {"strtok_r", "m? s w=8"},
 };
 
 // Handles libc returns that comptime code passes back to it.
@@ -289,6 +293,8 @@ static const char *const HOST_PTR_RESULTS[] = {
     "fopen",
     "freopen",
     "tmpfile",
+    "popen",
+    "fdopen",
 };
 
 static HashMap        specs;

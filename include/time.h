@@ -70,4 +70,24 @@ extern struct tm *localtime_r(const time_t *timer, struct tm *result);
 extern size_t strftime(char *s, size_t maxsize, const char *format,
                        const struct tm *timeptr);
 
+/* POSIX clocks; the calls reach host libc. */
+#include "sys/types.h"
+#pragma cccc link("c")
+#ifdef __CCCC_CLOCK_REALTIME__
+#define CLOCK_REALTIME __CCCC_CLOCK_REALTIME__
+#endif
+#ifdef __CCCC_CLOCK_MONOTONIC__
+#define CLOCK_MONOTONIC __CCCC_CLOCK_MONOTONIC__
+#endif
+#ifdef __CCCC_CLOCK_PROCESS_CPUTIME_ID__
+#define CLOCK_PROCESS_CPUTIME_ID __CCCC_CLOCK_PROCESS_CPUTIME_ID__
+#endif
+#ifdef __CCCC_CLOCK_THREAD_CPUTIME_ID__
+#define CLOCK_THREAD_CPUTIME_ID __CCCC_CLOCK_THREAD_CPUTIME_ID__
+#endif
+
+extern int clock_gettime(clockid_t clock_id, struct timespec *tp);
+extern int clock_getres(clockid_t clock_id, struct timespec *res);
+extern int nanosleep(const struct timespec *req, struct timespec *rem);
+
 #endif /* __TIME_H */

@@ -21,7 +21,7 @@ Grants come from the command line or from a config you approved. Source code, at
 | `asm` statements under `-fasm-passthru` | `--comptime-allow=all` at comptime | Thunks run host assembly |
 | `#include`/`#embed <https://…>` | `--allow-url` | A URL already in the cache resolves without it; `__has_include` never downloads without it |
 | `dlopen` in the running program | Not being under `-fno-ffi` | `-fno-ffi` makes it return `NULL` |
-| `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (a native build, `--emit=expanded`, `--emit=preprocessed`) |
+| `#pragma cccc link(lib)`, `-l` | Nothing | Loaded when the program runs, never while compiling (a native build, `--emit=expanded`, `--emit=preprocessed`). libc, which the POSIX headers link, is already in cccc's process, so comptime code can call its functions under the [capability classes](comptime-policy.md) |
 | `#embed "file"`, `#pragma cccc reader name "path"` | Nothing | A plain file read, like `#include` |
 | `--watch` | Nothing extra | Restarts cccc with the same arguments, so the same policy applies |
 | `cccc build build.c` | Nothing | The script is a program: `RunCustom` runs commands by design |

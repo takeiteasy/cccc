@@ -66,6 +66,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [types.md](types.md) | Type compatibility, `_Generic` |
 | [coverage.md](coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](stdlib.md) | Standard-library (C23 headers) support table |
+| [posix.md](posix.md) | The bundled POSIX headers over the host's libc |
 | [benchmarks.md](benchmarks.md) | Compile speed and VM run speed against a host compiler |
 
 **Contributing**

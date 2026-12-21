@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Added
+
+- Added: bundled POSIX headers over the host's libc (`<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<spawn.h>`, `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`) and the POSIX extras of the C23 headers (`getline`, `popen`, `setenv`, `strtok_r`, `clock_gettime`, the `E*` codes, `PATH_MAX`). Constants and opaque-type sizes take the host's values. See [docs/posix.md](docs/posix.md).
+- Added: comptime code can call libc functions declared by those headers, under the `fs` and `process` capability classes.
+- Added: a host call that blocks no longer holds up the program's other threads.
+
 ## [0.38.2] - 2026-12-19
 
 v0.38.0 and v0.38.1 were tagged but their release builds failed, so neither was published; this release carries their changes (see 0.38.1 and 0.38.0 below).

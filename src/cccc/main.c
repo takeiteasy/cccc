@@ -404,6 +404,11 @@ static int count_params(Type *ty) {
 }
 
 static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
+    // A prototype whose definition is elsewhere in the program is not extern.
+    HashMap defined = {};
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_function && (obj->is_definition || obj_fn(obj)->body))
+            hashmap_put_borrowed(&defined, obj->name, (void *)1);
     for (Obj *obj = prog; obj; obj = obj->next) {
         const char *extern_name = obj_external_name(obj);
         if (!obj->is_function) {
@@ -419,6 +424,7 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             continue;
         }
         if (obj->is_definition || !extern_name ||
+            hashmap_get(&defined, obj->name) ||
             ffi_index_by_name(vm, extern_name) >= 0)
             continue;
 
@@ -434,6 +440,7 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
         vm->compiler.ffi_table[vm->compiler.ffi_count - 1]
             .is_dynamic_placeholder = 1;
     }
+    hashmap_deinit_borrowed(&defined);
 }
 
 static int verify_dynamic_externs(VirtualMachine *vm) {
@@ -2296,6 +2303,12 @@ int main(int argc, const char *argv[]) {
     // independently at cleanup).
     for (int i = 0; !native_object && i < vm.compiler.pragma_link_libs.len;
          i++) {
+        // libc binds name by name below, so a name it lacks is undefined only
+        // where it is used.
+        if (!strcmp(vm.compiler.pragma_link_libs.data[i], "c")) {
+            cc_bind_libc_program(&vm, merged_prog, NULL);
+            continue;
+        }
         libs               = realloc(libs, sizeof(*libs) * (libs_count + 1));
         libs[libs_count++] = strdup(vm.compiler.pragma_link_libs.data[i]);
     }

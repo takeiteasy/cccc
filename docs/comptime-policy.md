@@ -14,8 +14,8 @@ cccc run --comptime-allow=all prog.c     # everything the VM registers
 | Class | Grants | Examples |
 |---|---|---|
 | *(safe, always on)* | Pure computation and existing streams | `strlen`, `memcpy`, `sqrt`, `isalpha`, `snprintf`, `malloc`, `qsort`, `time`, `printf`, `puts`, `exit` |
-| `fs` | Files and stdin | `fopen`, `freopen`, `remove`, `rename`, `tmpfile`, `getchar`, compiling a [driver](driver.md) unit |
-| `process` | Commands, the environment and exit handlers | `system`, `getenv`, `atexit`, `at_quick_exit`, [`RunVM`, `RunNative`, `Spawn`](driver.md) |
+| `fs` | Files, directories and stdin | `fopen`, `freopen`, `remove`, `rename`, `tmpfile`, `getchar`, `open`, `read`, `stat`, `opendir`, `getcwd`, compiling a [driver](driver.md) unit |
+| `process` | Commands, the environment and exit handlers | `system`, `getenv`, `atexit`, `at_quick_exit`, `popen`, `posix_spawn`, `waitpid`, `setenv`, `getpid`, `sleep`, [`RunVM`, `RunNative`, `Spawn`](driver.md) |
 | `dlopen` | Loading shared libraries | `dlopen`, `dlsym` |
 | `thread` | Threads and locks | `thrd_create`, `mtx_lock` |
 | `all` | Every class, plus functions no class lists | |

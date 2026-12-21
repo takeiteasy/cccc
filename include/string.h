@@ -76,4 +76,9 @@ extern void *memccpy(void *dest, const void *src, int c, size_t n);
 /* extern int strerror_s(char *buf, size_t bufsz, int errnum); */
 /* extern size_t strerrorlen_s(int errnum); */
 
+/* POSIX string functions; the calls reach host libc. */
+#pragma cccc link("c")
+extern char  *strtok_r(char *str, const char *delim, char **saveptr);
+extern size_t strnlen(const char *s, size_t maxlen);
+
 #endif /* __STRING_H */
