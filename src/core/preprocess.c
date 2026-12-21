@@ -44,6 +44,11 @@
 // standard's wording:
 // https://github.com/rui314/chibicc/wiki/cpp.algo.pdf
 
+// glibc declares nftw and the FTW_* flags only under _XOPEN_SOURCE >= 500.
+#if defined(__linux__) && !defined(_XOPEN_SOURCE)
+#define _DEFAULT_SOURCE 1
+#define _XOPEN_SOURCE 700
+#endif
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"
