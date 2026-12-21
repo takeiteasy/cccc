@@ -16,7 +16,6 @@ typedef struct CcUnit {
     int          nundefs;
     char       **preludes;     // #include lines ahead of each input
     int          npreludes;
-    bool         skip_stdlib;
     bool         skip_preprocess;
     bool         testing;      // inject testing.h into every input
     bool         building;     // inject building.h into every input

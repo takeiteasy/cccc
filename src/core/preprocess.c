@@ -3329,7 +3329,9 @@ static void register_stdlib_for_header(VirtualMachine *vm,
     };
     for (int i = 0; i < (int)(sizeof(fns) / sizeof(fns[0])); i++) {
         if (strcmp(fn_name, fns[i].name) == 0) {
+            vm->compiler.registering_stdlib++;
             fns[i].fn(vm);
+            vm->compiler.registering_stdlib--;
             return;
         }
     }
@@ -5501,6 +5503,9 @@ static bool probe_var_declaration(Token *tok) {
     // A file-scope call like foo(); starts with IDENT immediately followed by
     // '('. That is an expression statement, not a declaration — reject it.
     if (tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, "("))
+        return false;
+    // A prototype (`extern int f(void);`) declares no variable.
+    if (declared_function_name(tok))
         return false;
     Token *probe       = tok;
     bool   found_ident = false;

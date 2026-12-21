@@ -437,7 +437,7 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
         else
             cc_register_cfunc(vm, extern_name, (void *)1, nargs,
                               returns_double);
-        vm->compiler.ffi_table[vm->compiler.ffi_count - 1]
+        vm->compiler.ffi_table[ffi_index_by_name(vm, extern_name)]
             .is_dynamic_placeholder = 1;
     }
     hashmap_deinit_borrowed(&defined);
@@ -796,7 +796,7 @@ int main(int argc, const char *argv[]) {
     int   emit_generated_only = 0;    // --emit=lowered
     bool  emit_given          = false; // --emit
     int   skip_preprocess     = 0;    // -X
-    int   skip_stdlib         = 0;    // -S
+    bool  freestanding        = false; // -ffreestanding
     int   output_json         = 0;    // -j (general "emit JSON" flag)
     int   output_ffi_decls    = 0;    // --emit=decls
     char *deps_file           = NULL; // --deps-file=PATH
@@ -1103,8 +1103,8 @@ int main(int argc, const char *argv[]) {
             case 1171: // -fms-extensions
                 ms_extensions = true;
                 break;
-            case 1163: // -fno-stdlib
-                skip_stdlib = 1;
+            case 1163: // -ffreestanding
+                freestanding = true;
                 break;
             case 'j':
                 output_json = 1;
@@ -1657,6 +1657,12 @@ int main(int argc, const char *argv[]) {
         flags |= test_run_flags;
     }
 
+    if (freestanding && testing_mode) {
+        fprintf(stderr, "error: --testing needs the library; "
+                        "-ffreestanding cannot be used with it\n");
+        usage(argv[0], 1);
+    }
+
     if (testing_mode && testing_backend != TESTING_BACKEND_NATIVE &&
         compile_format != COMPILE_NONE) {
         fprintf(stderr, "error: --testing runs the suite and builds nothing; "
@@ -1884,6 +1890,9 @@ int main(int argc, const char *argv[]) {
     VirtualMachine vm;
     cc_init(&vm, flags);
     vm.compiler.ms_extensions = ms_extensions;
+    vm.compiler.freestanding  = freestanding;
+    if (freestanding)
+        cc_define(&vm, "__STDC_HOSTED__", "0");
     if (auto_debug_on_crash) {
         vm.dbg.crash_debug_auto = true;
         vm.dbg.frame_records_on = false; // restart/return need an explicit -g
@@ -2119,7 +2128,6 @@ int main(int argc, const char *argv[]) {
         .nundefs         = undefs_count,
         .preludes        = preludes,
         .npreludes       = preludes_count,
-        .skip_stdlib     = skip_stdlib,
         .skip_preprocess = skip_preprocess,
         .testing         = testing_mode,
         .building        = build_mode,
@@ -2130,8 +2138,7 @@ int main(int argc, const char *argv[]) {
         // See src/cccc/repl.c for the session driver.
         if (macro_recursion_limit >= 0)
             vm.compiler.comptime.macro_recursion_limit = macro_recursion_limit;
-        if (!skip_stdlib)
-            cc_load_stdlib(&vm);
+        cc_load_stdlib(&vm);
         cc_unit_apply_options(&vm, unit);
         vm.compiler.skip_preprocess = skip_preprocess;
         if (watch) {
@@ -2301,12 +2308,27 @@ int main(int argc, const char *argv[]) {
     // linked) the same as -l. Copies are made so `libs[]` and
     // vm.compiler.pragma_link_libs each own their own strings (both are freed
     // independently at cleanup).
+    // A freestanding program gets libc only by asking for it with -lc, bound
+    // by name like a header's link("c").
+    for (int i = 0; freestanding && i < libs_count; i++) {
+        if (strcmp(libs[i], "c"))
+            continue;
+        free((char *)libs[i]);
+        memmove(&libs[i], &libs[i + 1],
+                (size_t)(libs_count - i - 1) * sizeof *libs);
+        libs_count--;
+        vm.compiler.libc_requested = true;
+        i--;
+    }
+    if (vm.compiler.libc_requested && !native_object)
+        cc_bind_libc_program(&vm, merged_prog, NULL);
     for (int i = 0; !native_object && i < vm.compiler.pragma_link_libs.len;
          i++) {
         // libc binds name by name below, so a name it lacks is undefined only
         // where it is used.
         if (!strcmp(vm.compiler.pragma_link_libs.data[i], "c")) {
-            cc_bind_libc_program(&vm, merged_prog, NULL);
+            if (!freestanding || vm.compiler.libc_requested)
+                cc_bind_libc_program(&vm, merged_prog, NULL);
             continue;
         }
         libs               = realloc(libs, sizeof(*libs) * (libs_count + 1));

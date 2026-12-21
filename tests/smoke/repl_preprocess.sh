@@ -1,5 +1,5 @@
 # cccc -r runs the preprocessor, calls the standard library, and takes -I, -D,
-# -fno-stdlib, --prelude and --prelude-std.
+# -ffreestanding, --prelude and --prelude-std.
 . "$(dirname "$0")/lib.sh"
 
 mkdir inc
@@ -28,8 +28,11 @@ expect_line '(int) 9'
 expect_line '(int) 5'
 
 printf '%s\n' 'int abs(int);' 'abs(-9)' >session
-session -fno-stdlib
-grep -q 'undefined function: abs' err.txt || fail "-S still registered abs"
+session -ffreestanding
+grep -q 'undefined function: abs' err.txt || fail "-ffreestanding still has abs"
+printf '%s\n' '#include <stdlib.h>' 'abs(-5)' >session
+session -ffreestanding
+grep -q 'undefined function: abs' err.txt || fail "-ffreestanding still has an included abs"
 
 expect_exit 1 "$CCCC" repl --prelude missing.h
 

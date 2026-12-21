@@ -224,7 +224,7 @@ if (__builtin_mul_overflow(a, b, &r))
 
 ### Standard Library Headers
 
-CCCC provides the C23 library headers, `<dlfcn.h>` and a set of POSIX headers over the host's libc ([posix.md](posix.md)). POSIX headers it does not bundle (`<pthread.h>`, `<sys/socket.h>`, ...) are not provided; a call to one of their functions is an undeclared-function error.
+CCCC provides the C23 library headers, `<dlfcn.h>` and a set of POSIX headers over the host's libc ([posix.md](posix.md)). POSIX headers it does not bundle (`<pthread.h>`, `<sys/socket.h>`, ...) are not provided; a call to one of their functions is an undeclared-function error. Under [`-ffreestanding`](cli.md#-f-flags) none of these functions exist for the program.
 
 #### C89 / C90
 

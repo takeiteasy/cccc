@@ -28,7 +28,7 @@ const char *const cccc_optstring =
 const struct cccc_f_flag cccc_f_flags[] = {
     {"ms-extensions", 1171},
     {"no-comptime", 1165},
-    {"no-stdlib", 1163},
+    {"freestanding", 1163},
     {"no-preprocess", 'X'},
     {"asm-passthru", 'A'},
     {"no-vm-heap", 'V'},

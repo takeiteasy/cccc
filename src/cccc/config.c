@@ -103,7 +103,7 @@ static const struct {
     {"verbose", CFG_FREE},
     {"v", CFG_FREE},
     {"no-preprocess", CFG_FREE},
-    {"no-stdlib", CFG_FREE},
+    {"freestanding", CFG_FREE},
     {"S", CFG_TRUST},
     {"no-vm-heap", CFG_FREE},
     {"no-comptime", CFG_FREE},

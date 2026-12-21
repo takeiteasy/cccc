@@ -2139,6 +2139,12 @@ void cc_ffi_clear_deny_list(VirtualMachine *vm) {
     vm->ffi_deny_count = 0;
 }
 
+// Library functions registered while `registering_stdlib` is set. Names the
+// compiler reserves (`__cccc_*`, `__builtin_*`) are never library functions.
+static int stdlib_tag(VirtualMachine *vm, const char *name) {
+    return vm->compiler.registering_stdlib > 0 && strncmp(name, "__", 2) != 0;
+}
+
 void cc_register_cfunc(VirtualMachine *vm, const char *name, void *func_ptr,
                        int num_args, int returns_double) {
     cc_register_cfunc_ex(vm, name, func_ptr, num_args, returns_double, 0);
@@ -2196,6 +2202,7 @@ void cc_register_cfunc_ex(VirtualMachine *vm, const char *name, void *func_ptr,
         existing->num_fixed_args         = num_args;
         existing->double_arg_mask        = double_arg_mask;
         existing->is_dynamic_placeholder = 0;
+        existing->is_stdlib              = stdlib_tag(vm, name);
         return;
     }
 
@@ -2211,7 +2218,8 @@ void cc_register_cfunc_ex(VirtualMachine *vm, const char *name, void *func_ptr,
                       .returns_float   = (returns_double == 2),
                       .is_variadic     = 0,
                       .num_fixed_args  = num_args,
-                      .double_arg_mask = double_arg_mask};
+                      .double_arg_mask = double_arg_mask,
+                      .is_stdlib       = stdlib_tag(vm, name)};
 }
 
 static HostData *find_cdata(VirtualMachine *vm, const char *name) {
@@ -2227,6 +2235,7 @@ static HostData *find_cdata(VirtualMachine *vm, const char *name) {
 static HostData *new_cdata(VirtualMachine *vm, const char *name) {
     HostData *hd = find_cdata(vm, name);
     if (hd) {
+        hd->is_stdlib = stdlib_tag(vm, name);
         if (hd->init) {
             free(hd->addr);
             free(hd->init);
@@ -2245,7 +2254,9 @@ static HostData *new_cdata(VirtualMachine *vm, const char *name) {
         vm->compiler.cdata_capacity = cap;
     }
     hd  = &vm->compiler.cdata_table[vm->compiler.cdata_count++];
-    *hd = (HostData){.name = strdup(name), .name_len = strlen(name)};
+    *hd = (HostData){.name      = strdup(name),
+                     .name_len  = strlen(name),
+                     .is_stdlib = stdlib_tag(vm, name)};
     return hd;
 }
 
@@ -2360,6 +2371,7 @@ void cc_register_variadic_cfunc(VirtualMachine *vm, const char *name,
         existing->num_fixed_args         = num_fixed_args;
         existing->double_arg_mask        = 0;
         existing->is_dynamic_placeholder = 0;
+        existing->is_stdlib              = stdlib_tag(vm, name);
         return;
     }
 
@@ -2381,8 +2393,8 @@ void cc_register_variadic_cfunc(VirtualMachine *vm, const char *name,
         .is_variadic    = 1,
         .num_fixed_args = num_fixed_args,
         .double_arg_mask =
-            0 // Variadic functions don't use mask - doubles passed as bits
-    };
+            0, // Variadic functions don't use mask - doubles passed as bits
+        .is_stdlib = stdlib_tag(vm, name)};
 }
 
 int cc_dlsym(VirtualMachine *vm, const char *name, void *func_ptr, int num_args,
@@ -2613,6 +2625,8 @@ int         ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
 const char *obj_external_name(Obj *obj);
 
 static bool links_libc(VirtualMachine *vm) {
+    if (vm->compiler.libc_requested)
+        return true;
     for (int i = 0; i < vm->compiler.pragma_link_libs.len; i++)
         if (!strcmp(vm->compiler.pragma_link_libs.data[i], "c"))
             return true;
@@ -2652,10 +2666,15 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
         nargs++;
     Type *ret    = fn->ty->return_ty;
     int   double_ret = ret->kind == TY_FLOAT ? 2 : is_flonum(ret);
+    // Library functions of a header's link("c"); an explicit -lc is the
+    // program's own request.
+    int hidden = !vm->compiler.libc_requested;
+    vm->compiler.registering_stdlib += hidden;
     if (fn->ty->is_variadic)
         cc_register_variadic_cfunc(vm, name, sym, nargs, double_ret);
     else
         cc_register_cfunc(vm, name, sym, nargs, double_ret);
+    vm->compiler.registering_stdlib -= hidden;
     // Host code like any linked library's: by-value arguments are described
     // and the GIL is released around the call.
     vm->compiler.ffi_table[vm->compiler.ffi_count - 1]
@@ -2694,8 +2713,12 @@ void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
 #endif
         void *libc = libc_handle();
         void *addr = libc ? dlsym(libc, name) : NULL;
-        if (addr && !find_cdata(vm, name)) {
+        HostData *known = find_cdata(vm, name);
+        if (addr && (!known || (vm->compiler.libc_requested && known->is_stdlib))) {
+            int hidden = !vm->compiler.libc_requested;
+            vm->compiler.registering_stdlib += hidden;
             HostData *hd = new_cdata(vm, name);
+            vm->compiler.registering_stdlib -= hidden;
             hd->placeholder = true;
             hd->addr        = addr;
         }
@@ -2713,6 +2736,7 @@ void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
 // or want all stdlib functions available regardless of includes
 void cc_load_stdlib(VirtualMachine *vm) {
     // Register all standard library functions regardless of includes
+    vm->compiler.registering_stdlib++;
     register_complex_functions(vm);
     register_ctype_functions(vm);
     register_fenv_functions(vm);
@@ -2726,6 +2750,7 @@ void cc_load_stdlib(VirtualMachine *vm) {
     register_string_functions(vm);
     register_time_functions(vm);
     register_wide_functions(vm);
+    vm->compiler.registering_stdlib--;
     register_wide_bitint_functions(vm);
 
     // Mark all headers as included

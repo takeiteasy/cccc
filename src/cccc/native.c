@@ -210,6 +210,8 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
     argv_push(&cc_args, "-fno-strict-aliasing");
     if (vm->compiler.ms_extensions)
         argv_push(&cc_args, "-fms-extensions");
+    if (vm->compiler.freestanding)
+        argv_push(&cc_args, "-ffreestanding");
     // The front end already warned under cccc's own -W options.
     argv_push(&cc_args, "-w");
     // A program's own definition of a library function replaces the library

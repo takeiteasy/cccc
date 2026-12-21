@@ -75,7 +75,7 @@ static const Section sections[] = {
             {"--plugin-opt K=V", "A value for the add-on's PluginOption(\"K\")",
              ALL},
             {"-fno-comptime", "Skip the comptime phase", ALL},
-            {"-fno-stdlib", "Do not link the standard library", ALL},
+            {"-ffreestanding", "No library functions for the program (-l still links); not with --testing", ALL},
             {"-fno-preprocess", "Skip the preprocessor", ALL},
             {"-fasm-passthru",
              "Compile asm(\"...\") with the host compiler and call it over FFI",

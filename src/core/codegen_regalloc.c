@@ -39,11 +39,14 @@ int find_ffi_function(VirtualMachine *vm, const char *name) {
     // definition. Removed: nothing in the standard headers or
     // stdlib declares a digit-suffixed name over a variadic base, so
     // there's nothing left relying on it.
+    // Runtime code of a freestanding program sees no library function;
+    // comptime code keeps them.
+    bool hide = vm->compiler.freestanding && !vm->compiler.comptime.in_macro_mode;
     size_t len = strlen(name);
     for (int i = 0; i < vm->compiler.ffi_count; i++) {
         if (vm->compiler.ffi_table[i].name_len == len &&
             memcmp(vm->compiler.ffi_table[i].name, name, len) == 0) {
-            return i;
+            return hide && vm->compiler.ffi_table[i].is_stdlib ? -1 : i;
         }
     }
 
@@ -111,6 +114,9 @@ int cc_cdata_index_for_obj(VirtualMachine *vm, Obj *var) {
             HostData *hd = &vm->compiler.cdata_table[i];
             if (hd->name_len != name_len ||
                 memcmp(hd->name, name, name_len) != 0)
+                continue;
+            if (hd->is_stdlib && vm->compiler.freestanding &&
+                !vm->compiler.comptime.in_macro_mode)
                 continue;
             if (hd->placeholder) {
                 hd->referenced = true;

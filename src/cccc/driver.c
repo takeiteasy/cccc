@@ -49,8 +49,7 @@ void cc_unit_apply_options(VirtualMachine *vm, const CcUnit *u) {
 }
 
 void cc_unit_setup(VirtualMachine *vm, CcUnit *u) {
-    if (!u->skip_stdlib)
-        cc_load_stdlib(vm);
+    cc_load_stdlib(vm);
     cc_unit_apply_options(vm, u);
 
     // Baseline for each translation unit's macro table (-D/-U only).

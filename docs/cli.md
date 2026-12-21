@@ -80,11 +80,14 @@ Boolean switches are `-fNAME`, as in `cc`:
 | Flag | Does |
 |---|---|
 | `-fms-extensions` | A tagged struct with no member name is a member |
-| `-fno-comptime`, `-fno-stdlib`, `-fno-preprocess` | Skip the comptime phase, the standard library, the preprocessor |
+| `-fno-comptime`, `-fno-preprocess` | Skip the comptime phase, the preprocessor |
+| `-ffreestanding` | The program gets no library functions[^freestanding] |
 | `-fasm-passthru` | Compile `asm` statements with the host compiler |
 | `-fno-vm-heap`, `-fthread-safety`, `-ftrap-fp-divzero`, `-fno-ffi` | [VM-only](#vm-only-options) switches |
 
 In `.cccc.toml` a flag is a key named without the `-f`: `thread-safety = true`.
+
+[^freestanding]: Headers still parse, but a call to a library function the program does not define is `undefined function`. `-lc` and other `-l` libraries still link, comptime code keeps the library, `__STDC_HOSTED__` is `0`, and `--testing` cannot be combined with it. A native build passes the flag to the host compiler, which still links library calls the program leaves undefined.
 
 ## Help
 
