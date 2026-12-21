@@ -43,7 +43,7 @@ uses rather than rely on lines typed at the prompt. Its new `#define`s replace
 the ones it made before, and a macro it no longer defines is gone.
 
 The standard library's functions are registered at startup, so a prototype
-typed by hand works too. `-S` turns that off.
+typed by hand works too.
 
 `-l` libraries load before the first prompt, and an `extern` declaration typed
 at the prompt binds to them. A library that fails to load ends the run with
