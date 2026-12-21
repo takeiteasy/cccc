@@ -440,9 +440,13 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             continue;
         }
         if (obj->is_definition || !extern_name ||
-            hashmap_get(&defined, obj->name) ||
-            ffi_index_by_name(vm, extern_name) >= 0)
+            hashmap_get(&defined, obj->name))
             continue;
+        int existing = ffi_index_by_name(vm, extern_name);
+        if (existing >= 0) {
+            vm->compiler.ffi_table[existing].extern_requested = 1;
+            continue;
+        }
 
         int nargs          = count_params(obj->ty->params);
         Type *ret          = obj->ty->return_ty;
@@ -2381,6 +2385,14 @@ int main(int argc, const char *argv[]) {
 
     if (libs_count > 0)
         register_dynamic_externs(&vm, merged_prog);
+    // A freestanding program sees a library's function only once the library
+    // has loaded, which must happen before code generation looks it up.
+    if (freestanding && libs_count > 0 && compile_format != COMPILE_NATIVE &&
+        load_requested_libraries(&vm, libs, libs_count, lib_paths,
+                                 lib_paths_count) != 0) {
+        exit_code = 1;
+        goto BAIL;
+    }
 
     if (print_tokens) {
         for (int i = 0; i < input_files_count; i++) {

@@ -87,7 +87,7 @@ Boolean switches are `-fNAME`, as in `cc`:
 
 In `.cccc.toml` a flag is a key named without the `-f`: `thread-safety = true`.
 
-[^freestanding]: Headers still parse, but a call to a library function the program does not define is `undefined function`. `-lc` still links and gives the library back (`-lm` does not yet restore libm, [#372](https://github.com/takeiteasy/cccc/issues/372)), comptime code keeps the library, `__STDC_HOSTED__` is `0`, and `--testing` cannot be combined with it. A native build passes the flag to the host compiler, which still links library calls the program leaves undefined.
+[^freestanding]: Headers still parse, but a call to a library function the program does not define is `undefined function`. `-lc` gives the library back. Another `-l` library gives back the functions the program declares `extern` and that library defines; a library's own dependencies count, so `-lm` can also provide `printf` where libm links libc. Comptime code keeps the library, `__STDC_HOSTED__` is `0`, and `--testing` cannot be combined with it. A native build passes the flag to the host compiler, which still links library calls the program leaves undefined.
 
 ## Help
 

@@ -43,6 +43,10 @@ grep -q 'undefined function: no_such_symbol' err.txt ||
     fail "-lc left an unknown extern unreported"
 expect_line '(int) 42'
 
+printf '%s\n' 'extern double cbrt(double);' '(int)cbrt(27.0)' >session
+session -ffreestanding -lm
+expect_line '(int) 3'
+
 expect_exit 1 "$CCCC" repl --prelude missing.h
 expect_exit 1 "$CCCC" repl -lno_such_library
 

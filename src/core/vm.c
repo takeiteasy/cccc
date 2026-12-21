@@ -2480,6 +2480,8 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path) {
         } else {
             if (!keep)
                 ff->func_ptr = func_ptr;
+            if (ff->extern_requested)
+                ff->is_stdlib = 0;
             success_count++;
             if (vm->debug_vm)
                 printf("Resolved FFI function '%s' at %p\n", ff->name,
@@ -2500,6 +2502,8 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path) {
         } else {
             if (!keep)
                 ff->func_ptr = func_ptr;
+            if (ff->extern_requested)
+                ff->is_stdlib = 0;
             success_count++;
             if (vm->debug_vm)
                 printf("Resolved FFI function '%s' at %p\n", ff->name,
