@@ -19,6 +19,8 @@ _SC_PAGESIZE _SC_NPROCESSORS_CONF _SC_NPROCESSORS_ONLN
 _PC_LINK_MAX _PC_NAME_MAX _PC_PATH_MAX _PC_PIPE_BUF
 WNOHANG WUNTRACED
 CLOCK_REALTIME CLOCK_MONOTONIC CLOCK_PROCESS_CPUTIME_ID CLOCK_THREAD_CPUTIME_ID
+FTW_F FTW_D FTW_DNR FTW_DP FTW_NS FTW_SL FTW_SLN FTW_PHYS FTW_MOUNT FTW_DEPTH FTW_CHDIR
+GLOB_APPEND GLOB_DOOFFS GLOB_ERR GLOB_MARK GLOB_NOCHECK GLOB_NOSORT GLOB_NOESCAPE GLOB_NOSPACE GLOB_ABORTED GLOB_NOMATCH
 DT_UNKNOWN DT_FIFO DT_CHR DT_DIR DT_BLK DT_REG DT_LNK DT_SOCK
 POSIX_SPAWN_RESETIDS POSIX_SPAWN_SETPGROUP POSIX_SPAWN_SETSIGDEF
 POSIX_SPAWN_SETSIGMASK PATH_MAX NAME_MAX PIPE_BUF
@@ -32,7 +34,10 @@ ERANGE ETIMEDOUT EWOULDBLOCK EXDEV EILSEQ
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
+#include <glob.h>
 #include <limits.h>
+#include <search.h>
 #include <spawn.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -66,6 +71,11 @@ int main(void) {
     OFF(struct flock, l_type); OFF(struct flock, l_whence);
     OFF(struct flock, l_start); OFF(struct flock, l_len); OFF(struct flock, l_pid);
     SZ(struct timespec);
+    SZ(struct FTW); OFF(struct FTW, base); OFF(struct FTW, level);
+    SZ(glob_t); AL(glob_t);
+    OFF(glob_t, gl_pathc); OFF(glob_t, gl_pathv); OFF(glob_t, gl_offs);
+    OFF(glob_t, gl_flags);
+    V(preorder); V(postorder); V(endorder); V(leaf);
     SZ(posix_spawnattr_t); AL(posix_spawnattr_t);
     SZ(posix_spawn_file_actions_t); AL(posix_spawn_file_actions_t);
 C

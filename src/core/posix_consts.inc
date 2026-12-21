@@ -553,4 +553,69 @@ P(EWOULDBLOCK)
 #ifdef EXDEV
 P(EXDEV)
 #endif
+// ftw
+#ifdef FTW_F
+P(FTW_F)
+#endif
+#ifdef FTW_D
+P(FTW_D)
+#endif
+#ifdef FTW_DNR
+P(FTW_DNR)
+#endif
+#ifdef FTW_DP
+P(FTW_DP)
+#endif
+#ifdef FTW_NS
+P(FTW_NS)
+#endif
+#ifdef FTW_SL
+P(FTW_SL)
+#endif
+#ifdef FTW_SLN
+P(FTW_SLN)
+#endif
+#ifdef FTW_PHYS
+P(FTW_PHYS)
+#endif
+#ifdef FTW_MOUNT
+P(FTW_MOUNT)
+#endif
+#ifdef FTW_DEPTH
+P(FTW_DEPTH)
+#endif
+#ifdef FTW_CHDIR
+P(FTW_CHDIR)
+#endif
+// glob
+#ifdef GLOB_APPEND
+P(GLOB_APPEND)
+#endif
+#ifdef GLOB_DOOFFS
+P(GLOB_DOOFFS)
+#endif
+#ifdef GLOB_ERR
+P(GLOB_ERR)
+#endif
+#ifdef GLOB_MARK
+P(GLOB_MARK)
+#endif
+#ifdef GLOB_NOCHECK
+P(GLOB_NOCHECK)
+#endif
+#ifdef GLOB_NOSORT
+P(GLOB_NOSORT)
+#endif
+#ifdef GLOB_NOESCAPE
+P(GLOB_NOESCAPE)
+#endif
+#ifdef GLOB_NOSPACE
+P(GLOB_NOSPACE)
+#endif
+#ifdef GLOB_ABORTED
+P(GLOB_ABORTED)
+#endif
+#ifdef GLOB_NOMATCH
+P(GLOB_NOMATCH)
+#endif
 // end

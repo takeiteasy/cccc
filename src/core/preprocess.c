@@ -59,6 +59,8 @@
 #include <sys/wait.h>
 #include <spawn.h>
 #include <dirent.h>
+#include <ftw.h>
+#include <glob.h>
 #include <time.h>
 #include <limits.h>
 #include <unistd.h>

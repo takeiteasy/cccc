@@ -27,12 +27,15 @@
     X(std_fcntl_h, "fcntl.h", "include/fcntl.h", 0)                            \
     X(std_fenv_h, "fenv.h", "include/fenv.h", "register_fenv_functions")       \
     X(std_float_h, "float.h", "include/float.h", 0)                            \
+    X(std_ftw_h, "ftw.h", "include/ftw.h", 0)                                  \
+    X(std_glob_h, "glob.h", "include/glob.h", 0)                               \
     X(std_inttypes_h, "inttypes.h", "include/inttypes.h", 0)                   \
     X(std_iso646_h, "iso646.h", "include/iso646.h", 0)                         \
     X(std_limits_h, "limits.h", "include/limits.h", 0)                         \
     X(std_locale_h, "locale.h", "include/locale.h",                            \
       "register_locale_functions")                                             \
     X(std_math_h, "math.h", "include/math.h", "register_math_functions")       \
+    X(std_search_h, "search.h", "include/search.h", 0)                         \
     X(std_setjmp_h, "setjmp.h", "include/setjmp.h", 0)                         \
     X(std_signal_h, "signal.h", "include/signal.h",                            \
       "register_signal_functions")                                             \

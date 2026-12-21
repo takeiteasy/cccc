@@ -66,5 +66,11 @@ extern struct dirent *readdir(DIR *dirp);
 extern int            closedir(DIR *dirp);
 extern void           rewinddir(DIR *dirp);
 extern int            dirfd(DIR *dirp);
+extern int            scandir(const char *dirname, struct dirent ***namelist,
+                              int (*select)(const struct dirent *),
+                              int (*compar)(const struct dirent **,
+                                            const struct dirent **));
+extern int            alphasort(const struct dirent **a,
+                                const struct dirent **b);
 
 #endif /* __DIRENT_H */

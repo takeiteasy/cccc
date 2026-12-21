@@ -121,6 +121,10 @@ static const char *const FS_NAMES[] = {
     "fdopen",
     "pathconf",
     "fpathconf",
+    "ftw",
+    "nftw",
+    "scandir",
+    "glob",
 };
 
 static const char *const DLOPEN_NAMES[] = {
@@ -221,6 +225,14 @@ static const char *const THREAD_NAMES[] = {
 };
 
 static const char *const SAFE_NAMES[] = {
+    "alphasort",
+    "globfree",
+    "lfind",
+    "lsearch",
+    "tdelete",
+    "tfind",
+    "tsearch",
+    "twalk",
     "fwprintf",
     "swprintf",
     "vfwprintf",

@@ -22,9 +22,12 @@ int main(void) {
 | `<unistd.h>` | `read`, `write`, `close`, `lseek`, `pipe`, `dup`, `dup2`, `access`, `unlink`, `chdir`, `getcwd`, `getpid`, `sleep`, `usleep`, `exec*`, `_exit`, `sysconf`, `STDIN_FILENO`, `R_OK`, `_SC_*`, ... |
 | `<fcntl.h>` | `open`, `openat`, `creat`, `fcntl`, `struct flock`, `O_*`, `F_*`, `AT_*` |
 | `<sys/stat.h>` | `struct stat`, `stat`, `fstat`, `lstat`, `mkdir`, `chmod`, `umask`, `S_IS*`, `S_I*` |
-| `<dirent.h>` | `DIR`, `struct dirent`, `opendir`, `readdir`, `closedir`, `rewinddir`, `DT_*` |
+| `<dirent.h>` | `DIR`, `struct dirent`, `opendir`, `readdir`, `closedir`, `rewinddir`, `scandir`, `alphasort`, `DT_*` |
 | `<sys/wait.h>` | `wait`, `waitpid`, `WNOHANG`, `WIFEXITED`, `WEXITSTATUS`, ... |
 | `<spawn.h>` | `posix_spawn`, `posix_spawnp`, spawn attributes and file actions |
+| `<ftw.h>` | `ftw`, `nftw`, `struct FTW`, `FTW_*` |
+| `<glob.h>` | `glob`, `globfree`, `glob_t`, `GLOB_*` |
+| `<search.h>` | `tsearch`, `tfind`, `tdelete`, `twalk`, `lfind`, `lsearch`, `VISIT` |
 | `<sys/types.h>` | `pid_t`, `off_t`, `mode_t`, `ssize_t`, `uid_t`, ... |
 
 The C23 headers also declare the POSIX functions that belong to them:
@@ -46,6 +49,21 @@ Constants (`O_*`, `E*`, `S_I*`, `_SC_*`, `CLOCK_*`, ...) take the host's values,
 
 The `struct` layouts (`struct stat`, `struct dirent`, `struct flock`) and the scalar types (`off_t`, `ino_t`, ...) are written out per platform.[^layout]
 
+## Callbacks
+
+`nftw`, `ftw`, `scandir`, `glob`, `tsearch`, `twalk` and `lfind` call your functions back, as other [FFI callbacks](ffi-callbacks.md) do:
+
+```c
+static int visit(const char *path, const struct stat *sb, int flag, struct FTW *w) {
+    puts(path);
+    return 0;
+}
+
+nftw(".", visit, 8, FTW_PHYS);
+```
+
+`scandir` returns memory you `free`.
+
 ## Running
 
 | Mode | Calls |
@@ -61,10 +79,9 @@ A call that blocks in the host (`read` on a pipe, `waitpid`, `nanosleep`) leaves
 
 | | |
 |---|---|
-| Passing your functions to a POSIX call (`qsort_r`, `nftw`, `sigaction` handlers, `pthread_create`)[^callbacks] | Use [`<threads.h>`](threading.md) for threads |
+| `<pthread.h>`, `qsort_r` | No header yet ([#373](https://github.com/takeiteasy/cccc/issues/373)); use [`<threads.h>`](threading.md) for threads |
 | `fork` | `posix_spawn` starts a process. A `fork` you declare yourself reaches the host like any libc name; `--ffi-deny=fork` blocks it |
-| Async signal delivery | Only the C signals in `<signal.h>` |
+| `sigaction` handlers, async signal delivery | Only the C signals in `<signal.h>` |
 | Sockets, `poll`, `termios`, `mmap` | No header yet |
 
 [^layout]: The host's value for each is compared with the bundled header's by `tests/smoke/posix_layout.sh`, on macOS arm64 and Linux arm64 and x86_64.
-[^callbacks]: Tracked in [#369](https://github.com/takeiteasy/cccc/issues/369); see [ffi-callbacks.md](ffi-callbacks.md) for the callbacks that work today.

@@ -120,6 +120,7 @@ int main(void) {
     static const char *const POSIX_HEADERS[] = {
         "include/unistd.h",   "include/fcntl.h",   "include/dirent.h",
         "include/spawn.h",    "include/sys/stat.h", "include/sys/wait.h",
+        "include/ftw.h",      "include/glob.h",     "include/search.h",
     };
     for (size_t i = 0; i < sizeof POSIX_HEADERS / sizeof *POSIX_HEADERS; i++)
         check_header_functions(POSIX_HEADERS[i]);
