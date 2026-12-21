@@ -291,7 +291,8 @@ Options:
   --plugin NAME|FILE       Load a comptime add-on
   --plugin-opt K=V         A value for the add-on's PluginOption("K")
   -fno-comptime            Skip the comptime phase
-  -fno-stdlib              Do not link the standard library
+  -ffreestanding           No library functions for the program (-l still
+                           links); not with --testing
   -fno-preprocess          Skip the preprocessor
   -fasm-passthru           Compile asm("...") with the host compiler and call
                            it over FFI
