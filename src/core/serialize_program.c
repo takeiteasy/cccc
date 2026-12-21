@@ -5656,6 +5656,11 @@ static void serialize_feature_macros(FILE *f, VirtualMachine *vm) {
         fprintf(f, "#undef %s\n#define %s %s\n", names[i], names[i], text);
         any = true;
     }
+    if (!cc_object_macro_text(vm, "_XOPEN_SOURCE") &&
+        cc_object_macro_text(vm, "__CCCC_NEEDS_XSI")) {
+        fprintf(f, "#define _DEFAULT_SOURCE 1\n#define _XOPEN_SOURCE 700\n");
+        any = true;
+    }
     if (any)
         fprintf(f, "\n");
 #else

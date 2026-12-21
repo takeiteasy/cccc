@@ -11,6 +11,9 @@
 
 #pragma cccc link("c")
 
+/* A native build replays <ftw.h>; glibc declares nftw only with XSI features. */
+#define __CCCC_NEEDS_XSI 1
+
 #ifdef __CCCC_FTW_F__
 #define FTW_F (__CCCC_FTW_F__)
 #endif
