@@ -61,6 +61,8 @@
     return 0;
 }
 
+[[cccc::comptime]] Node *cc_wrapped(Node *address);
+
 // The declaration whose attributes bound `root`, if it has a checked kind.
 [[cccc::comptime]] struct CcDecl cc_decl_of(Obj *fn, Node *root) {
     struct CcDecl d    = {0, 0};
@@ -81,6 +83,22 @@
         if (TypeKind(callee) == TK_PTR)
             callee = TypeBase(callee);
         d.type = TypeReturnType(callee);
+    } else if (kind == NK_DEREF) { // a row, or a pointer out of an array
+        Type         *type    = NodeType(root);
+        Node         *address = cc_wrapped(NodeLhs(root));
+        struct CcDecl outer   = {0, 0};
+        if (address)
+            outer = cc_decl_of(fn, cc_root(address));
+        if (cc_is_array(type)) {
+            d.type = type;
+            if (cc_array_decl(outer))
+                d.inherit = cc_flags(outer) |
+                            (cc_has(outer, "ntarray") ? CCF_NT : 0);
+        } else if (TypeKind(type) == TK_PTR && address &&
+                   (cc_is_array(NodeType(cc_root(address))) ||
+                    cc_array_decl(outer))) {
+            d.type = type;
+        }
     }
     if (d.type && !cc_kind(d))
         d.type = 0;
@@ -91,8 +109,13 @@
 // none, and is left alone.
 [[cccc::comptime]] bool cc_ranged(struct CcDecl d) {
     int kind = d.type ? cc_kind(d) : CCK_NONE;
-    return kind && (kind != CCK_ARRAY || cc_has(d, "count") ||
-                    cc_has(d, "byte_count") || cc_has(d, "bounds"));
+    if (!kind)
+        return false;
+    if (cc_has(d, "count") || cc_has(d, "byte_count") || cc_has(d, "bounds"))
+        return true;
+    if (cc_is_array(d.type))
+        return TypeKind(d.type) == TK_VLA || TypeArrayLen(d.type) > 0;
+    return kind != CCK_ARRAY || cc_param_bound(d);
 }
 
 // A copy of a bounds argument with its names bound at the point of the access.
@@ -218,12 +241,14 @@
     }
 }
 
-// The range `d` declares for the pointer `self`. A `copy` of a pointer does not
-// trap on a count that is not a range.
+// The range `d` declares for the pointer or array `self`. A `copy` of a pointer
+// does not trap on a count that is not a range.
 [[cccc::comptime]] void cc_range(struct CcDecl d, Node *self,
                                  struct CcScope *scope, bool copy, Node **lo,
                                  Node **hi) {
-    Node *base = MakeCast(CopyNode(self), d.type);
+    bool  array = cc_is_array(d.type);
+    Node *base  = MakeCast(CopyNode(self),
+                           array ? MakePointer(TypeBase(d.type)) : d.type);
     if (cc_has(d, "bounds")) {
         *lo = cc_bind(cc_arg(d, "bounds", 0), scope);
         *hi = cc_bind(cc_arg(d, "bounds", 1), scope);
@@ -231,6 +256,8 @@
     }
     Node *count = 0;
     Node *elem  = MakeIntLiteral(1);
+    // The terminator's slot is past the end of an ntarray.
+    int slot = cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0;
     if (cc_has(d, "count")) {
         count = cc_bind(cc_arg(d, "count", 0), scope);
         elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
@@ -239,6 +266,16 @@
     } else if (cc_kind(d) == CCK_SINGLE) {
         count = MakeIntLiteral(1);
         elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+    } else if (array && TypeKind(d.type) == TK_VLA) { // worked out as it runs
+        count = Quote("(long long)sizeof($1) - $2", CopyNode(self),
+                      MakeIntLiteral(slot));
+    } else if (array) { // in bytes; `self` may predate the length
+        count = MakeIntLiteral(TypeSize(d.type) - slot);
+    } else if (cc_param_bound(d)) {
+        count = cc_bind(cc_param_bound(d), scope);
+        if (slot)
+            count = Quote("(long long)($1) - 1", count);
+        elem = MakeIntLiteral(TypeSize(TypeBase(d.type)));
     } else if (cc_kind(d) == CCK_NTARRAY) {
         count = MakeIntLiteral(0); // only the terminator
     }
@@ -248,15 +285,36 @@
                 CopyNode(base), count, elem);
 }
 
+// Empties a row's bounds if it starts outside [first, last).
+[[cccc::comptime]] void cc_clip(Node *lo, Node **hi, Node **wide, Node *first,
+                                Node *last) {
+    const char *clip = "__cccc_row_clip((const void *)($1), (const void *)($2), "
+                       "(const void *)($3), (const void *)($4))";
+    *hi   = Quote(clip, CopyNode(lo), *hi, CopyNode(first), CopyNode(last));
+    *wide = Quote(clip, CopyNode(lo), *wide, CopyNode(first), CopyNode(last));
+}
+
+// What the rows `root` is one of are reached from, or `root` itself.
+[[cccc::comptime]] Node *cc_row_base(Node *root) {
+    while (NodeKind(root) == NK_DEREF && cc_is_array(NodeType(root))) {
+        Node *under = cc_wrapped(NodeLhs(root));
+        if (!under)
+            break;
+        root = cc_root(under);
+    }
+    return root;
+}
+
 // The bounds of one access: `*lo` and `*hi` are pointer expressions, evaluated
 // after `*before` and ahead of the address, so `*p++` is measured from the old
-// `p`.
+// `p`. `*wide` is where a read may reach: past an ntarray's terminator.
 [[cccc::comptime]] void cc_bounds(Obj *fn, Node *address, struct CcDecl d,
                                   bool copy, Node **before, Node **lo,
-                                  Node **hi) {
+                                  Node **hi, Node **wide) {
     Node   *root  = cc_root(address);
     struct CcScope scope = {fn, 0, 0};
     Node   *self  = 0;
+    Node   *first = 0, *last = 0; // the array a row is in
     Node   *args[127]; // C's minimum limit on arguments
 
     if (NodeKind(root) == NK_FUNCALL) {
@@ -272,6 +330,27 @@
         cc_once(before, object);
         scope.object = NodeLhs(root);
         self         = root;
+    } else if (NodeKind(root) == NK_DEREF && !cc_is_array(d.type)) {
+        // A pointer out of an array, read once. Its sibling names are members
+        // of the struct the array is in.
+        Node *inner = cc_wrapped(NodeLhs(root));
+        Node *at    = inner ? cc_root(inner) : 0;
+        if (at && NodeKind(at) == NK_MEMBER) {
+            cc_once(before, NodeLhs(at));
+            scope.object = NodeLhs(at);
+        }
+        self = cc_hoist(before, root);
+    } else if (NodeKind(root) == NK_DEREF) {
+        // A row is inside the array it is a row of. Its temporaries come first:
+        // they are what this level's address reads.
+        Node         *from  = cc_root(NodeLhs(root));
+        struct CcDecl outer = cc_decl_of(fn, from);
+        Node         *past  = 0;
+        if (cc_ranged(outer))
+            cc_bounds(fn, from, outer, copy, before, &first, &last, &past);
+        if (cc_has_effects(NodeLhs(root)))
+            cc_hoist(before, NodeLhs(root));
+        self = root;
     } else {
         int i;
         self = root;
@@ -282,6 +361,37 @@
     }
 
     cc_range(d, self, &scope, copy, lo, hi);
+    int slot = cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0;
+    *wide    = slot ? Quote("(const void *)((const char *)($1) + $2)",
+                            CopyNode(*hi), MakeIntLiteral(slot))
+                    : CopyNode(*hi);
+    if (first)
+        cc_clip(*lo, hi, wide, first, last);
+}
+
+// Whether the `size` bytes at `address` are inside a checked array for any run:
+// constants lead there from a variable.
+[[cccc::comptime]] bool cc_constant_inside(struct CcFn *f, Node *address,
+                                           long size) {
+    Node *n      = cc_uncast(address);
+    long  offset = 0;
+    if (NodeKind(n) == NK_ADD && cc_constant(NodeRhs(n), &offset))
+        n = cc_uncast(NodeLhs(n));
+    Type *type = NodeType(n);
+    if (TypeKind(type) != TK_ARRAY || TypeArrayLen(type) <= 0)
+        return false;
+    long limit = TypeSize(type);
+    if (cc_kind(cc_decl_of(f->fn, n)) == CCK_NTARRAY)
+        limit -= TypeSize(TypeBase(type));
+    if (offset < 0 || offset + size > limit)
+        return false;
+    if (NodeKind(n) == NK_DEREF)
+        return cc_constant_inside(f, NodeLhs(n), TypeSize(type));
+    if (cc_stretches(n))
+        return false;
+    while (NodeKind(n) == NK_MEMBER) // a pointer to the struct may be null
+        n = NodeLhs(n);
+    return NodeKind(n) == NK_VAR;
 }
 
 [[cccc::comptime]] struct CcCarry *cc_carry_of(struct CcFn *f, Node *root) {
@@ -307,20 +417,35 @@
     struct CcCarry *carry   = cc_ranged(d) ? 0 : cc_carry_of(f, root);
     if (carry && !(carry->from & CCR_ACCESS))
         carry = 0;
+    // Rows reached through a plain pointer stay inside what it was given.
+    Node           *under = cc_row_base(root);
+    struct CcCarry *outer = under != root ? cc_carry_of(f, under) : 0;
+    if (outer && !outer->lo)
+        outer = 0;
     if (!cc_ranged(d) && !carry)
+        carry = outer;
+    if (!cc_ranged(d) && !carry)
+        return;
+    // A row of an array is checked where one of its elements is accessed.
+    if (cc_is_array(NodeType(deref)) &&
+        cc_array_decl(cc_decl_of(f->fn, deref)))
+        return;
+    int size = TypeSize(NodeType(deref));
+    if (cc_constant_inside(f, address, size))
         return;
     Node *before = 0, *lo = 0, *hi = 0;
     cc_lift_commas(&before, address);
-    widen    = widen && cc_scalar(NodeType(deref));
-    int size = TypeSize(NodeType(deref));
+    widen = widen && cc_scalar(NodeType(deref));
     if (carry) {
         lo = CopyNode(carry->lo);
         hi = CopyNode(widen ? carry->end : carry->hi);
     } else {
-        cc_bounds(f->fn, address, d, false, &before, &lo, &hi);
-        if (widen && cc_kind(d) == CCK_NTARRAY)
-            hi = Quote("(const void *)((const char *)($1) + $2)", hi,
-                       MakeIntLiteral(TypeSize(TypeBase(d.type))));
+        Node *wide = 0;
+        cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
+        if (outer)
+            cc_clip(lo, &hi, &wide, outer->lo, outer->hi);
+        if (widen)
+            hi = wide;
     }
     Node *check = Quote(
         carry ? "({ const void *__cccc_lo = (const void *)($1); "
@@ -362,8 +487,10 @@
         hi  = CopyNode(carry->hi);
         end = CopyNode(carry->end);
     } else {
-        cc_bounds(f->fn, address, d, false, &before, &lo, &hi);
-        end = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+        Node *wide = 0;
+        cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
+        end = Quote("(long)((const char *)($1) - (const char *)($2))", wide,
+                    CopyNode(hi));
     }
 
     // `$5` is where a store may reach: a carried end, or the terminator's size
@@ -467,9 +594,9 @@
     return 0;
 }
 
-// The pointer `address` was before its access was wrapped in a check, or NULL if
-// it cannot be read a second time.
-[[cccc::comptime]] Node *cc_unchecked(Node *address) {
+// The pointer `address` was before its access was wrapped in a check, or NULL.
+// It is for reading declarations: it may have side effects.
+[[cccc::comptime]] Node *cc_wrapped(Node *address) {
     Node *n = address;
     while (NodeKind(n) == NK_CAST)
         n = NodeLhs(n);
@@ -486,7 +613,13 @@
     Node *pointer = CallArgAt(call, 0);
     while (NodeKind(pointer) == NK_CAST)
         pointer = NodeLhs(pointer);
-    return cc_has_effects(pointer) ? 0 : pointer;
+    return pointer;
+}
+
+// The same, only if it can be read a second time.
+[[cccc::comptime]] Node *cc_unchecked(Node *address) {
+    Node *n = cc_wrapped(address);
+    return n && n != address && cc_has_effects(n) ? 0 : n;
 }
 
 // What a row or member array is part of: a variable, or with `*through` set the
@@ -585,7 +718,8 @@
         *nt = cc_kind(d) == CCK_NTARRAY;
         // Without bounds only the terminator is known to follow the pointer's
         // current value, which a copy taken now would not move with.
-        if (*nt && !cc_has(d, "count") && !cc_has(d, "byte_count") &&
+        if (*nt && !cc_is_array(d.type) && !cc_param_bound(d) &&
+            !cc_has(d, "count") && !cc_has(d, "byte_count") &&
             !cc_has(d, "bounds"))
             return 0;
         return CCR_ACCESS;
@@ -670,13 +804,20 @@
             range->whi = CopyNode(source->whi);
         }
     } else if (cc_ranged(d)) {
-        Node *lo = 0, *hi = 0;
-        cc_bounds(f->fn, value, d, true, before, &lo, &hi);
+        bool  through = false;
+        // Data written over an ntarray may not reach its terminator.
+        Node *outer   = raw && !(nt && f->narrow) ? cc_outer(root, &through) : 0;
+        if (outer && (through ? cc_roots(f, outer, &nt)
+                              : cc_sizable(f, outer))) {
+            cc_whole(f, root, before, range);
+            return;
+        }
+        Node *lo = 0, *hi = 0, *wide = 0;
+        cc_bounds(f->fn, value, d, true, before, &lo, &hi, &wide);
         // `bounds(lo, hi)` the wrong way round is empty, not unchecked.
         range->end = Quote("__cccc_copy_hi((const void *)($1), "
-                           "(const void *)($2), $3)",
-                           CopyNode(lo), CopyNode(hi),
-                           MakeIntLiteral(nt ? TypeSize(TypeBase(d.type)) : 0));
+                           "(const void *)($2), 0)",
+                           CopyNode(lo), wide);
         range->hi  = Quote("__cccc_copy_hi((const void *)($1), "
                            "(const void *)($2), 0)",
                            CopyNode(lo), hi);

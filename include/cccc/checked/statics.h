@@ -49,8 +49,10 @@ struct CcStatic {
         struct CcDecl d = {type, 0};
         return cc_kind(d) != CCK_NONE;
     }
-    if (kind == TK_ARRAY)
-        return cc_holds_checked(TypeBase(type));
+    if (kind == TK_ARRAY) {
+        struct CcDecl d = {type, 0};
+        return (cc_flags(d) & CCF_NT) || cc_holds_checked(TypeBase(type));
+    }
     if (kind != TK_STRUCT)
         return false;
     for (int i = 0; i < StructMemberCount(type); i++) {
@@ -284,23 +286,56 @@ struct CcStatic {
                  s->path, lo, end, name, size);
 }
 
-// Walks the value of `type` at `offset`. A union is left alone: the data does
-// not say which member was set.
+// An initializer may not fill the slot an ntarray keeps for its terminator.
+[[cccc::comptime]] void cc_static_fill(struct CcStatic *s, Type *type,
+                                       int flags, long offset) {
+    struct CcDecl d    = {type, 0, flags};
+    Type         *elem = TypeBase(type);
+    if (!(cc_flags(d) & CCF_NT) || cc_is_array(elem) ||
+        TypeKind(elem) == TK_STRUCT)
+        return;
+    long size  = TypeSize(elem);
+    long at    = offset + TypeSize(type) - size;
+    long value = 0;
+    if (size <= 0 || TypeSize(type) < size)
+        return;
+    if (VarInitTarget(s->var, at) ||
+        (VarInitInt(s->var, at, size, &value) && value))
+        MacroErrorAt(MakeIntLiteral(0),
+                     "'%s': the initializer fills the terminator slot",
+                     s->path);
+}
+
+// Walks the value of `type` at `offset`, a row with `flags` or an element of an
+// array in the struct of `holder` at `base`. A union is left alone: the data
+// does not say which member was set.
 [[cccc::comptime]] void cc_static_walk(struct CcStatic *s, Type *type,
-                                       long offset) {
-    if (!cc_holds_checked(type))
+                                       long offset, int flags, Type *holder,
+                                       long base) {
+    if (!(flags & CCF_NT) && !cc_holds_checked(type))
         return;
     int length = s->length;
     if (TypeKind(type) == TK_PTR) {
         struct CcDecl d = {type, 0};
-        cc_static_pointer(s, d, 0, 0, offset);
+        cc_static_pointer(s, d, holder, base, offset);
     } else if (TypeKind(type) == TK_ARRAY) {
-        Type *elem = TypeBase(type);
+        struct CcDecl d    = {type, 0, flags};
+        Type         *elem = TypeBase(type);
+        cc_static_fill(s, type, flags, offset);
         cc_path_add(s, "[]");
+        int kind = TypeKind(elem);
+        if (kind != TK_PTR && kind != TK_ARRAY && kind != TK_STRUCT) {
+            s->length       = length;
+            s->path[length] = 0;
+            return;
+        }
         for (long i = 0; i < TypeArrayLen(type); i++)
-            cc_static_walk(s, elem, offset + i * TypeSize(elem));
-    } else {
-        for (int i = 0; i < StructMemberCount(type); i++) {
+            cc_static_walk(s, elem, offset + i * TypeSize(elem), cc_flags(d),
+                           holder, base);
+    } else if (TypeKind(type) == TK_STRUCT || TypeKind(type) == TK_UNION) {
+        for (int i = 0; TypeKind(type) == TK_STRUCT &&
+                        i < StructMemberCount(type);
+             i++) {
             Member     *m    = StructMemberAt(type, i);
             const char *name = MemberName(m);
             long        at   = offset + MemberOffset(m);
@@ -310,10 +345,12 @@ struct CcStatic {
                 cc_path_add(s, name);
             }
             struct CcDecl d = {MemberType(m), m};
-            if (cc_kind(d) != CCK_NONE)
+            if (TypeKind(MemberType(m)) == TK_PTR && cc_kind(d) != CCK_NONE)
                 cc_static_pointer(s, d, type, offset, at);
             else
-                cc_static_walk(s, MemberType(m), at);
+                cc_static_walk(s, MemberType(m), at,
+                               cc_is_array(MemberType(m)) ? cc_flags(d) : 0,
+                               type, offset);
         }
     }
     s->length  = length;
@@ -330,7 +367,7 @@ struct CcStatic {
     s.length  = 0;
     // A static local and a literal have names of the compiler's own.
     cc_path_add(&s, ObjName(var)[0] == '.' ? "initializer" : ObjName(var));
-    cc_static_walk(&s, ObjType(var), 0);
+    cc_static_walk(&s, ObjType(var), 0, 0, 0, 0);
 }
 
 #endif // __CCCC_CHECKED_STATICS_H

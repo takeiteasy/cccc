@@ -54,7 +54,9 @@
                                     (const void *)(hi)))
 
 #include <cccc/checked/runtime.h>
+#include <cccc/checked/spelling.h>
 #include <cccc/checked/declare.h>
+#include <cccc/checked/arrays.h>
 #include <cccc/checked/libc.h>
 #include <cccc/checked/ranges.h>
 #include <cccc/checked/locals.h>

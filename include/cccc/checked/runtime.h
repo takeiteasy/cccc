@@ -72,6 +72,18 @@ void *__cccc_check_bounds(const void *p, const void *lo,
     return (void *)p;
 }
 
+// Where a row of a checked array ends: at `lo`, leaving nothing to access, if
+// it is not inside the array [first, last). `first > last` is no array to ask.
+[[gnu::weak]]
+const void *__cccc_row_clip(const void *lo, const void *hi, const void *first,
+                            const void *last) {
+    const char *at = (const char *)lo;
+    if ((const char *)first <= (const char *)last &&
+        (at < (const char *)first || at >= (const char *)last))
+        return lo;
+    return hi;
+}
+
 // `base + count * elem`, refusing a count that leaves the address space.
 [[gnu::weak]]
 const void *__cccc_bounds_end(const void *base, long long count,

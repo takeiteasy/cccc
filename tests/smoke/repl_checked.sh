@@ -60,6 +60,17 @@ violations 3 "bounds claimed at the prompt"
 
 session <<'C'
 #include <cccc/checked.h>
+int a _Checked[3] = {1, 2, 3};
+a[2]
+int i = 3; a[i] = 1;
+int f(int k) { int m[2][4] @array = {0}; return m[k][0]; }
+f(2)
+99
+C
+violations 2 "checked arrays"
+
+session <<'C'
+#include <cccc/checked.h>
 #include <string.h>
 char small[4];
 strcpy(small, "abc")

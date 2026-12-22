@@ -36,8 +36,9 @@
 
 // Where a declaration's attributes are: on a type, or on a struct member.
 struct CcDecl {
-    Type   *type; // the declared pointer type
+    Type   *type; // the declared pointer or array type
     Member *member;
+    int     inherit; // CCF_* of the arrays a row is in
 };
 
 // What a value's range can come from.
@@ -73,6 +74,8 @@ struct CcRun {
     bool        alloc; // what was stored came from an allocator
     Obj        *vars[8];
     const char *members[8];
+    struct CcDecl d;      // what was stored into
+    Node         *object; // the struct around the array that was
     int         nvars, nmembers;
 };
 
@@ -81,6 +84,7 @@ struct CcFn {
     struct CcCarry *carry;
     int             ncarry;
     bool            checks;
+    bool            narrow;     // the call may write data over a terminator
     struct CcRun   *run;
     int             nrun;
     Node          **saved;     // parameters as at entry, for return bounds
@@ -110,11 +114,26 @@ struct CcScope {
                     : ParamAttrArg(d.type, name, i);
 }
 
+[[cccc::comptime]] bool cc_is_array(Type *type);
+[[cccc::comptime]] int  cc_flags(struct CcDecl d);
+
 [[cccc::comptime]] int cc_kind(struct CcDecl d) {
+    if (d.type && cc_is_array(d.type)) {
+        int flags = cc_flags(d);
+        if (!flags)
+            return CCK_NONE;
+        // The rows of an array are all there, with no terminator among them.
+        return (flags & CCF_NT) && !cc_is_array(TypeBase(d.type))
+                   ? CCK_NTARRAY
+                   : CCK_ARRAY;
+    }
     if (!d.type || TypeKind(d.type) != TK_PTR)
         return CCK_NONE;
+    // The rows a parameter points at have their own.
     if (cc_has(d, "ntarray"))
-        return CCK_NTARRAY;
+        return cc_is_array(TypeBase(d.type)) && ParamArrayBound(d.type)
+                   ? CCK_ARRAY
+                   : CCK_NTARRAY;
     if (cc_has(d, "array"))
         return CCK_ARRAY;
     return cc_has(d, "single") ? CCK_SINGLE : CCK_NONE;
@@ -137,12 +156,16 @@ struct CcScope {
 
 [[cccc::comptime]] struct CcDecl cc_target(AttrTarget *target) {
     struct CcDecl d = {AttrTargetType(target), AttrTargetMember(target)};
+    // The pointers in an array member carry attributes of their own.
+    if (d.member && d.type && TypeKind(d.type) == TK_PTR &&
+        TypeKind(MemberType(d.member)) != TK_PTR)
+        d.member = 0;
     if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': write a return value's checked attribute after "
                         "the '*'",
                      AttrTargetName(target));
-    if (!d.type || TypeKind(d.type) != TK_PTR)
-        MacroErrorAt(0, "'%s': a checked attribute needs a pointer",
+    if (!d.type || (TypeKind(d.type) != TK_PTR && !cc_is_array(d.type)))
+        MacroErrorAt(0, "'%s': a checked attribute needs a pointer or an array",
                      AttrTargetName(target));
     return d;
 }
@@ -160,7 +183,32 @@ struct CcScope {
     if (cc_has(d, "single") + cc_has(d, "array") + cc_has(d, "ntarray") > 1)
         MacroErrorAt(0, "'%s': a pointer has one checked kind",
                      AttrTargetName(target));
-    int base = TypeKind(TypeBase(d.type));
+    Type *elem = TypeBase(d.type);
+    if (cc_is_array(d.type)) {
+        if (cc_has(d, "single"))
+            MacroErrorAt(0, "'%s': [[cccc::single]] needs a pointer",
+                         AttrTargetName(target));
+        if (cc_has(d, "ntarray") && TypeKind(d.type) == TK_ARRAY &&
+            !TypeArrayLen(d.type) && !d.member)
+            MacroErrorAt(0, "'%s': an ntarray needs room for its terminator",
+                         AttrTargetName(target));
+        if (d.member && TypeKind(d.type) == TK_ARRAY &&
+            TypeArrayLen(d.type) <= 0 && !cc_has(d, "count") &&
+            !cc_has(d, "byte_count") && !cc_has(d, "bounds"))
+            MacroErrorAt(0, "'%s': a checked flexible array member needs "
+                            "bounds",
+                         AttrTargetName(target));
+        while (cc_is_array(elem))
+            elem = TypeBase(elem);
+    } else if (!d.member && ParamArrayBound(d.type) &&
+               cc_has_effects(ParamArrayBound(d.type))) {
+        MacroErrorAt(0, "'%s': an array length cannot have side effects",
+                     AttrTargetName(target));
+    }
+    if (!cc_is_array(d.type) && !d.member && ParamArrayBound(d.type))
+        while (cc_is_array(elem))
+            elem = TypeBase(elem);
+    int base = TypeKind(elem);
     if (cc_has(d, "ntarray") && (base == TK_STRUCT || base == TK_UNION ||
                                  base == TK_ARRAY))
         MacroErrorAt(0, "'%s': an ntarray's elements must be scalars",
@@ -175,6 +223,10 @@ struct CcScope {
     if (!cc_has(d, "array") && !cc_has(d, "ntarray"))
         MacroErrorAt(0, "'%s': bounds need [[cccc::array]] or "
                         "[[cccc::ntarray]]",
+                     AttrTargetName(target));
+    if (cc_is_array(d.type) &&
+        (TypeKind(d.type) == TK_VLA || TypeArrayLen(d.type) > 0))
+        MacroErrorAt(0, "'%s': an array is bounded by its length",
                      AttrTargetName(target));
     if (cc_has(d, "count") + cc_has(d, "byte_count") + cc_has(d, "bounds") > 1)
         MacroErrorAt(0, "'%s': a pointer has one bounds expression",

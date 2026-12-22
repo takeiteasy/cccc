@@ -14,6 +14,8 @@ A failed check prints a `CHECKED BOUNDS VIOLATION` report and exits 255. At a [R
 
 A pointer passed, returned or stored is compared with the bounds it moves into: see [calls, returns and stores](checked-pointers-interfaces.md), which also covers the bounds casts.
 
+[Checked arrays](checked-pointers-arrays.md) such as `int a _Checked[8]` are bounded by their length.
+
 [libc calls](checked-pointers-libc.md) such as `memcpy` and `strcpy` are checked too, with no annotation.
 
 ## Turning It On
@@ -118,10 +120,10 @@ A local or parameter is left unchecked if it is `static`, `volatile` or `_Atomic
 |---|---|
 | A plain global, including one declared at a [REPL](repl.md) prompt | `int *g; g = p; g[9];` |
 | What a caller passed in a plain parameter | `int f(int *q) { return q[9]; }` |
-| A plain local assigned from an array, not a checked pointer | `int *q = buf; q[9];` |
+| A [plain array](checked-pointers-arrays.md), and a plain local assigned from one | `int *q = buf; q[9];` |
 | Passing or storing a pointer [whose range is not known](checked-pointers-interfaces.md#which-sources-are-known) | `f(opaque())` |
 | The inner levels of `int **` | `(*pp)[i]` |
-| The inner indexes of a pointer to arrays: only the row is checked | `int (*m)[4]`, `m[0][9]` |
+| The inner indexes of a plain pointer to arrays: [only as far as the array it came from](checked-pointers-arrays.md#limitations) | `int (*m)[4]`, `m[0][9]` |
 | `__atomic_*` calls, and [some library calls](checked-pointers-libc.md#limitations) | `sprintf(p, "%s", src)` |
 
 `&p[i]` and `&p->x` compute an address without accessing it, so they are not checked.

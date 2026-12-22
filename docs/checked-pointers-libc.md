@@ -49,6 +49,8 @@ The buffer must hold the whole length, even if the call would touch less: `read(
 
 Raw memory functions may use the whole variable. String functions stay inside the row or member named.
 
+An [`ntarray`](checked-pointers-arrays.md#terminators) keeps its terminator: `memset` with the constant 0, and reading, may reach it, and may use the whole variable as above. Writing other data through an `ntarray` row or member stays inside it, short of the terminator.
+
 ```c
 int m[2][4];
 memset(m[0], 0, sizeof m);                        // ok

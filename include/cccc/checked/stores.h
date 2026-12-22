@@ -33,9 +33,11 @@
 [[cccc::comptime]] struct CcDecl cc_stored(struct CcFn *f, Node *lvalue) {
     struct CcDecl d    = {0, 0};
     int           kind = NodeKind(lvalue);
-    if (kind == NK_VAR || kind == NK_MEMBER)
+    // A dereference is one of the pointers in an array.
+    if (kind == NK_VAR || kind == NK_MEMBER ||
+        (kind == NK_DEREF && TypeKind(NodeType(lvalue)) == TK_PTR))
         d = cc_decl_of(f->fn, lvalue);
-    if (!cc_ranged(d))
+    if (!cc_ranged(d) || cc_is_array(d.type))
         d.type = 0;
     return d;
 }
@@ -83,6 +85,13 @@
                             ? cc_run_of(f, inner)->alloc
                             : (from & CCR_ALLOC) != 0;
     struct CcDecl d   = cc_stored(f, NodeLhs(store));
+    run->d            = d;
+    Node *lvalue      = NodeLhs(store);
+    if (NodeKind(lvalue) == NK_DEREF) {
+        Node *from = cc_root(NodeLhs(lvalue));
+        if (NodeKind(from) == NK_MEMBER)
+            run->object = NodeLhs(from);
+    }
     if (cc_has(d, "count"))
         cc_names(f, run, cc_arg(d, "count", 0));
     else if (cc_has(d, "byte_count"))
@@ -92,12 +101,6 @@
         cc_names(f, run, cc_arg(d, "bounds", 1));
     }
     return run;
-}
-
-[[cccc::comptime]] Node *cc_uncast(Node *n) {
-    while (NodeKind(n) == NK_CAST)
-        n = NodeLhs(n);
-    return n;
 }
 
 // `*tmp` is what an update such as `s->n++` took the address of.
@@ -110,6 +113,12 @@
     return n;
 }
 
+// The struct the stored pointer is in, or in an array of.
+[[cccc::comptime]] Node *cc_store_object(struct CcRun *run) {
+    Node *stored = NodeLhs(run->store);
+    return NodeKind(stored) == NK_MEMBER ? NodeLhs(stored) : run->object;
+}
+
 // Whether the run's check reads `lvalue`, as `store` would be rewritten by it.
 [[cccc::comptime]] bool cc_names_write(struct CcRun *run, Node *lvalue,
                                        Node *object) {
@@ -119,9 +128,8 @@
                 return true;
         return false;
     }
-    Node *stored = NodeLhs(run->store);
-    if (NodeKind(lvalue) != NK_MEMBER || NodeKind(stored) != NK_MEMBER ||
-        !cc_same(object, NodeLhs(stored)))
+    Node *held = cc_store_object(run);
+    if (NodeKind(lvalue) != NK_MEMBER || !held || !cc_same(object, held))
         return false;
     for (int i = 0; i < run->nmembers; i++)
         if (!strcmp(run->members[i], MemberName(NodeMember(lvalue))))
@@ -149,8 +157,8 @@
         for (int j = 0; j < b->nvars; j++)
             if (a->vars[i] == b->vars[j])
                 return true;
-    if (NodeKind(x) != NK_MEMBER || NodeKind(y) != NK_MEMBER ||
-        !cc_same(NodeLhs(x), NodeLhs(y)))
+    Node *in = cc_store_object(a), *other = cc_store_object(b);
+    if (!in || !other || !cc_same(in, other))
         return false;
     for (int i = 0; i < a->nmembers; i++)
         for (int j = 0; j < b->nmembers; j++)
@@ -184,8 +192,8 @@
         else if (cc_names_write(run, lvalue, object) ||
                  (own && cc_shares(run, own)))
             run->anchor = assign;
-        else if (NodeKind(stored) == NK_MEMBER &&
-                 cc_mentions(NodeLhs(stored), lvalue))
+        else if (cc_store_object(run) &&
+                 cc_mentions(cc_store_object(run), lvalue))
             run->open = false;
     }
     if (own)
@@ -342,6 +350,14 @@
     if (NodeKind(lvalue) == NK_MEMBER) {
         cc_once(&ahead, NodeLhs(lvalue));
         scope.object = NodeLhs(lvalue);
+    } else if (NodeKind(lvalue) == NK_DEREF) {
+        // The slot's address is worked out once, for the store and the check.
+        if (run->object) {
+            cc_once(&ahead, run->object);
+            scope.object = run->object;
+        }
+        if (cc_has_effects(NodeLhs(lvalue)))
+            cc_hoist(&ahead, NodeLhs(lvalue));
     } else {
         Obj *owner = cc_param_owner(f->fn, NodeVarObj(lvalue), &position);
         if (owner)
@@ -374,7 +390,7 @@
     NodeSetRhs(assign, MakeCast(MakeComma(before, CopyNode(held)),
                                 NodeType(value)));
     run->check = early ? 0
-                       : cc_covers(cc_stored(f, lvalue), &scope, held, lo, hi,
+                       : cc_covers(run->d, &scope, held, lo, hi,
                                    end, false);
     Node *next = 0;
     if (run->anchor == assign && run->check) {

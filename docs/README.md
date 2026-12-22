@@ -58,6 +58,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [headers.md](headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
+| [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
 | [checked-pointers-libc.md](checked-pointers-libc.md) | libc calls checked without annotation; sizes from allocators |
 

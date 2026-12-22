@@ -99,6 +99,15 @@
     return false;
 }
 
+// Whether a libc call sets its buffer to zeros.
+[[cccc::comptime]] bool cc_zeroes(Node *call) {
+    const char *name  = ObjName(NodeVarObj(NodeLhs(call)));
+    long        value = 0;
+    return (!strcmp(name, "memset") || !strcmp(name, "memset_explicit") ||
+            !strcmp(name, "wmemset")) &&
+           cc_constant(CallArgAt(call, 1), &value) && !value;
+}
+
 // What an argument is checked against.
 struct CcParam {
     struct CcDecl d;    // no type: nothing
@@ -154,6 +163,10 @@ struct CcParam {
         Node *arg = CallArgAt(call, i);
         lo[i]     = 0;
         param[i]  = cc_parameter(f, call, i);
+        // Zeroing an ntarray keeps its terminator.
+        if (!i && param[i].raw && cc_zeroes(call))
+            param[i].ends = true;
+        f->narrow = param[i].raw && !param[i].ends;
         if (param[i].d.type || (dynamic && !i))
             cc_capture(f, arg, &before, &lo[i], &hi[i], &end[i], param[i].raw);
         arg     = CallArgAt(call, i);
@@ -281,7 +294,8 @@ struct CcParam {
     if (f->checks && kind == NK_ASSIGN && NodeKind(NodeLhs(n)) == NK_DEREF &&
         cc_scalar(NodeType(NodeLhs(n)))) {
         Node *address = NodeLhs(NodeLhs(n));
-        if (cc_guards_terminator(f, cc_root(address))) {
+        if (cc_guards_terminator(f, cc_root(address)) &&
+            !cc_constant_inside(f, address, TypeSize(NodeType(NodeLhs(n))))) {
             cc_walk(f, address, CCU_ACCESS);
             cc_walk(f, NodeRhs(n), CCU_ACCESS);
             cc_store(f, n);
@@ -322,6 +336,8 @@ struct CcParam {
     const char *option = PluginOption("checked");
     struct CcFn f      = {fn};
     f.checks           = !option || strcmp(option, "off");
+    if (f.checks)
+        cc_check_fills(FnBody(fn));
     int choices = cc_count_choices(FnBody(fn));
     f.joined    = __builtin_alloca(choices * sizeof *f.joined);
     f.held      = __builtin_alloca(choices * sizeof *f.held);
