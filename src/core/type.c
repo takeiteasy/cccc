@@ -709,6 +709,19 @@ int type_alignof(Type *ty) {
     return ty->decl_align > ty->align ? ty->decl_align : ty->align;
 }
 
+// The array an initializer completes `unsized` to, with its attributes.
+Type *array_completed(VirtualMachine *vm, Type *unsized, int len) {
+    Type *ty = array_of(vm, unsized->base, len);
+    if (type_attrs(unsized)->custom_attrs)
+        type_attrs_mut(vm, ty)->custom_attrs = type_attrs(unsized)->custom_attrs;
+    return ty;
+}
+
+// A declaration's attributes describe a declared pointer or array itself.
+bool type_takes_object_attrs(const Type *ty) {
+    return ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA;
+}
+
 Type *vla_of(VirtualMachine *vm, Type *base, Node *len) {
     Type *ty    = new_type(vm, TY_VLA, 8, 8);
     ty->base    = base;

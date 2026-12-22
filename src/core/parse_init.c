@@ -141,7 +141,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         append_custom_attr_list(
             &local_uses,
             clone_custom_attr_list(vm, type_attrs(ty)->custom_attrs));
-        if (ty->kind == TY_PTR && attr)
+        if (type_takes_object_attrs(ty) && attr)
             ty = with_custom_attrs(vm, ty, attr->custom_attrs);
 
         if (ty->kind == TY_VOID) {
@@ -640,7 +640,7 @@ static void finish_flexible_array(VirtualMachine *vm, Initializer *init) {
     // create_lvar_init counts a VLA's elements up to a NULL slot.
     reserve_slots(vm, init, init->len + 1);
     if (init->ty->kind != TY_VLA)
-        init->ty = array_of(vm, init->ty->base, init->len);
+        init->ty = array_completed(vm, init->ty, init->len);
     init->is_flexible = false;
 }
 
@@ -1788,7 +1788,7 @@ Node *node_expand_init_splice(VirtualMachine *vm, Node *splice, Node *chain) {
     } else if (ty->kind == TY_ARRAY) {
         if (splice->init_inferred_array) {
             int len = start + splice_count + tail_count;
-            var->ty = ty = array_of(vm, ty->base, len);
+            var->ty = ty = array_completed(vm, ty, len);
         }
         capacity = ty->array_len;
     } else {

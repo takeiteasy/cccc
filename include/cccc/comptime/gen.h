@@ -106,6 +106,10 @@ int __builtin_ast_param_has_attr(Type *p, const char *name);
  */
 int __builtin_ast_param_attr_arg_count(Type *p, const char *name);
 
+/*! @brief Return the length the parameter's `[]` gave, or NULL.
+ */
+Node *__builtin_ast_param_array_bound(Type *p);
+
 /*! @brief Return argument `index` of the parameter's first use of `name`, or
  * NULL.
  */
@@ -547,6 +551,12 @@ void __builtin_ast_pop_fn(void);
  * @brief Return the argument count of the first use of `name`, or -1 if absent.
  * @param p The parameter type. @param name Attribute name. */
 #define ParamAttrArgCount(p, name) __builtin_ast_param_attr_arg_count(p, name)
+
+/*! @def ParamArrayBound
+ *  @brief The length a parameter's `[]` gave, or NULL. It names parameters as
+ *         an attribute argument does.
+ */
+#define ParamArrayBound(p) __builtin_ast_param_array_bound(p)
 
 /*! @def ParamAttrArg
  * @brief Return argument `i` of the first use of `name` as an expression node.

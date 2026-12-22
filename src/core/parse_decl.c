@@ -61,14 +61,20 @@ static void check_typedef_redefinition(VirtualMachine *vm, Type *ty,
 
 // Attributes run once, where the tag or typedef is declared; later uses of the
 // shared Type (`struct S g;`, `A g;`) must not run them again.
+static void mark_attrs_handled(CustomAttrUse *use) {
+    for (; use; use = use->next)
+        use->handled = true;
+}
+
 static void detach_type_custom_attrs(VirtualMachine *vm, Type *ty) {
+    // Element pointers keep theirs, which have run too.
+    for (Type *t = ty; type_takes_object_attrs(t); t = t->base)
+        mark_attrs_handled(type_attrs(t->base)->custom_attrs);
     if (!type_attrs(ty)->custom_attrs)
         return;
-    // A pointer keeps what describes it, for passes to read.
-    if (ty->kind == TY_PTR) {
-        for (CustomAttrUse *use = type_attrs(ty)->custom_attrs; use;
-             use = use->next)
-            use->handled = true;
+    // A pointer or array keeps what describes it, for passes to read.
+    if (type_takes_object_attrs(ty)) {
+        mark_attrs_handled(type_attrs(ty)->custom_attrs);
         return;
     }
     type_attrs_mut(vm, ty)->custom_attrs = NULL;
@@ -154,7 +160,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
         CustomAttrUse *own_uses = attr->custom_attrs;
-        if (ty->kind == TY_PTR && own_uses) {
+        if (type_takes_object_attrs(ty) && own_uses) {
             ty       = with_custom_attrs(vm, ty, own_uses);
             own_uses = NULL;
         }
@@ -1662,19 +1668,20 @@ static void run_global_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                              Obj *var) {
     VarAttr uses = *attr;
     // Folded into the type already by add_specifier_attrs.
-    if (ty->kind == TY_PTR)
+    if (type_takes_object_attrs(ty))
         uses.custom_attrs = NULL;
     run_decl_custom_attrs(vm, ty, &uses, ATTR_TARGET_GLOBAL, var->name, var->ty,
                           var, var->tok);
 }
 
-// Attributes written among the specifiers of a pointer declaration describe the
-// pointer too, so they join its type, where redeclarations are compared and
+// Attributes written among the specifiers of a pointer or array declaration
+// describe it too, so they join its type, where redeclarations are compared and
 // passes read them.
 static Type *add_specifier_attrs(VirtualMachine *vm, Type *ty,
                                  const VarAttr *attr) {
-    return ty->kind == TY_PTR ? with_custom_attrs(vm, ty, attr->custom_attrs)
-                              : ty;
+    return type_takes_object_attrs(ty)
+               ? with_custom_attrs(vm, ty, attr->custom_attrs)
+               : ty;
 }
 
 Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
@@ -2679,7 +2686,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
                 var->ty->array_len < 0) {
                 warn_tok(vm, var->tok, CCCC_WARN_TENTATIVE_DEFINITION_ARRAY,
                          "array '%s' assumed to have one element", var->name);
-                var->ty = array_of(vm, var->ty->base, 1);
+                var->ty = array_completed(vm, var->ty, 1);
             }
         }
     warn_unused_globals(vm);

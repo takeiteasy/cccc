@@ -1877,6 +1877,11 @@ Node *__builtin_ast_param_attr_arg(Type *p, const char *name, int index) {
     return attr_use_arg(attr_list_find(param_attrs(p), name), index);
 }
 
+CC_BUILTIN(__builtin_ast_param_array_bound, 1);
+Node *__builtin_ast_param_array_bound(Type *p) {
+    return p && p->kind == TY_PTR ? type_arr(p)->param_bound : NULL;
+}
+
 CC_BUILTIN(__builtin_ast_param_attr_count, 1);
 int __builtin_ast_param_attr_count(Type *p) {
     return attr_list_count(param_attrs(p));

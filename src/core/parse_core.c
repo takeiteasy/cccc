@@ -593,6 +593,31 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
     }
 }
 
+// The first unhandled attributes on the pointers an array's elements are.
+static CustomAttrUse *element_attrs(Type *ty) {
+    if (!ty || (ty->kind != TY_ARRAY && ty->kind != TY_VLA))
+        return NULL;
+    while (ty->kind == TY_ARRAY || ty->kind == TY_VLA)
+        ty = ty->base;
+    for (; ty->kind == TY_PTR; ty = ty->base)
+        if (has_unhandled_attrs(type_attrs(ty)->custom_attrs))
+            return type_attrs(ty)->custom_attrs;
+    return NULL;
+}
+
+// Runs those, one level at a time, with the element pointer as the target type.
+static void run_element_attrs(VirtualMachine *vm, Type *ty,
+                              AttrTargetKind kind, char *name, Obj *obj,
+                              Token *tok, Member *mem, Type *owner) {
+    if (!element_attrs(ty))
+        return;
+    while (ty->kind == TY_ARRAY || ty->kind == TY_VLA)
+        ty = ty->base;
+    for (; ty->kind == TY_PTR; ty = ty->base)
+        run_custom_attrs(vm, type_attrs(ty)->custom_attrs, kind, name, ty, obj,
+                         tok, mem, owner, 0);
+}
+
 bool has_custom_attrs(Type *ty, VarAttr *attr) {
     return (ty && type_attrs(ty)->custom_attrs) || (attr && attr->custom_attrs);
 }
@@ -607,6 +632,8 @@ void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
     if (ty && type_attrs(ty)->custom_attrs)
         run_custom_attrs(vm, type_attrs(ty)->custom_attrs, kind, name,
                          target_ty, obj, tok, NULL, NULL, 0);
+    if (kind == ATTR_TARGET_GLOBAL || kind == ATTR_TARGET_TYPEDEF)
+        run_element_attrs(vm, target_ty, kind, name, obj, tok, NULL, NULL);
 }
 
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src) {
@@ -721,10 +748,12 @@ Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
     resolve_type_attr_args(vm, var->ty);
     resolve_attr_args(vm, attrs);
-    if (!has_unhandled_attrs(attrs))
+    CustomAttrUse *first =
+        has_unhandled_attrs(attrs) ? attrs : element_attrs(var->ty);
+    if (!first)
         return;
     if (vm->compiler.comptime.in_macro_mode)
-        error_tok(vm, attrs->tok,
+        error_tok(vm, first->tok,
                   "custom attributes are not supported on locals in comptime "
                   "code");
     PendingAttrs *p = queue_attrs(vm);
@@ -733,8 +762,13 @@ void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
 }
 
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
+    CustomAttrUse *first = has_unhandled_attrs(mem->custom_attrs)
+                               ? mem->custom_attrs
+                               : element_attrs(mem->ty);
+    if (!first)
+        return;
     if (vm->compiler.current_fn)
-        error_tok(vm, mem->custom_attrs->tok,
+        error_tok(vm, first->tok,
                   "custom attributes on members are only supported in "
                   "file-scope structs and unions");
     PendingAttrs *p = queue_attrs(vm);
@@ -762,6 +796,10 @@ void run_pending_attrs(VirtualMachine *vm) {
             run_custom_attrs(vm, p->local_attrs, ATTR_TARGET_LOCAL,
                              var->display_name ? var->display_name : var->name,
                              var->ty, var, var->tok, NULL, NULL, 0);
+            run_element_attrs(vm, var->ty, ATTR_TARGET_LOCAL,
+                              var->display_name ? var->display_name
+                                                : var->name,
+                              var, var->tok, NULL, NULL);
             continue;
         }
         char *name = p->mem->name ? arena_strndup(vm, p->mem->name->loc,
@@ -771,6 +809,8 @@ void run_pending_attrs(VirtualMachine *vm) {
                          p->mem->ty, NULL,
                          p->mem->name ? p->mem->name : p->mem->tok, p->mem,
                          p->owner, 0);
+        run_element_attrs(vm, p->mem->ty, ATTR_TARGET_MEMBER, name, NULL,
+                          p->mem->name, p->mem, p->owner);
     }
     vm->compiler.draining_attrs = false;
 }
@@ -845,6 +885,13 @@ static bool attr_use_equal(VirtualMachine *vm, CustomAttrUse *a,
     return true;
 }
 
+static bool has_level_attrs(Type *ty) {
+    for (; ty && type_takes_object_attrs(ty); ty = ty->base)
+        if (type_attrs(ty)->custom_attrs)
+            return true;
+    return false;
+}
+
 // Adds to `into`, which the caller owns, the attributes of `from` it lacks, at
 // every pointer level. A repeated one must agree, and its handler does not run
 // again.
@@ -876,25 +923,18 @@ static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
             clone_custom_attr_list(vm, attrs->custom_attrs);
         append_custom_attr_list(&attrs->custom_attrs, copy);
     }
-    if (into->kind == TY_PTR && from->kind == TY_PTR &&
-        into->base != from->base) {
+    if (into->kind == from->kind && type_takes_object_attrs(into) &&
+        into->base != from->base && has_level_attrs(from->base)) {
         into->base = copy_type(vm, into->base);
         merge_type_attrs(vm, into->base, from->base, what, name);
     }
 }
 
-static bool has_pointer_attrs(Type *ty) {
-    for (; ty && ty->kind == TY_PTR; ty = ty->base)
-        if (type_attrs(ty)->custom_attrs)
-            return true;
-    return false;
-}
-
 // Merges the attributes on the type of a redeclared object or return value.
 Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                             const char *what, const char *name) {
-    if (into == from || into->kind != TY_PTR || from->kind != TY_PTR ||
-        !has_pointer_attrs(from))
+    if (into == from || into->kind != from->kind ||
+        !type_takes_object_attrs(into) || !has_level_attrs(from))
         return into;
     into = copy_type(vm, into);
     merge_type_attrs(vm, into, from, what, name);
@@ -925,8 +965,11 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
             error_tok(vm, type_attrs(p)->custom_attrs->tok,
                       "parameter attributes need a prior declaration with a "
                       "parameter list");
-        if (cp)
+        if (cp) {
             merge_type_attrs(vm, cp, p, "parameter", fn->name);
+            if (type_arr(p)->param_bound && !type_arr(cp)->param_bound)
+                type_arr_mut(vm, cp)->param_bound = type_arr(p)->param_bound;
+        }
         cp = cp ? cp->next : NULL;
     }
 }
@@ -947,6 +990,13 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
     int   index                        = 0;
     for (Type *p = decl_ty->params; p && cp;
          p = p->next, cp = cp->next, index++) {
+        for (Type *t = p->kind == TY_PTR ? p->base : NULL;
+             t && t->kind == TY_PTR; t = t->base)
+            if (type_attrs(t)->custom_attrs)
+                run_custom_attrs(vm, type_attrs(t)->custom_attrs,
+                                 ATTR_TARGET_PARAM, NULL, t, NULL,
+                                 type_attrs(t)->custom_attrs->tok, NULL,
+                                 fn->ty, index);
         CustomAttrUse *uses = type_attrs(p)->custom_attrs;
         if (!uses)
             continue;

@@ -111,7 +111,7 @@ macros. The target helpers are:
 | Member, parameter | `MEMBER`, `PARAM` | after the declaration |
 | Cast, other type name, statement | none: a compile error | |
 
-On a pointer variable, return value or typedef the attribute stays on the pointer type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments.
+On a pointer or array variable, a pointer return value, or a pointer or array typedef, the attribute stays on the type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments. On the pointers of an array of pointers (`int * @attr a[2]`) the handler runs with the element's pointer type as the target type.
 
 ## Arguments that name other declarations
 
@@ -216,6 +216,7 @@ handler reads the attributes by walking the function type:
 | `ParamHasAttr(p, "name")` | 1 if the parameter carries the attribute |
 | `ParamAttrArgCount(p, "name")` | Argument count of the first use, `-1` if absent |
 | `ParamAttrArg(p, "name", i)` | Argument `i` of the first use as a `Node *`, or `NULL` |
+| `ParamArrayBound(p)` | The length the parameter's `[]` gave (`int a[10]`, `int a[n]`) as a `Node *`, or `NULL`. It names parameters as an argument does |
 | `ParamAttrCount(p)` | Number of attribute uses on the parameter |
 | `ParamAttrNameAt(p, i)` | Name of use `i`, or `NULL` |
 | `ParamAttrArgCountAt(p, i)` | Argument count of use `i`, `-1` if out of range |

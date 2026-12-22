@@ -728,6 +728,8 @@ Type *pointer_to(VirtualMachine *vm, Type *base);
 Type *func_type(VirtualMachine *vm, Type *return_ty);
 bool  type_is_incomplete(Type *ty);
 Type *array_of(VirtualMachine *vm, Type *base, int size);
+Type *array_completed(VirtualMachine *vm, Type *unsized, int len);
+bool  type_takes_object_attrs(const Type *ty);
 int type_alignof(Type *ty);
 Node *promote_operand(VirtualMachine *vm, Node *n);
 // Reports `msg` at `n` when it is a source-level comma, a call result or a cast

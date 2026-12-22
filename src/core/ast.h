@@ -479,6 +479,8 @@ typedef struct TypeArr {
     Type    *array_len_layout_ty;
     LayoutOp array_len_layout_is_align;
     int      static_min; // [static N] minimum required elements; 0 = none
+    // On a parameter's pointer type: the length its `[]` gave, for comptime.
+    Node *param_bound;
     Node *vla_len;  // # of elements
     Obj  *vla_size; // sizeof() value
     // TY_VLA: first token of the length expression, so a function definition

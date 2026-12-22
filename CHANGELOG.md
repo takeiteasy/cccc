@@ -18,6 +18,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: with checked pointers, a `static` or file-scope initializer whose constant bounds overrun what it points at is a compile error.
 - Added: the `PASS_VARIABLE` pass kind, run on every initialized variable of static storage, and `VarInitTarget`, `VarInitAddend` and `VarInitInt` to read its initializer.
 - Added: function passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on the functions `:reload`, `--watch` and the debugger's `fix` replace. Checked pointers are checked there too, and `__CCCC_REPL__` is defined at a prompt.
+- Added: the `ParamArrayBound` comptime helper, the length an array parameter's `[]` gave.
+- Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
 

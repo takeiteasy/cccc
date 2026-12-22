@@ -853,6 +853,15 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
 
         if (ty2->is_vector && !vm->compiler.in_type_lookahead)
             error_tok(vm, param_tok, "a vector cannot be passed by value");
+        CustomAttrUse *array_uses =
+            ty2->kind == TY_ARRAY || ty2->kind == TY_VLA
+                ? type_attrs(ty2)->custom_attrs
+                : NULL;
+        Node *array_len = NULL;
+        if (ty2->kind == TY_VLA)
+            array_len = type_arr(ty2)->vla_len;
+        else if (ty2->kind == TY_ARRAY && ty2->array_len >= 0)
+            array_len = new_num(vm, ty2->array_len, param_tok);
         if (ty2->kind == TY_ARRAY) {
             // "array of T" is converted to "pointer to T" only in the parameter
             // context. For example, *argv[] is converted to **argv by this.
@@ -884,6 +893,13 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             // Likewise, a function is converted to a pointer to a function
             // only in the parameter context.
             ty2 = pointer_to(vm, ty2);
+        }
+        // What described the array describes the pointer it becomes.
+        if (array_uses)
+            type_attrs_mut(vm, ty2)->custom_attrs = array_uses;
+        if (array_len && !vm->compiler.in_type_lookahead) {
+            add_type(vm, array_len);
+            type_arr_mut(vm, ty2)->param_bound = array_len;
         }
 
         // Register this parameter in the prototype scope so subsequent
@@ -2367,8 +2383,7 @@ static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
         type_attrs_mut(vm, mem->ty)->custom_attrs = NULL;
     }
     append_custom_attr_list(&mem->custom_attrs, suffix);
-    if (has_unhandled_attrs(mem->custom_attrs))
-        queue_member_attrs(vm, mem, owner);
+    queue_member_attrs(vm, mem, owner);
 }
 
 static void check_member_type(VirtualMachine *vm, Token *name, Token *tok,
