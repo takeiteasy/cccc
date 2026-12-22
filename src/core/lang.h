@@ -286,8 +286,7 @@ Obj *parse(VirtualMachine *vm, Token *tok);
 Scope *cc_parse_file_isolated(VirtualMachine *vm, Token *tok);
 void debugger_reresolve_breakpoints(VirtualMachine *vm);
 Obj *reuse_root(Obj *obj); // codegen_regalloc.c
-void cc_leave_top_file_scope(
-    VirtualMachine *vm); // parse.c -- see comment there
+void cc_leave_top_file_scope(VirtualMachine *vm); // parse_core.c
 void cc_note_builtin_signature(VirtualMachine *vm, const char *name,
                                const Type *fn_ty, const char *file);
 void cc_note_comptime_handle(VirtualMachine *vm, const void *p, int kind);

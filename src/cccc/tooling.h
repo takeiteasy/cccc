@@ -69,6 +69,13 @@ typedef struct CcTooling {
     int         num_passes[3]; // in use
     bool        repl;          // the session is a REPL's
     int         passes_cap[3]; // allocated
+    // A pass resolves names in the file scope of the input that registered it,
+    // then in that of the input it is rewriting.
+    int       *pass_inputs[3]; // by pass, the registering input
+    Scope    **input_scopes;   // by input, its finished file scope
+    int        input_scope_count;
+    HashMap    obj_inputs;     // Obj to its input + 1
+    bool       building;       // run_passes is running, not a session's
     int macro_gensym_counter; // Counter for __cccc_gensym()
     unsigned               comptime_allow;
 } CcTooling;
@@ -80,6 +87,10 @@ static inline CcTooling *cc_tooling(const VirtualMachine *vm) {
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Keeps what passes need of input `input` of `count`, just parsed into `prog`:
+// its file scope and which globals are its own.
+void cc_pass_input_parsed(VirtualMachine *vm, int input, int count, Obj *prog);
 
 // Makes `body` (wrapped in a block if it is not one) the body of `fn`: types
 // it and binds spliced label references.

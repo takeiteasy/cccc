@@ -129,6 +129,7 @@ int cc_unit_parse(VirtualMachine *vm, CcUnit *u) {
         u->progs[i] = cc_parse(vm, u->tokens[i]);
         if (!u->progs[i] && vm->compiler.comptime.macro_globals && u->ninputs == 1)
             u->progs[i] = vm->compiler.comptime.macro_globals;
+        cc_pass_input_parsed(vm, i, u->ninputs, u->progs[i]);
     }
     if (cc_has_errors(vm)) {
         cc_print_all_errors(vm);

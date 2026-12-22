@@ -113,6 +113,20 @@ After the pass the body is typed, its labels are bound and its address-taken loc
 | Comptime functions | Not part of the program, so passes do not see them |
 | `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |
 
+## Names in a pass
+
+A pass applies to every input, whichever one registers it. A name it looks up (in a `Quote`, `VarRef` or `GetType`) means what it means in the file that registered the pass; a name that file lacks is looked up in the file of the function or variable being passed.
+
+| The name is declared | It means |
+|---|---|
+| In the pass's file | That declaration, even if the other file has a `static` of the same name |
+| Only in the file of the function passed | The one there, such as a hook each file supplies |
+| In neither | An error |
+
+A unit pass sees the names of its own file.
+
+A reload (`:reload`, `--watch`, the debugger's `fix`) is different: its passes look names up in the reloaded file only.[^reload]
+
 ## Plugins
 
 `--plugin=NAME` loads a file of passes and attribute handlers into any compile, so a library ships a pass without the program naming it. A path is used as given; a bare name is the first `NAME.c` in the `-I` directories. The file compiles with the inputs, takes no part in naming the output and adds no code to the program.
@@ -136,3 +150,5 @@ cccc -Ilibs --plugin=trace --plugin-opt=level=2 prog.c
 ```
 
 `plugin` is a [trust option](config.md#trust) because it runs code; `plugin-opt` is free. A plugin is the command-line form of [`UnitAddPassSource`](driver.md#units).
+
+[^reload]: After a reload, a pass can bind to that file's `static` of the same name as its own helper, and a file that does not include `<cccc/checked.h>` loses its libc checks.

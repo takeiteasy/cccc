@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: with several input files, a name a comptime pass used was looked up in the last file, so it could silently call that file's `static` of the same name, and checked pointers failed to compile unless the last file included the header.
 - Fixed: a static or file-scope initializer naming an array row, such as `int *p = m[1];`, was rejected as not constant.
 - Fixed: `cccc repl` ignored `--plugin`.
 - Fixed: at the REPL, a comptime `static` could keep the value a failed line gave it.

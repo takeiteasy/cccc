@@ -1514,6 +1514,7 @@ static void hook_registry_free(VirtualMachine *vm) {
     cccc_comptime_registry_free(vm);
     if (vm->tooling) {
         CcTooling *tl = vm->tooling;
+        hashmap_deinit_borrowed(&tl->obj_inputs);
         for (int i = 0; i < tl->num_conds; i++)
             free(tl->conds[i].text);
         free(tl->conds);

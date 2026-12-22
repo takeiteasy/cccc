@@ -24,6 +24,8 @@ A pointer passed, returned or stored is compared with the bounds it moves into: 
 | `--plugin=checked` | Includes it in every input, without editing them; an error with `build` and `-fno-preprocess` |
 | `--plugin-opt=checked=off` | Keeps the annotations and their compile errors, drops the runtime checks |
 
+Once one input includes the header, every input given in the same command is checked. A file compiled on its own with `-c` is checked only if it includes it.
+
 ## Kinds
 
 | Attribute | The pointer | Without bounds |

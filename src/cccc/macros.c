@@ -5851,9 +5851,17 @@ void __builtin_register_pass(int kind, Obj *pass) {
             memcpy(grown, cc_tooling(vm)->passes[kind],
                    (size_t)cc_tooling(vm)->num_passes[kind] * sizeof *grown);
         cc_tooling(vm)->passes[kind]     = grown;
+        int *inputs = arena_alloc(&vm->compiler.parser_arena,
+                                  (size_t)cap * sizeof *inputs);
+        if (cc_tooling(vm)->num_passes[kind])
+            memcpy(inputs, cc_tooling(vm)->pass_inputs[kind],
+                   (size_t)cc_tooling(vm)->num_passes[kind] * sizeof *inputs);
+        cc_tooling(vm)->pass_inputs[kind] = inputs;
         cc_tooling(vm)->passes_cap[kind] = cap;
     }
-    cc_tooling(vm)->passes[kind][cc_tooling(vm)->num_passes[kind]++] = pass;
+    int at = cc_tooling(vm)->num_passes[kind]++;
+    cc_tooling(vm)->passes[kind][at]      = pass;
+    cc_tooling(vm)->pass_inputs[kind][at] = vm->compiler.comptime.cur_input;
 }
 
 static bool is_stmt_kind(NodeKind k) {
@@ -5882,6 +5890,86 @@ static MacroFn *pass_fn(VirtualMachine *vm, Obj *pass) {
     return pm;
 }
 
+void cc_pass_input_parsed(VirtualMachine *vm, int input, int count,
+                          Obj *prog) {
+    CcTooling *tl = cc_tooling(vm);
+    if (!tl->input_scopes) {
+        tl->input_scopes = arena_alloc(&vm->compiler.parser_arena,
+                                       (size_t)count * sizeof *tl->input_scopes);
+        tl->input_scope_count = count;
+    }
+    tl->input_scopes[input] = vm->compiler.scope;
+    if (count == 1)
+        return;
+    for (Obj *o = prog; o; o = o->next)
+        hashmap_put_int(&tl->obj_inputs, (long long)(intptr_t)o,
+                        (void *)(intptr_t)(input + 1));
+}
+
+// What a pass displaced, to put back when it returns.
+typedef struct {
+    Scope *scope, *file_scope;
+    Scope *link, *linked; // the scope chained on, and what followed it
+    int    input;
+} PassScope;
+
+static Scope *input_scope(VirtualMachine *vm, int input) {
+    CcTooling *tl = cc_tooling(vm);
+    return input >= 0 && input < tl->input_scope_count ? tl->input_scopes[input]
+                                                       : NULL;
+}
+
+// The input `obj` is from, or -1.
+static int obj_input(VirtualMachine *vm, const Obj *obj) {
+    if (obj_fn(obj)->gen_site)
+        return obj_fn(obj)->gen_input;
+    return (int)(intptr_t)hashmap_get_int(&cc_tooling(vm)->obj_inputs,
+                                          (long long)(intptr_t)obj) -
+           1;
+}
+
+// Points name lookup, for one run of pass `i`, at the file scope of the input
+// that registered it, then at that of `target`'s input, if there is a target.
+static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
+                                  const Obj *target) {
+    PassScope saved = {.scope      = vm->compiler.scope,
+                       .file_scope = vm->compiler.runtime_file_scope,
+                       .input      = vm->compiler.comptime.cur_input};
+    int    input = cc_tooling(vm)->pass_inputs[kind][i];
+    Scope *own   = input_scope(vm, input);
+    if (!cc_tooling(vm)->building || !own)
+        return saved;
+    int    from  = target ? obj_input(vm, target) : -1;
+    Scope *other = from != input ? input_scope(vm, from) : NULL;
+    if (other) {
+        // The two chains share their outer scopes: join before the first of
+        // those, or the lookup would cycle.
+        Scope *last = own;
+        for (; last->next; last = last->next) {
+            Scope *shared = other;
+            while (shared && shared != last->next)
+                shared = shared->next;
+            if (shared)
+                break;
+        }
+        saved.link   = last;
+        saved.linked = last->next;
+        last->next   = other;
+    }
+    vm->compiler.scope              = own;
+    vm->compiler.runtime_file_scope = own;
+    vm->compiler.comptime.cur_input = input;
+    return saved;
+}
+
+static void pass_scope_leave(VirtualMachine *vm, PassScope saved) {
+    if (saved.link)
+        saved.link->next = saved.linked;
+    vm->compiler.scope              = saved.scope;
+    vm->compiler.runtime_file_scope = saved.file_scope;
+    vm->compiler.comptime.cur_input = saved.input;
+}
+
 // Runs the function passes over `fn`; a pass that returns a body replaces the
 // old one, so the next pass sees it.
 static void run_function_passes(VirtualMachine *vm, Obj *fn) {
@@ -5893,12 +5981,14 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
         long long arg  = (long long)fn;
         cccc_comptime_handle_add(vm, fn, CC_H_OBJ);
         vm->compiler.body_edited = false;
+        PassScope scope = pass_scope_enter(vm, PASS_FUNCTION, i, fn);
         Node *body = execute_macro_fn(vm, pm, fn->tok, NULL, 0, &arg, 1);
         if (!body) {
             if (vm->compiler.body_edited) {
                 cc_install_function_body(vm, fn, obj_fn(fn)->body);
                 mark_addr_escapes(obj_fn(fn)->body, fn);
             }
+            pass_scope_leave(vm, scope);
             continue;
         }
         if (!is_stmt_kind(body->kind))
@@ -5908,6 +5998,7 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
                       pass->name, fn->name);
         cc_install_function_body(vm, fn, body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
+        pass_scope_leave(vm, scope);
     }
     vm->compiler.body_edited   = false;
     obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
@@ -5930,7 +6021,9 @@ static void run_variable_passes(VirtualMachine *vm, Obj *var) {
         MacroFn  *pm  = pass_fn(vm, cc_tooling(vm)->passes[PASS_VARIABLE][i]);
         long long arg = (long long)var;
         cccc_comptime_handle_add(vm, var, CC_H_OBJ);
+        PassScope scope = pass_scope_enter(vm, PASS_VARIABLE, i, var);
         execute_macro_fn(vm, pm, var->tok, NULL, 0, &arg, 1);
+        pass_scope_leave(vm, scope);
     }
     var->passes_ran = true;
     var->init_added = false;
@@ -6002,6 +6095,7 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
         !cc_tooling(vm)->num_passes[PASS_VARIABLE] &&
         !cc_tooling(vm)->num_passes[PASS_UNIT])
         return;
+    cc_tooling(vm)->building = true;
 
     Obj *last = prog;
     while (last->next)
@@ -6036,9 +6130,12 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
     for (int i = 0; i < cc_tooling(vm)->num_passes[PASS_UNIT]; i++) {
         Obj     *pass = cc_tooling(vm)->passes[PASS_UNIT][i];
         MacroFn *pm   = pass_fn(vm, pass);
+        PassScope scope = pass_scope_enter(vm, PASS_UNIT, i, NULL);
         execute_macro_fn(vm, pm, pass->tok, NULL, 0, NULL, 0);
+        pass_scope_leave(vm, scope);
         adopt_generated_globals(vm, prog);
     }
+    cc_tooling(vm)->building = false;
     cc_flush_deferred_unused_labels(vm);
 }
 

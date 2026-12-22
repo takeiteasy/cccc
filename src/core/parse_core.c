@@ -328,6 +328,15 @@ void free_scope_maps(Scope *sc) {
     hashmap_deinit_borrowed(&sc->tag_map);
 }
 
+// Comptime passes look names up in a finished input's file scope, so its maps
+// stay.
+void cc_leave_top_file_scope(VirtualMachine *vm) {
+    if (!vm->compiler.scope)
+        return;
+    warn_unused_scope(vm, vm->compiler.scope);
+    vm->compiler.scope = vm->compiler.scope->next;
+}
+
 void leave_scope(VirtualMachine *vm) {
     warn_unused_scope(vm, vm->compiler.scope);
     free_scope_maps(vm->compiler.scope);

@@ -63,3 +63,24 @@ expect_exit 255 "$CCCC" run --plugin=checked plain.c
 expect_fail "$CCCC" run --plugin=checked -fno-preprocess plain.c
 printf '#include <cccc/building.h>\n' >build.c
 expect_fail "$CCCC" build --plugin=checked build.c
+
+# A file that includes the header checks the others too, in either order.
+cat >plain.c <<'EOF2'
+#include <cccc/checked.h>
+int main(void) {
+    int a[2] = {20, 22};
+    int *p @array @count(2) = a;
+    return p[0] + p[1];
+}
+EOF2
+echo 'int empty;' >empty.c
+printf '#include <string.h>\nvoid fill(void) { char a[2]; memcpy(a, "abcdef", 6); }\n' >over.c
+printf '#include <cccc/checked.h>\nvoid fill(void);\nint main(void) { fill(); return 0; }\n' >calls.c
+for order in "plain.c empty.c" "empty.c plain.c"; do
+    expect_exit 42 "$CCCC" run $order
+done
+for order in "calls.c over.c" "over.c calls.c"; do
+    expect_exit 255 "$CCCC" run $order
+    expect_exit 0 "$CCCC" $order -o over
+    expect_exit 255 ./over
+done
