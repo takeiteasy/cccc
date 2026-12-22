@@ -32,6 +32,10 @@ static int *counted(int *p) {
     return p;
 }
 
+static int first_of(int *p @array @count(3)) {
+    return p[0];
+}
+
 // ---- Within the range ------------------------------------------------------
 
 [[cccc::test]]
@@ -191,6 +195,213 @@ void test_not_followed(void) {
     void (^move)(void) = ^{ (void)seen; };
     move();
     AssertEq(seen[3], 4);
+}
+
+// ---- Chosen pointers and parameters -----------------------------------------
+
+static int small[2] = {1, 2}, large[4] = {3, 4, 5, 6};
+static int *two_p @array @count(2) = small;
+static int *four_p @array @count(4) = large;
+
+static int reassigned(int *q, int w, int at) {
+    if (w)
+        q = two_p;
+    return q[at];
+}
+
+static int prototyped(int *q @array @count(4), int w);
+static int prototyped(int *q, int w) {
+    if (w)
+        q = two_p;
+    return q[3];
+}
+
+static int chosen(int c, int at) {
+    int *q = c ? two_p : four_p;
+    return q[at];
+}
+
+[[cccc::test]]
+void test_chosen_pointers(void) {
+    int c = 1;
+    AssertEq(chosen(0, 3) + chosen(1, 1), 8);
+    AssertEq((c ? four_p : two_p)[3], 6);
+    int *n = !c ? two_p : 0;
+    AssertEq(n == 0, 1);
+    int *m = !c ? two_p : !c ? two_p : four_p;
+    AssertEq(m[3], 6);
+    int *e = two_p ?: four_p;
+    AssertEq(e[1], 2);
+    int *t = ({
+        int k = 1;
+        four_p + k;
+    });
+    AssertEq(t[2], 6);
+    // An unknown value chosen is not checked.
+    int *u = c ? large : two_p;
+    AssertEq(u[3], 6);
+    int picks  = 0;
+    int *once  = picks++ ? two_p : four_p;
+    AssertEq(once[3] + picks, 7);
+}
+
+[[cccc::test]]
+void test_plain_parameters(void) {
+    AssertEq(reassigned(large, 0, 3), 6);
+    AssertEq(reassigned(large, 1, 1), 2);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_local(void) {
+    (void)chosen(1, 3);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_access(void) {
+    int c = 1;
+    (void)(c ? two_p : four_p)[3];
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_nested(void) {
+    int  c = 1;
+    int *q = !c ? four_p : c ? two_p : four_p;
+    (void)q[3];
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_or_else(void) {
+    int *q = two_p ?: four_p;
+    (void)q[3];
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_statement(void) {
+    int *q = ({
+        int k = 1;
+        two_p + k;
+    });
+    (void)q[1];
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_chosen_argument(void) {
+    int c = 1;
+    (void)first_of(c ? two_p : four_p);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_reassigned_parameter(void) {
+    (void)reassigned(large, 1, 3);
+}
+
+// The prototype's bounds make the parameter a checked one.
+[[cccc::test(exit_code = 255)]]
+void test_prototyped_parameter(void) {
+    (void)prototyped(large, 1);
+}
+
+static int bumps;
+static int bump(void) {
+    bumps++;
+    return 1;
+}
+
+struct vec {
+    int *data @array @count(len);
+    int  len;
+};
+
+[[cccc::test]]
+void test_writes_through_a_choice(void) {
+    int a[4] = {1, 2, 3, 4}, b[4] = {5, 6, 7, 8};
+    int *x @array @count(4) = a;
+    int *y @array @count(4) = b;
+    (bump() ? x : y)[1] += 10;
+    (bump() ? x : y)[2]++;
+    ++(!bump() ? x : y)[3];
+    AssertEq(a[1] + a[2] + b[3], 12 + 4 + 9);
+    AssertEq(bumps, 3);
+    struct pair ps[2] = {{1, 2}, {3, 4}};
+    struct pair *f @array @count(1) = ps;
+    struct pair *s @array @count(1) = ps + 1;
+    (bump() ? f : s)->y += 5;
+    AssertEq(ps[0].y, 7);
+    AssertEq(bumps, 4);
+}
+
+[[cccc::test]]
+void test_choice_into_members(void) {
+    int        c = 1;
+    struct vec s = {0, 0};
+    s.data       = c ? four_p : two_p;
+    s.len        = 4;
+    AssertEq(s.data[3], 6);
+    struct vec v = {c ? four_p : two_p, 4};
+    AssertEq(v.data[3], 6);
+    int *other = 0;
+    s.data     = two_p;
+    other      = c ? four_p : two_p;
+    s.len      = 2;
+    AssertEq(other[3] + s.data[1], 8);
+    AssertEq(first_of(c ? four_p : large), 3);
+}
+
+[[cccc::test]]
+void test_terminated_choice(void) {
+    char t[4] = "abc", u[4] = "xyz";
+    char *p @ntarray @count(3) = t;
+    char *q @ntarray @count(3) = u;
+    int c = 1;
+    (c ? p : q)[3] = 0;
+    AssertEq((c ? p : q)[3], 0);
+    char *r = c ? p : q;
+    r[3]    = 0;
+    AssertEq(r[3], 0);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_compound_through_choice(void) {
+    int c = 1;
+    (c ? two_p : four_p)[2] += 1;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_increment_through_choice(void) {
+    int c = 0;
+    (c ? four_p : two_p)[2]++;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_member_through_choice(void) {
+    struct pair ps[2] = {{1, 2}, {3, 4}};
+    struct pair *f @array @count(1) = ps;
+    struct pair *s @array @count(1) = ps + 1;
+    int c = 1;
+    (c ? f : s)[1].y = 0;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_terminator_through_choice(void) {
+    char t[4] = "abc";
+    char *p @ntarray @count(3) = t;
+    int c = 1;
+    (c ? p : p)[3] = 'x';
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_choice_member_store(void) {
+    int        c = 1;
+    struct vec s = {0, 0};
+    s.data       = c ? two_p : four_p;
+    s.len        = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_choice_member_init(void) {
+    int        c = 1;
+    struct vec v = {c ? two_p : four_p, 3};
+    (void)v;
 }
 
 // ---- Outside the range -----------------------------------------------------

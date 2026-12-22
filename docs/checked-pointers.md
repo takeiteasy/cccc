@@ -84,9 +84,9 @@ s[3] = 'x';    // CHECKED TERMINATOR VIOLATION
 s[3] += 1;     // bounds violation: updates stop at the count
 ```
 
-## Plain Locals
+## Plain Locals and Parameters
 
-A plain pointer local assigned from a checked pointer takes its range, and is checked against it.
+A plain pointer local or parameter assigned from a checked pointer takes its range, and is checked against it.
 
 ```c
 int *p @array @count(4) = buf;
@@ -100,20 +100,22 @@ q = other;         // not from a checked pointer: q is unchecked again
 |---|---|
 | Sources | A pointer with a range (`p + n`, `&p[i]`), a member or call result with one, or another local that took one |
 | Which counts | The last assignment that ran: after `if (c) q = p;`, `q[i]` is checked only if `c` was true |
+| Conditions | `c ? p : r`, `p ?: r` and `({ ...; p; })` take the range of the value chosen, assigned or accessed directly: `(c ? p : r)[i]` |
+| Parameters | A plain parameter starts with no range: what the caller passed is not checked until the function assigns it |
 | When it is read | At the assignment: a later change to `n` in `@count(n)` does not move `q`'s range |
 | Copying | Never traps; a range that is not one (a negative count) traps at the access |
 | Terminators | A range from an `@ntarray` keeps its readable terminator and its guard. An `@ntarray` without bounds gives no range: `for (char *q = s; *q; q++)` is unchecked |
 
-A local is left unchecked if it is `static`, `volatile` or `_Atomic`, if its address is taken, or if `asm`, a block or a nested function uses it.
+A local or parameter is left unchecked if it is `static`, `volatile` or `_Atomic`, if its address is taken, or if `asm`, a block or a nested function uses it.
 
 ## What Is Not Checked
 
 | Case | Example |
 |---|---|
-| A plain global or parameter, including a global declared at a [REPL](repl.md) prompt | `int *g; g = p; g[9];` |
+| A plain global, including one declared at a [REPL](repl.md) prompt | `int *g; g = p; g[9];` |
+| What a caller passed in a plain parameter | `int f(int *q) { return q[9]; }` |
 | A plain local assigned from an array, not a checked pointer | `int *q = buf; q[9];` |
 | Passing or storing a pointer [whose range is not known](checked-pointers-interfaces.md#which-sources-are-known) | `f(malloc(4))` |
-| A pointer chosen by a condition or a statement expression, at the access or the assignment | `(c ? p : q)[i]`, `q = c ? p : r;` |
 | The inner levels of `int **` | `(*pp)[i]` |
 | The inner indexes of a pointer to arrays: only the row is checked | `int (*m)[4]`, `m[0][9]` |
 | Library and `__atomic_*` calls | `memcpy(p, src, n)` |

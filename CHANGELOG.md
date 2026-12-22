@@ -10,7 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Added
 
 - Added: checked pointers. `#include <cccc/checked.h>`, or `--plugin=checked`, checks every access through a pointer marked `@single`, `@array` or `@ntarray` against its `@count`, `@byte_count` or `@bounds`. See [docs/checked-pointers.md](docs/checked-pointers.md).
-- Added: checked pointers follow assignments into plain locals: `int *q = p;` is checked against `p`'s range, and against whichever pointer was assigned last.
+- Added: checked pointers follow assignments into plain locals and parameters: `int *q = p;` is checked against `p`'s range, and against whichever pointer was assigned last. A pointer chosen by `c ? p : r` or a statement expression takes the range of the value chosen.
 - Added: the `TypeIsVolatile`, `TypeIsAtomic` and `ObjIsCaptured` comptime helpers.
 - Added: checked pointers are compared where they move: a call argument, `return` value, assignment or member store must cover the bounds it moves into, and arrays and `&x` count as sources of known size.
 - Added: the `assume_count`, `assume_byte_count`, `assume_bounds` and `dynamic_` bounds casts, and `dynamic_check`.

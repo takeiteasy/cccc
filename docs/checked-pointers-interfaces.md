@@ -29,13 +29,13 @@ Return bounds are about the arguments the function was called with: changing `n`
 | Source | Range |
 |---|---|
 | A checked pointer with bounds, or a call with return bounds | what it declares |
-| A [plain local](checked-pointers.md#plain-locals) assigned from one | the range it took |
+| A [plain local or parameter](checked-pointers.md#plain-locals-and-parameters) assigned from one | the range it took |
 | An array, a string literal, `buf + 1`, `&buf[i]` | the whole array |
 | A member array or a row (`h.data`, `m[i]`) | that member or row |
 | `&x` | the variable |
 | A plain local assigned from any of the four above | that object, only for this comparison |
 
-Anything else is trusted: a `malloc` result, a plain global or parameter, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+Anything else is trusted: a `malloc` result, a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
 
 A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
 
@@ -90,6 +90,8 @@ With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does no
 | A count raised after other statements (`v.data = small; log(); v.len = 8;`) | not caught ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
 | A row index outside its array (`m[5]`) | given the row's size ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
 | Initializers of `static` and file-scope pointers | not checked ([#397](https://github.com/takeiteasy/cccc/issues/397)) |
+| A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
 | Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
 | A cast to a typedef with bounds, `(two_ints)raw` | gives no range ([#399](https://github.com/takeiteasy/cccc/issues/399)) |
-| `-3` | reports a false dangling pointer ([#400](https://github.com/takeiteasy/cccc/issues/400)) |
+| `-2` | reports leaks and an uninitialized read ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
+| `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |

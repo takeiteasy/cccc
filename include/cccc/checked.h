@@ -277,6 +277,11 @@ struct CcFn {
     struct CcRun   *run;
     int             nrun;
     Node          **saved;     // parameters as at entry, for return bounds
+    // The conditions already given a local, and those locals, which FnLocalAt
+    // does not list.
+    Node          **joined;
+    Obj           **held;
+    int             njoined;
     Obj            *alias;     // the temporary an update writes through,
     Node           *alias_of;  // and what it points at
 };
@@ -779,6 +784,8 @@ __cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
     ReplaceNode(assign, store);
 }
 
+[[cccc::comptime]] struct CcDecl cc_stored(struct CcFn *f, Node *lvalue);
+
 // ---- Ranges ----------------------------------------------------------------
 
 // Whether `at`, an array, may be longer than it is declared: the last member
@@ -1056,23 +1063,37 @@ __cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
     return changed;
 }
 
+[[cccc::comptime]] void cc_may_carry(struct CcFn *f, Obj *var,
+                                    struct CcDecl d) {
+    Type *type = ObjType(var);
+    if (TypeKind(type) != TK_PTR || cc_kind(d) || ObjIsStatic(var) ||
+        TypeIsVolatile(type) || TypeIsAtomic(type) || ObjIsCaptured(var))
+        return;
+    f->carry[f->ncarry++] = (struct CcCarry){var};
+}
+
+// Which locals and plain parameters take a range, and from what.
 [[cccc::comptime]] void cc_find_carries(struct CcFn *f) {
+    f->ncarry = 0;
     for (int i = 0; i < FnLocalCount(f->fn); i++) {
-        Obj  *var  = FnLocalAt(f->fn, i);
-        Type *type = ObjType(var);
-        struct CcDecl d = {type, 0};
-        int   position;
-        if (TypeKind(type) != TK_PTR || cc_kind(d) || ObjIsStatic(var) ||
-            TypeIsVolatile(type) || TypeIsAtomic(type) || ObjIsCaptured(var) ||
-            cc_param_owner(f->fn, var, &position))
-            continue;
-        f->carry[f->ncarry++] = (struct CcCarry){var};
+        Obj *var = FnLocalAt(f->fn, i);
+        cc_may_carry(f, var, (struct CcDecl){ObjType(var), 0});
     }
+    // A parameter's attributes are on the function type.
+    for (int i = 0; i < FnParamCount(f->fn); i++)
+        cc_may_carry(f, FnParamAt(f->fn, i),
+                     (struct CcDecl){TypeParamAt(ObjType(f->fn), i), 0});
+    for (int i = 0; i < f->njoined; i++)
+        f->carry[f->ncarry++] = (struct CcCarry){f->held[i]};
     cc_scan_escapes(f, FnBody(f->fn), false);
     while (cc_scan_roots(f, FnBody(f->fn)))
         ;
+}
+
+// The locals that hold the carried ranges.
+[[cccc::comptime]] void cc_hold_carries(struct CcFn *f) {
     Type *range = MakePointer(GetType("char"));
-    for (int i = 0; f->checks && i < f->ncarry; i++) {
+    for (int i = 0; i < f->ncarry; i++) {
         struct CcCarry *carry = &f->carry[i];
         if (carry->out)
             continue;
@@ -1086,6 +1107,103 @@ __cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
             carry->ahi = MakeLocalVarUnique(range);
         }
     }
+}
+
+// ---- Conditions ------------------------------------------------------------
+
+// A pointer chosen by `?:` or a statement expression is put in a local of its
+// own, which then takes the range of whichever value was chosen.
+[[cccc::comptime]] bool cc_chooses(Node *n) {
+    int kind = NodeKind(n);
+    if (kind != NK_COND && kind != NK_STMT_EXPR)
+        return false;
+    Type *type = NodeType(n);
+    return type && TypeKind(type) == TK_PTR &&
+           TypeKind(TypeBase(type)) != TK_FUNC;
+}
+
+[[cccc::comptime]] int cc_count_choices(Node *n) {
+    int total = cc_chooses(n);
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        total += cc_count_choices(NodeChildAt(n, i));
+    return total;
+}
+
+// Whether one of the values is `lvalue` moved along, as in `p = c ? p + 1 : 0`.
+[[cccc::comptime]] bool cc_moves(Node *lvalue, Node *value) {
+    Node *root = cc_root(value);
+    if (NodeKind(root) == NK_COND)
+        return cc_moves(lvalue, NodeThen(root)) ||
+               cc_moves(lvalue, NodeElse(root));
+    return cc_same(lvalue, root);
+}
+
+// The statement whose value a statement expression has, or NULL.
+[[cccc::comptime]] Node *cc_value_of(Node *n) {
+    int count = NodeChildCount(n);
+    if (!count)
+        return 0;
+    Node *last = NodeChildAt(n, count - 1);
+    return NodeKind(last) == NK_EXPR_STMT ? last : 0;
+}
+
+[[cccc::comptime]] bool cc_ranged_value(struct CcFn *f, Node *value) {
+    bool nt = false;
+    return cc_roots(f, value, &nt) != 0;
+}
+
+[[cccc::comptime]] bool cc_join_choice(struct CcFn *f, Node *n, Node *into) {
+    for (int i = 0; i < f->njoined; i++)
+        if (f->joined[i] == n)
+            return false;
+    Node *first = 0, *second = 0, *last = 0;
+    if (NodeKind(n) == NK_COND) {
+        first  = NodeThen(n);
+        second = NodeElse(n);
+    } else {
+        last  = cc_value_of(n);
+        first = last ? NodeLhs(last) : 0;
+    }
+    if (!first || !(cc_ranged_value(f, first) ||
+                    (second && cc_ranged_value(f, second))))
+        return false;
+    // A checked pointer moved along its own range is not compared.
+    if (into && (cc_moves(into, first) || (second && cc_moves(into, second))))
+        return false;
+    // Not the value's own type, which has the attributes of one of the choices.
+    Node *held = MakeLocalVarUnique(MakePointer(TypeBase(NodeType(n))));
+    if (last) {
+        NodeSetLhs(last, MakeAssign(CopyNode(held), first));
+    } else {
+        NodeSetThen(n, MakeAssign(CopyNode(held), first));
+        NodeSetElse(n, MakeAssign(CopyNode(held), second));
+    }
+    Node *chosen             = cc_move(n);
+    f->held[f->njoined]      = NodeVarObj(held);
+    f->joined[f->njoined++]  = chosen;
+    ReplaceNode(n, MakeComma(chosen, held));
+    return true;
+}
+
+// `into` is the checked pointer that `n` is being assigned to, if any.
+[[cccc::comptime]] bool cc_join(struct CcFn *f, Node *n, Node *into) {
+    int  kind    = NodeKind(n);
+    bool changed = false;
+    int  count   = NodeChildCount(n);
+    for (int i = 0; i < count; i++) {
+        Node *child = NodeChildAt(n, i);
+        Node *next  = 0;
+        if (kind == NK_ASSIGN && i == 1 && cc_stored(f, NodeLhs(n)).type)
+            next = NodeLhs(n);
+        else if (kind == NK_CAST || kind == NK_COND || kind == NK_COMMA)
+            next = into;
+        if (cc_join(f, child, next))
+            changed = true;
+    }
+    if (cc_chooses(n) && cc_join_choice(f, n, into))
+        changed = true;
+    return changed;
 }
 
 // Puts `step` ahead of the function's body.
@@ -1685,12 +1803,21 @@ __cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
     const char *option = PluginOption("checked");
     struct CcFn f      = {fn};
     f.checks           = !option || strcmp(option, "off");
-    f.carry = __builtin_alloca(FnLocalCount(fn) * sizeof *f.carry);
+    int choices = cc_count_choices(FnBody(fn));
+    f.joined    = __builtin_alloca(choices * sizeof *f.joined);
+    f.held      = __builtin_alloca(choices * sizeof *f.held);
+    f.carry     = __builtin_alloca((FnLocalCount(fn) + FnParamCount(fn) +
+                                choices) *
+                               sizeof *f.carry);
     f.saved = __builtin_alloca(FnParamCount(fn) * sizeof *f.saved);
     for (int i = 0; i < FnParamCount(fn); i++)
         f.saved[i] = 0;
-    cc_find_carries(&f);
+    // Giving one condition a local can give another a range.
+    do
+        cc_find_carries(&f);
+    while (cc_join(&f, FnBody(fn), 0));
     if (f.checks) {
+        cc_hold_carries(&f);
         f.run = __builtin_alloca(cc_count_assigns(FnBody(fn)) * sizeof *f.run);
         cc_plan_inits(&f, FnBody(fn));
         cc_plan_statements(&f, FnBody(fn), false);
