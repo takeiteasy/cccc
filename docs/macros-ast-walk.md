@@ -23,6 +23,7 @@ the tree.
 | Find a function | `FindGlobal(name)`, `__cccc_reflect(name)`, `AttrTargetObj(target)` |
 | Body block (`NULL` for a declaration) | `FnBody(fn)` |
 | The function a block or nested function is written in (`NULL` otherwise) | `FnParent(fn)` |
+| Whether a block or nested function uses a local | `ObjIsCaptured(var)` |
 | Parameters, in declaration order | `FnParamCount(fn)`, `FnParamAt(fn, i)` |
 | Locals, in declaration order | `FnLocalCount(fn)`, `FnLocalAt(fn, i)` |
 | Step through a list of `Obj` | `ObjNext(obj)` |

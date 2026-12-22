@@ -80,6 +80,12 @@ bool __builtin_ast_type_is_unsigned(Type *ty);
  * @details Convenience wrapper: TypeIsConst(ty).
  */
 bool __builtin_ast_type_is_const(Type *ty);
+/*! @brief Whether a type is volatile-qualified.
+ * @param ty Type, or NULL. */
+bool __builtin_ast_type_is_volatile(Type *ty);
+/*! @brief Whether a type is _Atomic.
+ * @param ty Type, or NULL. */
+bool __builtin_ast_type_is_atomic(Type *ty);
 /*! @brief The type without const, volatile, restrict or _Atomic.
  * @param ty Type, or NULL. */
 Type *__builtin_ast_type_unqualified(Type *ty);
@@ -397,6 +403,10 @@ int __builtin_ast_function_param_count(Obj *fn);
  * @param fn Function, or NULL. */
 Obj *__builtin_ast_function_parent(Obj *fn);
 
+/*! @brief Whether a block or nested function reads or writes a local.
+ * @param obj Variable, or NULL. */
+bool __builtin_ast_obj_is_captured(Obj *obj);
+
 /*! @brief Return a parameter of a function definition, in declaration order.
  * @param fn A function Obj.
  * @param index Zero-based parameter index.
@@ -473,6 +483,15 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Test whether a type is const-qualified.
  * @param ty The type to inspect. */
 #define TypeIsConst(ty) __builtin_ast_type_is_const(ty)
+/*! @def TypeIsVolatile
+ * @brief Whether a type is volatile-qualified. */
+#define TypeIsVolatile(ty) __builtin_ast_type_is_volatile(ty)
+/*! @def TypeIsAtomic
+ * @brief Whether a type is _Atomic. */
+#define TypeIsAtomic(ty) __builtin_ast_type_is_atomic(ty)
+/*! @def ObjIsCaptured
+ * @brief Whether a block or nested function reads or writes a local. */
+#define ObjIsCaptured(obj) __builtin_ast_obj_is_captured(obj)
 
 /*! @def TypeBase
  * @brief Return the element type of a pointer or array.

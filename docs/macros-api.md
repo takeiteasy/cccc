@@ -41,6 +41,7 @@ that receives it.
 | `TypeAlign(ty)` | Get alignment in bytes |
 | `TypeIsUnsigned(ty)` | Test unsigned integer type |
 | `TypeIsConst(ty)` | Test const-qualified type |
+| `TypeIsVolatile(ty)` / `TypeIsAtomic(ty)` | Test a `volatile` or `_Atomic` type |
 | `TypeBase(ty)` | Get pointer or array base type |
 | `TypeArrayLen(ty)` | Get array length, or `-1` |
 | `TypeReturnType(ty)` | Get function return type |

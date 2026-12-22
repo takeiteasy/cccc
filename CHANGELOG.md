@@ -10,6 +10,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Added
 
 - Added: checked pointers. `#include <cccc/checked.h>`, or `--plugin=checked`, checks every access through a pointer marked `@single`, `@array` or `@ntarray` against its `@count`, `@byte_count` or `@bounds`. See [docs/checked-pointers.md](docs/checked-pointers.md).
+- Added: checked pointers follow assignments into plain locals: `int *q = p;` is checked against `p`'s range, and against whichever pointer was assigned last.
+- Added: the `TypeIsVolatile`, `TypeIsAtomic` and `ObjIsCaptured` comptime helpers.
 - Added: function passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on the functions `:reload`, `--watch` and the debugger's `fix` replace. Checked pointers are checked there too, and `__CCCC_REPL__` is defined at a prompt.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.

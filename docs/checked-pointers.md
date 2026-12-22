@@ -82,13 +82,36 @@ s[3] = 'x';    // CHECKED TERMINATOR VIOLATION
 s[3] += 1;     // bounds violation: updates stop at the count
 ```
 
+## Plain Locals
+
+A plain pointer local assigned from a checked pointer takes its range, and is checked against it.
+
+```c
+int *p @array @count(4) = buf;
+int *q = p + 1;    // q may reach the three elements from here
+q++;               // the range stays
+q[9];              // traps
+q = other;         // not from a checked pointer: q is unchecked again
+```
+
+| Rule | Detail |
+|---|---|
+| Sources | A pointer with a range (`p + n`, `&p[i]`), a member or call result with one, or another local that took one |
+| Which counts | The last assignment that ran: after `if (c) q = p;`, `q[i]` is checked only if `c` was true |
+| When it is read | At the assignment: a later change to `n` in `@count(n)` does not move `q`'s range |
+| Copying | Never traps; a range that is not one (a negative count) traps at the access |
+| Terminators | A range from an `@ntarray` keeps its readable terminator and its guard. An `@ntarray` without bounds gives no range: `for (char *q = s; *q; q++)` is unchecked |
+
+A local is left unchecked if it is `static`, `volatile` or `_Atomic`, if its address is taken, or if `asm`, a block or a nested function uses it.
+
 ## What Is Not Checked
 
 | Case | Example |
 |---|---|
-| A plain pointer copied from a checked one | `int *q = p; q[9];` |
+| A plain global or parameter, including a global declared at a [REPL](repl.md) prompt | `int *g; g = p; g[9];` |
+| A plain local assigned from an array, not a checked pointer | `int *q = buf; q[9];` |
 | Passing, returning or assigning a checked pointer: the two sets of bounds are not compared | `f(p)` |
-| A pointer chosen by a condition | `(c ? p : q)[i]` |
+| A pointer chosen by a condition or a statement expression, at the access or the assignment | `(c ? p : q)[i]`, `q = c ? p : r;` |
 | The inner levels of `int **` | `(*pp)[i]` |
 | The inner indexes of a pointer to arrays: only the row is checked | `int (*m)[4]`, `m[0][9]` |
 | Library and `__atomic_*` calls | `memcpy(p, src, n)` |

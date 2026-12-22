@@ -596,6 +596,16 @@ bool __builtin_ast_type_is_const(Type *ty) {
     return ty ? ty->is_const : false;
 }
 
+CC_BUILTIN(__builtin_ast_type_is_volatile, 1);
+bool __builtin_ast_type_is_volatile(Type *ty) {
+    return ty ? ty->is_volatile : false;
+}
+
+CC_BUILTIN(__builtin_ast_type_is_atomic, 1);
+bool __builtin_ast_type_is_atomic(Type *ty) {
+    return ty ? ty->is_atomic : false;
+}
+
 CC_BUILTIN(__builtin_ast_type_unqualified, 1);
 Type *__builtin_ast_type_unqualified(Type *ty) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -1164,6 +1174,11 @@ static Obj *ast_param_at(Obj *fn, int index) {
 CC_BUILTIN(__builtin_ast_function_body, 1);
 Node *__builtin_ast_function_body(Obj *fn) {
     return fn && fn->is_function ? obj_fn(fn)->body : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_obj_is_captured, 1);
+bool __builtin_ast_obj_is_captured(Obj *obj) {
+    return obj ? obj->is_captured : false;
 }
 
 CC_BUILTIN(__builtin_ast_function_parent, 1);

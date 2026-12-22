@@ -2,7 +2,8 @@
 // Annotations stay, the runtime checks do not.
 
 static int past_end(int *p @array @count(3)) {
-    return p[3];
+    int *q = p;
+    return q[3];
 }
 
 int main(void) {
