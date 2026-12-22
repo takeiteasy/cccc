@@ -1,0 +1,223 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Checked pointer attributes and dynamic_check. Part of <cccc/checked.h>.
+
+#ifndef __CCCC_CHECKED_DECLARE_H
+#define __CCCC_CHECKED_DECLARE_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+#include <cccc/reflection.h>
+
+// Macros and tagged structs: every input that includes this shares one comptime
+// program, where an enum would be declared twice.
+#define CCK_NONE    0
+#define CCK_SINGLE  1
+#define CCK_ARRAY   2
+#define CCK_NTARRAY 3
+
+// Where a declaration's attributes are: on a type, or on a struct member.
+struct CcDecl {
+    Type   *type; // the declared pointer type
+    Member *member;
+};
+
+// What a value's range can come from.
+#define CCR_ACCESS 1 // a checked pointer: accesses are checked
+#define CCR_EXTENT 2 // an object of known size: checked when it moves on
+
+// A plain local that takes its range from what is assigned to it, held in
+// locals of its own. Accesses stop at `hi`, and a read may go on to `end`, past
+// an ntarray's terminator. [alo, ahi) is the object it last pointed into.
+struct CcCarry {
+    Obj  *var;
+    Node *lo, *hi, *end, *alo, *ahi;
+    bool  out;  // cannot be followed
+    int   from; // CCR_* of the ranges it is given
+    bool  nt;   // one may end at a terminator
+};
+
+// The range of one value: the carried one, the object's, or both.
+struct CcRange {
+    Node *lo, *hi, *end, *alo, *ahi;
+};
+
+// A pointer stored into a checked variable or member. Its check runs after
+// `anchor`, the last of the writes to the names its bounds use.
+// TODO(#396): eight names a bounds expression; writes to more do not join.
+struct CcRun {
+    Node       *store, *anchor, *check;
+    Node       *lo, *hi, *end; // the range of what was stored
+    bool        open;
+    Obj        *vars[8];
+    const char *members[8];
+    int         nvars, nmembers;
+};
+
+struct CcFn {
+    Obj            *fn;
+    struct CcCarry *carry;
+    int             ncarry;
+    bool            checks;
+    struct CcRun   *run;
+    int             nrun;
+    Node          **saved;     // parameters as at entry, for return bounds
+    // The conditions already given a local, and those locals, which FnLocalAt
+    // does not list.
+    Node          **joined;
+    Obj           **held;
+    int             njoined;
+    Obj            *alias;     // the temporary an update writes through,
+    Node           *alias_of;  // and what it points at
+};
+
+// Where a bounds argument's parameter and member names lead.
+struct CcScope {
+    Obj   *fn;     // the function being rewritten
+    Node  *object; // the struct holding the member
+    Node **args;   // the call's arguments, for return bounds
+};
+
+[[cccc::comptime]] bool cc_has(struct CcDecl d, const char *name) {
+    return d.member ? MemberHasAttr(d.member, name)
+                    : ParamHasAttr(d.type, name);
+}
+
+[[cccc::comptime]] Node *cc_arg(struct CcDecl d, const char *name, int i) {
+    return d.member ? MemberAttrArg(d.member, name, i)
+                    : ParamAttrArg(d.type, name, i);
+}
+
+[[cccc::comptime]] int cc_kind(struct CcDecl d) {
+    if (!d.type || TypeKind(d.type) != TK_PTR)
+        return CCK_NONE;
+    if (cc_has(d, "ntarray"))
+        return CCK_NTARRAY;
+    if (cc_has(d, "array"))
+        return CCK_ARRAY;
+    return cc_has(d, "single") ? CCK_SINGLE : CCK_NONE;
+}
+
+// ---- Declaration checks ----------------------------------------------------
+
+[[cccc::comptime]] bool cc_has_effects(Node *n) {
+    int kind = NodeKind(n);
+    if (kind == NK_ASSIGN || kind == NK_FUNCALL || kind == NK_STMT_EXPR ||
+        kind == NK_CAS || kind == NK_EXCH || kind == NK_ASTORE ||
+        kind == NK_BLOCK_CALL || kind == NK_OVERFLOW_ARITH || kind == NK_ASM)
+        return true;
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        if (cc_has_effects(NodeChildAt(n, i)))
+            return true;
+    return false;
+}
+
+[[cccc::comptime]] struct CcDecl cc_target(AttrTarget *target) {
+    struct CcDecl d = {AttrTargetType(target), AttrTargetMember(target)};
+    if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
+        MacroErrorAt(0, "'%s': write a return value's checked attribute after "
+                        "the '*'",
+                     AttrTargetName(target));
+    if (!d.type || TypeKind(d.type) != TK_PTR)
+        MacroErrorAt(0, "'%s': a checked attribute needs a pointer",
+                     AttrTargetName(target));
+    return d;
+}
+
+// The library's helpers need no validating, and doing it faults under -3.
+// TODO(#400): a program with attributes of its own still faults there.
+[[cccc::comptime]] bool cc_own(AttrTarget *target) {
+    return !strncmp(AttrTargetName(target), "__cccc_", 7);
+}
+
+[[cccc::comptime]] void cc_check_kind(AttrTarget *target) {
+    if (cc_own(target))
+        return;
+    struct CcDecl d = cc_target(target);
+    if (cc_has(d, "single") + cc_has(d, "array") + cc_has(d, "ntarray") > 1)
+        MacroErrorAt(0, "'%s': a pointer has one checked kind",
+                     AttrTargetName(target));
+    int base = TypeKind(TypeBase(d.type));
+    if (cc_has(d, "ntarray") && (base == TK_STRUCT || base == TK_UNION ||
+                                 base == TK_ARRAY))
+        MacroErrorAt(0, "'%s': an ntarray's elements must be scalars",
+                     AttrTargetName(target));
+}
+
+[[cccc::comptime]] void cc_check_bounds_attr(AttrTarget *target, Node *a,
+                                             Node *b) {
+    if (cc_own(target))
+        return;
+    struct CcDecl d = cc_target(target);
+    if (!cc_has(d, "array") && !cc_has(d, "ntarray"))
+        MacroErrorAt(0, "'%s': bounds need [[cccc::array]] or "
+                        "[[cccc::ntarray]]",
+                     AttrTargetName(target));
+    if (cc_has(d, "count") + cc_has(d, "byte_count") + cc_has(d, "bounds") > 1)
+        MacroErrorAt(0, "'%s': a pointer has one bounds expression",
+                     AttrTargetName(target));
+    if (cc_has_effects(a) || (b && cc_has_effects(b)))
+        MacroErrorAt(0, "'%s': a bounds expression cannot have side effects",
+                     AttrTargetName(target));
+}
+
+[[cccc::comptime(attribute("single"))]] void
+__cccc_attr_single(AttrTarget *target) {
+    cc_check_kind(target);
+}
+
+[[cccc::comptime(attribute("array"))]] void
+__cccc_attr_array(AttrTarget *target) {
+    cc_check_kind(target);
+}
+
+[[cccc::comptime(attribute("ntarray"))]] void
+__cccc_attr_ntarray(AttrTarget *target) {
+    cc_check_kind(target);
+}
+
+[[cccc::comptime(attribute("count"))]] void
+__cccc_attr_count(AttrTarget *target, Node *count) {
+    cc_check_bounds_attr(target, count, 0);
+}
+
+[[cccc::comptime(attribute("byte_count"))]] void
+__cccc_attr_byte_count(AttrTarget *target, Node *count) {
+    cc_check_bounds_attr(target, count, 0);
+}
+
+[[cccc::comptime(attribute("bounds"))]] void
+__cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
+    cc_check_bounds_attr(target, lo, hi);
+}
+
+[[cccc::comptime]] inline Node *dynamic_check(Node *condition) {
+    if (cc_has_effects(condition))
+        MacroErrorAt(condition, "a dynamic_check condition cannot have side "
+                                "effects");
+    const char *option = PluginOption("checked");
+    if (option && !strcmp(option, "off"))
+        return Quote("((void)0)");
+    return Quote("(($1) ? (void)0 : __cccc_dynamic_fail())", condition);
+}
+
+#endif // __CCCC_CHECKED_DECLARE_H

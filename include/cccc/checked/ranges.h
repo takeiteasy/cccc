@@ -1,0 +1,634 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Bounds, access checks and where ranges come from. Part of <cccc/checked.h>.
+
+#ifndef __CCCC_CHECKED_RANGES_H
+#define __CCCC_CHECKED_RANGES_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+#include <cccc/reflection.h>
+
+// ---- The pass --------------------------------------------------------------
+
+// The variable, member or call an address expression is computed from.
+[[cccc::comptime]] Node *cc_root(Node *a) {
+    for (;;) {
+        int kind = NodeKind(a);
+        if (kind == NK_CAST || kind == NK_ASSIGN)
+            a = NodeLhs(a);
+        else if (kind == NK_COMMA)
+            a = NodeRhs(a);
+        else if (kind == NK_ADD || kind == NK_SUB) {
+            int left = TypeKind(NodeType(NodeLhs(a)));
+            a        = left == TK_PTR || left == TK_ARRAY || left == TK_VLA
+                           ? NodeLhs(a)
+                           : NodeRhs(a);
+        } else if (kind == NK_ADDR && NodeKind(NodeLhs(a)) == NK_DEREF)
+            a = NodeLhs(NodeLhs(a));
+        else
+            return a;
+    }
+}
+
+// The function `var` is a parameter of, looking outwards from `fn`, with its
+// position; NULL if it is not a parameter.
+[[cccc::comptime]] Obj *cc_param_owner(Obj *fn, Obj *var, int *index) {
+    for (; fn; fn = FnParent(fn))
+        for (int i = 0; i < FnParamCount(fn); i++)
+            if (FnParamAt(fn, i) == var) {
+                *index = i;
+                return fn;
+            }
+    return 0;
+}
+
+// The declaration whose attributes bound `root`, if it has a checked kind.
+[[cccc::comptime]] struct CcDecl cc_decl_of(Obj *fn, Node *root) {
+    struct CcDecl d    = {0, 0};
+    int    kind = NodeKind(root);
+    if (kind == NK_VAR) {
+        Obj *var = NodeVarObj(root);
+        d.type   = ObjType(var);
+        // A prototype's attributes are on the function type, not the local.
+        int  i;
+        Obj *owner = cc_param_owner(fn, var, &i);
+        if (owner)
+            d.type = TypeParamAt(ObjType(owner), i);
+    } else if (kind == NK_MEMBER) {
+        d.member = NodeMember(root);
+        d.type   = MemberType(d.member);
+    } else if (kind == NK_FUNCALL) {
+        Type *callee = NodeType(NodeLhs(root));
+        if (TypeKind(callee) == TK_PTR)
+            callee = TypeBase(callee);
+        d.type = TypeReturnType(callee);
+    }
+    if (d.type && !cc_kind(d))
+        d.type = 0;
+    return d;
+}
+
+// Whether accesses have a range to check against. An array without bounds has
+// none, and is left alone.
+[[cccc::comptime]] bool cc_ranged(struct CcDecl d) {
+    int kind = d.type ? cc_kind(d) : CCK_NONE;
+    return kind && (kind != CCK_ARRAY || cc_has(d, "count") ||
+                    cc_has(d, "byte_count") || cc_has(d, "bounds"));
+}
+
+// A copy of a bounds argument with its names bound at the point of the access.
+[[cccc::comptime]] Node *cc_bind(Node *arg, struct CcScope *scope) {
+    Node *copy  = CopyNode(arg);
+    int   param = NodeParamIndex(copy);
+    if (param >= 0) {
+        ReplaceNode(copy, scope->args
+                              ? CopyNode(scope->args[param])
+                              : MakeParamRef(scope->fn,
+                                             ObjName(FnParamAt(scope->fn,
+                                                               param))));
+    } else if (NodeSiblingName(copy)) {
+        ReplaceNode(copy, MakeMember(CopyNode(scope->object),
+                                     NodeSiblingName(copy)));
+    } else {
+        cc_bind_children(copy, scope);
+    }
+    return copy;
+}
+
+[[cccc::comptime]] void cc_bind_children(Node *n, struct CcScope *scope) {
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++) {
+        Node *child = NodeChildAt(n, i);
+        int   param = NodeParamIndex(child);
+        if (param >= 0)
+            ReplaceNode(child, scope->args
+                                   ? CopyNode(scope->args[param])
+                                   : MakeParamRef(scope->fn,
+                                                  ObjName(FnParamAt(scope->fn,
+                                                                    param))));
+        else if (NodeSiblingName(child))
+            ReplaceNode(child, MakeMember(CopyNode(scope->object),
+                                          NodeSiblingName(child)));
+        else
+            cc_bind_children(child, scope);
+    }
+}
+
+// The contents of `n` in a node of their own, so that `n` can be rebuilt around
+// them. CopyNode would give the copy its own version of each temporary it sets.
+[[cccc::comptime]] Node *cc_move(Node *n) {
+    Node *moved = MakeIntLiteral(0);
+    ReplaceNode(moved, n);
+    return moved;
+}
+
+// Appends `step` to the expressions evaluated ahead of a check.
+[[cccc::comptime]] Node *cc_then(Node *before, Node *step) {
+    return before ? MakeComma(before, step) : step;
+}
+
+// Evaluates `n` once into a temporary and puts the temporary in its place.
+[[cccc::comptime]] Node *cc_hoist(Node **before, Node *n) {
+    Node *temp = MakeLocalVarUnique(TypeUnqualified(NodeType(n)));
+    *before    = cc_then(*before, MakeAssign(temp, cc_move(n)));
+    ReplaceNode(n, CopyNode(temp));
+    return temp;
+}
+
+// Makes `object` safe to evaluate again, hoisting what has side effects: the
+// pointer a member chain starts at, not a copy of the struct it points to.
+[[cccc::comptime]] void cc_once(Node **before, Node *object) {
+    if (!cc_has_effects(object))
+        return;
+    Node *at = object;
+    while (NodeKind(at) == NK_MEMBER)
+        at = NodeLhs(at);
+    cc_hoist(before, NodeKind(at) == NK_DEREF ? NodeLhs(at) : at);
+}
+
+// Whether two expressions are spelled the same and name the same things.
+[[cccc::comptime]] bool cc_same(Node *a, Node *b) {
+    int kind  = NodeKind(a);
+    int count = NodeChildCount(a);
+    if (kind != NodeKind(b) || count != NodeChildCount(b) ||
+        kind == NK_FUNCALL || kind == NK_BLOCK_CALL)
+        return false;
+    if (kind == NK_VAR)
+        return NodeVarObj(a) == NodeVarObj(b);
+    if (kind == NK_MEMBER && NodeMember(a) != NodeMember(b))
+        return false;
+    if (kind == NK_NUM && NodeIntValue(a) != NodeIntValue(b))
+        return false;
+    for (int i = 0; i < count; i++)
+        if (!cc_same(NodeChildAt(a, i), NodeChildAt(b, i)))
+            return false;
+    return true;
+}
+
+// Whether an assignment moves a pointer along from its own value, as `p += n`
+// does, rather than giving it another one.
+[[cccc::comptime]] bool cc_steps(Node *assign) {
+    return cc_same(NodeLhs(assign), cc_root(NodeRhs(assign)));
+}
+
+// `x++` arrives as `(x += 1) - 1` behind commas that set up temporaries the
+// bounds may read, so those run first. Nodes are moved, not copied: a copy of
+// the setup would get temporaries of its own.
+[[cccc::comptime]] void cc_lift_commas(Node **before, Node *a) {
+    for (;;) {
+        int kind = NodeKind(a);
+        if (kind == NK_COMMA) {
+            *before = cc_then(*before, NodeLhs(a));
+            ReplaceNode(a, NodeRhs(a));
+            continue;
+        }
+        // `*(p = q)` is checked against what `p` is once it holds `q`.
+        if (kind == NK_ASSIGN && !cc_steps(a)) {
+            cc_once(before, NodeLhs(a));
+            *before = cc_then(*before,
+                              MakeAssign(CopyNode(NodeLhs(a)), NodeRhs(a)));
+            ReplaceNode(a, NodeLhs(a));
+            return;
+        }
+        if (kind != NK_CAST && kind != NK_ASSIGN && kind != NK_ADD &&
+            kind != NK_SUB)
+            return;
+        a = kind == NK_ADD && TypeKind(NodeType(NodeLhs(a))) != TK_PTR
+                ? NodeRhs(a)
+                : NodeLhs(a);
+    }
+}
+
+// The range `d` declares for the pointer `self`. A `copy` of a pointer does not
+// trap on a count that is not a range.
+[[cccc::comptime]] void cc_range(struct CcDecl d, Node *self,
+                                 struct CcScope *scope, bool copy, Node **lo,
+                                 Node **hi) {
+    Node *base = MakeCast(CopyNode(self), d.type);
+    if (cc_has(d, "bounds")) {
+        *lo = cc_bind(cc_arg(d, "bounds", 0), scope);
+        *hi = cc_bind(cc_arg(d, "bounds", 1), scope);
+        return;
+    }
+    Node *count = 0;
+    Node *elem  = MakeIntLiteral(1);
+    if (cc_has(d, "count")) {
+        count = cc_bind(cc_arg(d, "count", 0), scope);
+        elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+    } else if (cc_has(d, "byte_count")) {
+        count = cc_bind(cc_arg(d, "byte_count", 0), scope);
+    } else if (cc_kind(d) == CCK_SINGLE) {
+        count = MakeIntLiteral(1);
+        elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+    } else if (cc_kind(d) == CCK_NTARRAY) {
+        count = MakeIntLiteral(0); // only the terminator
+    }
+    *lo = base;
+    *hi = Quote(copy ? "__cccc_copy_end((const void *)($1), $2, $3)"
+                     : "__cccc_bounds_end((const void *)($1), $2, $3)",
+                CopyNode(base), count, elem);
+}
+
+// The bounds of one access: `*lo` and `*hi` are pointer expressions, evaluated
+// after `*before` and ahead of the address, so `*p++` is measured from the old
+// `p`.
+[[cccc::comptime]] void cc_bounds(Obj *fn, Node *address, struct CcDecl d,
+                                  bool copy, Node **before, Node **lo,
+                                  Node **hi) {
+    Node   *root  = cc_root(address);
+    struct CcScope scope = {fn, 0, 0};
+    Node   *self  = 0;
+    Node   *args[127]; // C's minimum limit on arguments
+
+    if (NodeKind(root) == NK_FUNCALL) {
+        int n = CallArgCount(root);
+        if (n > 127)
+            MacroErrorAt(root, "too many arguments for return bounds");
+        scope.args = args;
+        for (int i = 0; i < n; i++)
+            scope.args[i] = cc_hoist(before, CallArgAt(root, i));
+        self = cc_hoist(before, root);
+    } else if (NodeKind(root) == NK_MEMBER) {
+        Node *object = NodeLhs(root);
+        cc_once(before, object);
+        scope.object = NodeLhs(root);
+        self         = root;
+    } else {
+        int i;
+        self = root;
+        // A block or nested function reads an outer function's parameter.
+        if (NodeKind(root) == NK_VAR &&
+            cc_param_owner(fn, NodeVarObj(root), &i))
+            scope.fn = cc_param_owner(fn, NodeVarObj(root), &i);
+    }
+
+    cc_range(d, self, &scope, copy, lo, hi);
+}
+
+[[cccc::comptime]] struct CcCarry *cc_carry_of(struct CcFn *f, Node *root) {
+    if (NodeKind(root) == NK_VAR)
+        for (int i = 0; i < f->ncarry; i++)
+            if (f->carry[i].var == NodeVarObj(root) && !f->carry[i].out)
+                return &f->carry[i];
+    return 0;
+}
+
+[[cccc::comptime]] bool cc_scalar(Type *ty) {
+    int kind = TypeKind(ty);
+    return kind != TK_STRUCT && kind != TK_UNION && kind != TK_ARRAY;
+}
+
+// Checks the address a dereference uses. A write into an ntarray is checked as
+// a whole by cc_store; `widen` lets a read reach the terminator.
+[[cccc::comptime]] void cc_check_deref(struct CcFn *f, Node *deref,
+                                       bool widen) {
+    Node           *address = NodeLhs(deref);
+    Node           *root    = cc_root(address);
+    struct CcDecl   d       = cc_decl_of(f->fn, root);
+    struct CcCarry *carry   = cc_ranged(d) ? 0 : cc_carry_of(f, root);
+    if (carry && !(carry->from & CCR_ACCESS))
+        carry = 0;
+    if (!cc_ranged(d) && !carry)
+        return;
+    Node *before = 0, *lo = 0, *hi = 0;
+    cc_lift_commas(&before, address);
+    widen    = widen && cc_scalar(NodeType(deref));
+    int size = TypeSize(NodeType(deref));
+    if (carry) {
+        lo = CopyNode(carry->lo);
+        hi = CopyNode(widen ? carry->end : carry->hi);
+    } else {
+        cc_bounds(f->fn, address, d, false, &before, &lo, &hi);
+        if (widen && cc_kind(d) == CCK_NTARRAY)
+            hi = Quote("(const void *)((const char *)($1) + $2)", hi,
+                       MakeIntLiteral(TypeSize(TypeBase(d.type))));
+    }
+    Node *check = Quote(
+        carry ? "({ const void *__cccc_lo = (const void *)($1); "
+                "const void *__cccc_hi = (const void *)($2); "
+                "__cccc_check_copy((const void *)($3), __cccc_lo, __cccc_hi, "
+                "$4); })"
+              : "({ const void *__cccc_lo = (const void *)($1); "
+                "const void *__cccc_hi = (const void *)($2); "
+                "__cccc_check_bounds((const void *)($3), __cccc_lo, "
+                "__cccc_hi, $4); })",
+        lo, hi, address, MakeIntLiteral(size > 0 ? size : 1));
+    if (before)
+        check = MakeComma(before, check);
+    NodeSetLhs(deref, MakeCast(check, NodeType(address)));
+}
+
+// Whether a store through `root` must keep a terminator null.
+[[cccc::comptime]] bool cc_guards_terminator(struct CcFn *f, Node *root) {
+    struct CcDecl d = cc_decl_of(f->fn, root);
+    if (cc_ranged(d))
+        return cc_kind(d) == CCK_NTARRAY;
+    struct CcCarry *carry = cc_carry_of(f, root);
+    return carry && (carry->from & CCR_ACCESS) && carry->nt;
+}
+
+// `p[i] = v` through an ntarray: only a null may land on the terminator.
+[[cccc::comptime]] void cc_store(struct CcFn *f, Node *assign) {
+    Node           *deref   = NodeLhs(assign);
+    Node           *address = NodeLhs(deref);
+    Node           *root    = cc_root(address);
+    struct CcDecl   d       = cc_decl_of(f->fn, root);
+    struct CcCarry *carry   = cc_ranged(d) ? 0 : cc_carry_of(f, root);
+    if (carry && !(carry->from & CCR_ACCESS))
+        carry = 0;
+    Node *before = 0, *lo = 0, *hi = 0, *end = 0;
+    cc_lift_commas(&before, address);
+    if (carry) {
+        lo  = CopyNode(carry->lo);
+        hi  = CopyNode(carry->hi);
+        end = CopyNode(carry->end);
+    } else {
+        cc_bounds(f->fn, address, d, false, &before, &lo, &hi);
+        end = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+    }
+
+    // `$5` is where a store may reach: a carried end, or the terminator's size
+    // past the declared one. A carried range that is none has no terminator.
+    Node *store = Quote(
+        carry ? "({ const char *__cccc_lo = (const char *)($1); "
+                "const char *__cccc_hi = (const char *)($2); "
+                "$3 = __cccc_check_copy((const void *)($4), __cccc_lo, "
+                "(const char *)($5), $6); "
+                "$7 = $8; "
+                "if (__cccc_lo <= __cccc_hi) "
+                "__cccc_check_terminator((const void *)$3, $6, __cccc_hi, "
+                "$7 != 0); "
+                "*$3 = $7; })"
+              : "({ const void *__cccc_lo = (const void *)($1); "
+                "const char *__cccc_hi = (const char *)($2); "
+                "$3 = __cccc_check_bounds((const void *)($4), __cccc_lo, "
+                "__cccc_hi + $5, $6); "
+                "$7 = $8; "
+                "__cccc_check_terminator((const void *)$3, $6, __cccc_hi, "
+                "$7 != 0); "
+                "*$3 = $7; })",
+        lo, hi, MakeLocalVarUnique(TypeUnqualified(NodeType(address))), address,
+        end, MakeIntLiteral(TypeSize(NodeType(deref))),
+        MakeLocalVarUnique(TypeUnqualified(NodeType(deref))), NodeRhs(assign));
+    if (before)
+        store = MakeComma(before, store);
+    ReplaceNode(assign, store);
+}
+
+[[cccc::comptime]] struct CcDecl cc_stored(struct CcFn *f, Node *lvalue);
+
+// ---- Ranges ----------------------------------------------------------------
+
+// Whether `at`, an array, may be longer than it is declared: the last member
+// of a struct, or any member of a union, reached through a pointer.
+[[cccc::comptime]] bool cc_stretches(Node *at) {
+    bool tail = true;
+    while (NodeKind(at) == NK_MEMBER) {
+        Node *object = NodeLhs(at);
+        Type *type   = NodeType(object);
+        if (TypeKind(type) == TK_STRUCT &&
+            MemberOffset(NodeMember(at)) !=
+                MemberOffset(StructMemberAt(type,
+                                            StructMemberCount(type) - 1)))
+            tail = false;
+        at = object;
+    }
+    if (!tail || NodeKind(at) != NK_DEREF)
+        return false;
+    int kind = TypeKind(NodeType(cc_root(NodeLhs(at))));
+    return kind != TK_ARRAY;
+}
+
+// A struct whose last member is a flexible array.
+[[cccc::comptime]] bool cc_flexible(Type *type) {
+    if (TypeKind(type) != TK_STRUCT || !StructMemberCount(type))
+        return false;
+    Type *last = MemberType(StructMemberAt(type, StructMemberCount(type) - 1));
+    return TypeKind(last) == TK_ARRAY && TypeArrayLen(last) <= 0;
+}
+
+[[cccc::comptime]] bool cc_is_local(Obj *fn, Obj *var) {
+    int i;
+    for (; fn; fn = FnParent(fn))
+        for (int j = 0; j < FnLocalCount(fn); j++)
+            if (FnLocalAt(fn, j) == var)
+                return true;
+    return false;
+}
+
+// The object of known size `root` is the address of, or NULL.
+[[cccc::comptime]] Node *cc_object(struct CcFn *f, Node *root) {
+    int kind = NodeKind(root);
+    if (kind == NK_ADDR) {
+        Node *var = NodeLhs(root);
+        if (NodeKind(var) != NK_VAR)
+            return 0;
+        Obj  *obj  = NodeVarObj(var);
+        Type *type = NodeType(var);
+        if (ObjIsFunction(obj) || TypeSize(type) <= 0 || cc_flexible(type) ||
+            TypeKind(type) == TK_VLA ||
+            !(ObjIsDefinition(obj) || cc_is_local(f->fn, obj)))
+            return 0;
+        return var;
+    }
+    Type *type = NodeType(root);
+    if (TypeKind(type) != TK_ARRAY || TypeSize(type) <= 0)
+        return 0;
+    if (kind == NK_VAR)
+        return root;
+    if (kind == NK_MEMBER)
+        return cc_stretches(root) ? 0 : root;
+    if (kind == NK_DEREF) // a row
+        return cc_object(f, cc_root(NodeLhs(root))) ? root : 0;
+    return 0;
+}
+
+[[cccc::comptime]] struct CcRun *cc_run_of(struct CcFn *f, Node *store) {
+    for (int i = 0; i < f->nrun; i++)
+        if (f->run[i].store == store)
+            return &f->run[i];
+    return 0;
+}
+
+// The store into a checked pointer that `value` is, as in `p = s.q = r`. Its
+// declared bounds may not hold yet, so only what was stored says anything.
+[[cccc::comptime]] Node *cc_chained(struct CcFn *f, Node *value) {
+    for (;;) {
+        if (cc_run_of(f, value))
+            return value;
+        int kind = NodeKind(value);
+        if (kind == NK_CAST)
+            value = NodeLhs(value);
+        else if (kind == NK_COMMA)
+            value = NodeRhs(value);
+        else if (kind == NK_ADD || kind == NK_SUB) {
+            int left = TypeKind(NodeType(NodeLhs(value)));
+            value    = left == TK_PTR || left == TK_ARRAY ? NodeLhs(value)
+                                                          : NodeRhs(value);
+        } else if (kind == NK_ASSIGN && !cc_steps(value)) {
+            int lvalue = NodeKind(NodeLhs(value));
+            if ((lvalue == NK_VAR || lvalue == NK_MEMBER) &&
+                cc_ranged(cc_decl_of(f->fn, NodeLhs(value))))
+                return value;
+            return 0;
+        } else {
+            return 0;
+        }
+    }
+}
+
+// CCR_* of the range `value` comes with.
+[[cccc::comptime]] int cc_roots(struct CcFn *f, Node *value, bool *nt) {
+    Node *inner = cc_chained(f, value);
+    if (inner) {
+        struct CcRun *run = cc_run_of(f, inner);
+        if (run)
+            return CCR_ACCESS;
+        return cc_roots(f, NodeRhs(inner), nt) ? CCR_ACCESS : 0;
+    }
+    Node         *root = cc_root(value);
+    struct CcDecl d    = cc_decl_of(f->fn, root);
+    if (cc_ranged(d)) {
+        *nt = cc_kind(d) == CCK_NTARRAY;
+        // Without bounds only the terminator is known to follow the pointer's
+        // current value, which a copy taken now would not move with.
+        if (*nt && !cc_has(d, "count") && !cc_has(d, "byte_count") &&
+            !cc_has(d, "bounds"))
+            return 0;
+        return CCR_ACCESS;
+    }
+    struct CcCarry *source = cc_carry_of(f, root);
+    if (source) {
+        *nt = source->nt;
+        return source->from;
+    }
+    return cc_object(f, root) ? CCR_EXTENT : 0;
+}
+
+// The range of `value`, evaluated after `*before`. `value` may be changed to
+// read a temporary that `*before` sets.
+[[cccc::comptime]] void cc_source(struct CcFn *f, Node *value, Node **before,
+                                  struct CcRange *range) {
+    bool nt = false;
+    *range  = (struct CcRange){0, 0, 0, 0, 0};
+    if (!cc_roots(f, value, &nt))
+        return;
+    Node         *inner = cc_chained(f, value);
+    struct CcRun *run   = inner ? cc_run_of(f, inner) : 0;
+    cc_lift_commas(before, value);
+    Node           *root   = cc_root(value);
+    struct CcDecl   d      = cc_decl_of(f->fn, root);
+    struct CcCarry *source = cc_ranged(d) ? 0 : cc_carry_of(f, root);
+    if (run && run->lo) {
+        range->lo  = CopyNode(run->lo);
+        range->hi  = CopyNode(run->hi);
+        range->end = CopyNode(run->end);
+    } else if (source) {
+        if (source->from & CCR_ACCESS) {
+            range->lo  = CopyNode(source->lo);
+            range->hi  = CopyNode(source->hi);
+            range->end = CopyNode(source->end);
+        }
+        if (source->from & CCR_EXTENT) {
+            range->alo = CopyNode(source->alo);
+            range->ahi = CopyNode(source->ahi);
+        }
+    } else if (cc_ranged(d)) {
+        Node *lo = 0, *hi = 0;
+        cc_bounds(f->fn, value, d, true, before, &lo, &hi);
+        // `bounds(lo, hi)` the wrong way round is empty, not unchecked.
+        range->end = Quote("__cccc_copy_hi((const void *)($1), "
+                           "(const void *)($2), $3)",
+                           CopyNode(lo), CopyNode(hi),
+                           MakeIntLiteral(nt ? TypeSize(TypeBase(d.type)) : 0));
+        range->hi  = Quote("__cccc_copy_hi((const void *)($1), "
+                           "(const void *)($2), 0)",
+                           CopyNode(lo), hi);
+        range->lo  = lo;
+    } else {
+        Node *object = cc_object(f, root);
+        cc_once(before, object); // in place, so `object` stays the object
+        range->alo = Quote("(char *)&($1)", CopyNode(object));
+        range->ahi = Quote("(char *)&($1) + $2", CopyNode(object),
+                           MakeIntLiteral(TypeSize(NodeType(object))));
+    }
+}
+
+// Puts the range of `value` into three temporaries for a check: the carried
+// one, or the object's where that is none.
+[[cccc::comptime]] void cc_capture(struct CcFn *f, Node *value, Node **before,
+                                   Node **lo, Node **hi, Node **end) {
+    struct CcRange r;
+    cc_source(f, value, before, &r);
+    Type *type = MakePointer(GetType("char"));
+    *lo        = MakeLocalVarUnique(type);
+    *hi        = MakeLocalVarUnique(type);
+    *end       = MakeLocalVarUnique(type);
+    Node *set;
+    if (r.lo && r.alo) {
+        set = Quote("((char *)($1) <= (char *)($2) "
+                    "? ($3 = (char *)($1), $4 = (char *)($2), "
+                    "$5 = (char *)($6)) "
+                    ": ($3 = $7, $4 = $8, $5 = $4))",
+                    r.lo, r.hi, CopyNode(*lo), CopyNode(*hi), CopyNode(*end),
+                    r.end, r.alo, r.ahi);
+    } else if (r.lo) {
+        set = Quote("($1 = (char *)($2), $3 = (char *)($4), "
+                    "$5 = (char *)($6))",
+                    CopyNode(*lo), r.lo, CopyNode(*hi), r.hi, CopyNode(*end),
+                    r.end);
+    } else {
+        set = Quote("($1 = $2, $3 = $4, $5 = $3)", CopyNode(*lo), r.alo,
+                    CopyNode(*hi), r.ahi, CopyNode(*end));
+    }
+    *before = cc_then(*before, set);
+}
+
+// The check that what `d` declares for `value` lies inside [slo, shi).
+[[cccc::comptime]] Node *cc_covers(struct CcDecl d, struct CcScope *scope,
+                                   Node *value, Node *slo, Node *shi,
+                                   Node *send, bool required) {
+    Node *lo = 0, *hi = 0;
+    cc_range(d, value, scope, false, &lo, &hi);
+    Node *nt  = MakeIntLiteral(
+        cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0);
+    Node *end = Quote("__cccc_copy_hi((const void *)($1), "
+                      "(const void *)($2), $3)",
+                      CopyNode(lo), CopyNode(hi), nt);
+    hi        = Quote("__cccc_copy_hi((const void *)($1), "
+                      "(const void *)($2), 0)",
+                      CopyNode(lo), hi);
+    // The bounds are read only when there is something to compare them with.
+    Node *wanted =
+        Quote("__cccc_check_wanted((const void *)($1), (const void *)($2), "
+              "(const void *)($3), $4)",
+              CopyNode(slo), CopyNode(shi), CopyNode(value),
+              MakeIntLiteral(required));
+    Node *check =
+        Quote("__cccc_check_range((const void *)($1), (const void *)($2), "
+              "(const void *)($3), (const void *)($4), "
+              "(const void *)($5), (const void *)($6))",
+              CopyNode(slo), CopyNode(shi), CopyNode(send), lo, hi, end);
+    return MakeCond(wanted, check, Quote("(void)0"));
+}
+
+#endif // __CCCC_CHECKED_RANGES_H

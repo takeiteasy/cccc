@@ -1167,6 +1167,12 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "Doxyfile");
     AddInput(step, "include/cccc/building.h");
     AddInput(step, "include/cccc/checked.h");
+    AddInput(step, "include/cccc/checked/runtime.h");
+    AddInput(step, "include/cccc/checked/declare.h");
+    AddInput(step, "include/cccc/checked/ranges.h");
+    AddInput(step, "include/cccc/checked/locals.h");
+    AddInput(step, "include/cccc/checked/stores.h");
+    AddInput(step, "include/cccc/checked/pass.h");
     AddInput(step, "include/cccc/reflection.h");
     AddInput(step, "include/cccc/testing.h");
     AddInput(step, "include/cccc/comptime/handles.h");

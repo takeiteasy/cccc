@@ -1,0 +1,290 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// Checks at calls and returns, and the pass. Part of <cccc/checked.h>.
+
+#ifndef __CCCC_CHECKED_PASS_H
+#define __CCCC_CHECKED_PASS_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+#include <cccc/reflection.h>
+
+// ---- Calls and returns -----------------------------------------------------
+
+[[cccc::comptime]] Type *cc_callee(Node *call) {
+    Type *callee = NodeType(NodeLhs(call));
+    return TypeKind(callee) == TK_PTR ? TypeBase(callee) : callee;
+}
+
+// A call to one of the `dynamic_` casts.
+[[cccc::comptime]] bool cc_is_dynamic(Node *call) {
+    Node *callee = NodeLhs(call);
+    return NodeKind(callee) == NK_VAR &&
+           !strncmp(ObjName(NodeVarObj(callee)), "__cccc_dyn_", 11);
+}
+
+// The type of a temporary holding `value` as an argument.
+[[cccc::comptime]] Type *cc_value_type(Node *value) {
+    Type *type = NodeType(value);
+    if (TypeKind(type) == TK_ARRAY)
+        return MakePointer(TypeBase(type));
+    if (TypeKind(type) == TK_FUNC)
+        return MakePointer(type);
+    return TypeUnqualified(type);
+}
+
+// The declared bounds of parameter `i`, if the argument's range can be known.
+[[cccc::comptime]] struct CcDecl cc_parameter(struct CcFn *f, Node *call,
+                                              int i) {
+    Type         *callee = cc_callee(call);
+    struct CcDecl d      = {0, 0};
+    bool          nt     = false;
+    if (i < TypeParamCount(callee))
+        d.type = TypeParamAt(callee, i);
+    if (!cc_ranged(d) || !cc_roots(f, CallArgAt(call, i), &nt))
+        d.type = 0;
+    return d;
+}
+
+// Arguments go into temporaries, left to right, each with its range; then the
+// checks; then the call.
+[[cccc::comptime]] void cc_check_call(struct CcFn *f, Node *call) {
+    int  n       = CallArgCount(call);
+    bool dynamic = cc_is_dynamic(call), nt = false, checked = dynamic;
+    if (dynamic && !cc_roots(f, CallArgAt(call, 0), &nt))
+        MacroErrorAt(call, "the pointer given to a dynamic_ cast has no known "
+                           "bounds; use assume_");
+    for (int i = 0; i < n; i++)
+        if (cc_parameter(f, call, i).type)
+            checked = true;
+    if (!checked || !f->checks)
+        return;
+    if (n > 127)
+        MacroErrorAt(call, "too many arguments for parameter bounds");
+    Node *args[127], *lo[127], *hi[127], *end[127];
+    Node *before = 0, *checks = 0;
+    for (int i = 0; i < n; i++) {
+        Node *arg = CallArgAt(call, i);
+        lo[i]     = 0;
+        if (cc_parameter(f, call, i).type || (dynamic && !i))
+            cc_capture(f, arg, &before, &lo[i], &hi[i], &end[i]);
+        arg     = CallArgAt(call, i);
+        args[i] = MakeLocalVarUnique(cc_value_type(arg));
+        before  = cc_then(before, MakeAssign(args[i], cc_move(arg)));
+        CallSetArg(call, i, CopyNode(args[i]));
+    }
+    struct CcScope scope = {f->fn, 0, args};
+    for (int i = 0; i < n; i++) {
+        struct CcDecl d     = {0, 0};
+        Node         *value = args[i];
+        if (i < TypeParamCount(cc_callee(call)))
+            d.type = TypeParamAt(cc_callee(call), i);
+        // A dynamic_ cast claims the bounds of its result.
+        if (dynamic && !i)
+            d.type = TypeReturnType(cc_callee(call));
+        if (lo[i] && cc_ranged(d))
+            checks = cc_then(checks,
+                             cc_covers(d, &scope, value, lo[i], hi[i], end[i],
+                                       dynamic && !i));
+    }
+    Node *next = cc_move(call);
+    if (checks)
+        next = MakeComma(checks, next);
+    ReplaceNode(call, MakeComma(before, next));
+}
+
+// Whether `n` names only parameters that a function of `params` has.
+[[cccc::comptime]] bool cc_params_exist(Node *n, int params) {
+    if (NodeParamIndex(n) >= params)
+        return false;
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        if (!cc_params_exist(NodeChildAt(n, i), params))
+            return false;
+    return true;
+}
+
+[[cccc::comptime]] struct CcDecl cc_returns(struct CcFn *f) {
+    struct CcDecl d = {TypeReturnType(ObjType(f->fn)), 0};
+    if (!cc_ranged(d))
+        d.type = 0;
+    // The REPL's wrapper returns whatever type was typed, another function's
+    // return bounds and all.
+    const char *names[3] = {"count", "byte_count", "bounds"};
+    for (int i = 0; d.type && i < 3; i++)
+        if (cc_has(d, names[i]) &&
+            (!cc_params_exist(cc_arg(d, names[i], 0), FnParamCount(f->fn)) ||
+             (i == 2 && !cc_params_exist(cc_arg(d, names[i], 1),
+                                         FnParamCount(f->fn)))))
+            d.type = 0;
+    return d;
+}
+
+[[cccc::comptime]] void cc_check_return(struct CcFn *f, Node *ret) {
+    struct CcDecl d     = cc_returns(f);
+    Node         *value = NodeLhs(ret);
+    bool          nt    = false;
+    if (!d.type || !value || !cc_roots(f, value, &nt))
+        return;
+    Node *before = 0, *lo = 0, *hi = 0, *end = 0;
+    cc_capture(f, value, &before, &lo, &hi, &end);
+    value      = NodeLhs(ret);
+    Node *held = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
+    before     = cc_then(before, MakeAssign(held, cc_move(value)));
+    struct CcScope scope = {f->fn, 0, f->saved};
+    Node *check = cc_covers(d, &scope, held, lo, hi, end, false);
+    NodeSetLhs(ret, MakeCast(MakeComma(MakeComma(before, check),
+                                       CopyNode(held)),
+                             NodeType(value)));
+}
+
+// Return bounds are about the arguments the function was called with.
+[[cccc::comptime]] void cc_save_params(struct CcFn *f, Node *n) {
+    int param = NodeParamIndex(n);
+    if (param >= 0 && !f->saved[param]) {
+        Obj *var        = FnParamAt(f->fn, param);
+        f->saved[param] = MakeLocalVarUnique(TypeUnqualified(ObjType(var)));
+        cc_prepend(f, Quote("$1 = $2;", CopyNode(f->saved[param]),
+                            MakeParamRef(f->fn, ObjName(var))));
+    }
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        cc_save_params(f, NodeChildAt(n, i));
+}
+
+[[cccc::comptime]] void cc_start_returns(struct CcFn *f) {
+    struct CcDecl d = cc_returns(f);
+    if (!d.type || !f->checks)
+        return;
+    const char *names[3] = {"count", "byte_count", "bounds"};
+    for (int i = 0; i < 3; i++)
+        if (cc_has(d, names[i])) {
+            cc_save_params(f, cc_arg(d, names[i], 0));
+            if (i == 2)
+                cc_save_params(f, cc_arg(d, names[i], 1));
+        }
+}
+
+// Pointer arithmetic on a [[cccc::single]] pointer.
+[[cccc::comptime]] void cc_check_arithmetic(Obj *fn, Node *n) {
+    if (TypeKind(NodeType(n)) != TK_PTR)
+        return;
+    Node *root = cc_root(n);
+    if (cc_kind(cc_decl_of(fn, root)) == CCK_SINGLE)
+        MacroErrorAt(n, "pointer arithmetic on a [[cccc::single]] pointer");
+}
+
+// How an lvalue is used: read or written, only addressed, or addressed to be
+// updated in place.
+#define CCU_ACCESS  0
+#define CCU_ADDRESS 1
+#define CCU_UPDATE  2
+
+[[cccc::comptime]] void cc_walk(struct CcFn *f, Node *n, int use) {
+    int kind = NodeKind(n);
+    if (kind == NK_ADD || kind == NK_SUB)
+        cc_check_arithmetic(f->fn, n);
+
+    if (f->checks && kind == NK_ASSIGN && NodeKind(NodeLhs(n)) == NK_DEREF &&
+        cc_scalar(NodeType(NodeLhs(n)))) {
+        Node *address = NodeLhs(NodeLhs(n));
+        if (cc_guards_terminator(f, cc_root(address))) {
+            cc_walk(f, address, CCU_ACCESS);
+            cc_walk(f, NodeRhs(n), CCU_ACCESS);
+            cc_store(f, n);
+            cc_finish_runs(f, n);
+            return;
+        }
+    }
+
+    int inner = CCU_ACCESS;
+    if (kind == NK_ADDR)
+        inner = NodeIsRmwAddress(n) ? CCU_UPDATE : CCU_ADDRESS;
+    else if (kind == NK_MEMBER)
+        inner = use;
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        cc_walk(f, NodeChildAt(n, i), inner);
+
+    // An update stores through a temporary, so its address cannot reach an
+    // ntarray's terminator.
+    if (f->checks && kind == NK_DEREF && use != CCU_ADDRESS)
+        cc_check_deref(f, n, use == CCU_ACCESS);
+    struct CcCarry *carry = cc_assigns(f, n);
+    struct CcRun   *run   = kind == NK_ASSIGN ? cc_run_of(f, n) : 0;
+    if (carry && (carry->lo || carry->alo))
+        cc_assign_carry(f, n, carry);
+    else if (run)
+        cc_store_checked(f, run);
+    else if (kind == NK_FUNCALL)
+        cc_check_call(f, n);
+    else if (kind == NK_RETURN && f->checks)
+        cc_check_return(f, n);
+    cc_finish_runs(f, n);
+}
+
+[[cccc::comptime]] Node *__cccc_checked_pass(Obj *fn) {
+    if (!strncmp(ObjName(fn), "__cccc_", 7))
+        return 0;
+    const char *option = PluginOption("checked");
+    struct CcFn f      = {fn};
+    f.checks           = !option || strcmp(option, "off");
+    int choices = cc_count_choices(FnBody(fn));
+    f.joined    = __builtin_alloca(choices * sizeof *f.joined);
+    f.held      = __builtin_alloca(choices * sizeof *f.held);
+    f.carry     = __builtin_alloca((FnLocalCount(fn) + FnParamCount(fn) +
+                                choices) *
+                               sizeof *f.carry);
+    f.saved = __builtin_alloca(FnParamCount(fn) * sizeof *f.saved);
+    for (int i = 0; i < FnParamCount(fn); i++)
+        f.saved[i] = 0;
+    // Giving one condition a local can give another a range.
+    do
+        cc_find_carries(&f);
+    while (cc_join(&f, FnBody(fn), 0));
+    if (f.checks) {
+        cc_hold_carries(&f);
+        f.run = __builtin_alloca(cc_count_assigns(FnBody(fn)) * sizeof *f.run);
+        cc_plan_inits(&f, FnBody(fn));
+        cc_plan_statements(&f, FnBody(fn), false);
+        cc_plan_rest(&f, FnBody(fn));
+    }
+    cc_start_returns(&f);
+    // The parameters they do not name keep their own.
+    for (int i = 0; cc_returns(&f).type && i < FnParamCount(fn); i++)
+        if (!f.saved[i])
+            f.saved[i] = MakeParamRef(fn, ObjName(FnParamAt(fn, i)));
+    cc_walk(&f, FnBody(fn), CCU_ACCESS);
+    cc_start_carries(&f);
+    return 0;
+}
+
+// Called once per input that includes this.
+[[cccc::comptime]] void __cccc_checked_install(void) {
+    static bool installed;
+    if (installed)
+        return;
+    installed = true;
+    RegisterPass(PASS_FUNCTION, __cccc_reflect(__cccc_checked_pass));
+}
+__cccc_checked_install();
+
+#endif // __CCCC_CHECKED_PASS_H

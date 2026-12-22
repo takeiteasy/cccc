@@ -93,7 +93,7 @@ static const StdHeader *find_std_header(const char *name) {
                    std_header_cmp);
 }
 
-#define MAX_PRIVATE_HEADERS 16
+#define MAX_PRIVATE_HEADERS 32
 #define MAX_PRIVATE_TAGS    8
 
 static struct {

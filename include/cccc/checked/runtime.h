@@ -1,0 +1,191 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// The runtime helpers of checked pointers. Part of <cccc/checked.h>.
+
+#ifndef __CCCC_CHECKED_RUNTIME_H
+#define __CCCC_CHECKED_RUNTIME_H
+
+// The runtime half, part of the checked program. Weak, so every input that
+// includes this can define it.
+#pragma cccc emit begin
+extern int dprintf(int, const char *, ...);
+extern void exit(int);
+
+#pragma cccc emit end
+// At a REPL prompt a failed check ends the line, not the session.
+#ifdef __CCCC_REPL__
+#pragma cccc emit begin
+[[gnu::weak]]
+void __cccc_bounds_stop(void) {
+    __builtin_trap();
+}
+#pragma cccc emit end
+#else
+#pragma cccc emit begin
+[[gnu::weak]]
+void __cccc_bounds_stop(void) {
+    exit(255);
+}
+#pragma cccc emit end
+#endif
+#pragma cccc emit begin
+[[gnu::weak]]
+void __cccc_bounds_fail(const char *what, const void *p,
+                               unsigned long size, const void *lo,
+                               const void *hi) {
+    dprintf(2,
+            "\n========== CHECKED BOUNDS VIOLATION ==========\n"
+            "%s\n"
+            "Address: %p\n"
+            "Access size: %lu bytes\n"
+            "Declared bounds: [%p, %p)\n"
+            "==============================================\n",
+            what, p, size, lo, hi);
+    __cccc_bounds_stop();
+}
+
+[[gnu::weak]]
+void *__cccc_check_bounds(const void *p, const void *lo,
+                                 const void *hi, unsigned long size) {
+    const char *at = (const char *)p, *first = (const char *)lo,
+               *end = (const char *)hi;
+    if (!at || at < first || at > end || (unsigned long)(end - at) < size)
+        __cccc_bounds_fail("Checked-pointer access out of declared bounds", p,
+                           size, lo, hi);
+    return (void *)p;
+}
+
+// `base + count * elem`, refusing a count that leaves the address space.
+[[gnu::weak]]
+const void *__cccc_bounds_end(const void *base, long long count,
+                                     unsigned long elem) {
+    unsigned long bytes;
+    if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
+        (unsigned long)base + bytes < (unsigned long)base)
+        __cccc_bounds_fail("Checked-pointer bounds are not a valid range", base,
+                           elem, base, base);
+    return (const char *)base + bytes;
+}
+
+// The range a plain local took from a checked pointer. `lo > hi` means it
+// holds some other pointer, which is not checked.
+[[gnu::weak]]
+void *__cccc_check_copy(const void *p, const void *lo, const void *hi,
+                        unsigned long size) {
+    if ((const char *)lo > (const char *)hi)
+        return (void *)p;
+    return __cccc_check_bounds(p, lo, hi, size);
+}
+
+// Copying a pointer is not an access, so a range that is not one does not trap
+// here: its end is NULL, and __cccc_copy_hi keeps it empty.
+[[gnu::weak]]
+const void *__cccc_copy_end(const void *base, long long count,
+                            unsigned long elem) {
+    unsigned long bytes;
+    if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
+        (unsigned long)base + bytes < (unsigned long)base)
+        return 0;
+    return (const char *)base + bytes;
+}
+
+// `past` bytes beyond `hi`, or `lo` itself when [lo, hi) is not a range.
+[[gnu::weak]]
+const void *__cccc_copy_hi(const void *lo, const void *hi,
+                           unsigned long past) {
+    if (!hi || (const char *)hi < (const char *)lo)
+        return lo;
+    return (const char *)hi + past;
+}
+
+// Whether there is anything to compare: a null pointer claims nothing, and
+// `slo > shi` is a source of unknown range, which `required` refuses.
+[[gnu::weak]]
+int __cccc_check_wanted(const void *slo, const void *shi, const void *value,
+                        int required) {
+    if (!value)
+        return 0;
+    if ((const char *)slo <= (const char *)shi)
+        return 1;
+    if (required)
+        __cccc_bounds_fail("Checked-pointer source has no bounds", value, 0,
+                           value, value);
+    return 0;
+}
+
+// The range [tlo, thi), readable to `tend`, lies inside the source's.
+[[gnu::weak]]
+void __cccc_check_range(const void *slo, const void *shi, const void *send,
+                        const void *tlo, const void *thi, const void *tend) {
+    if ((const char *)tend <= (const char *)tlo)
+        return;
+    if ((const char *)tlo < (const char *)slo ||
+        (const char *)thi > (const char *)shi ||
+        (const char *)tend > (const char *)send)
+        __cccc_bounds_fail("Checked-pointer bounds exceed the source's", tlo,
+                           (const char *)tend - (const char *)tlo, slo, send);
+}
+
+[[gnu::weak]]
+void __cccc_dynamic_fail(void) {
+    dprintf(2, "\n========== CHECKED DYNAMIC_CHECK FAILED ==========\n");
+    __cccc_bounds_stop();
+}
+
+// The bounds casts: the attributes on the result are the range claimed. The
+// pass checks a `dyn` one against the range of what it is given.
+[[gnu::weak]]
+void * @array @byte_count(n) __cccc_assume_bytes(const void *p, long long n) {
+    return (void *)p;
+}
+
+[[gnu::weak]]
+void * @array @bounds(lo, hi)
+__cccc_assume_range(const void *p, const void *lo, const void *hi) {
+    return (void *)p;
+}
+
+[[gnu::weak]]
+void * @array @byte_count(n) __cccc_dyn_bytes(const void *p, long long n) {
+    return (void *)p;
+}
+
+[[gnu::weak]]
+void * @array @bounds(lo, hi)
+__cccc_dyn_range(const void *p, const void *lo, const void *hi) {
+    return (void *)p;
+}
+
+[[gnu::weak]]
+void __cccc_check_terminator(const void *p, unsigned long size,
+                                    const void *terminator, int nonzero) {
+    if (nonzero && (const char *)p + size > (const char *)terminator) {
+        dprintf(2,
+                "\n========== CHECKED TERMINATOR VIOLATION ==========\n"
+                "Non-null store into a [[cccc::ntarray]] terminator slot\n"
+                "Address: %p\n"
+                "==================================================\n",
+                p);
+        __cccc_bounds_stop();
+    }
+}
+#pragma cccc emit end
+
+#endif // __CCCC_CHECKED_RUNTIME_H
