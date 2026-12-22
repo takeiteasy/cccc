@@ -1,0 +1,35 @@
+// Bounds are compared wherever a pointer moves into a declaration with them.
+//
+//   cccc run examples/checked/interface.c
+#include <cccc/checked.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+struct buffer {
+    int *data @array @count(len);
+    int  len;
+};
+
+static int sum(const int *p @array @count(n), int n) {
+    int total = 0;
+    for (int i = 0; i < n; i++)
+        total += p[i];
+    return total;
+}
+
+int main(void) {
+    int table[4] = {10, 11, 12, 9};
+
+    struct buffer b;
+    b.data = table; // checked once the count is written too
+    b.len  = 4;
+
+    // malloc's size is not known, so claim it.
+    int *heap = assume_count((int *)malloc(4 * sizeof *heap), 4);
+    for (int i = 0; i < 4; i++)
+        heap[i] = i;
+
+    printf("%d %d\n", sum(b.data, b.len), sum(heap, 4));
+    free(heap);
+    return sum(table, 4); // sum(table, 5) traps here
+}

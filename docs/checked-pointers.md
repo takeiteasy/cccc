@@ -12,6 +12,8 @@ int get(int *p @array @count(n), int n, int i) {
 
 A failed check prints a `CHECKED BOUNDS VIOLATION` report and exits 255. At a [REPL](repl.md) prompt it ends the line instead, and the session carries on. The bounds come from the declaration, so heap, stack and global memory are checked alike, in the VM and in a native build.
 
+A pointer passed, returned or stored is compared with the bounds it moves into: see [calls, returns and stores](checked-pointers-interfaces.md), which also covers the bounds casts.
+
 ## Turning It On
 
 | Way | Use |
@@ -110,7 +112,7 @@ A local is left unchecked if it is `static`, `volatile` or `_Atomic`, if its add
 |---|---|
 | A plain global or parameter, including a global declared at a [REPL](repl.md) prompt | `int *g; g = p; g[9];` |
 | A plain local assigned from an array, not a checked pointer | `int *q = buf; q[9];` |
-| Passing, returning or assigning a checked pointer: the two sets of bounds are not compared | `f(p)` |
+| Passing or storing a pointer [whose range is not known](checked-pointers-interfaces.md#which-sources-are-known) | `f(malloc(4))` |
 | A pointer chosen by a condition or a statement expression, at the access or the assignment | `(c ? p : q)[i]`, `q = c ? p : r;` |
 | The inner levels of `int **` | `(*pp)[i]` |
 | The inner indexes of a pointer to arrays: only the row is checked | `int (*m)[4]`, `m[0][9]` |

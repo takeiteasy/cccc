@@ -44,6 +44,20 @@ C
 violations 4 "typed at the prompt"
 expect '^(int) 2$' "an access inside the bounds"
 
+session <<'C'
+#include <cccc/checked.h>
+int two[2];
+void sink(int *s @array @count(n), int n) {}
+sink(two, 2)
+sink(two, 8)
+int * @array @count(n) head(int n) { return two; }
+head(3)
+int *t @array @count(3);
+t = two
+99
+C
+violations 3 "bounds claimed at the prompt"
+
 # A line that fails takes back the pass it registered, and a later include
 # registers it again.
 printf '%s\n' '#include <cccc/checked.h>' 'int broken = undefined_name;' >bad.h

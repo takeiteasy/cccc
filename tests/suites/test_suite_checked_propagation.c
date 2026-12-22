@@ -246,7 +246,8 @@ void test_stored_on_one_path(void) {
     }
 }
 
-// A count that is no range traps at the access, not at the copy.
+// A count that is no range traps at the access, not at the copy. `counted`
+// gives a pointer of unknown range, so the call itself is not checked.
 static int reads_after_copy(int *p @array @count(n), int n, int read) {
     int *q = p;
     return read ? q[0] : 7;
@@ -254,12 +255,12 @@ static int reads_after_copy(int *p @array @count(n), int n, int read) {
 
 [[cccc::test]]
 void test_copy_does_not_trap(void) {
-    AssertEq(reads_after_copy(g, -1, 0), 7);
+    AssertEq(reads_after_copy(counted(g), -1, 0), 7);
 }
 
 [[cccc::test(exit_code = 255)]]
 void test_negative_count_access(void) {
-    reads_after_copy(g, -1, 1);
+    reads_after_copy(counted(g), -1, 1);
 }
 
 [[cccc::test(exit_code = 255)]]

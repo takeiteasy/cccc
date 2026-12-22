@@ -1,0 +1,95 @@
+# Checked Pointers: Calls, Returns and Stores
+
+When a pointer moves into a declaration with bounds, those bounds are compared with what is known about the pointer.
+
+```c
+#include <cccc/checked.h>
+
+void clear(int *p @array @count(n), int n);
+
+int small[2];
+clear(small, 8);    // traps: small has 2 elements, the call claims 8
+```
+
+The new range must lie inside the old one, or the program prints `Checked-pointer bounds exceed the source's` and exits 255.
+
+## What Is Compared
+
+| Where | Example |
+|---|---|
+| Call arguments, against the parameter's bounds | `clear(small, 8)` |
+| `return`, against the function's return bounds | `return small;` from `int * @array @count(8) f(void)` |
+| Assignments and initializers of checked variables | `int *p @array @count(8) = small;` |
+| Stores into checked members | `v.data = small; v.len = 8;` |
+
+Return bounds are about the arguments the function was called with: changing `n` in the body does not change what `@count(n)` promises.
+
+## Which Sources Are Known
+
+| Source | Range |
+|---|---|
+| A checked pointer with bounds, or a call with return bounds | what it declares |
+| A [plain local](checked-pointers.md#plain-locals) assigned from one | the range it took |
+| An array, a string literal, `buf + 1`, `&buf[i]` | the whole array |
+| A member array or a row (`h.data`, `m[i]`) | that member or row |
+| `&x` | the variable |
+| A plain local assigned from any of the four above | that object, only for this comparison |
+
+Anything else is trusted: a `malloc` result, a plain global or parameter, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+
+A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
+
+An `@ntarray` target also needs room for its terminator, so `char t[3] = "ab"` cannot be passed as `@ntarray @count(3)`. An `@ntarray @count(3)` cannot be passed as `@array @count(4)`: the terminator could then be overwritten.
+
+## Count Written After the Pointer
+
+A stored pointer is checked after the writes to its count that follow it.
+
+```c
+v.data = small;    // small has 2 elements
+v.len  = 8;        // traps here, against the final count
+```
+
+| Store | Checked |
+|---|---|
+| In an initializer or compound literal | after all of it, whatever the member order |
+| In a statement | after the last following write to a name its bounds use |
+| Followed by writes to other variables or members | still waits for its count |
+| Followed by a call, a branch, a loop, a label, or a change to the pointer or its object | at that point, with the count as it is |
+
+Keep a pointer and its count together. `v.data = small; log(); v.len = 2;` is checked before `log()`, against the old `v.len`, and may trap although the program is correct.
+
+## Bounds Casts
+
+A cast gives an unchecked pointer a range.
+
+```c
+int *raw = opaque();
+int *a = assume_count(raw, n);                 // trusted
+int *b = dynamic_count(a, k);                  // traps unless a has k elements
+dynamic_check(i < n);                          // traps when false
+```
+
+| Cast | The range |
+|---|---|
+| `assume_count(p, n)` / `dynamic_count(p, n)` | `n` elements from `p` |
+| `assume_byte_count(p, n)` / `dynamic_byte_count(p, n)` | `n` bytes from `p` |
+| `assume_bounds(p, lo, hi)` / `dynamic_bounds(p, lo, hi)` | from `lo` to `hi` |
+
+- `assume_` is believed. `dynamic_` compares the claim with `p`'s own range.
+- A `dynamic_` cast of a pointer that can never have a range is a compile error. One that has none when it runs traps.
+- A `void *` takes the `_byte_count` casts. For `malloc`, cast first: `assume_count((int *)malloc(n * 4), n)`.
+- `dynamic_check(cond)` cannot have side effects in `cond`.
+
+With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the compile errors stay.
+
+## Limitations
+
+| Case | |
+|---|---|
+| A count raised after other statements (`v.data = small; log(); v.len = 8;`) | not caught ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
+| A row index outside its array (`m[5]`) | given the row's size ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
+| Initializers of `static` and file-scope pointers | not checked ([#397](https://github.com/takeiteasy/cccc/issues/397)) |
+| Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
+| A cast to a typedef with bounds, `(two_ints)raw` | gives no range ([#399](https://github.com/takeiteasy/cccc/issues/399)) |
+| `-3` | reports a false dangling pointer ([#400](https://github.com/takeiteasy/cccc/issues/400)) |

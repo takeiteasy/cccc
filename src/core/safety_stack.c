@@ -379,6 +379,7 @@ int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
             epoch_dangling = interior = true;
         }
     }
+    // TODO(#400): a struct passed by value under -3 is reported here falsely.
     if (range_dangling || epoch_dangling) {
         printf("\n========== DANGLING STACK POINTER ==========\n");
         printf("Dereferenced a pointer to a local whose frame has returned "
