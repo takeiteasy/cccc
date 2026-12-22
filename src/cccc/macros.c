@@ -3277,16 +3277,50 @@ void cc_session_comptime_end(VirtualMachine *vm) {
     cc_tooling(vm)->session_comptime = false;
 }
 
-// A new definition in the session that holds a comptime call to expand.
-static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
-    for (Obj *o = vm->compiler.globals; o != old_head; o = o->next) {
-        if (!!obj_fn(o)->reuse_of)
-            continue;
-        if (o->has_pending_macro_init ||
-            (o->is_function && obj_fn(o)->body &&
-             cc_find_comptime_call(vm, obj_fn(o)->def_begin, obj_fn(o)->def_end)))
-            return true;
+static void run_function_passes(VirtualMachine *vm, Obj *fn);
+static void capture_added_reads(VirtualMachine *vm, Obj *fn);
+
+// A function body this unit supplies: one of the Objs prepended since
+// `old_head`, or an earlier prototype's Obj that a definition has filled in.
+static bool session_new_body(const Obj *fn, bool is_new) {
+    return fn->is_function && obj_fn(fn)->body && !obj_fn(fn)->reuse_of &&
+           (is_new || (!obj_fn(fn)->code_addr && !fn->passes_ran));
+}
+
+// The functions to expand, listed before the passes add to the globals.
+static Obj **session_new_bodies(VirtualMachine *vm, Obj *old_head, int *count) {
+    Obj **list = NULL;
+    for (int fill = 0; fill < 2; fill++) {
+        int  n      = 0;
+        bool is_new = true;
+        for (Obj *o = vm->compiler.globals; o; o = o->next) {
+            is_new = is_new && o != old_head;
+            if (!session_new_body(o, is_new))
+                continue;
+            if (fill)
+                list[n] = o;
+            n++;
+        }
+        if (!fill)
+            list = arena_alloc(&vm->compiler.parser_arena,
+                               (size_t)(n + 1) * sizeof *list);
+        *count = n;
     }
+    return list;
+}
+
+static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
+    int   n;
+    Obj **fns = session_new_bodies(vm, old_head, &n);
+    if (n && cc_tooling(vm)->num_passes[PASS_FUNCTION])
+        return true;
+    for (int i = 0; i < n; i++)
+        if (cc_find_comptime_call(vm, obj_fn(fns[i])->def_begin,
+                                  obj_fn(fns[i])->def_end))
+            return true;
+    for (Obj *o = vm->compiler.globals; o != old_head; o = o->next)
+        if (!obj_fn(o)->reuse_of && o->has_pending_macro_init)
+            return true;
     return false;
 }
 
@@ -3319,10 +3353,11 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
             saved_locals = vm->compiler.locals;
         }
 
-        Obj *new_head = vm->compiler.globals;
-        for (Obj *fn = new_head; fn != old_head; fn = fn->next) {
-            if (!!obj_fn(fn)->reuse_of || !fn->is_function || !obj_fn(fn)->body)
-                continue;
+        Obj  *new_head = vm->compiler.globals;
+        int   num_fns;
+        Obj **fns = session_new_bodies(vm, old_head, &num_fns);
+        for (int i = 0; i < num_fns; i++) {
+            Obj *fn                 = fns[i];
             vm->compiler.current_fn = fn;
             vm->compiler.locals     = obj_fn(fn)->locals;
             obj_fn_mut(vm, fn)->body                = transform_node(vm, obj_fn(fn)->body, 0, false);
@@ -3337,6 +3372,15 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
                 obj_init_mut(vm, var)->init_expr = transform_node(vm, obj_init(var)->init_expr, 0, false);
         }
         cc_finalize_macro_gvar_inits(vm, new_head);
+
+        if (cc_tooling(vm)->num_passes[PASS_FUNCTION]) {
+            for (int i = 0; i < num_fns; i++)
+                run_function_passes(vm, fns[i]);
+            for (int i = 0; i < num_fns; i++)
+                capture_added_reads(vm, fns[i]);
+            vm->compiler.locals     = NULL;
+            vm->compiler.current_fn = NULL;
+        }
 
         cc_tooling(vm)->in_macro_expansion = false;
         vm->error_jmp_buf       = saved_jb;
@@ -3771,6 +3815,9 @@ void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st) {
         free_scope_maps(vm->compiler.comptime.macro_context_scope);
     cc_tooling(vm)->macro_prog          = st->prog;
     vm->compiler.comptime.macro_context_scope = st->context_scope;
+    // Zero-initialized statics rely on finding the storage clear.
+    if (vm->data_ptr > st->data_ptr)
+        memset(st->data_ptr, 0, (size_t)(vm->data_ptr - st->data_ptr));
     vm->data_ptr                     = st->data_ptr;
     cc_tooling(vm)->macro_fns_compiled  = st->compiled_before;
     vm->compiler.comptime_pending_includes.len = st->pending_len;
@@ -5740,6 +5787,16 @@ void __builtin_register_pass(int kind, Obj *pass) {
     if (!pass || !find_macro_fn_by_name(vm, pass->name))
         error_tok(vm, tok, "pass '%s' is not a comptime function",
                   pass ? pass->name : "(null)");
+    // It reads a whole program, and a session never has one.
+    if (kind == PASS_UNIT && cc_tooling(vm)->repl)
+        error_tok(vm, tok, "unit passes do not run in the REPL");
+    // A reload registers again, with a rebuilt function if it was edited.
+    if (cc_tooling(vm)->reload_file_scope_calls)
+        for (int i = 0; i < cc_tooling(vm)->num_passes[kind]; i++)
+            if (!strcmp(cc_tooling(vm)->passes[kind][i]->name, pass->name)) {
+                cc_tooling(vm)->passes[kind][i] = pass;
+                return;
+            }
     for (int i = 0; i < cc_tooling(vm)->num_passes[kind]; i++)
         if (cc_tooling(vm)->passes[kind][i] == pass)
             error_tok(vm,
@@ -5814,6 +5871,7 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
     }
     vm->compiler.body_edited   = false;
     obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
+    fn->passes_ran             = true;
 }
 
 // Typed passes: every function passes see has its comptime calls expanded.
@@ -5870,6 +5928,12 @@ static void add_block_captures(Node *n, void *ctx) {
     }
 }
 
+// A block body a pass edited may read a local it had not captured.
+static void capture_added_reads(VirtualMachine *vm, Obj *fn) {
+    CaptureWalk walk = {vm, NULL};
+    serialize_ast_walk(obj_fn(fn)->body, add_block_captures, &walk);
+}
+
 // unit passes run once after them. Functions the passes generate are adopted
 // into `prog` and are not passed over.
 static void run_passes(VirtualMachine *vm, Obj *prog) {
@@ -5886,10 +5950,9 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
         if (fn == last)
             break;
     }
-    CaptureWalk walk = {vm, NULL};
     for (Obj *fn = prog; fn; fn = fn->next)
         if (fn->is_function && obj_fn(fn)->body)
-            serialize_ast_walk(obj_fn(fn)->body, add_block_captures, &walk);
+            capture_added_reads(vm, fn);
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     adopt_generated_globals(vm, prog);

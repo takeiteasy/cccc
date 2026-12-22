@@ -4690,6 +4690,7 @@ static inline int op_BTRAP_fn(VirtualMachine *vm) {
         return 0;
     }
     fprintf(stderr, "BTRAP: trap executed at PC %u\n", vm->pc);
+    // TODO(#391): inside a library callback this ends only the callback.
     return -1;
 }
 

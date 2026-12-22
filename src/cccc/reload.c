@@ -437,7 +437,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     int              input = cc_reload_input(vm, resolved, &root);
     CcSyntaxReplaced old_syntax;
     cc_syntax_replace_begin(vm, input, root ? NULL : resolved, &old_syntax);
-    CcSyntaxMark syntax = cc_syntax_mark(vm);
+    CcSyntaxMark syntax     = cc_syntax_mark(vm);
+    int          old_passes = cc_tooling(vm)->num_passes[CC_PASS_FUNCTION];
     // What a session file's #defines become once the reload is kept.
     HashMap *volatile reread = NULL;
 
@@ -543,6 +544,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     if (!deps_changed)
         cc_deps_abort(vm, saved_deps);
 refused:
+    cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
     cc_syntax_replace_rollback(vm, &old_syntax, &syntax);
     rollback_promoted(&promoted);
     cc_session_comptime_end(vm);

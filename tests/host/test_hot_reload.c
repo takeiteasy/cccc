@@ -194,6 +194,20 @@ static void test_syntax_macro(void) {
     CHECK(eval("sm()") == 7, "the redefinition expanded the use");
 }
 
+// Checked pointers: a redefined function carries its own checks.
+static void test_checked_pointers(void) {
+    long long v;
+    CHECK(cc_repl_eval(&vm, "#include <cccc/checked.h>", &v) == 0,
+          "checked.h in a session");
+    CHECK(cc_repl_eval(&vm, "int cb[4] = {1, 2, 3, 4};", &v) == 0, "cb");
+    decl("int at(int i){ int *p @array @count(4) = cb; return p[i]; }");
+    CHECK(eval("at(3)") == 4, "at(3) inside four elements");
+    decl("int at(int i){ int *p @array @count(2) = cb; return p[i]; }");
+    CHECK(cc_repl_eval(&vm, "at(3)", &v) != 0,
+          "at(3) outside two elements after the reload");
+    CHECK(eval("at(1)") == 2, "the session carries on");
+}
+
 int main(void) {
     cc_init(&vm, 0);
     init_mode_macros(&vm, NULL);
@@ -211,6 +225,7 @@ int main(void) {
     test_static_inline();
     test_mid_recursion();
     test_syntax_macro();
+    test_checked_pointers();
 
     cc_destroy(&vm);
     if (!failed)

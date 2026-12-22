@@ -34,6 +34,24 @@
 extern int dprintf(int, const char *, ...);
 extern void exit(int);
 
+#pragma cccc emit end
+// At a REPL prompt a failed check ends the line, not the session.
+#ifdef __CCCC_REPL__
+#pragma cccc emit begin
+[[gnu::weak]]
+void __cccc_bounds_stop(void) {
+    __builtin_trap();
+}
+#pragma cccc emit end
+#else
+#pragma cccc emit begin
+[[gnu::weak]]
+void __cccc_bounds_stop(void) {
+    exit(255);
+}
+#pragma cccc emit end
+#endif
+#pragma cccc emit begin
 [[gnu::weak]]
 void __cccc_bounds_fail(const char *what, const void *p,
                                unsigned long size, const void *lo,
@@ -46,7 +64,7 @@ void __cccc_bounds_fail(const char *what, const void *p,
             "Declared bounds: [%p, %p)\n"
             "==============================================\n",
             what, p, size, lo, hi);
-    exit(255);
+    __cccc_bounds_stop();
 }
 
 [[gnu::weak]]
@@ -82,7 +100,7 @@ void __cccc_check_terminator(const void *p, unsigned long size,
                 "Address: %p\n"
                 "==================================================\n",
                 p);
-        exit(255);
+        __cccc_bounds_stop();
     }
 }
 #pragma cccc emit end

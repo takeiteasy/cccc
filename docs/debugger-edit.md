@@ -67,7 +67,7 @@ Embedders call `cc_debug_reload(vm, path)`. `cccc --watch` runs this reload on e
 
 ### Comptime code
 
-A new or changed function may call a comptime function, in `reload` and `fix`; the call is expanded when the change is applied. `reload` also accepts edits to comptime code (`fix` does not):
+A new or changed function gets the program's [function passes](macros-passes.md#live-sessions). It may call a comptime function, in `reload` and `fix`; the call is expanded when the change is applied. `reload` also accepts edits to comptime code (`fix` does not):
 
 | Comptime part | After a reload |
 |---|---|

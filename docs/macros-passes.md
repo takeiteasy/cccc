@@ -20,6 +20,16 @@ int work(void) { return 42; }
 
 `RegisterPass(kind, pass)` takes `PASS_FUNCTION` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
 
+## Live sessions
+
+| Where | Passes |
+|---|---|
+| REPL lines and `:load` | Function passes run on each function defined and each expression typed, from the line that registers them on |
+| `:reload`, `--watch`, the debugger's `fix` | Function passes run on the functions that changed; unchanged ones keep their code |
+| `:type`, debugger `print` and conditions | None run |
+
+Registering a unit pass in the REPL is an error: it reads a whole program, and a session never has one. A line that fails takes back the passes it registered. A reload that registers a pass again replaces it.
+
 ## Function passes
 
 `Node *pass(Obj *fn)` runs once for every function that has a body.

@@ -52,6 +52,10 @@ status 1; an `extern` no library defines is an error for that entry.
 [Prelude headers](headers.md#prelude-headers) run before the first prompt. A
 header that fails ends the run with status 1.
 
+## Passes
+
+[Function passes](macros-passes.md#live-sessions), such as the one in [`<cccc/checked.h>`](checked-pointers.md), run on every function and expression from the line that registers them. `--plugin=NAME` loads a plugin ahead of the first line. `__CCCC_REPL__` is defined, for code that behaves differently at a prompt.
+
 ## Comptime functions
 
 `[[cccc::comptime]]` functions and variables can be typed at the prompt,

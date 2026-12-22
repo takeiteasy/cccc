@@ -2161,16 +2161,20 @@ int main(int argc, const char *argv[]) {
     int plugin_inputs = 0;
     for (int i = 0; i < plugins_count; i++) {
         char *path = resolve_plugin(plugins[i], inc_paths, inc_paths_count);
-        if (path) {
+        if (path && repl_mode) {
+            // A session has no inputs; the plugin is its first line.
+            preludes = realloc(preludes,
+                               sizeof(*preludes) * (preludes_count + 1));
+            preludes[preludes_count++] = forced_include_line(path, false);
+            free(path);
+        } else if (path) {
             unit_inputs[input_files_count + plugin_inputs++] = path;
         } else if (bundled_plugin(plugins[i]) &&
-                   (repl_mode || build_mode || skip_preprocess)) {
-            // None of them would check the program.
+                   (build_mode || skip_preprocess)) {
+            // Neither would check the program.
             fprintf(stderr, "error: --plugin=%s cannot be used with %s\n",
                     plugins[i],
-                    repl_mode    ? "--repl"
-                    : build_mode ? "cccc build"
-                                 : "-fno-preprocess");
+                    build_mode ? "cccc build" : "-fno-preprocess");
             exit_code = 1;
             goto BAIL;
         } else if (bundled_plugin(plugins[i])) {

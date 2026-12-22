@@ -10,6 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Added
 
 - Added: checked pointers. `#include <cccc/checked.h>`, or `--plugin=checked`, checks every access through a pointer marked `@single`, `@array` or `@ntarray` against its `@count`, `@byte_count` or `@bounds`. See [docs/checked-pointers.md](docs/checked-pointers.md).
+- Added: function passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on the functions `:reload`, `--watch` and the debugger's `fix` replace. Checked pointers are checked there too, and `__CCCC_REPL__` is defined at a prompt.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
 
@@ -21,6 +22,11 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: `cccc repl` ignored `--plugin`.
+- Fixed: at the REPL, a comptime `static` could keep the value a failed line gave it.
+- Fixed: a reload of a file that registers a pass was refused with `already registered`.
+- Fixed: at the REPL, a function defined after its prototype crashed on a comptime call.
+- Fixed: at the REPL, an expression that faulted still printed a value.
 - Fixed: a pass that made a block read a local of an enclosing function did not capture it, so the block read garbage and the native build failed.
 - Fixed: a custom attribute on a return value, cast or statement was silently ignored. Return values now run their handler; the other two are errors.
 - Fixed: after a custom attribute handler ran, a later declaration of an earlier global made a second object (`undefined global`).

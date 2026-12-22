@@ -100,6 +100,12 @@ then re-marks locals whose address escapes, which the tail-call check reads.
 Liveness (`mark_live`) is not repeated; a pass that first calls a static
 function still links.
 
+In a live session `cc_session_expand_macros` runs the function passes over the
+bodies the unit supplies: the `Obj`s prepended since the last one, and an
+earlier prototype's `Obj` that a definition filled in (`Obj.passes_ran` is
+clear). The REPL builds an expression's wrapper function before the comptime
+code is discarded, so passes run on it too.
+
 The walk covers the functions present when it starts. Functions that function
 passes generate are adopted afterwards, and so are those the unit passes
 generate, so none of them is passed over. The loop that rebuilds the comptime

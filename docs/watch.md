@@ -155,7 +155,7 @@ These calls do nothing without `--watch`.
 `--emit=expanded`, `--emit=tokens`, `--emit=ast`, `--vm-profile` or `-o`, and cannot read standard input.
 
 A reload follows the rules in [debugger.md](debugger-edit.md#reloading-a-file): no
-layout changes. Edited comptime code is applied, the functions of the file that
+layout changes. Changed functions get the program's [function passes](macros-passes.md#live-sessions). Edited comptime code is applied, the functions of the file that
 call it are expanded again, and its file-scope comptime calls run again.
 
 [^gil]: Only one guest thread runs at a time, and a reload runs between two

@@ -584,6 +584,7 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
         if (!fn->is_definition && !obj_fn(fn)->body)
             continue;
         fn->is_definition             = false;
+        fn->passes_ran                = false;
         obj_fn_mut(vm, fn)->body      = NULL;
         obj_fn_mut(vm, fn)->code_addr = 0;
     }
@@ -624,7 +625,7 @@ static void repl_print_pending_error(VirtualMachine *vm) {
 // rather than a comptime AST-node result.
 // ---------------------------------------------------------------------
 
-void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
+bool cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
                           double *out_f) {
     Pc         saved_pc = vm->pc;
     long long *saved_sp = vm->sp;
@@ -646,6 +647,9 @@ void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
     if (!held)
         cccc_gil_acquire(vm);
     int rc = vm_eval(vm);
+    // A fault stops short of the wrapper's return; one inside a nested run,
+    // such as a callback's, does not.
+    bool faulted = vm->pc != CCCC_INVALID_PC;
     if (!held)
         cccc_gil_release(vm);
     cc_running_vm = NULL;
@@ -665,6 +669,7 @@ void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
     memcpy(vm->regs, saved_regs, sizeof(saved_regs));
     memcpy(vm->fregs, saved_fregs, sizeof(saved_fregs));
     vm->compiler.current_fn = saved_current_fn;
+    return !faulted;
 }
 
 // ---------------------------------------------------------------------
@@ -861,6 +866,8 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     Obj             *old_macro_globals = vm->compiler.comptime.macro_globals;
     int              old_forwards      = vm->compiler.runtime_forwards;
     int              old_input         = vm->compiler.comptime.cur_input;
+    int old_passes = cc_tooling(vm)->num_passes[CC_PASS_FUNCTION];
+    volatile bool    faulted           = false;
     CcComptimeReload ctr               = {0};
     CcSyntaxMark     syntax            = cc_syntax_mark(vm);
     // `fix` text is the program's, and uses its last file's syntax macros.
@@ -924,6 +931,20 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 kind != REPL_UNIT_DECL && cc_find_comptime_call(vm, tok, NULL)
                     ? &expr_node
                     : NULL);
+
+        // An expression runs as the body of a function, built while the
+        // comptime code is still there for the passes to run on it.
+        Obj *wrapper = NULL, *decls_head = vm->compiler.globals;
+        if (kind == REPL_UNIT_EXPR || kind == REPL_UNIT_MIXED) {
+            if (decls_only)
+                error_tok(vm, tok, "expected a declaration, not an expression");
+            const char *name = __builtin_gensym("__repl_eval");
+            wrapper          = __builtin_ast_function(name, expr_node->ty);
+            wrapper->tok     = tok;
+            __builtin_ast_function_set_body(wrapper,
+                                            __builtin_ast_return(expr_node));
+            cc_session_expand_macros(vm, decls_head, NULL);
+        }
         cc_session_comptime_end(vm);
 
         switch (kind) {
@@ -936,33 +957,32 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
 
             case REPL_UNIT_EXPR:
             case REPL_UNIT_MIXED: {
-                if (decls_only)
-                    error_tok(vm, tok,
-                              "expected a declaration, not an expression");
                 // Declarations are compiled first, under their own mark, so
                 // that discarding the wrapper keeps them.
                 Obj        *base  = snap.globals_head;
                 CcCodeMark *wmark = &mark;
                 if (kind == REPL_UNIT_MIXED) {
-                    Obj *temps = vm->compiler.locals;
+                    Obj *head = vm->compiler.globals, *last = head;
+                    while (last->next != decls_head)
+                        last = last->next;
+                    vm->compiler.globals = decls_head;
                     cc_repl_compile_new_marked(vm, base, &mark);
-                    vm->compiler.locals     = temps;
+                    base                 = vm->compiler.globals;
+                    wmark                = &wrapper_mark;
+                    last->next           = base;
+                    vm->compiler.globals = head;
+                    vm->compiler.locals     = NULL;
                     vm->compiler.current_fn = NULL;
-                    base                    = vm->compiler.globals;
-                    wmark = &wrapper_mark;
                 }
-                const char *name = __builtin_gensym("__repl_eval");
-                Obj        *fn   = __builtin_ast_function(name, expr_node->ty);
-                Node       *ret  = __builtin_ast_return(expr_node);
-                __builtin_ast_function_set_body(fn, ret);
                 cc_repl_compile_new_marked(vm, base, wmark);
                 wmark->confined =
-                    cc_wrapper_is_confined(vm, fn, result == NULL);
+                    cc_wrapper_is_confined(vm, wrapper, result == NULL);
 
                 long long ival = 0;
                 double    fval = 0.0;
-                cc_expr_exec_wrapper(vm, fn, &ival, &fval);
-                if (result)
+                if (!cc_expr_exec_wrapper(vm, wrapper, &ival, &fval))
+                    faulted = true;
+                else if (result)
                     *result = ival;
                 else
                     repl_print_result(vm, expr_node->ty, ival, fval);
@@ -985,12 +1005,13 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.comptime.cur_input        = old_input;
         vm->compiler.runtime_forwards = old_forwards;
         cccc_main_leave(vm, entered);
-        return 0;
+        return faulted;
     }
     vm->error_jmp_buf              = saved_jmp_buf;
     vm->compiler.current_fn        = saved_fn;
     vm->compiler.pp_records_syntax = false;
     cc_syntax_rollback(vm, &syntax);
+    cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
     repl_print_pending_error(vm);
     cc_session_comptime_end(vm);
     // Discard first: it finds the refused bodies by their code addresses.
@@ -1073,6 +1094,8 @@ void cc_repl_init(VirtualMachine *vm) {
 
     vm->compiler.allow_fn_redefinition = true;
     vm->compiler.comptime.cur_input             = CC_SESSION_INPUT;
+    cc_tooling(vm)->repl               = true;
+    cc_define(vm, "__CCCC_REPL__", "1");
 }
 
 int cc_run_repl(VirtualMachine *vm, const char *const *startup,

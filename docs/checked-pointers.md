@@ -10,14 +10,14 @@ int get(int *p @array @count(n), int n, int i) {
 }
 ```
 
-A failed check prints a `CHECKED BOUNDS VIOLATION` report and exits 255. The bounds come from the declaration, so heap, stack and global memory are checked alike, in the VM and in a native build.
+A failed check prints a `CHECKED BOUNDS VIOLATION` report and exits 255. At a [REPL](repl.md) prompt it ends the line instead, and the session carries on. The bounds come from the declaration, so heap, stack and global memory are checked alike, in the VM and in a native build.
 
 ## Turning It On
 
 | Way | Use |
 |---|---|
 | `#include <cccc/checked.h>` | In the files that declare checked pointers |
-| `--plugin=checked` | Includes it in every input, without editing them; an error with `repl`, `build` and `-fno-preprocess` |
+| `--plugin=checked` | Includes it in every input, without editing them; an error with `build` and `-fno-preprocess` |
 | `--plugin-opt=checked=off` | Keeps the annotations and their compile errors, drops the runtime checks |
 
 ## Kinds
@@ -92,7 +92,5 @@ s[3] += 1;     // bounds violation: updates stop at the count
 | The inner levels of `int **` | `(*pp)[i]` |
 | The inner indexes of a pointer to arrays: only the row is checked | `int (*m)[4]`, `m[0][9]` |
 | Library and `__atomic_*` calls | `memcpy(p, src, n)` |
-
-The REPL does not run compile-time passes, so nothing typed there is checked.
 
 `&p[i]` and `&p->x` compute an address without accessing it, so they are not checked.

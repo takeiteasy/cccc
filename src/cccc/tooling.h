@@ -19,6 +19,10 @@ typedef struct DbgCond {
     int         refs;
 } DbgCond;
 
+// Index of the function passes in `passes`: PassKind's PASS_FUNCTION, whose
+// header only comptime-facing code includes.
+enum { CC_PASS_FUNCTION = 0 };
+
 typedef struct CcTooling {
     DbgCond *conds; // compiled conditions, oldest first
     int      num_conds, conds_cap;
@@ -63,6 +67,7 @@ typedef struct CcTooling {
     bool    url_denied;    // last fetch refused for want of --allow-url
     Obj       **passes[2];     // registered passes, by PASS_FUNCTION/PASS_UNIT
     int         num_passes[2]; // in use
+    bool        repl;          // the session is a REPL's
     int         passes_cap[2]; // allocated
     int macro_gensym_counter; // Counter for __cccc_gensym()
     unsigned               comptime_allow;
@@ -295,7 +300,7 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap);
  @param out_i Receives REG_A0 (integer/pointer result). May be NULL.
  @param out_f Receives FREG_A0.f64 (float/double result). May be NULL.
 */
-void cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
+bool cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
                           double *out_f);
 
 /*!
