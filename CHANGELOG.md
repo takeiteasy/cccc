@@ -27,6 +27,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: a static or file-scope initializer naming an array row, such as `int *p = m[1];`, was rejected as not constant.
 - Fixed: `cccc repl` ignored `--plugin`.
 - Fixed: at the REPL, a comptime `static` could keep the value a failed line gave it.
 - Fixed: a reload of a file that registers a pass was refused with `already registered`.

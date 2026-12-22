@@ -1250,4 +1250,42 @@ int test_compound_literal_qualified(void) {
     return *c + *v == 11 ? 42 : 1;
 }
 
+// Rows decay to their address in a constant initializer.
+static int   tc_row_m[2][4] = {{1, 2, 3, 4}, {10, 20, 30}};
+static char  tc_row_names[2][8] = {"ab", "cd"};
+static int   tc_row_cube[2][2][2] = {{{0}}, {{0, 7}}};
+static struct { int x; int d[2][2]; } tc_row_s = {0, {{1, 2}, {5}}};
+
+static int  *tc_row_a = tc_row_m[1];
+static int  *tc_row_b = tc_row_m[1] + 1;
+static int  *tc_row_c = *tc_row_m;
+static int  *tc_row_d = &tc_row_m[1][1];
+static int  *tc_row_e = tc_row_s.d[1];
+static char *tc_row_f = tc_row_names[1];
+static int  *tc_row_g = tc_row_cube[1][0];
+static int (*tc_row_h)[2] = tc_row_cube[1];
+static int  *tc_row_i = (tc_row_m + 1)[0];
+static struct { int *r; char *n[2]; } tc_row_t = {tc_row_m[1],
+                                                  {tc_row_names[0],
+                                                   *tc_row_names}};
+
+[[cccc::test]]
+void test_row_addresses_in_static_initializers(void) {
+    static int *local = tc_row_m[1];
+    static int *inner = &tc_row_m[1][2];
+    AssertEq(*tc_row_a, 10);
+    AssertEq(*tc_row_b, 20);
+    AssertEq(*tc_row_c, 1);
+    AssertEq(*tc_row_d, 20);
+    AssertEq(*tc_row_e, 5);
+    AssertEq(tc_row_f[0], 'c');
+    AssertEq(tc_row_g[1], 7);
+    AssertEq(tc_row_h[0][1], 7);
+    AssertEq(*tc_row_i, 10);
+    AssertEq(*tc_row_t.r, 10);
+    AssertEq(tc_row_t.n[1][1], 'b');
+    AssertEq(*local, 10);
+    AssertEq(*inner, 30);
+}
+
 #pragma cccc suite end

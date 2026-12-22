@@ -532,6 +532,12 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         }
         case ND_ADDR:
             return eval_rval(vm, node->lhs, label);
+        case ND_DEREF:
+            // A row, `m[1]`, decays to its own address.
+            if (node->ty->kind != TY_ARRAY)
+                error_tok(vm, node->tok,
+                          "not a compile-time constant (dereference)");
+            return eval2(vm, node->lhs, label);
         case ND_LABEL_VAL:
             // same NULL-`label` hazard as eval_rval's ND_VAR arm
             // a caller with no relocation channel (eval()/eval_wide_operand's
