@@ -6451,7 +6451,8 @@ static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
     if (top && top->type == CTX_COMPTIME)
         error_tok(vm, tok, "#pragma cccc comptime: blocks cannot be nested");
     ctx_push(vm, CTX_COMPTIME, is_begin, tok->file, tok);
-    if (tok->file && cc_name_is_cccc_header(tok->file->name)) {
+    if (tok->file && cc_name_is_cccc_header(tok->file->name) &&
+        !cc_name_is_library_header(tok->file->name)) {
         ctx_top(vm)->header_block = true;
         mark_cccc_only_file(vm, tok->file->name);
         queue_file_for_comptime(vm, tok->file);

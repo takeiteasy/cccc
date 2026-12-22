@@ -504,14 +504,16 @@ typedef struct Compiler {
     Obj   *current_fn;         // Function being parsed
     bool   body_edited;        // A node setter changed the tree a pass is on
     int    proto_params; // >0 while parsing a parameter list (`[*]` is legal)
-    PendingMemberAttrs *pending_member_attrs; // FIFO head; tail via _tail
-    PendingMemberAttrs *pending_member_attrs_tail;
+    int    defer_attr_args; // >0: queue custom attribute arguments unparsed
+    int    in_type_name;    // >0: a cast or other type name, no declaration
+    PendingAttrs *pending_attrs; // FIFO head; tail via _tail
+    PendingAttrs *pending_attrs_tail;
     PendingParamAttrs  *pending_param_attrs;
     struct Type       **incomplete_copies; // struct/union copies to complete
     int                 incomplete_copies_len, incomplete_copies_cap;
     Token *type_name_candidate; // an identifier shaped like a type name
     Token *substatement_tok;    // start of an if/switch/loop body
-    bool                draining_member_attrs;
+    bool                draining_attrs;
     int  fn_nesting_depth;  // Current function nesting depth (0 = top-level)
     bool in_type_lookahead; // Parsing a declarator only to classify it
     bool  in_generic_assoc;     // Parsing the type-name of a _Generic

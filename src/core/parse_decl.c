@@ -62,8 +62,16 @@ static void check_typedef_redefinition(VirtualMachine *vm, Type *ty,
 // Attributes run once, where the tag or typedef is declared; later uses of the
 // shared Type (`struct S g;`, `A g;`) must not run them again.
 static void detach_type_custom_attrs(VirtualMachine *vm, Type *ty) {
-    if (type_attrs(ty)->custom_attrs)
-        type_attrs_mut(vm, ty)->custom_attrs = NULL;
+    if (!type_attrs(ty)->custom_attrs)
+        return;
+    // A pointer keeps what describes it, for passes to read.
+    if (ty->kind == TY_PTR) {
+        for (CustomAttrUse *use = type_attrs(ty)->custom_attrs; use;
+             use = use->next)
+            use->handled = true;
+        return;
+    }
+    type_attrs_mut(vm, ty)->custom_attrs = NULL;
 }
 
 // A typedef's aligned(N) sets its alignment outright, lowering it as well as
@@ -145,6 +153,11 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
             ty = copy_type(vm, ty);
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
+        CustomAttrUse *own_uses = attr->custom_attrs;
+        if (ty->kind == TY_PTR && own_uses) {
+            ty       = with_custom_attrs(vm, ty, own_uses);
+            own_uses = NULL;
+        }
         ty = typedef_alignment(vm, dn.tok, ty, attr, dn.align);
         ignore_linkage(vm, ty, attr, dn.tok, "a typedef");
         drop_cleanup_attr(vm, ty, attr, dn.tok);
@@ -164,8 +177,10 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         sc->is_deprecated  = ty->is_deprecated;
         sc->deprecated_msg = type_attrs(ty)->deprecated_msg;
         record_type_name(vm, ty, name, dn.tok->len, false, dn.tok);
-        run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_TYPEDEF, name, ty, NULL,
-                              dn.tok);
+        VarAttr uses      = *attr;
+        uses.custom_attrs = own_uses;
+        run_decl_custom_attrs(vm, ty, &uses, ATTR_TARGET_TYPEDEF, name, ty,
+                              NULL, dn.tok);
         // A tag body's attributes (ty == basety) run for each declarator and
         // are detached after the loop.
         if (ty != basety)
@@ -1601,7 +1616,11 @@ static void merge_global_decl(VirtualMachine *vm, Obj *prev, Type *ty,
     // var->ty->size) gets the real size instead of the first-seen one.
     if (is_def_now || (prev->ty->kind == TY_ARRAY && prev->ty->size < 0 &&
                        ty->kind == TY_ARRAY && ty->size >= 0))
-        prev->ty = ty;
+        prev->ty = merge_decl_type_attrs(vm, ty, prev->ty, "object",
+                                         prev->name);
+    else
+        prev->ty = merge_decl_type_attrs(vm, prev->ty, ty, "object",
+                                         prev->name);
 
     if (type_attrs(ty)->asm_label) {
         if (!obj_attr(prev)->asm_label)
@@ -1639,6 +1658,25 @@ static bool type_has_vla(Type *ty) {
     return false;
 }
 
+static void run_global_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
+                             Obj *var) {
+    VarAttr uses = *attr;
+    // Folded into the type already by add_specifier_attrs.
+    if (ty->kind == TY_PTR)
+        uses.custom_attrs = NULL;
+    run_decl_custom_attrs(vm, ty, &uses, ATTR_TARGET_GLOBAL, var->name, var->ty,
+                          var, var->tok);
+}
+
+// Attributes written among the specifiers of a pointer declaration describe the
+// pointer too, so they join its type, where redeclarations are compared and
+// passes read them.
+static Type *add_specifier_attrs(VirtualMachine *vm, Type *ty,
+                                 const VarAttr *attr) {
+    return ty->kind == TY_PTR ? with_custom_attrs(vm, ty, attr->custom_attrs)
+                              : ty;
+}
+
 Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                        VarAttr *attr) {
     bool  first      = true;
@@ -1651,7 +1689,8 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         first    = false;
 
         DeclName dn;
-        Type    *ty = declarator(vm, &tok, tok, basety, &dn);
+        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn,
+                                        !attr->is_auto);
         if (!dn.tok)
             error_tok(vm, dn.pos, "variable name omitted");
         reject_fn_initializer(vm, ty, dn, tok);
@@ -1710,6 +1749,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             check_auto_same_type(vm, attr, &auto_first, deduced, decl_depth,
                                  dn.tok);
 
+            deduced   = add_specifier_attrs(vm, deduced, attr);
             Obj *prev = hashmap_get(&vm->compiler.global_decl_map, var_name);
             Obj *var;
             if (prev) {
@@ -1740,8 +1780,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             gvar_initializer(vm, &tok, eq_tok->next, var);
             var->is_tentative = false;
 
-            run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL, var->name,
-                                  var->ty, var, var->tok);
+            run_global_attrs(vm, ty, attr, var);
             continue;
         }
 
@@ -1775,10 +1814,10 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             if (mg) {
                 hashmap_put(&vm->compiler.global_decl_map, var_name, mg);
                 push_scope(vm, var_name, var_name_len)->var = mg;
+                resolve_type_attr_args(vm, ty);
                 if (equal(tok, "="))
                     gvar_initializer(vm, &tok, tok->next, mg);
-                run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL,
-                                      mg->name, mg->ty, mg, mg->tok);
+                run_global_attrs(vm, ty, attr, mg);
                 continue;
             }
         }
@@ -1797,14 +1836,16 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         // canonicalize by name within this translation unit so every
         // reference (offset-based, not name-patched -- see gen_addr) lands
         // on one Obj. See merge_global_decl() for the field-merge rules.
+        ty        = add_specifier_attrs(vm, ty, attr);
         Obj *prev = hashmap_get(&vm->compiler.global_decl_map, var_name);
         Obj *var;
         if (prev) {
             if (equal(tok, "=") && prev->init_data)
                 error_tok(vm, dn.tok, "redefinition of '%s'", var_name);
-            merge_global_decl(vm, prev, ty, attr, dn.tok, dn.align);
             push_scope(vm, var_name, var_name_len)->var = prev;
-            var                                         = prev;
+            resolve_type_attr_args(vm, ty);
+            merge_global_decl(vm, prev, ty, attr, dn.tok, dn.align);
+            var = prev;
         } else {
             var                = new_file_gvar(vm, dn.tok, ty);
             var->is_definition = !attr->is_extern;
@@ -1821,6 +1862,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 var->is_static = true;
             }
             hashmap_put(&vm->compiler.global_decl_map, var_name, var);
+            resolve_type_attr_args(vm, var->ty);
         }
 
         obj_add_linkage(vm, var, attr->opaque, attr->is_weak,
@@ -1836,8 +1878,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             !(var->in_headroom && var->ty->size <= CCCC_UNSIZED_SLOT))
             cc_unsized_error(vm, dn.tok, var);
 
-        run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_GLOBAL, var->name,
-                              var->ty, var, var->tok);
+        run_global_attrs(vm, ty, attr, var);
     }
     return tok;
 }
@@ -2363,7 +2404,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
     while (tok->kind != TK_EOF) {
         cc_check_operator_attrs(vm, operator_mark);
         reject_stray_param_attrs(vm);
-        run_pending_member_attrs(vm);
+        run_pending_attrs(vm);
 
         if (stop_at_expr && !is_file_scope_item(vm, tok))
             break;
@@ -2472,7 +2513,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
     }
     cc_check_operator_attrs(vm, operator_mark);
     reject_stray_param_attrs(vm);
-    run_pending_member_attrs(vm);
+    run_pending_attrs(vm);
     return tok;
 }
 
@@ -2703,12 +2744,14 @@ CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
         .in_const_gvar_init  = c->in_const_gvar_init,
         .in_bitfield_width   = c->in_bitfield_width,
         .in_generic_assoc    = c->in_generic_assoc,
-        .draining_member_attrs     = c->draining_member_attrs,
+        .draining_attrs     = c->draining_attrs,
         .type_name_candidate       = c->type_name_candidate,
-        .pending_member_attrs      = c->pending_member_attrs,
-        .pending_member_attrs_tail = c->pending_member_attrs_tail,
+        .pending_attrs      = c->pending_attrs,
+        .pending_attrs_tail = c->pending_attrs_tail,
         .pending_param_attrs       = c->pending_param_attrs,
         .proto_params        = c->proto_params,
+        .defer_attr_args     = c->defer_attr_args,
+        .in_type_name        = c->in_type_name,
         .dead_code_depth     = c->dead_code_depth,
         .fn_nesting_depth    = c->fn_nesting_depth,
         .cleanup_scope_depth = c->cleanup_scope_depth,
@@ -2738,12 +2781,14 @@ void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
     c->in_const_gvar_init    = t->in_const_gvar_init;
     c->in_bitfield_width     = t->in_bitfield_width;
     c->in_generic_assoc      = t->in_generic_assoc;
-    c->draining_member_attrs = t->draining_member_attrs;
+    c->draining_attrs = t->draining_attrs;
     c->type_name_candidate   = t->type_name_candidate;
-    c->pending_member_attrs  = t->pending_member_attrs;
-    c->pending_member_attrs_tail = t->pending_member_attrs_tail;
+    c->pending_attrs  = t->pending_attrs;
+    c->pending_attrs_tail = t->pending_attrs_tail;
     c->pending_param_attrs   = t->pending_param_attrs;
     c->proto_params          = t->proto_params;
+    c->defer_attr_args       = t->defer_attr_args;
+    c->in_type_name          = t->in_type_name;
     c->dead_code_depth       = t->dead_code_depth;
     c->fn_nesting_depth      = t->fn_nesting_depth;
     c->cleanup_scope_depth   = t->cleanup_scope_depth;

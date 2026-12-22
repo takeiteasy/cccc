@@ -20,6 +20,8 @@ struct CustomAttrUse {
     Node          *args;
     int            arg_count;
     CustomAttrUse *next;
+    Token         *args_tok; // argument list not parsed yet, else NULL
+    bool           handled;  // the handler already ran, on a typedef
 };
 
 typedef enum {
@@ -29,6 +31,8 @@ typedef enum {
     ATTR_TARGET_GLOBAL   = 4,
     ATTR_TARGET_MEMBER   = 5,
     ATTR_TARGET_PARAM    = 6,
+    ATTR_TARGET_LOCAL    = 7,
+    ATTR_TARGET_RETURN   = 8,
 } AttrTargetKind;
 
 typedef struct AttrTarget {
@@ -55,13 +59,15 @@ typedef struct PendingParamAttrs {
     Token                    *tok;
 } PendingParamAttrs;
 
-// A member carrying custom attributes, queued by struct_members() until the
-// enclosing file-scope declaration is complete (see run_pending_member_attrs).
-typedef struct PendingMemberAttrs {
-    struct PendingMemberAttrs *next;
-    Member                    *mem;
-    Type                      *owner;
-} PendingMemberAttrs;
+// A member or local variable carrying custom attributes, queued until the
+// enclosing file-scope declaration is complete (see run_pending_attrs).
+typedef struct PendingAttrs {
+    struct PendingAttrs *next;
+    Member              *mem;
+    Type                *owner;
+    Obj                 *local;
+    CustomAttrUse       *local_attrs;
+} PendingAttrs;
 
 /*!
  @brief Represents a compile-time macro function.

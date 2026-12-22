@@ -790,6 +790,13 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
     // e.g. void f(int n, int a[n]) — 'n' must be in scope when parsing a[n].
     enter_scope(vm);
     vm->compiler.proto_params++;
+    // Attribute arguments may name any parameter, so they are parsed once all
+    // of them are declared.
+    int saved_defer              = vm->compiler.defer_attr_args;
+    int saved_type_name          = vm->compiler.in_type_name;
+    vm->compiler.defer_attr_args = 1;
+    vm->compiler.in_type_name    = 0;
+    int param_index              = 0;
 
     while (!equal(tok, ")")) {
         if (cur != &head)
@@ -827,7 +834,9 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
         drop_cleanup_attr(vm, ty2, &attr, dn.tok ? dn.tok : param_tok);
         CustomAttrUse *param_uses = NULL;
-        if (has_custom_attrs(ty2, &attr) && !vm->compiler.in_type_lookahead) {
+        if ((has_unhandled_attrs(attr.custom_attrs) ||
+             has_unhandled_attrs(type_attrs(ty2)->custom_attrs)) &&
+            !vm->compiler.in_type_lookahead) {
             if (vm->compiler.current_fn)
                 error_tok(vm, dn.tok ? dn.tok : tok,
                           "custom attributes on parameters are only supported "
@@ -889,6 +898,7 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
             dummy->align                              = ty2->align;
             dummy->is_local                           = true;
             dummy->is_proto_param                     = true;
+            dummy->offset                             = param_index;
             dummy->name = arena_strndup(vm, name->loc, name->len);
             push_scope(vm, name->loc, name->len)->var = dummy;
         }
@@ -898,8 +908,14 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         cur->param_name_pos = dn.pos;
         if (param_uses)
             type_attrs_mut(vm, cur)->custom_attrs = param_uses;
+        param_index++;
     }
 
+    for (Type *p = head.next; p; p = p->next)
+        resolve_type_attr_args(vm, p);
+    resolve_type_attr_args(vm, ty);
+    vm->compiler.defer_attr_args = saved_defer;
+    vm->compiler.in_type_name    = saved_type_name;
     vm->compiler.proto_params--;
     leave_scope(vm);
 
@@ -1079,6 +1095,8 @@ Token *asm_label(VirtualMachine *vm, Token *tok, char **label) {
 // `cleanup_fn` (NULL for a type-name, where it warns instead).
 static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                       Obj **cleanup_fn) {
+    // These arguments may name parameters declared further on.
+    vm->compiler.defer_attr_args++;
     while (consume(vm, &tok, tok, "*")) {
         ty = pointer_to(vm, ty);
 
@@ -1117,6 +1135,7 @@ static Type *pointers(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
         }
         ignore_linkage(vm, NULL, &ptr_attr, tok, "a pointer");
     }
+    vm->compiler.defer_attr_args--;
     *rest = tok;
     return ty;
 }
@@ -1185,8 +1204,7 @@ static void forward_fn_attrs_to_pointee(VirtualMachine *vm, Type *ty,
 }
 
 // Base types are shared singletons: attributes land on a copy.
-static Type *with_custom_attrs(VirtualMachine *vm, Type *ty,
-                               CustomAttrUse *list) {
+Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list) {
     if (!list)
         return ty;
     ty               = copy_type(vm, ty);
@@ -1401,6 +1419,8 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn) {
     ParenMemo memo = {};
     Type     *result = declarator_memo(vm, rest, tok, ty, dn, &memo);
+    if (!vm->compiler.defer_attr_args)
+        resolve_type_attr_args(vm, result);
     hashmap_deinit(&memo.closes);
     return result;
 }
@@ -1461,14 +1481,20 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 // type-name = declspec abstract-declarator
 Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
     Type *ty = declspec(vm, &tok, tok, NULL);
-    return abstract_declarator(vm, rest, tok, ty);
+    vm->compiler.in_type_name++;
+    ty = abstract_declarator(vm, rest, tok, ty);
+    vm->compiler.in_type_name--;
+    return ty;
 }
 
 // A type name without a function suffix, so `^double(int n)` leaves the
 // parameter list for the caller.
 Type *return_typename(VirtualMachine *vm, Token **rest, Token *tok) {
     Type *ty = declspec(vm, &tok, tok, NULL);
-    return pointers(vm, rest, tok, ty, NULL);
+    vm->compiler.in_type_name++;
+    ty = pointers(vm, rest, tok, ty, NULL);
+    vm->compiler.in_type_name--;
+    return ty;
 }
 
 bool is_end(Token *tok) {
@@ -2072,6 +2098,21 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     return install_body_tag(vm, body, tag, ty, "enum");
 }
 
+// An attribute describes the object it was declared on, not one that takes its
+// type from an expression.
+static Type *without_pointer_attrs(VirtualMachine *vm, Type *ty) {
+    if (ty->kind != TY_PTR)
+        return ty;
+    Type *base = without_pointer_attrs(vm, ty->base);
+    if (base == ty->base && !type_attrs(ty)->custom_attrs)
+        return ty;
+    ty       = copy_type(vm, ty);
+    ty->base = base;
+    if (type_attrs(ty)->custom_attrs)
+        type_attrs_mut(vm, ty)->custom_attrs = NULL;
+    return ty;
+}
+
 // typeof-specifier = "(" (expr | typename) ")"
 static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
     tok = skip(vm, tok, "(");
@@ -2085,7 +2126,7 @@ static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, node);
         vm->compiler.unevaluated--;
         cc_reject_dependent(vm, node);
-        ty = undecayed_type(node);
+        ty = without_pointer_attrs(vm, undecayed_type(node));
     }
     *rest = skip(vm, tok, ")");
     return ty;
@@ -2110,7 +2151,7 @@ static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
 Type *auto_deduced_type(VirtualMachine *vm, Type *ty) {
     if (ty->kind == TY_ARRAY)
         ty = pointer_to(vm, ty->base);
-    return unqualified(vm, ty);
+    return without_pointer_attrs(vm, unqualified(vm, ty));
 }
 
 // Puts the declaration's own const/volatile (`const auto`, `auto *const`, the
@@ -2326,7 +2367,7 @@ static void collect_member_attrs(VirtualMachine *vm, Member *mem, VarAttr *attr,
         type_attrs_mut(vm, mem->ty)->custom_attrs = NULL;
     }
     append_custom_attr_list(&mem->custom_attrs, suffix);
-    if (mem->custom_attrs)
+    if (has_unhandled_attrs(mem->custom_attrs))
         queue_member_attrs(vm, mem, owner);
 }
 
@@ -2353,6 +2394,10 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
     Member *cur  = &head;
     int     idx  = 0;
     StaticAssertRecord **asserts = &type_agg_mut(vm, ty)->member_asserts;
+    int saved_defer              = vm->compiler.defer_attr_args;
+    int saved_type_name          = vm->compiler.in_type_name;
+    vm->compiler.defer_attr_args = 1;
+    vm->compiler.in_type_name    = 0;
 
     while (!equal(tok, "}")) {
         // a `#pragma pack` between two members of one struct changes
@@ -2521,6 +2566,10 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         cur->ty        = array_of(vm, declared->base, 0);
         ty->is_flexible = true;
     }
+
+    resolve_member_attr_args(vm, head.next);
+    vm->compiler.defer_attr_args = saved_defer;
+    vm->compiler.in_type_name    = saved_type_name;
 
     *rest       = tok->next;
     type_agg_mut(vm, ty)->members = head.next;
@@ -2814,18 +2863,17 @@ static Token *skip_attr_args(Token *tok, char **first_string) {
 
 static void record_custom_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
                                Token *ns, Token *name_tok, Node *args,
-                               int arg_count) {
+                               int arg_count, Token *args_tok) {
     if (vm->compiler.in_type_lookahead)
         return;
-    if (attr)
-        append_custom_attr(vm, &attr->custom_attrs, ns, name_tok, args,
-                           arg_count);
-    else if (ty)
-        append_custom_attr(vm, &type_attrs_mut(vm, ty)->custom_attrs, ns,
-                           name_tok, args, arg_count);
-    else
+    CustomAttrUse **list = attr ? &attr->custom_attrs
+                           : ty ? &type_attrs_mut(vm, ty)->custom_attrs
+                                : NULL;
+    if (!list || (vm->compiler.in_type_name && ty && ty->kind == TY_PTR))
         error_tok(vm, name_tok, "custom attribute '%.*s' is not valid here",
                   name_tok->len, name_tok->loc);
+    append_custom_attr(vm, list, ns, name_tok, args, arg_count)->args_tok =
+        args_tok;
 }
 
 static bool is_func_type(Type *ty) {
@@ -3567,9 +3615,16 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     if (find_attribute_macro(vm, site->ns, name_tok)) {
         Node *args      = NULL;
         int   arg_count = 0;
-        if (equal(tok, "("))
+        Token *args_tok = NULL;
+        if (equal(tok, "(") && vm->compiler.defer_attr_args &&
+            !vm->compiler.in_type_lookahead) {
+            args_tok = tok;
+            tok      = skip_optional_args(tok);
+        } else if (equal(tok, "(")) {
             tok = parse_custom_attr_args(vm, name_tok, tok, &args, &arg_count);
-        record_custom_attr(vm, ty, attr, site->ns, name_tok, args, arg_count);
+        }
+        record_custom_attr(vm, ty, attr, site->ns, name_tok, args, arg_count,
+                           args_tok);
         return tok;
     }
 

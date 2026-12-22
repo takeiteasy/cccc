@@ -4,8 +4,7 @@ Comptime functions that run when a declaration carries a user-defined attribute.
 
 ## Custom Attributes
 
-A comptime function registers a declaration attribute for file-scope
-declarations:
+A comptime function registers a declaration attribute:
 
 ```c
 [[cccc::comptime(attribute("serialize"))]]
@@ -90,7 +89,7 @@ macros. The target helpers are:
 
 | Helper | Description |
 |---|---|
-| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, or `ATTR_TARGET_PARAM` |
+| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, `ATTR_TARGET_PARAM`, `ATTR_TARGET_LOCAL` or `ATTR_TARGET_RETURN` |
 | `AttrTargetName(target)` | Source name when available |
 | `AttrTargetNamespace(target)` | Namespace of the attribute that reached the handler, `"cccc"` for `@name` |
 | `AttrTargetSpelling(target)` | Its name without the namespace, as `"column"` for `@db::column` |
@@ -102,7 +101,34 @@ macros. The target helpers are:
 | `AttrTargetParam(target)` | The parameter's `Type *` of a parameter target, else `NULL` |
 | `AttrTargetParamIndex(target)` | Position of a parameter target in its parameter list, else `-1` |
 
-Applying a custom attribute to a local variable is a compile error.
+## Where attributes can go
+
+| Position | Target | Handler runs |
+|---|---|---|
+| Function, global, typedef, tag | as named | after the declaration |
+| Local variable | `LOCAL` | after the enclosing function |
+| Return value, after the `*` (`int * @x f(void)`) | `RETURN`; `AttrTargetType` is the pointer | after the declaration |
+| Member, parameter | `MEMBER`, `PARAM` | after the declaration |
+| Cast, other type name, statement | none: a compile error | |
+
+On a pointer variable, return value or typedef the attribute stays on the pointer type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments.
+
+## Arguments that name other declarations
+
+Arguments written after a `*` or after the declarator can name declarations that come later or the object itself: any parameter, any member of the same struct, or the variable being declared.
+
+```c
+void copy(char *dst @len(n), const char *src @len(n), int n);
+struct S { char *data @len(used); int used; };
+int *p @span(p, p + 4) = buffer;
+```
+
+A handler or pass tells these names apart from ordinary variables:
+
+| Helper | Returns |
+|---|---|
+| `NodeParamIndex(node)` | the parameter's position when the node names one, else `-1` |
+| `NodeSiblingName(node)` | the member's name when the node names one, else `NULL` |
 
 An attribute written after the tag or the closing brace of a `struct`, `union`
 or `enum` that is defined together with variables
@@ -161,7 +187,7 @@ not recorded. A member handler that has nothing to do can be an empty
 function.
 
 Member attributes are not allowed on the members of a struct defined inside a
-function body.
+function body or in comptime code.
 
 ## Parameter attributes
 
@@ -197,10 +223,10 @@ handler reads the attributes by walking the function type:
 
 `p` is the `Type *` from `TypeParamAt(fn, i)`.
 
-A parameter's attribute is written on one declaration only. Later
-declarations of the function, including the definition, inherit it, and
-repeating the same attribute name on the same parameter is a compile error. A
-later declaration may add an attribute to a parameter that has none.
+Later declarations of the function, including the definition, inherit a
+parameter's attributes. One that repeats an attribute must give it the same
+arguments, and its handler does not run again. A later declaration may add an
+attribute to a parameter that has none.
 
 `ParamAttrArg` on an `@fallback` that names an earlier parameter returns a node
 that reads that parameter; use it to inspect the default, not to splice it into

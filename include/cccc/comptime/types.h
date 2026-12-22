@@ -80,6 +80,9 @@ bool __builtin_ast_type_is_unsigned(Type *ty);
  * @details Convenience wrapper: TypeIsConst(ty).
  */
 bool __builtin_ast_type_is_const(Type *ty);
+/*! @brief The type without const, volatile, restrict or _Atomic.
+ * @param ty Type, or NULL. */
+Type *__builtin_ast_type_unqualified(Type *ty);
 
 /*! @brief Return the element type of a pointer or array.
  * @param ty The pointer/array type to inspect.
@@ -390,6 +393,9 @@ Node *__builtin_ast_function_body(Obj *fn);
  * @details Convenience wrapper: FnParamCount(fn).
  */
 int __builtin_ast_function_param_count(Obj *fn);
+/*! @brief The function a nested function or block is written in, or NULL.
+ * @param fn Function, or NULL. */
+Obj *__builtin_ast_function_parent(Obj *fn);
 
 /*! @brief Return a parameter of a function definition, in declaration order.
  * @param fn A function Obj.
@@ -460,6 +466,9 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @param ty The type to inspect. */
 #define TypeIsUnsigned(ty) __builtin_ast_type_is_unsigned(ty)
 
+/*! @def TypeUnqualified
+ * @brief The type without const, volatile, restrict or _Atomic. */
+#define TypeUnqualified(ty) __builtin_ast_type_unqualified(ty)
 /*! @def TypeIsConst
  * @brief Test whether a type is const-qualified.
  * @param ty The type to inspect. */
@@ -720,6 +729,9 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Return the number of parameters of a function definition.
  * @param fn A function Obj. */
 #define FnParamCount(fn) __builtin_ast_function_param_count(fn)
+/*! @def FnParent
+ * @brief The function a nested function or block is written in, or NULL. */
+#define FnParent(fn) __builtin_ast_function_parent(fn)
 
 /*! @def FnParamAt
  * @brief Return a parameter of a function definition, in declaration order.

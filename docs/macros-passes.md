@@ -88,6 +88,8 @@ After the pass the body is typed, its labels are bound and its address-taken loc
 
 `--plugin=NAME` loads a file of passes and attribute handlers into any compile, so a library ships a pass without the program naming it. A path is used as given; a bare name is the first `NAME.c` in the `-I` directories. The file compiles with the inputs, takes no part in naming the output and adds no code to the program.
 
+A library that ships with cccc needs no file: `--plugin=checked` includes [`<cccc/checked.h>`](checked-pointers.md) in every input.
+
 ```sh
 cccc run --plugin=answer_pass prog.c
 cccc -Ilibs --plugin=trace --plugin-opt=level=2 prog.c

@@ -86,6 +86,10 @@ void        cc_register_private_header(const char *name, const char *src);
 const char *get_private_header(const char *name);
 const char *get_private_header_name(int i);
 bool        cc_name_is_cccc_header(const char *name);
+// A library header defines comptime functions of its own, so it is read like
+// any other file instead of queued for the comptime pass.
+void        cc_register_library_header(const char *name, const char *src);
+bool        cc_name_is_library_header(const char *name);
 // A tool's synthetic file tag; `own_header` is false for user code under a tag.
 void cc_register_private_tag(const char *tag, bool own_header);
 bool cc_private_tag(const char *tag, bool *own_header);

@@ -233,6 +233,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [native.md](docs/native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
+| [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 
 **Reference**
 
@@ -242,6 +243,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [types.md](docs/types.md) | Type compatibility, `_Generic` |
 | [coverage.md](docs/coverage.md) | C89–C23 and extension support table |
 | [stdlib.md](docs/stdlib.md) | Standard-library (C23 headers) support table |
+| [posix.md](docs/posix.md) | The bundled POSIX headers over the host's libc |
 | [benchmarks.md](docs/benchmarks.md) | Compile speed and VM run speed against a host compiler |
 
 **Contributing**

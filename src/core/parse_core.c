@@ -404,10 +404,9 @@ MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
     return NULL;
 }
 
-void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
-                        Token *name_tok, Node *args, int arg_count) {
-    if (!list || !name_tok)
-        return;
+CustomAttrUse *append_custom_attr(VirtualMachine *vm, CustomAttrUse **list,
+                                  Token *ns, Token *name_tok, Node *args,
+                                  int arg_count) {
     CustomAttrUse *use =
         arena_alloc(&vm->compiler.parser_arena, sizeof(CustomAttrUse));
     memset(use, 0, sizeof(CustomAttrUse));
@@ -423,14 +422,8 @@ void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
     use->args      = args;
     use->arg_count = arg_count;
 
-    if (!*list) {
-        *list = use;
-        return;
-    }
-    CustomAttrUse *tail = *list;
-    while (tail->next)
-        tail = tail->next;
-    tail->next = use;
+    append_custom_attr_list(list, use);
+    return use;
 }
 
 static Token *skip_paren_group(VirtualMachine *vm, Token *tok) {
@@ -559,6 +552,8 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              Obj *obj, Token *tok, Member *mem, Type *owner,
                              int param_index) {
     for (CustomAttrUse *use = attrs; use; use = use->next) {
+        if (use->handled)
+            continue;
         MacroFn *pm = NULL;
         for (MacroFn *m = vm->compiler.comptime.macro_fns; m && !pm; m = m->next)
             for (int i = 0; i < m->attribute_names.len && !pm; i++)
@@ -596,7 +591,7 @@ bool has_custom_attrs(Type *ty, VarAttr *attr) {
 void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                            AttrTargetKind kind, char *name, Type *target_ty,
                            Obj *obj, Token *tok) {
-    run_pending_member_attrs(vm);
+    run_pending_attrs(vm);
     if (attr && attr->custom_attrs)
         run_custom_attrs(vm, attr->custom_attrs, kind, name, target_ty, obj,
                          tok, NULL, NULL, 0);
@@ -618,36 +613,148 @@ CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src) {
     return head;
 }
 
+bool has_unhandled_attrs(CustomAttrUse *list) {
+    for (; list; list = list->next)
+        if (!list->handled)
+            return true;
+    return false;
+}
+
+static void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use) {
+    for (; use; use = use->next) {
+        if (!use->args_tok)
+            continue;
+        Token *args   = use->args_tok;
+        use->args_tok = NULL;
+        parse_custom_attr_args(vm, use->tok, args, &use->args, &use->arg_count);
+    }
+}
+
+// Parses the arguments queued on every pointer and array level of `ty`, and on
+// its return type, in the current scope.
+void resolve_type_attr_args(VirtualMachine *vm, Type *ty) {
+    int saved                    = vm->compiler.defer_attr_args;
+    vm->compiler.defer_attr_args = 0;
+    for (; ty; ty = ty->kind == TY_FUNC ? ty->return_ty : ty->base)
+        resolve_attr_args(vm, type_attrs(ty)->custom_attrs);
+    vm->compiler.defer_attr_args = saved;
+}
+
+static void declare_member_names(VirtualMachine *vm, Member *m) {
+    for (; m; m = m->next) {
+        if (!m->name) {
+            if (m->ty->kind == TY_STRUCT || m->ty->kind == TY_UNION)
+                declare_member_names(vm, type_agg(m->ty)->members);
+            continue;
+        }
+        Obj *var            = arena_alloc(&vm->compiler.parser_arena,
+                                          sizeof(Obj));
+        memset(var, 0, sizeof(Obj));
+        var->ty             = m->ty;
+        var->align          = m->ty->align;
+        var->is_local       = true;
+        var->is_proto_param = true;
+        var->offset         = -1; // a member, not a parameter
+        var->name = arena_strndup(vm, m->name->loc, m->name->len);
+        push_scope(vm, m->name->loc, m->name->len)->var = var;
+    }
+}
+
+// Parses the member attribute arguments queued in a struct or union body, where
+// every member of it can be named.
+void resolve_member_attr_args(VirtualMachine *vm, Member *members) {
+    bool pending = false;
+    for (Member *m = members; m && !pending; m = m->next) {
+        for (CustomAttrUse *u = m->custom_attrs; u; u = u->next)
+            pending |= u->args_tok != NULL;
+        for (Type *t = m->ty; t; t = t->base)
+            for (CustomAttrUse *u = type_attrs(t)->custom_attrs; u; u = u->next)
+                pending |= u->args_tok != NULL;
+    }
+    if (!pending)
+        return;
+    enter_scope(vm);
+    declare_member_names(vm, members);
+    int saved                    = vm->compiler.defer_attr_args;
+    vm->compiler.defer_attr_args = 0;
+    for (Member *m = members; m; m = m->next) {
+        resolve_attr_args(vm, m->custom_attrs);
+        resolve_type_attr_args(vm, m->ty);
+    }
+    vm->compiler.defer_attr_args = saved;
+    leave_scope(vm);
+}
+
+static PendingAttrs *queue_attrs(VirtualMachine *vm) {
+    PendingAttrs *p =
+        arena_alloc(&vm->compiler.parser_arena, sizeof(PendingAttrs));
+    memset(p, 0, sizeof(PendingAttrs));
+    if (vm->compiler.pending_attrs_tail)
+        vm->compiler.pending_attrs_tail->next = p;
+    else
+        vm->compiler.pending_attrs = p;
+    vm->compiler.pending_attrs_tail = p;
+    return p;
+}
+
+// An object's attribute arguments may name it (`int *p @bounds(p, p + 4)`), so
+// they are queued unparsed until it is in scope.
+Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                        Type *basety, DeclName *dn, bool defer) {
+    vm->compiler.defer_attr_args += defer;
+    Type *ty = declarator(vm, rest, tok, basety, dn);
+    vm->compiler.defer_attr_args -= defer;
+    if (ty->kind == TY_FUNC)
+        resolve_type_attr_args(vm, ty);
+    return ty;
+}
+
+void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
+    resolve_type_attr_args(vm, var->ty);
+    resolve_attr_args(vm, attrs);
+    if (!has_unhandled_attrs(attrs))
+        return;
+    if (vm->compiler.comptime.in_macro_mode)
+        error_tok(vm, attrs->tok,
+                  "custom attributes are not supported on locals in comptime "
+                  "code");
+    PendingAttrs *p = queue_attrs(vm);
+    p->local        = var;
+    p->local_attrs  = attrs;
+}
+
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
     if (vm->compiler.current_fn)
         error_tok(vm, mem->custom_attrs->tok,
                   "custom attributes on members are only supported in "
                   "file-scope structs and unions");
-    PendingMemberAttrs *p =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(PendingMemberAttrs));
-    p->mem   = mem;
-    p->owner = owner;
-    if (vm->compiler.pending_member_attrs_tail)
-        vm->compiler.pending_member_attrs_tail->next = p;
-    else
-        vm->compiler.pending_member_attrs = p;
-    vm->compiler.pending_member_attrs_tail = p;
+    PendingAttrs *p = queue_attrs(vm);
+    p->mem          = mem;
+    p->owner        = owner;
 }
 
 // Runs the handlers of every queued member. Called once the enclosing
 // file-scope declaration is complete, so layout is final and a handler never
 // runs inside a half-parsed struct.
-void run_pending_member_attrs(VirtualMachine *vm) {
+void run_pending_attrs(VirtualMachine *vm) {
     // A handler compiles the comptime program, whose own parse reaches this
     // again: only the outermost drain runs handlers.
-    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_member_attrs)
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_attrs ||
+        vm->compiler.current_fn)
         return;
-    vm->compiler.draining_member_attrs = true;
-    while (vm->compiler.pending_member_attrs) {
-        PendingMemberAttrs *p             = vm->compiler.pending_member_attrs;
-        vm->compiler.pending_member_attrs = p->next;
+    vm->compiler.draining_attrs = true;
+    while (vm->compiler.pending_attrs) {
+        PendingAttrs *p             = vm->compiler.pending_attrs;
+        vm->compiler.pending_attrs = p->next;
         if (!p->next)
-            vm->compiler.pending_member_attrs_tail = NULL;
+            vm->compiler.pending_attrs_tail = NULL;
+        if (p->local) {
+            Obj *var = p->local;
+            run_custom_attrs(vm, p->local_attrs, ATTR_TARGET_LOCAL,
+                             var->display_name ? var->display_name : var->name,
+                             var->ty, var, var->tok, NULL, NULL, 0);
+            continue;
+        }
         char *name = p->mem->name ? arena_strndup(vm, p->mem->name->loc,
                                                   p->mem->name->len)
                                   : NULL;
@@ -656,14 +763,7 @@ void run_pending_member_attrs(VirtualMachine *vm) {
                          p->mem->name ? p->mem->name : p->mem->tok, p->mem,
                          p->owner, 0);
     }
-    vm->compiler.draining_member_attrs = false;
-}
-
-static bool attrs_have(CustomAttrUse *list, const char *name) {
-    for (; list; list = list->next)
-        if (!strcmp(list->name, name))
-            return true;
-    return false;
+    vm->compiler.draining_attrs = false;
 }
 
 void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok) {
@@ -686,10 +786,120 @@ void merge_param_names(Obj *fn, Type *decl_ty) {
             cp->param_name = p->param_name;
 }
 
+// Whether two attribute arguments read the same. Parameters and members
+// compare by position and name, since declarations may rename parameters.
+static bool attr_arg_equal(VirtualMachine *vm, Node *a, Node *b) {
+    if (!a || !b)
+        return a == b;
+    if (a->kind != b->kind)
+        return false;
+    switch (a->kind) {
+        case ND_NUM:
+            return a->val == b->val && node_lit(a)->fval == node_lit(b)->fval;
+        case ND_VAR:
+            if (a->var->is_proto_param && b->var->is_proto_param)
+                return a->var->offset == b->var->offset &&
+                       (a->var->offset >= 0 ||
+                        !strcmp(a->var->name, b->var->name));
+            return a->var == b->var;
+        case ND_MEMBER:
+            return a->member == b->member &&
+                   attr_arg_equal(vm, a->lhs, b->lhs);
+        case ND_ADD:
+        case ND_SUB:
+        case ND_MUL:
+        case ND_DIV:
+        case ND_MOD:
+        case ND_NEG:
+        case ND_BITAND:
+        case ND_BITOR:
+        case ND_BITXOR:
+        case ND_SHL:
+        case ND_SHR:
+        case ND_ADDR:
+        case ND_DEREF:
+        case ND_CAST:
+            return attr_arg_equal(vm, a->lhs, b->lhs) &&
+                   attr_arg_equal(vm, a->rhs, b->rhs);
+        default:
+            return false;
+    }
+}
+
+static bool attr_use_equal(VirtualMachine *vm, CustomAttrUse *a,
+                           CustomAttrUse *b) {
+    if (a->arg_count != b->arg_count)
+        return false;
+    for (Node *x = a->args, *y = b->args; x; x = x->next, y = y->next)
+        if (!attr_arg_equal(vm, x, y))
+            return false;
+    return true;
+}
+
+// Adds to `into`, which the caller owns, the attributes of `from` it lacks, at
+// every pointer level. A repeated one must agree, and its handler does not run
+// again.
+static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
+                             const char *what, const char *name) {
+    for (CustomAttrUse *use = type_attrs(from)->custom_attrs; use;
+         use = use->next) {
+        CustomAttrUse *have = type_attrs(into)->custom_attrs;
+        while (have && strcmp(have->name, use->name))
+            have = have->next;
+        if (have == use)
+            continue;
+        if (have) {
+            if (!attr_use_equal(vm, have, use))
+                error_tok(vm, use->tok,
+                          "%s attribute '%s' conflicts with an earlier "
+                          "declaration of '%s'",
+                          what, use->name, name);
+            use->handled = true;
+            continue;
+        }
+        CustomAttrUse *copy = arena_alloc(&vm->compiler.parser_arena,
+                                          sizeof(CustomAttrUse));
+        *copy               = *use;
+        copy->next          = NULL;
+        // A copied type shares its list with the original.
+        TypeAttrs *attrs = type_attrs_mut(vm, into);
+        attrs->custom_attrs =
+            clone_custom_attr_list(vm, attrs->custom_attrs);
+        append_custom_attr_list(&attrs->custom_attrs, copy);
+    }
+    if (into->kind == TY_PTR && from->kind == TY_PTR &&
+        into->base != from->base) {
+        into->base = copy_type(vm, into->base);
+        merge_type_attrs(vm, into->base, from->base, what, name);
+    }
+}
+
+static bool has_pointer_attrs(Type *ty) {
+    for (; ty && ty->kind == TY_PTR; ty = ty->base)
+        if (type_attrs(ty)->custom_attrs)
+            return true;
+    return false;
+}
+
+// Merges the attributes on the type of a redeclared object or return value.
+Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
+                            const char *what, const char *name) {
+    if (into == from || into->kind != TY_PTR || from->kind != TY_PTR ||
+        !has_pointer_attrs(from))
+        return into;
+    into = copy_type(vm, into);
+    merge_type_attrs(vm, into, from, what, name);
+    return into;
+}
+
 // Takes the queued attributes of `decl_ty`'s parameter list for the function
-// `fn` it declares, and merges them onto fn's canonical type. A parameter's
-// attribute is written on one declaration only; later declarations inherit it.
+// `fn` it declares, and merges them and the return type's onto fn's canonical
+// type.
 void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
+    if (fn->ty != decl_ty)
+        fn->ty->return_ty = merge_decl_type_attrs(
+            vm, fn->ty->return_ty, decl_ty->return_ty, "return", fn->name);
+
     PendingParamAttrs **pp = &vm->compiler.pending_param_attrs;
     while (*pp && (*pp)->params != decl_ty->params)
         pp = &(*pp)->next;
@@ -702,20 +912,12 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
         return;
     Type *cp = canon->params;
     for (Type *p = decl_ty->params; p; p = p->next) {
-        CustomAttrUse *uses = type_attrs(p)->custom_attrs;
-        if (uses && !cp)
-            error_tok(vm, uses->tok,
+        if (!cp && type_attrs(p)->custom_attrs)
+            error_tok(vm, type_attrs(p)->custom_attrs->tok,
                       "parameter attributes need a prior declaration with a "
                       "parameter list");
-        for (CustomAttrUse *use = uses; use; use = use->next)
-            if (attrs_have(type_attrs(cp)->custom_attrs, use->name))
-                error_tok(vm, use->tok,
-                          "parameter attribute '%s' is already given on an "
-                          "earlier declaration of '%s'",
-                          use->name, fn->name);
-        if (uses)
-            append_custom_attr_list(&type_attrs_mut(vm, cp)->custom_attrs,
-                                    clone_custom_attr_list(vm, uses));
+        if (cp)
+            merge_type_attrs(vm, cp, p, "parameter", fn->name);
         cp = cp ? cp->next : NULL;
     }
 }
@@ -723,10 +925,15 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
 // Runs the handlers of the attributes written on `decl_ty`'s parameters, once
 // claim_param_attrs has merged them onto fn's canonical type.
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
-    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_member_attrs)
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_attrs)
         return;
     // A handler's comptime program parses declarations of its own.
-    vm->compiler.draining_member_attrs = true;
+    vm->compiler.draining_attrs = true;
+    for (Type *t = decl_ty->return_ty; t && t->kind == TY_PTR; t = t->base)
+        if (type_attrs(t)->custom_attrs)
+            run_custom_attrs(vm, type_attrs(t)->custom_attrs,
+                             ATTR_TARGET_RETURN, fn->name, t, fn, fn->tok,
+                             NULL, fn->ty, 0);
     Type *cp                           = fn->ty->params;
     int   index                        = 0;
     for (Type *p = decl_ty->params; p && cp;
@@ -741,7 +948,7 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
                          cp->param_name ? cp->param_name : uses->tok, NULL,
                          fn->ty, index);
     }
-    vm->compiler.draining_member_attrs = false;
+    vm->compiler.draining_attrs = false;
 }
 
 // A parameter list still queued once its file-scope declaration is complete

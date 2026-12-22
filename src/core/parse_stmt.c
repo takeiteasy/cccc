@@ -559,6 +559,15 @@ static Token *block_declaration(VirtualMachine *vm, Token *tok, Node **cur) {
     return tok;
 }
 
+// No handler runs on a statement, so a custom attribute there would be lost.
+static void reject_stmt_custom_attrs(VirtualMachine *vm, const VarAttr *attr) {
+    CustomAttrUse *use = attr->custom_attrs;
+    if (use)
+        error_tok(vm, use->tok, "custom attribute '%s' is not valid on a "
+                                "statement",
+                  use->name);
+}
+
 // The body of an if, switch or loop: not a block item.
 static Node *substatement(VirtualMachine *vm, Token **rest, Token *tok) {
     vm->compiler.substatement_tok = tok;
@@ -1237,6 +1246,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     VarAttr label_attr = {.stmt_attrs = true};
     tok                = attribute_list(vm, tok, NULL, &label_attr);
     tok                = c23_attribute_list(vm, tok, NULL, &label_attr);
+    reject_stmt_custom_attrs(vm, &label_attr);
 
     if (label_attr.is_fallthrough) {
         if (equal(tok, ";")) {
@@ -1271,6 +1281,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Token *body_tok           = tok->next->next;
         body_tok = attribute_list(vm, body_tok, NULL, &label_attr);
         body_tok = c23_attribute_list(vm, body_tok, NULL, &label_attr);
+        reject_stmt_custom_attrs(vm, &label_attr);
         node->label_maybe_unused = label_attr.is_maybe_unused;
         node->lhs = stmt_or_decl(vm, rest, body_tok, in_substatement);
         node_ctl_mut(vm, node)->goto_next = vm->compiler.labels;

@@ -168,6 +168,8 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
         } else if (t->type == FFI_TYPE_DOUBLE) {
             a.flts[a.nflts++] = *(double *)args[i];
         } else {
+            // TODO(#386): MSan reports these libffi-written arguments as
+            // uninitialised.
             a.ints[a.nints++] = read_int_arg(t, args[i]);
         }
     }

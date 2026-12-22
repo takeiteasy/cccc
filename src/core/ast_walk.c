@@ -52,6 +52,38 @@ bool node_set_add(NodeSet *set, Node *n) {
     return true;
 }
 
+// TODO: each lookup rescans the lists, so a walk is O(n^2) in a block's length;
+// hand the children over as one array if that shows up (#383).
+Node *node_child_at(Node *n, int index, int *count) {
+    // The fields serialize_ast_walk descends into, without the aliases (a
+    // switch's case chain) that lead to nodes reached otherwise. Only `body`
+    // and `args` are lists.
+    Node *fields[] = {n->lhs,
+                      n->rhs,
+                      node_ctl(n)->cond,
+                      node_ctl(n)->then,
+                      node_ctl(n)->els,
+                      node_ctl(n)->init,
+                      node_ctl(n)->inc,
+                      node_atom(n)->cas_addr,
+                      node_atom(n)->cas_old,
+                      node_atom(n)->cas_new,
+                      node_atom(n)->atomic_expr,
+                      n->body,
+                      n->args};
+    size_t nfields = sizeof(fields) / sizeof(*fields);
+    Node  *found   = NULL;
+    int    seen    = 0;
+    for (size_t i = 0; i < nfields; i++)
+        for (Node *c = fields[i]; c; c = i + 2 >= nfields ? c->next : NULL) {
+            if (seen++ == index)
+                found = c;
+        }
+    if (count)
+        *count = seen;
+    return found;
+}
+
 // A node kind with a child field not listed here is not descended into.
 void serialize_ast_walk(Node *root, void (*visit)(Node *, void *), void *ctx) {
     Node  **stack = NULL;

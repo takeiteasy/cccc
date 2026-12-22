@@ -98,6 +98,7 @@ static const StdHeader *find_std_header(const char *name) {
 
 static struct {
     const char *name, *src;
+    bool library;
 } private_headers[MAX_PRIVATE_HEADERS];
 static int private_header_count;
 
@@ -107,11 +108,20 @@ static struct {
 } private_tags[MAX_PRIVATE_TAGS];
 static int private_tag_count;
 
-void cc_register_private_header(const char *name, const char *src) {
+static void add_private_header(const char *name, const char *src,
+                               bool library) {
     if (private_header_count >= MAX_PRIVATE_HEADERS)
         error("too many private headers (raise MAX_PRIVATE_HEADERS)");
     private_headers[private_header_count++] =
-        (typeof(private_headers[0])){name, src};
+        (typeof(private_headers[0])){name, src, library};
+}
+
+void cc_register_private_header(const char *name, const char *src) {
+    add_private_header(name, src, false);
+}
+
+void cc_register_library_header(const char *name, const char *src) {
+    add_private_header(name, src, true);
 }
 
 void cc_register_private_tag(const char *tag, bool own_header) {
@@ -131,15 +141,27 @@ const char *get_private_header_name(int i) {
     return i >= 0 && i < private_header_count ? private_headers[i].name : 0;
 }
 
+// The registered name a path or key ends in ("cccc/reflection.h" under any
+// directory or the "<embedded>/" prefix), or NULL.
+static const char *cccc_header_name(const char *name) {
+    for (const char *p = name; p && *p; p++)
+        if ((p == name || p[-1] == '/') && !strncmp(p, "cccc/", 5) &&
+            get_private_header(p))
+            return p;
+    return NULL;
+}
+
 // True for a path or key naming one of cccc's own registered headers
 // ("cccc/reflection.h" under any directory or the "<embedded>/" prefix).
 bool cc_name_is_cccc_header(const char *name) {
-    if (!name)
-        return false;
-    for (const char *p = name; *p; p++)
-        if ((p == name || p[-1] == '/') && !strncmp(p, "cccc/", 5) &&
-            get_private_header(p))
-            return true;
+    return cccc_header_name(name) != NULL;
+}
+
+bool cc_name_is_library_header(const char *name) {
+    const char *own = cccc_header_name(name);
+    for (int i = 0; own && i < private_header_count; i++)
+        if (!strcmp(private_headers[i].name, own))
+            return private_headers[i].library;
     return false;
 }
 

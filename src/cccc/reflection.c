@@ -596,6 +596,12 @@ bool __builtin_ast_type_is_const(Type *ty) {
     return ty ? ty->is_const : false;
 }
 
+CC_BUILTIN(__builtin_ast_type_unqualified, 1);
+Type *__builtin_ast_type_unqualified(Type *ty) {
+    VirtualMachine *vm = __builtin_current_vm;
+    return vm ? unqualified(vm, ty) : NULL;
+}
+
 CC_BUILTIN(__builtin_ast_type_base, 1);
 Type *__builtin_ast_type_base(Type *ty) {
     if (!ty)
@@ -1160,6 +1166,12 @@ Node *__builtin_ast_function_body(Obj *fn) {
     return fn && fn->is_function ? obj_fn(fn)->body : NULL;
 }
 
+CC_BUILTIN(__builtin_ast_function_parent, 1);
+Obj *__builtin_ast_function_parent(Obj *fn) {
+    return fn && fn->is_function && fn->is_nested ? obj_fn(fn)->parent_fn
+                                                  : NULL;
+}
+
 CC_BUILTIN(__builtin_ast_function_param_count, 1);
 int __builtin_ast_function_param_count(Obj *fn) {
     int n = 0;
@@ -1430,6 +1442,41 @@ Obj *__builtin_ast_node_var_obj(Node *node) {
     return node && (node->kind == ND_VAR || node->kind == ND_MEMZERO)
                ? node->var
                : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_node_child_count, 1);
+int __builtin_ast_node_child_count(Node *node) {
+    int count = 0;
+    if (node)
+        node_child_at(node, -1, &count);
+    return count;
+}
+
+CC_BUILTIN(__builtin_ast_node_child_at, 2);
+Node *__builtin_ast_node_child_at(Node *node, int index) {
+    return node && index >= 0 ? node_child_at(node, index, NULL) : NULL;
+}
+
+// Attribute arguments name parameters and members before any body exists, so
+// they are told apart by position and name.
+CC_BUILTIN(__builtin_ast_node_param_index, 1);
+int __builtin_ast_node_param_index(Node *node) {
+    return node && node->kind == ND_VAR && node->var->is_proto_param
+               ? (int)node->var->offset
+               : -1;
+}
+
+CC_BUILTIN_CSTR(__builtin_ast_node_sibling_name, 1);
+const char *__builtin_ast_node_sibling_name(Node *node) {
+    return node && node->kind == ND_VAR && node->var->is_proto_param &&
+                   node->var->offset < 0
+               ? node->var->name
+               : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_node_is_rmw_address, 1);
+int __builtin_ast_node_is_rmw_address(Node *node) {
+    return node && node->kind == ND_ADDR && node->rmw_addr_feeds_temp;
 }
 
 CC_BUILTIN(__builtin_ast_node_member, 1);
@@ -2433,6 +2480,14 @@ Node *__builtin_ast_assign(Node *target, Node *value) {
     Node *node = alloc_node(vm, ND_ASSIGN);
     node->lhs  = target;
     node->rhs  = value;
+    // A temporary's one assignment may fill a struct with const members.
+    if (target->kind == ND_VAR && target->var->name &&
+        !strncmp(target->var->name, ".L..", 4)) {
+        Obj *saved                    = vm->compiler.initializing_var;
+        vm->compiler.initializing_var = target->var;
+        add_type(vm, node);
+        vm->compiler.initializing_var = saved;
+    }
     return node;
 }
 
@@ -5418,6 +5473,7 @@ static bool copy_node_kind_ok(const Node *n) {
         case ND_LABEL_VAL:
         case ND_VLA_PTR:
         case ND_FUNCALL:
+        case ND_BLOCK_CALL:
         case ND_EXPR_STMT:
         case ND_STMT_EXPR:
         case ND_VAR:

@@ -5,6 +5,7 @@
 #include "lang.h"
 
 EMBED_DECL(std_building_h, "include/cccc/building.h");
+EMBED_DECL(std_checked_h, "include/cccc/checked.h");
 EMBED_DECL(std_driver_h, "include/cccc/driver.h");
 EMBED_DECL(std_reflection_h, "include/cccc/reflection.h");
 EMBED_DECL(std_testing_h, "include/cccc/testing.h");
@@ -18,6 +19,7 @@ EMBED_DECL(std_comptime_macro_h, "include/cccc/comptime/macro.h");
 
 void cccc_register_private_headers(void) {
     cc_register_private_header("cccc/building.h", std_building_h);
+    cc_register_library_header("cccc/checked.h", std_checked_h);
     cc_register_private_header("cccc/driver.h", std_driver_h);
     cc_register_private_header("cccc/reflection.h", std_reflection_h);
     cc_register_private_header("cccc/testing.h", std_testing_h);

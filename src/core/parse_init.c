@@ -121,7 +121,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             tok = skip(vm, tok, ",");
 
         DeclName dn;
-        Type    *ty = declarator(vm, &tok, tok, basety, &dn);
+        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn,
+                                        !(attr && attr->is_auto));
 
         reject_fn_initializer(vm, ty, dn, tok);
         if (ty->kind == TY_FUNC && dn.tok && !attr->is_auto) {
@@ -129,11 +130,19 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             continue;
         }
 
-        if (has_custom_attrs(ty, attr) ||
-            (basety && type_attrs(basety)->custom_attrs))
+        // A tag body's own attributes run at file scope only.
+        if (basety && basety->kind != TY_PTR &&
+            has_unhandled_attrs(type_attrs(basety)->custom_attrs))
             error_tok(vm, dn.tok ? dn.tok : tok,
-                      "custom attributes are only supported on file-scope "
-                      "declarations");
+                      "custom attributes on a type are only supported on "
+                      "file-scope declarations");
+        CustomAttrUse *local_uses =
+            clone_custom_attr_list(vm, attr ? attr->custom_attrs : NULL);
+        append_custom_attr_list(
+            &local_uses,
+            clone_custom_attr_list(vm, type_attrs(ty)->custom_attrs));
+        if (ty->kind == TY_PTR && attr)
+            ty = with_custom_attrs(vm, ty, attr->custom_attrs);
 
         if (ty->kind == TY_VOID) {
             if (vm->collect_errors &&
@@ -200,6 +209,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             cc_reject_dependent(vm, init_expr);
             Type *deduced =
                 auto_declared_type(vm, ty, auto_deduced_type(vm, init_expr->ty));
+            if (deduced->kind == TY_PTR && attr->custom_attrs)
+                deduced = with_custom_attrs(vm, deduced, attr->custom_attrs);
 
             // Validate pointer depth: declarator stars must not exceed inferred
             // type depth
@@ -235,6 +246,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
                 obj_set_deprecated_msg(vm, var, type_attrs(ty)->deprecated_msg);
                 push_scope(vm, get_ident(vm, name_tok), name_tok->len)->var =
                     var;
+                queue_local_attrs(vm, var, local_uses);
                 Token *tmp = eq_tok;
                 gvar_initializer(vm, &tmp, eq_tok->next, var);
                 continue;
@@ -242,6 +254,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
 
             Obj *var = new_lvar_at(vm, name_tok, deduced);
             decl_vars_add(vm, &dv, var);
+            queue_local_attrs(vm, var, local_uses);
             set_var_align(vm, var, name_tok, deduced, attr, dn.align);
             if (attr->is_block_var)
                 var->is_block_var = true;
@@ -285,6 +298,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             var->is_deprecated   = ty->is_deprecated;
             obj_set_deprecated_msg(vm, var, type_attrs(ty)->deprecated_msg);
             push_scope(vm, get_ident(vm, dn.tok), dn.tok->len)->var = var;
+            queue_local_attrs(vm, var, local_uses);
             if (equal(tok, "="))
                 gvar_initializer(vm, &tok, tok->next, var);
             else if (attr->is_constexpr)
@@ -305,6 +319,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             // x = alloca(tmp)`.
             Obj *var = new_lvar_at(vm, dn.tok, ty);
             decl_vars_add(vm, &dv, var);
+            queue_local_attrs(vm, var, local_uses);
             claim_cleanup(vm, var, attr);
             Token *tok_local = dn.tok;
             Node  *expr      = new_binary(
@@ -361,6 +376,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
 
         Obj *var = new_lvar_at(vm, dn.tok, ty);
         decl_vars_add(vm, &dv, var);
+        queue_local_attrs(vm, var, local_uses);
         if (attr && attr->is_constexpr) {
             var->is_constexpr = true;
         }

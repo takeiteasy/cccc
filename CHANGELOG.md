@@ -9,6 +9,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- Added: checked pointers. `#include <cccc/checked.h>`, or `--plugin=checked`, checks every access through a pointer marked `@single`, `@array` or `@ntarray` against its `@count`, `@byte_count` or `@bounds`. See [docs/checked-pointers.md](docs/checked-pointers.md).
+- Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
+- Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
+
 - Added: bundled POSIX headers over the host's libc (`<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<spawn.h>`, `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`) and the POSIX extras of the C23 headers (`getline`, `popen`, `setenv`, `strtok_r`, `clock_gettime`, the `E*` codes, `PATH_MAX`). Constants and opaque-type sizes take the host's values. See [docs/posix.md](docs/posix.md).
 - Added: `<ftw.h>`, `<glob.h>`, `<search.h>` and `scandir`/`alphasort` in `<dirent.h>`: POSIX calls that take your functions as callbacks.
 - Added: comptime code can call libc functions declared by those headers, under the `fs` and `process` capability classes.
@@ -17,6 +21,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: a pass that made a block read a local of an enclosing function did not capture it, so the block read garbage and the native build failed.
+- Fixed: a custom attribute on a return value, cast or statement was silently ignored. Return values now run their handler; the other two are errors.
+- Fixed: after a custom attribute handler ran, a later declaration of an earlier global made a second object (`undefined global`).
 - Fixed: under `-ffreestanding`, a `-l` library such as `-lm` gives back the functions it defines that the program declares `extern`.
 - Fixed: `cccc repl` ignored `-l` and `-L`. Libraries now load at start-up and bind the `extern` declarations typed at the prompt; a library that fails to load exits with status 1.
 - Fixed: a prototype in a `#pragma cccc comptime begin` block was taken for a variable, and printed `comptime var 'void' not found in macro program`.

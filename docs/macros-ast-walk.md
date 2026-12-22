@@ -22,6 +22,7 @@ the tree.
 |------|-----|
 | Find a function | `FindGlobal(name)`, `__cccc_reflect(name)`, `AttrTargetObj(target)` |
 | Body block (`NULL` for a declaration) | `FnBody(fn)` |
+| The function a block or nested function is written in (`NULL` otherwise) | `FnParent(fn)` |
 | Parameters, in declaration order | `FnParamCount(fn)`, `FnParamAt(fn, i)` |
 | Locals, in declaration order | `FnLocalCount(fn)`, `FnLocalAt(fn, i)` |
 | Step through a list of `Obj` | `ObjNext(obj)` |
@@ -46,6 +47,8 @@ block; parameters and compiler temporaries are left out.
 | Bit operations, checked arithmetic | `BitopOp(n)`, `BitopWidth(n)`, `OverflowOp(n)`, `OverflowResultPtr(n)` |
 | Comptime calls not yet expanded | `MacroCallName(n)`, `MacroCallArgCount(n)`, `MacroCallArgAt(n, i)` |
 | Drop implicit conversions | `StripImplicit(n)` |
+| Every child, whatever the kind | `NodeChildCount(n)`, `NodeChildAt(n, i)` |
+| The hidden `&a` of `a op= b`, `++`, `--` | `NodeIsRmwAddress(n)` |
 
 `NodeNext(n)` is the next sibling in a statement or argument list. Walking a
 list with `NodeNext` is linear; `BlockAt` and `CallArgAt` start from the

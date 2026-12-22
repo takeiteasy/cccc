@@ -784,10 +784,15 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
     report_vm_profile(vm, ctx, 0);
 }
 
-// A path as given, else <name>.c in the -I directories. The bundled plugin
-// directory is empty until the libraries ship.
+// A library that ships in the binary: the header that --plugin=<name> includes.
+static const char *bundled_plugin(const char *name) {
+    return strcmp(name, "checked") ? NULL : "cccc/checked.h";
+}
+
+// A path as given, else <name>.c in the -I directories.
 static char *resolve_plugin(const char *name, const char **dirs, int ndirs) {
-    if (access(name, R_OK) == 0)
+    struct stat st; // a directory named like a bundled plugin is not it
+    if (stat(name, &st) == 0 && S_ISREG(st.st_mode) && access(name, R_OK) == 0)
         return strdup(name);
     char path[4096];
     for (int i = 0; i < ndirs; i++) {
@@ -2153,10 +2158,27 @@ int main(int argc, const char *argv[]) {
     if (input_files_count)
         memcpy(unit_inputs, input_files,
                sizeof(*unit_inputs) * input_files_count);
+    int plugin_inputs = 0;
     for (int i = 0; i < plugins_count; i++) {
-        unit_inputs[input_files_count + i] =
-            resolve_plugin(plugins[i], inc_paths, inc_paths_count);
-        if (!unit_inputs[input_files_count + i]) {
+        char *path = resolve_plugin(plugins[i], inc_paths, inc_paths_count);
+        if (path) {
+            unit_inputs[input_files_count + plugin_inputs++] = path;
+        } else if (bundled_plugin(plugins[i]) &&
+                   (repl_mode || build_mode || skip_preprocess)) {
+            // None of them would check the program.
+            fprintf(stderr, "error: --plugin=%s cannot be used with %s\n",
+                    plugins[i],
+                    repl_mode    ? "--repl"
+                    : build_mode ? "cccc build"
+                                 : "-fno-preprocess");
+            exit_code = 1;
+            goto BAIL;
+        } else if (bundled_plugin(plugins[i])) {
+            preludes = realloc(preludes,
+                               sizeof(*preludes) * (preludes_count + 1));
+            preludes[preludes_count++] =
+                forced_include_line(bundled_plugin(plugins[i]), true);
+        } else {
             fprintf(stderr, "error: plugin '%s' not found\n", plugins[i]);
             exit_code = 1;
             goto BAIL;
@@ -2165,7 +2187,7 @@ int main(int argc, const char *argv[]) {
     unit  = calloc(1, sizeof *unit);
     *unit = (CcUnit){
         .inputs          = unit_inputs,
-        .ninputs         = input_files_count + plugins_count,
+        .ninputs         = input_files_count + plugin_inputs,
         .include_dirs    = inc_paths,
         .ninclude_dirs   = inc_paths_count,
         .defines         = defines,

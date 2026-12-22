@@ -21,6 +21,7 @@
 // Compiles [[cccc::comptime]] / __attribute__((comptime)) functions and expands
 // macro calls in the AST
 
+#include "ast_walk.h"
 #include "bytecode.h"
 #include "lang.h"
 #include "codegen.h"
@@ -3189,8 +3190,14 @@ static void compile_all_macros(VirtualMachine *vm) {
     // caller reaches cc_print_all_errors. Printing a generic warning here
     // too puts a content-free banner ahead of (and out of order with) the
     // actual errors it's describing; keep it debug-only.
+    // The comptime program's parse starts a declaration map of its own; a
+    // handler run mid-file must leave the unit's behind.
+    HashMap decl_map             = vm->compiler.global_decl_map;
+    vm->compiler.global_decl_map = (HashMap){0};
     if (!compile_macro_program(vm) && vm->debug_vm)
         fprintf(stderr, "Warning: Failed to compile macro functions\n");
+    hashmap_deinit(&vm->compiler.global_decl_map);
+    vm->compiler.global_decl_map = decl_map;
 }
 
 // Generate the retained comptime program's code again, at the top of the text
@@ -5811,6 +5818,58 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
 
 // Typed passes: every function passes see has its comptime calls expanded.
 // Function passes run on each function that had a body when they started;
+// A pass can make a block body read a local of an enclosing function that the
+// block did not capture when it was parsed.
+typedef struct {
+    VirtualMachine *vm;
+    Node           *lit; // NULL outside a block literal
+} CaptureWalk;
+
+static bool enclosing_local(Obj *block, const Obj *var) {
+    for (Obj *fn = obj_fn(block)->parent_fn; fn; fn = obj_fn(fn)->parent_fn) {
+        for (Obj *o = obj_fn(fn)->locals; o; o = o->next)
+            if (o == var)
+                return true;
+        for (Obj *o = obj_fn(fn)->params; o; o = o->next)
+            if (o == var)
+                return true;
+    }
+    return false;
+}
+
+static void capture_if_enclosing(CaptureWalk *walk, Obj *var) {
+    if (walk->lit && var->is_local &&
+        enclosing_local(node_misc(walk->lit)->block_fn, var))
+        cc_block_add_capture(walk->vm, walk->lit, var);
+}
+
+// Whether `fn` is written inside `outer`, at any depth.
+static bool written_in(const Obj *fn, const Obj *outer) {
+    while (fn->is_nested && (fn = obj_fn(fn)->parent_fn))
+        if (fn == outer)
+            return true;
+    return false;
+}
+
+static void add_block_captures(Node *n, void *ctx) {
+    CaptureWalk *walk = ctx;
+    if (n->kind == ND_VAR && n->var) {
+        capture_if_enclosing(walk, n->var);
+    } else if (n->kind == ND_BLOCK_LITERAL && node_misc(n)->block_fn) {
+        Obj        *block = node_misc(n)->block_fn;
+        CaptureWalk inner = {walk->vm, n};
+        serialize_ast_walk(obj_fn(block)->body, add_block_captures, &inner);
+        // Nested functions reach the enclosing locals through the block.
+        for (Obj *fn = walk->vm->compiler.globals; fn; fn = fn->next)
+            if (fn->is_function && obj_fn(fn)->body && written_in(fn, block))
+                serialize_ast_walk(obj_fn(fn)->body, add_block_captures,
+                                   &inner);
+        // What an inner block captures, this one must reach too.
+        for (int i = 0; i < obj_blk(block)->num_captures; i++)
+            capture_if_enclosing(walk, obj_blk(block)->captures[i]);
+    }
+}
+
 // unit passes run once after them. Functions the passes generate are adopted
 // into `prog` and are not passed over.
 static void run_passes(VirtualMachine *vm, Obj *prog) {
@@ -5827,6 +5886,10 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
         if (fn == last)
             break;
     }
+    CaptureWalk walk = {vm, NULL};
+    for (Obj *fn = prog; fn; fn = fn->next)
+        if (fn->is_function && obj_fn(fn)->body)
+            serialize_ast_walk(obj_fn(fn)->body, add_block_captures, &walk);
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     adopt_generated_globals(vm, prog);

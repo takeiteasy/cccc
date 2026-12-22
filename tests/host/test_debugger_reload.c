@@ -232,13 +232,13 @@ static void test_refused_attr_handler_keeps_draining(void) {
                    "int ah_pad(void) { return 0; }\n");
         CHECK(cc_debug_reload(&vm, p) != 0,
               "a handler that rejects its member refuses the reload: %d", i);
-        CHECK(!vm.compiler.draining_member_attrs,
+        CHECK(!vm.compiler.draining_attrs,
               "a refused reload leaves no drain open: %d", i);
     }
     write_file("ah.c", ATTR_HANDLER
                "struct AhS { int a @weight(\"x\"); int b(; };\n");
     CHECK(cc_debug_reload(&vm, p) != 0, "a broken struct refused");
-    CHECK(!vm.compiler.pending_member_attrs,
+    CHECK(!vm.compiler.pending_attrs,
           "a refused reload leaves no member attribute queued");
     write_file("ah.c", ATTR_HANDLER
                "struct AhS { int a @weight(\"x\"); };\n"

@@ -205,6 +205,8 @@ typedef enum {
     ATTR_TARGET_GLOBAL   = 4,
     ATTR_TARGET_MEMBER   = 5,
     ATTR_TARGET_PARAM    = 6,
+    ATTR_TARGET_LOCAL    = 7,
+    ATTR_TARGET_RETURN   = 8,
 } AttrTargetKind;
 
 #endif // CCCC_REFLECTION_PROTOTYPES_ONLY

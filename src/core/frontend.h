@@ -399,12 +399,12 @@ typedef struct {
                           in_bitfield_width, in_generic_assoc;
     int                   proto_params, dead_code_depth, fn_nesting_depth,
                           cleanup_scope_depth, brk_cleanup_depth,
-                          cont_cleanup_depth;
+                          cont_cleanup_depth, defer_attr_args, in_type_name;
     Obj                  *initializing_var;
     struct RangeScope    *range;
-    bool                  draining_member_attrs;
+    bool                  draining_attrs;
     Token                *type_name_candidate;
-    PendingMemberAttrs   *pending_member_attrs, *pending_member_attrs_tail;
+    PendingAttrs   *pending_attrs, *pending_attrs_tail;
     PendingParamAttrs    *pending_param_attrs;
     Node                 *current_switch, *gotos, *labels;
     char                 *brk_label, *cont_label;

@@ -210,6 +210,42 @@ Obj *__builtin_ast_node_var_obj(Node *node);
  */
 Member *__builtin_ast_node_member(Node *node);
 
+/*! @brief Return the number of direct child nodes, list elements included.
+ * @param node The node to inspect.
+ * @return The count.
+ * @details Convenience wrapper: NodeChildCount(node).
+ */
+int __builtin_ast_node_child_count(Node *node);
+
+/*! @brief Return a direct child of a node, whatever its kind.
+ * @param node The node to inspect.
+ * @param index 0 to NodeChildCount(node) - 1.
+ * @return The child, or NULL.
+ * @details Convenience wrapper: NodeChildAt(node, index).
+ */
+Node *__builtin_ast_node_child_at(Node *node, int index);
+
+/*! @brief Return the parameter an attribute argument names.
+ * @param node A node from an attribute argument.
+ * @return The parameter's position, or -1 when the node names no parameter.
+ * @details Convenience wrapper: NodeParamIndex(node).
+ */
+int __builtin_ast_node_param_index(Node *node);
+
+/*! @brief Return the member an attribute argument names, on a member.
+ * @param node A node from a member's attribute argument.
+ * @return The member's name, or NULL when the node names no member.
+ * @details Convenience wrapper: NodeSiblingName(node).
+ */
+const char *__builtin_ast_node_sibling_name(Node *node);
+
+/*! @brief Test for the hidden address taken by `a op= b`, `++` and `--`.
+ * @param node The node to inspect.
+ * @return 1 when the compiler added this NK_ADDR to evaluate `a` once.
+ * @details Convenience wrapper: NodeIsRmwAddress(node).
+ */
+int __builtin_ast_node_is_rmw_address(Node *node);
+
 /*! @brief Return the number of case labels of a switch (excluding default).
  * @param sw An NK_SWITCH node.
  * @return The case count, 0 for other kinds.
@@ -1089,6 +1125,26 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the member an NK_MEMBER node selects.
  * @param node The node to inspect. */
 #define NodeMember(node) __builtin_ast_node_member(node)
+
+/*! @def NodeChildCount
+ * @brief Return the number of direct child nodes. */
+#define NodeChildCount(node) __builtin_ast_node_child_count(node)
+
+/*! @def NodeChildAt
+ * @brief Return a direct child of a node. */
+#define NodeChildAt(node, i) __builtin_ast_node_child_at(node, i)
+
+/*! @def NodeParamIndex
+ * @brief Return the parameter position an attribute argument names. */
+#define NodeParamIndex(node) __builtin_ast_node_param_index(node)
+
+/*! @def NodeSiblingName
+ * @brief Return the member name an attribute argument names. */
+#define NodeSiblingName(node) __builtin_ast_node_sibling_name(node)
+
+/*! @def NodeIsRmwAddress
+ * @brief Test for the hidden address of a compound assignment. */
+#define NodeIsRmwAddress(node) __builtin_ast_node_is_rmw_address(node)
 
 /*! @def SwitchCaseCount
  * @brief Return the number of case labels of a switch (excluding default).

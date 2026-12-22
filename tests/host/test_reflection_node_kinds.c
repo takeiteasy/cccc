@@ -27,6 +27,8 @@
 #define ATTR_TARGET_GLOBAL   PUBLIC_ATTR_TARGET_GLOBAL
 #define ATTR_TARGET_MEMBER   PUBLIC_ATTR_TARGET_MEMBER
 #define ATTR_TARGET_PARAM    PUBLIC_ATTR_TARGET_PARAM
+#define ATTR_TARGET_LOCAL    PUBLIC_ATTR_TARGET_LOCAL
+#define ATTR_TARGET_RETURN   PUBLIC_ATTR_TARGET_RETURN
 #include "../../include/cccc/reflection.h"
 #undef ATTR_TARGET_TYPEDEF
 #undef ATTR_TARGET_TYPE
@@ -34,6 +36,8 @@
 #undef ATTR_TARGET_GLOBAL
 #undef ATTR_TARGET_MEMBER
 #undef ATTR_TARGET_PARAM
+#undef ATTR_TARGET_LOCAL
+#undef ATTR_TARGET_RETURN
 // The public names are also accessor macros; drop those and rename the
 // internal enums, which share the public typedef names.
 #undef NodeKind

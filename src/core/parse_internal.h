@@ -343,7 +343,7 @@ int var_align_request(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
                       int suffix);
 void set_var_align(VirtualMachine *vm, Obj *var, Token *tok, Type *ty,
                    VarAttr *attr, int suffix);
-void append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
+CustomAttrUse *append_custom_attr(VirtualMachine *vm, CustomAttrUse **list, Token *ns,
                         Token *name_tok, Node *args, int arg_count);
 // The attributes of a declaration that concern its symbol.
 Type *apply_type_flags(VirtualMachine *vm, Type *ty, VarAttr *attr);
@@ -360,9 +360,16 @@ void obj_add_linkage(VirtualMachine *vm, Obj *obj, const OpaqueAttr *opaque,
 void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
-void run_pending_member_attrs(VirtualMachine *vm);
+void run_pending_attrs(VirtualMachine *vm);
 void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok);
 void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
+bool has_unhandled_attrs(CustomAttrUse *list);
+void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs);
+void resolve_type_attr_args(VirtualMachine *vm, Type *ty);
+void resolve_member_attr_args(VirtualMachine *vm, Member *members);
+Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
+                            const char *what, const char *name);
+Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 void reject_stray_param_attrs(VirtualMachine *vm);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);
@@ -409,6 +416,8 @@ typedef struct {
 // `dn` (optional) receives the declared name; it is never stored on `ty`.
 Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn);
+Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                        Type *basety, DeclName *dn, bool defer);
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr);
 DeclKw declspec_kw(Token *tok);
 Scope *new_scope(VirtualMachine *vm); // zeroed, freed with the vm

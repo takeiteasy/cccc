@@ -1166,6 +1166,7 @@ BuildTarget *docs(Builder *ctx) {
         RunCustom(ctx, "docs", "mkdir -p build/docs && doxygen Doxyfile");
     AddInput(step, "Doxyfile");
     AddInput(step, "include/cccc/building.h");
+    AddInput(step, "include/cccc/checked.h");
     AddInput(step, "include/cccc/reflection.h");
     AddInput(step, "include/cccc/testing.h");
     AddInput(step, "include/cccc/comptime/handles.h");
@@ -1377,6 +1378,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 }
 
 // ---- Linux via Colima (Makefile:458-556) -----------------------------------
+// TODO(#387): the container runs need --init, or killed children are not reaped.
 // Orchestration around `colima -p <profile> nerdctl -- run ...`, run from
 // the host (these do not build anything themselves -- the container image
 // already has its own toolchain, built from the repo's own Dockerfile).
