@@ -28,6 +28,7 @@
 #include "tooling.h"
 #include "ast_walk.h"
 #include "parse_internal.h"
+#include "serialize_internal.h"
 #include "driver.h"
 
 // reflection.h's prototypes make any drift from a definition below a compile
@@ -1082,6 +1083,59 @@ Obj *__builtin_ast_global_at(int index) {
         return NULL;
 
     return walk_globals(vm, NULL, index, NULL);
+}
+
+// The relocation at byte `offset` of a variable's initializer, or NULL.
+static Relocation *var_init_reloc(Obj *var, int64_t offset) {
+    if (!var || var->is_function)
+        return NULL;
+    for (Relocation *r = obj_init(var)->rel; r; r = r->next)
+        if (r->offset == offset)
+            return r;
+    return NULL;
+}
+
+// The object a relocation names. Its label is that object's name field, which
+// tells apart the statics two inputs named alike; a declaration gives way to
+// the definition another input has.
+static Obj *relocation_target(VirtualMachine *vm, char **label) {
+    Obj *named = serialize_find_global(vm, *label), *found = named;
+    if (!named || &named->name != label)
+        for (found = vm->compiler.globals; found && &found->name != label;
+             found = found->next)
+            ;
+    if (!found || (!found->is_definition && named && named->is_definition &&
+                   !named->is_static))
+        return named;
+    return found;
+}
+
+CC_BUILTIN(__builtin_ast_var_init_target, 2);
+Obj *__builtin_ast_var_init_target(Obj *var, int64_t offset) {
+    VirtualMachine *vm = __builtin_current_vm;
+    Relocation     *r  = var_init_reloc(var, offset);
+    return vm && r && r->label ? relocation_target(vm, r->label) : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_var_init_addend, 2);
+int64_t __builtin_ast_var_init_addend(Obj *var, int64_t offset) {
+    Relocation *r = var_init_reloc(var, offset);
+    return r ? r->addend : 0;
+}
+
+CC_BUILTIN(__builtin_ast_var_init_int, 4);
+bool __builtin_ast_var_init_int(Obj *var, int64_t offset, int size,
+                                int64_t *out) {
+    if (!var || var->is_function || !var->init_data || !out || offset < 0 ||
+        (size != 1 && size != 2 && size != 4 && size != 8) ||
+        offset > var->ty->size - size || var_init_reloc(var, offset))
+        return false;
+    uint64_t v = 0;
+    memcpy(&v, var->init_data + offset, (size_t)size);
+    // Signed, as stored: the caller knows the field's type.
+    int shift = 64 - size * 8;
+    *out = (int64_t)(v << shift) >> shift;
+    return true;
 }
 
 CC_BUILTIN_CSTR(__builtin_ast_obj_name, 1);

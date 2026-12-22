@@ -867,6 +867,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     int              old_forwards      = vm->compiler.runtime_forwards;
     int              old_input         = vm->compiler.comptime.cur_input;
     int old_passes = cc_tooling(vm)->num_passes[CC_PASS_FUNCTION];
+    int old_var_passes = cc_tooling(vm)->num_passes[CC_PASS_VARIABLE];
     volatile bool    faulted           = false;
     CcComptimeReload ctr               = {0};
     CcSyntaxMark     syntax            = cc_syntax_mark(vm);
@@ -924,6 +925,11 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
             }
         }
         vm->compiler.comptime.macro_globals = old_macro_globals;
+
+        for (int i = 0; i < snap.num_uninit; i++)
+            if (cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] &&
+                snap.uninit[i].obj->init_data)
+                snap.uninit[i].obj->init_added = true;
 
         if (kind != REPL_UNIT_EMPTY)
             cc_session_expand_macros(
@@ -1012,6 +1018,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.pp_records_syntax = false;
     cc_syntax_rollback(vm, &syntax);
     cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
+    cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] = old_var_passes;
     repl_print_pending_error(vm);
     cc_session_comptime_end(vm);
     // Discard first: it finds the refused bodies by their code addresses.

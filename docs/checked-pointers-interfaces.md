@@ -60,6 +60,29 @@ v.len  = 8;        // traps here, against the final count
 
 Keep a pointer and its count together. `v.data = small; log(); v.len = 2;` is checked before `log()`, against the old `v.len`, and may trap although the program is correct.
 
+## Static Initializers
+
+The initializer of a `static` or file-scope pointer is data, so an overrun is a compile error, not a trap.
+
+```c
+int small[2];
+struct vec { int *data @array @count(len); int len; };
+
+int *p @array @count(8) = small;    // error: bytes 0 to 32 of small, which has 8
+struct vec v = {small, 8};          // error, naming v.data
+```
+
+It covers globals, `static` and `_Thread_local` variables, compound literals, tables of structs, and lines typed at the REPL.
+
+| | |
+|---|---|
+| Compared with | the whole variable pointed into, not the member or row named |
+| `@count`, `@byte_count` | a constant, or an integer member of the same struct, alone or in an expression |
+| `@bounds(lo, hi)` | both ends constant addresses in the variable pointed into; `data + len` may use members |
+| Left alone | a null pointer, a count that is not a constant (`@count(n)` with `int n = 9;`), a bit-field count, anything in a union |
+
+`--plugin-opt=checked=off` turns the error off.
+
 ## Bounds Casts
 
 A cast gives an unchecked pointer a range.
@@ -82,7 +105,7 @@ dynamic_check(i < n);                          // traps when false
 - A `void *` takes the `_byte_count` casts. For `malloc`, cast first: `dynamic_count((int *)malloc(n * 4), n)`.
 - `dynamic_check(cond)` cannot have side effects in `cond`.
 
-With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the compile errors stay.
+With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the casts' compile errors stay.
 
 ## Limitations
 
@@ -90,7 +113,8 @@ With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does no
 |---|---|
 | A count raised after other statements (`v.data = small; log(); v.len = 8;`) | not caught ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
 | A row index outside its array (`m[5]`) | given the row's size ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
-| Initializers of `static` and file-scope pointers | not checked ([#397](https://github.com/takeiteasy/cccc/issues/397)) |
+| A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
+| A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
 | Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
 | A cast to a typedef with bounds, `(two_ints)raw` | gives no range ([#399](https://github.com/takeiteasy/cccc/issues/399)) |

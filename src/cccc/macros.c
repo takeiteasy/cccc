@@ -21,6 +21,7 @@
 // Compiles [[cccc::comptime]] / __attribute__((comptime)) functions and expands
 // macro calls in the AST
 
+#include "serialize_internal.h"
 #include "ast_walk.h"
 #include "bytecode.h"
 #include "lang.h"
@@ -3278,6 +3279,8 @@ void cc_session_comptime_end(VirtualMachine *vm) {
 }
 
 static void run_function_passes(VirtualMachine *vm, Obj *fn);
+static bool variable_to_pass(const Obj *var);
+static void run_variable_passes(VirtualMachine *vm, Obj *var);
 static void capture_added_reads(VirtualMachine *vm, Obj *fn);
 
 // A function body this unit supplies: one of the Objs prepended since
@@ -3309,11 +3312,40 @@ static Obj **session_new_bodies(VirtualMachine *vm, Obj *old_head, int *count) {
     return list;
 }
 
+// The variables this unit supplies, listed before the passes add to the globals.
+static Obj **session_new_variables(VirtualMachine *vm, Obj *old_head,
+                                   int *count) {
+    Obj **list = NULL;
+    for (int fill = 0; fill < 2; fill++) {
+        int n = 0;
+        bool is_new = true;
+        for (Obj *o = vm->compiler.globals; o; o = o->next) {
+            is_new = is_new && o != old_head;
+            if (!(is_new || o->init_added) || !variable_to_pass(o))
+                continue;
+            if (fill)
+                list[n] = o;
+            n++;
+        }
+        if (!fill)
+            list = arena_alloc(&vm->compiler.parser_arena,
+                               (size_t)(n + 1) * sizeof *list);
+        *count = n;
+    }
+    return list;
+}
+
 static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
     int   n;
     Obj **fns = session_new_bodies(vm, old_head, &n);
     if (n && cc_tooling(vm)->num_passes[PASS_FUNCTION])
         return true;
+    if (cc_tooling(vm)->num_passes[PASS_VARIABLE]) {
+        int num_vars;
+        session_new_variables(vm, old_head, &num_vars);
+        if (num_vars)
+            return true;
+    }
     for (int i = 0; i < n; i++)
         if (cc_find_comptime_call(vm, obj_fn(fns[i])->def_begin,
                                   obj_fn(fns[i])->def_end))
@@ -3380,6 +3412,13 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
                 capture_added_reads(vm, fns[i]);
             vm->compiler.locals     = NULL;
             vm->compiler.current_fn = NULL;
+        }
+
+        if (cc_tooling(vm)->num_passes[PASS_VARIABLE]) {
+            int   num_vars;
+            Obj **vars = session_new_variables(vm, old_head, &num_vars);
+            for (int i = 0; i < num_vars; i++)
+                run_variable_passes(vm, vars[i]);
         }
 
         cc_tooling(vm)->in_macro_expansion = false;
@@ -5772,6 +5811,7 @@ static void adopt_generated_globals(VirtualMachine *vm, Obj *prog) {
     last_new->next       = NULL;
     tail->next           = head;
     vm->compiler.globals = prog;
+    serialize_forget_globals();
 }
 
 // Registers `pass`, a [[cccc::comptime]] function, to run after the unit is
@@ -5782,7 +5822,7 @@ void __builtin_register_pass(int kind, Obj *pass) {
     if (!vm)
         return;
     Token *tok = cc_comptime_site_tok(vm);
-    if (kind != PASS_FUNCTION && kind != PASS_UNIT)
+    if (kind != PASS_FUNCTION && kind != PASS_UNIT && kind != PASS_VARIABLE)
         error_tok(vm, tok, "pass: unknown kind %d", kind);
     if (!pass || !find_macro_fn_by_name(vm, pass->name))
         error_tok(vm, tok, "pass '%s' is not a comptime function",
@@ -5876,6 +5916,26 @@ static void run_function_passes(VirtualMachine *vm, Obj *fn) {
 
 // Typed passes: every function passes see has its comptime calls expanded.
 // Function passes run on each function that had a body when they started;
+// A variable of static storage whose initializer the variable passes have yet
+// to see. String literals and the copies comptime variables leave are not the
+// program's.
+static bool variable_to_pass(const Obj *var) {
+    return !var->is_function && !var->passes_ran && var->is_definition &&
+           var->init_data && !var->is_string_literal &&
+           strncmp(var->name, ".L.comptime.", 12);
+}
+
+static void run_variable_passes(VirtualMachine *vm, Obj *var) {
+    for (int i = 0; i < cc_tooling(vm)->num_passes[PASS_VARIABLE]; i++) {
+        MacroFn  *pm  = pass_fn(vm, cc_tooling(vm)->passes[PASS_VARIABLE][i]);
+        long long arg = (long long)var;
+        cccc_comptime_handle_add(vm, var, CC_H_OBJ);
+        execute_macro_fn(vm, pm, var->tok, NULL, 0, &arg, 1);
+    }
+    var->passes_ran = true;
+    var->init_added = false;
+}
+
 // A pass can make a block body read a local of an enclosing function that the
 // block did not capture when it was parsed.
 typedef struct {
@@ -5934,10 +5994,12 @@ static void capture_added_reads(VirtualMachine *vm, Obj *fn) {
     serialize_ast_walk(obj_fn(fn)->body, add_block_captures, &walk);
 }
 
-// unit passes run once after them. Functions the passes generate are adopted
-// into `prog` and are not passed over.
+// variable passes then run on each initialized variable, and unit passes once
+// after them. Functions the passes generate are adopted into `prog` and are not
+// passed over.
 static void run_passes(VirtualMachine *vm, Obj *prog) {
     if (!cc_tooling(vm)->num_passes[PASS_FUNCTION] &&
+        !cc_tooling(vm)->num_passes[PASS_VARIABLE] &&
         !cc_tooling(vm)->num_passes[PASS_UNIT])
         return;
 
@@ -5956,6 +6018,20 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
     adopt_generated_globals(vm, prog);
+
+    if (cc_tooling(vm)->num_passes[PASS_VARIABLE]) {
+        last = prog;
+        while (last->next)
+            last = last->next;
+        for (Obj *var = prog;; var = var->next) {
+            if (variable_to_pass(var)) {
+                run_variable_passes(vm, var);
+                adopt_generated_globals(vm, prog);
+            }
+            if (var == last)
+                break;
+        }
+    }
 
     for (int i = 0; i < cc_tooling(vm)->num_passes[PASS_UNIT]; i++) {
         Obj     *pass = cc_tooling(vm)->passes[PASS_UNIT][i];

@@ -17,6 +17,10 @@ static int sum(const int *p @array @count(n), int n) {
     return total;
 }
 
+// Static initializers are compared at compile time: @count(3) here is an error.
+static int        limits[2] = {0, 100};
+static const int *range @array @count(2) = limits;
+
 int main(void) {
     int table[4] = {10, 11, 12, 9};
 
@@ -31,7 +35,7 @@ int main(void) {
     for (int i = 0; i < 4; i++)
         heap[i] = i;
 
-    printf("%d %d\n", sum(b.data, b.len), sum(heap, 4));
+    printf("%d %d %d\n", sum(b.data, b.len), sum(heap, 4), sum(range, 2));
     free(heap);
     return sum(table, 4); // sum(table, 5) traps here
 }

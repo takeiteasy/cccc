@@ -386,6 +386,35 @@ bool __builtin_ast_obj_is_definition(Obj *obj);
  */
 bool __builtin_ast_obj_is_static(Obj *obj);
 
+/*! @brief The object a variable's initializer points at, at byte `offset`.
+ * @param var A variable Obj.
+ * @param offset Byte offset of a pointer within it.
+ * @return The variable, function or string literal whose address the
+ *         initializer stores there, or NULL when it stores none.
+ * @details Convenience wrapper: VarInitTarget(var, offset).
+ */
+Obj *__builtin_ast_var_init_target(Obj *var, int64_t offset);
+
+/*! @brief The offset in bytes into VarInitTarget(var, offset).
+ * @param var A variable Obj.
+ * @param offset Byte offset of a pointer within it.
+ * @return The offset, 0 when the initializer stores no address there.
+ * @details Convenience wrapper: VarInitAddend(var, offset).
+ */
+int64_t __builtin_ast_var_init_addend(Obj *var, int64_t offset);
+
+/*! @brief Read an integer from a variable's initializer.
+ * @param var A variable Obj.
+ * @param offset Byte offset within it.
+ * @param size 1, 2, 4 or 8 bytes.
+ * @param out Receives the value, sign-extended.
+ * @return false past the end of the variable, where it has no initializer or
+ *         where an address is stored.
+ * @details Convenience wrapper: VarInitInt(var, offset, size, &value).
+ */
+bool __builtin_ast_var_init_int(Obj *var, int64_t offset, int size,
+                                int64_t *out);
+
 /*! @brief Return the top-level block of a function definition.
  * @param fn A function Obj.
  * @return The body NK_BLOCK, or NULL for a declaration or a non-function.
@@ -704,6 +733,19 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Look up a global symbol by name.
  * @param name The global name to look up. */
 #define FindGlobal(name) __builtin_ast_find_global(name)
+
+/*! @def VarInitTarget
+ * @brief The object a variable's initializer points at, or NULL. */
+#define VarInitTarget(var, offset) __builtin_ast_var_init_target(var, offset)
+
+/*! @def VarInitAddend
+ * @brief The offset in bytes into VarInitTarget(var, offset). */
+#define VarInitAddend(var, offset) __builtin_ast_var_init_addend(var, offset)
+
+/*! @def VarInitInt
+ * @brief Read an integer from a variable's initializer. */
+#define VarInitInt(var, offset, size, out)                                     \
+    __builtin_ast_var_init_int(var, offset, size, out)
 
 /*! @def GlobalCount
  * @brief Return the total number of global symbols. */

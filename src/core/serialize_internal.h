@@ -401,6 +401,7 @@ const char *find_block_env(SerializeContext *ctx, Obj *block_fn);
 const LabelOwner *find_label_owner(SerializeContext *ctx, const char *name);
 int block_capture_index(Obj *block_fn, Obj *var);
 Obj *serialize_find_global(VirtualMachine *vm, const char *name);
+void serialize_forget_globals(void);
 void serialize_rename_global(Obj *obj, char *new_name);
 void serialize_shim_fns_invalidate(void);
 TypeName *find_fenv_t_typedef(SerializeContext *ctx, Type *ty);

@@ -21,7 +21,7 @@ typedef struct DbgCond {
 
 // Index of the function passes in `passes`: PassKind's PASS_FUNCTION, whose
 // header only comptime-facing code includes.
-enum { CC_PASS_FUNCTION = 0 };
+enum { CC_PASS_FUNCTION = 0, CC_PASS_VARIABLE = 2 };
 
 typedef struct CcTooling {
     DbgCond *conds; // compiled conditions, oldest first
@@ -65,10 +65,10 @@ typedef struct CcTooling {
                                   // output
     bool    allow_url;     // --allow-url: URL includes may hit the network
     bool    url_denied;    // last fetch refused for want of --allow-url
-    Obj       **passes[2];     // registered passes, by PASS_FUNCTION/PASS_UNIT
-    int         num_passes[2]; // in use
+    Obj       **passes[3];     // registered passes, by PassKind
+    int         num_passes[3]; // in use
     bool        repl;          // the session is a REPL's
-    int         passes_cap[2]; // allocated
+    int         passes_cap[3]; // allocated
     int macro_gensym_counter; // Counter for __cccc_gensym()
     unsigned               comptime_allow;
 } CcTooling;

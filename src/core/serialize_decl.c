@@ -1040,6 +1040,11 @@ void serialize_rename_global(Obj *obj, char *new_name) {
     serialize_shim_fns_invalidate();
 }
 
+// For a caller that appends globals, which leaves the list's head as it was.
+void serialize_forget_globals(void) {
+    global_index_dirty = true;
+}
+
 // A name no global has (a `&&label` target) misses without a scan.
 Obj *serialize_find_global(VirtualMachine *vm, const char *name) {
     if (global_index_vm != vm || global_index_head != vm->compiler.globals ||

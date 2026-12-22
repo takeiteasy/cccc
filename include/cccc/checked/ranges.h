@@ -435,12 +435,16 @@
     return false;
 }
 
+// Whether an object of `type` is `sizeof` it.
+[[cccc::comptime]] bool cc_known_size(Obj *obj, Type *type) {
+    return !ObjIsFunction(obj) && TypeSize(type) > 0 && !cc_flexible(type) &&
+           TypeKind(type) != TK_VLA;
+}
+
 // Whether all of `var`, a variable, is known to be `sizeof` it.
 [[cccc::comptime]] bool cc_sizable(struct CcFn *f, Node *var) {
-    Obj  *obj  = NodeVarObj(var);
-    Type *type = NodeType(var);
-    return !ObjIsFunction(obj) && TypeSize(type) > 0 && !cc_flexible(type) &&
-           TypeKind(type) != TK_VLA &&
+    Obj *obj = NodeVarObj(var);
+    return cc_known_size(obj, NodeType(var)) &&
            (ObjIsDefinition(obj) || cc_is_local(f->fn, obj));
 }
 

@@ -360,6 +360,7 @@ struct CcParam {
         return;
     installed = true;
     RegisterPass(PASS_FUNCTION, __cccc_reflect(__cccc_checked_pass));
+    RegisterPass(PASS_VARIABLE, __cccc_reflect(__cccc_checked_statics));
 }
 __cccc_checked_install();
 

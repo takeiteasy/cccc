@@ -1,6 +1,6 @@
 # Typed passes
 
-A pass is a comptime function that runs after the whole unit is parsed and its comptime calls are expanded. A function pass rewrites the checked body of each function; a unit pass sees the whole program and can add functions.
+A pass is a comptime function that runs after the whole unit is parsed and its comptime calls are expanded. A function pass rewrites the checked body of each function, a variable pass sees each initialized variable of static storage, and a unit pass sees the whole program and can add functions.
 
 ```c
 [[cccc::comptime]] Node *trace_pass(Obj *fn) {
@@ -18,14 +18,14 @@ int work(void) { return 42; }
 
 ## Registering
 
-`RegisterPass(kind, pass)` takes `PASS_FUNCTION` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
+`RegisterPass(kind, pass)` takes `PASS_FUNCTION`, `PASS_VARIABLE` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
 
 ## Live sessions
 
 | Where | Passes |
 |---|---|
-| REPL lines and `:load` | Function passes run on each function defined and each expression typed, from the line that registers them on |
-| `:reload`, `--watch`, the debugger's `fix` | Function passes run on the functions that changed; unchanged ones keep their code |
+| REPL lines and `:load` | Function passes run on each function defined and each expression typed, variable passes on each variable initialized, from the line that registers them on |
+| `:reload`, `--watch`, the debugger's `fix` | Function passes run on the functions that changed, variable passes on every variable of the file |
 | `:type`, debugger `print` and conditions | None run |
 
 Registering a unit pass in the REPL is an error: it reads a whole program, and a session never has one. A line that fails takes back the passes it registered. A reload that registers a pass again replaces it.
@@ -44,9 +44,28 @@ The new body is typed, its spliced labels are bound and its address-taken locals
 
 Passes run in registration order, so a later pass sees what an earlier one returned. The tree a pass reads is the one [walking function bodies](macros-ast-walk.md) describes, with comptime calls already expanded. Embed the old body with `$1;` and `FnBody(fn)`.
 
+## Variable passes
+
+`void pass(Obj *var)` runs once for every variable of static storage that has an initializer: globals, `static` and `_Thread_local` variables, and compound literals. String literals are not passed over. An error at a node the pass builds, such as `MakeIntLiteral(0)`, points at the variable's declaration.
+
+The initializer is finished data, read by byte offset:
+
+| Call | Gives |
+|---|---|
+| `VarInitTarget(var, offset)` | The variable, function or string literal whose address is stored at `offset`, or `NULL` |
+| `VarInitAddend(var, offset)` | The offset in bytes into that target |
+| `VarInitInt(var, offset, size, &value)` | The integer stored there, sign-extended; false past the end or where an address is stored |
+
+```c
+[[cccc::comptime]] void no_null(Obj *var) {
+    if (TypeKind(ObjType(var)) == TK_PTR && !VarInitTarget(var, 0))
+        MacroErrorAt(MakeIntLiteral(0), "'%s' starts out null", ObjName(var));
+}
+```
+
 ## Unit passes
 
-`void pass(void)` runs once, after every function pass. It reads the program with `GlobalCount()` and `GlobalAt(i)` and can generate functions and globals with the [builders](macros-builders.md).
+`void pass(void)` runs once, after every function and variable pass. It reads the program with `GlobalCount()` and `GlobalAt(i)` and can generate functions and globals with the [builders](macros-builders.md).
 
 ```c
 [[cccc::comptime]] void count_pass(void) {

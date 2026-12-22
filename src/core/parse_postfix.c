@@ -939,6 +939,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             var->is_tls              = attr.is_tls;
             var->is_local_symbol     = vm->compiler.scope->next != NULL;
             var->is_compound_literal = true;
+            var->tok                 = start;
             gvar_initializer(vm, rest, tok, var);
             node = new_var_node(vm, var, start);
         } else {

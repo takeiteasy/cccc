@@ -1211,7 +1211,8 @@ struct Obj {
     bool vla_extent_impure : 1; // param whose pointee extent has side effects:
                                 // a native build takes it as `void *` and declares
                                 // it after the entry-time size statements
-    bool passes_ran        : 1; // function passes have seen this body
+    bool passes_ran        : 1; // passes have seen this body or initializer
+    bool init_added        : 1; // an earlier line's variable, initialized now
     bool is_captured       : 1; // true if accessed by a nested function
     // Escape analysis for LEA3 epoch-recording pruning: set whenever this
     // local's address is provably observed escaping its creating frame. False

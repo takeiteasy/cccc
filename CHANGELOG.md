@@ -15,6 +15,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: checked pointers are compared where they move: a call argument, `return` value, assignment or member store must cover the bounds it moves into, and arrays and `&x` count as sources of known size.
 - Added: the `assume_count`, `assume_byte_count`, `assume_bounds` and `dynamic_` bounds casts, and `dynamic_check`.
 - Added: with checked pointers, `memcpy`, `read`, `snprintf`, `strcpy` and other libc calls are checked against their size with no annotation, and `malloc`, `calloc`, `realloc` and `aligned_alloc` results have a known size. See [docs/checked-pointers-libc.md](docs/checked-pointers-libc.md).
+- Added: with checked pointers, a `static` or file-scope initializer whose constant bounds overrun what it points at is a compile error.
+- Added: the `PASS_VARIABLE` pass kind, run on every initialized variable of static storage, and `VarInitTarget`, `VarInitAddend` and `VarInitInt` to read its initializer.
 - Added: function passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on the functions `:reload`, `--watch` and the debugger's `fix` replace. Checked pointers are checked there too, and `__CCCC_REPL__` is defined at a prompt.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
