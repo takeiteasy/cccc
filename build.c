@@ -1169,6 +1169,7 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "include/cccc/checked.h");
     AddInput(step, "include/cccc/checked/runtime.h");
     AddInput(step, "include/cccc/checked/declare.h");
+    AddInput(step, "include/cccc/checked/libc.h");
     AddInput(step, "include/cccc/checked/ranges.h");
     AddInput(step, "include/cccc/checked/locals.h");
     AddInput(step, "include/cccc/checked/stores.h");

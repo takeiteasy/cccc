@@ -107,7 +107,7 @@ void test_calls_that_fit(void) {
     text("abc", 3);
     sink(opaque(local), 100); // an unknown source is trusted
     int *heap = malloc(sizeof(int));
-    sink(heap, 100);
+    sink(heap, 1); // an allocation has its own size
     free(heap);
 }
 
@@ -458,7 +458,7 @@ void test_objects_of_unknown_size(void) {
     sink(vla, 100);
     sink(up->small, 100);
     one(&t->n);
-    sink((int *)&*t, 100);
+    sink((int *)&*(struct tail *)opaque((int *)t), 100);
     free(t);
 }
 

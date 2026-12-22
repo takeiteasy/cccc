@@ -58,6 +58,17 @@ t = two
 C
 violations 3 "bounds claimed at the prompt"
 
+session <<'C'
+#include <cccc/checked.h>
+#include <string.h>
+char small[4];
+strcpy(small, "abc")
+strcpy(small, "abcd")
+memset(small, 0, 5)
+99
+C
+violations 2 "libc calls at the prompt"
+
 # A line that fails takes back the pass it registered, and a later include
 # registers it again.
 printf '%s\n' '#include <cccc/checked.h>' 'int broken = undefined_name;' >bad.h

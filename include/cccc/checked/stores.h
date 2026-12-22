@@ -76,6 +76,12 @@
                                              Node *anchor) {
     struct CcRun *run = &f->run[f->nrun++];
     *run              = (struct CcRun){store, anchor};
+    bool  nt          = false;
+    int   from        = cc_roots(f, NodeRhs(store), &nt);
+    Node *inner       = cc_chained(f, NodeRhs(store));
+    run->alloc        = inner && cc_run_of(f, inner)
+                            ? cc_run_of(f, inner)->alloc
+                            : (from & CCR_ALLOC) != 0;
     struct CcDecl d   = cc_stored(f, NodeLhs(store));
     if (cc_has(d, "count"))
         cc_names(f, run, cc_arg(d, "count", 0));
@@ -295,6 +301,36 @@
     return total;
 }
 
+[[cccc::comptime]] bool cc_is_nothing(Node *n) {
+    if (NodeKind(n) == NK_COMMA)
+        return cc_is_nothing(NodeLhs(n)) && cc_is_nothing(NodeRhs(n));
+    return NodeKind(n) == NK_NULL_EXPR;
+}
+
+// `;` alone is no comma, so it sizes nothing.
+[[cccc::comptime]] bool cc_sizes(Node *n) {
+    return NodeKind(n) == NK_COMMA && cc_is_nothing(n);
+}
+
+// A declaration's initializer is compared like any other, allocator or not. It
+// follows the statement that sizes a variable-length type, empty for the rest.
+[[cccc::comptime]] void cc_plan_declarations(struct CcFn *f, Node *n) {
+    int count = NodeChildCount(n);
+    for (int i = 0; i < count; i++)
+        cc_plan_declarations(f, NodeChildAt(n, i));
+    if (NodeKind(n) != NK_BLOCK)
+        return;
+    bool sized = false;
+    for (int i = 0; i < count; i++) {
+        Node *statement = NodeChildAt(n, i);
+        bool  plain     = NodeKind(statement) == NK_EXPR_STMT;
+        Node *value     = plain ? NodeLhs(statement) : 0;
+        if (sized && value && cc_run_of(f, value))
+            cc_run_of(f, value)->alloc = false;
+        sized = value && cc_sizes(value);
+    }
+}
+
 // Takes the source's range with the stored value, and builds the check.
 [[cccc::comptime]] void cc_store_checked(struct CcFn *f, struct CcRun *run) {
     Node *assign = run->store;
@@ -311,7 +347,25 @@
         if (owner)
             scope.fn = owner;
     }
-    cc_capture(f, value, &before, &lo, &hi, &end);
+    // What an allocator returned is often stored before the count it is for, with
+    // a test for NULL between them. It is compared only when the count comes
+    // with it, or does not change.
+    // TODO(#396): a count written after the test is not compared.
+    bool early = run->alloc && run->anchor == assign &&
+                 (run->nvars || run->nmembers);
+    struct CcCarry *local = cc_chained(f, value)
+                                ? 0
+                                : cc_carry_of(f, cc_root(value));
+    struct CcRange  range;
+    cc_source(f, value, &before, &range, false);
+    // A local may also hold a checked pointer's range, which is compared here
+    // all the same.
+    if (early && local && (local->from & CCR_ACCESS)) {
+        range.alo = 0;
+        range.ahi = 0;
+        early     = false;
+    }
+    cc_capture_range(&range, &before, &lo, &hi, &end);
     run->lo    = lo;
     run->hi    = hi;
     run->end   = end;
@@ -319,10 +373,11 @@
     before     = cc_then(before, MakeAssign(held, cc_move(value)));
     NodeSetRhs(assign, MakeCast(MakeComma(before, CopyNode(held)),
                                 NodeType(value)));
-    run->check = cc_covers(cc_stored(f, lvalue), &scope, held, lo, hi, end,
-                           false);
+    run->check = early ? 0
+                       : cc_covers(cc_stored(f, lvalue), &scope, held, lo, hi,
+                                   end, false);
     Node *next = 0;
-    if (run->anchor == assign) {
+    if (run->anchor == assign && run->check) {
         next       = MakeComma(MakeComma(cc_move(assign), run->check),
                                CopyNode(lvalue));
         run->check = 0;

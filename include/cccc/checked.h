@@ -55,6 +55,7 @@
 
 #include <cccc/checked/runtime.h>
 #include <cccc/checked/declare.h>
+#include <cccc/checked/libc.h>
 #include <cccc/checked/ranges.h>
 #include <cccc/checked/locals.h>
 #include <cccc/checked/stores.h>

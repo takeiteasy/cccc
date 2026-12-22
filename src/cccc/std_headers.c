@@ -8,6 +8,7 @@ EMBED_DECL(std_building_h, "include/cccc/building.h");
 EMBED_DECL(std_checked_h, "include/cccc/checked.h");
 EMBED_DECL(std_checked_runtime_h, "include/cccc/checked/runtime.h");
 EMBED_DECL(std_checked_declare_h, "include/cccc/checked/declare.h");
+EMBED_DECL(std_checked_libc_h, "include/cccc/checked/libc.h");
 EMBED_DECL(std_checked_ranges_h, "include/cccc/checked/ranges.h");
 EMBED_DECL(std_checked_locals_h, "include/cccc/checked/locals.h");
 EMBED_DECL(std_checked_stores_h, "include/cccc/checked/stores.h");
@@ -30,6 +31,8 @@ void cccc_register_private_headers(void) {
                                std_checked_runtime_h);
     cc_register_library_header("cccc/checked/declare.h",
                                std_checked_declare_h);
+    cc_register_library_header("cccc/checked/libc.h",
+                               std_checked_libc_h);
     cc_register_library_header("cccc/checked/ranges.h",
                                std_checked_ranges_h);
     cc_register_library_header("cccc/checked/locals.h",

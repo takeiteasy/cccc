@@ -31,6 +31,31 @@ expect_exit 0 "$CC" main.o helper.o -o linked
 expect_exit 42 ./linked
 expect_exit 255 ./linked past the end
 
+# A libc name is the program's own where another input defines it differently.
+cat >own.c <<'EOF2'
+#include <cccc/checked.h>
+struct q {
+    int value;
+};
+int write(struct q *q, int value) { return q->value = value; }
+EOF2
+cat >user.c <<'EOF2'
+#include <cccc/checked.h>
+struct q {
+    int value;
+};
+int write(struct q *q, int value);
+int main(void) {
+    struct q q;
+    return write(&q, 42);
+}
+EOF2
+expect_exit 42 "$CCCC" run user.c own.c
+
+# The libc bounds come with the plugin too.
+printf '#include <string.h>\nint main(void) { char a[2], b[4] = "abc"; strcpy(a, b); return 0; }\n' >libc.c
+expect_exit 255 "$CCCC" run --plugin=checked libc.c
+
 # A directory with a bundled plugin's name does not shadow it.
 mkdir checked
 printf 'int f(int *p [[cccc::array, cccc::count(1)]]) { return p[1]; }\nint main(void) { int v[2] = {0}; return f(v); }\n' >plain.c

@@ -112,6 +112,10 @@
             carry->alo = MakeLocalVarUnique(range);
             carry->ahi = MakeLocalVarUnique(range);
         }
+        if (carry->from & CCR_SUB) {
+            carry->wlo = MakeLocalVarUnique(range);
+            carry->whi = MakeLocalVarUnique(range);
+        }
     }
 }
 
@@ -230,6 +234,9 @@
         if (carry->alo)
             cc_prepend(f, Quote("$1 = (char *)1, $2 = 0;",
                                 CopyNode(carry->alo), CopyNode(carry->ahi)));
+        if (carry->wlo)
+            cc_prepend(f, Quote("$1 = (char *)1, $2 = 0;",
+                                CopyNode(carry->wlo), CopyNode(carry->whi)));
     }
 }
 
@@ -240,19 +247,26 @@
     Node          *value  = NodeRhs(assign);
     Node          *before = 0;
     struct CcRange r;
-    cc_source(f, value, &before, &r);
-    Node *from[5] = {r.lo, r.hi, r.end, r.alo, r.ahi};
-    Node *into[5] = {carry->lo, carry->hi, carry->end, carry->alo, carry->ahi};
+    cc_source(f, value, &before, &r, carry->wlo != 0);
+    // A source that is a whole object is its own.
+    if (carry->wlo && !r.wlo && r.alo) {
+        r.wlo = CopyNode(r.alo);
+        r.whi = CopyNode(r.ahi);
+    }
+    Node *from[7] = {r.lo, r.hi, r.end, r.alo, r.ahi, r.wlo, r.whi};
+    Node *into[7] = {carry->lo,  carry->hi,  carry->end, carry->alo,
+                     carry->ahi, carry->wlo, carry->whi};
     Type *type    = MakePointer(GetType("char"));
     Node *stores  = 0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
         if (!into[i])
             continue;
         Node *next = MakeLocalVarUnique(type);
         // No range is `lo` above `hi`.
         Node *got = from[i]
                         ? Quote("(char *)($1)", from[i])
-                        : Quote(i == 0 || i == 3 ? "(char *)1" : "(char *)0");
+                        : Quote(i == 0 || i == 3 || i == 5 ? "(char *)1"
+                                                           : "(char *)0");
         before = cc_then(before, MakeAssign(next, got));
         stores = cc_then(stores, MakeAssign(CopyNode(into[i]), CopyNode(next)));
     }

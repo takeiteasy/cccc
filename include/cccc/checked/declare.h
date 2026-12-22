@@ -43,6 +43,8 @@ struct CcDecl {
 // What a value's range can come from.
 #define CCR_ACCESS 1 // a checked pointer: accesses are checked
 #define CCR_EXTENT 2 // an object of known size: checked when it moves on
+#define CCR_SUB    4 // a row or member, which libc may go beyond
+#define CCR_ALLOC  8 // what an allocator returned
 
 // A plain local that takes its range from what is assigned to it, held in
 // locals of its own. Accesses stop at `hi`, and a read may go on to `end`, past
@@ -50,14 +52,15 @@ struct CcDecl {
 struct CcCarry {
     Obj  *var;
     Node *lo, *hi, *end, *alo, *ahi;
-    bool  out;  // cannot be followed
+    Node *wlo, *whi; // the whole object, where [alo, ahi) is part of one
+    bool  out;       // cannot be followed
     int   from; // CCR_* of the ranges it is given
     bool  nt;   // one may end at a terminator
 };
 
 // The range of one value: the carried one, the object's, or both.
 struct CcRange {
-    Node *lo, *hi, *end, *alo, *ahi;
+    Node *lo, *hi, *end, *alo, *ahi, *wlo, *whi;
 };
 
 // A pointer stored into a checked variable or member. Its check runs after
@@ -67,6 +70,7 @@ struct CcRun {
     Node       *store, *anchor, *check;
     Node       *lo, *hi, *end; // the range of what was stored
     bool        open;
+    bool        alloc; // what was stored came from an allocator
     Obj        *vars[8];
     const char *members[8];
     int         nvars, nmembers;

@@ -435,20 +435,21 @@
     return false;
 }
 
+// Whether all of `var`, a variable, is known to be `sizeof` it.
+[[cccc::comptime]] bool cc_sizable(struct CcFn *f, Node *var) {
+    Obj  *obj  = NodeVarObj(var);
+    Type *type = NodeType(var);
+    return !ObjIsFunction(obj) && TypeSize(type) > 0 && !cc_flexible(type) &&
+           TypeKind(type) != TK_VLA &&
+           (ObjIsDefinition(obj) || cc_is_local(f->fn, obj));
+}
+
 // The object of known size `root` is the address of, or NULL.
 [[cccc::comptime]] Node *cc_object(struct CcFn *f, Node *root) {
     int kind = NodeKind(root);
     if (kind == NK_ADDR) {
         Node *var = NodeLhs(root);
-        if (NodeKind(var) != NK_VAR)
-            return 0;
-        Obj  *obj  = NodeVarObj(var);
-        Type *type = NodeType(var);
-        if (ObjIsFunction(obj) || TypeSize(type) <= 0 || cc_flexible(type) ||
-            TypeKind(type) == TK_VLA ||
-            !(ObjIsDefinition(obj) || cc_is_local(f->fn, obj)))
-            return 0;
-        return var;
+        return NodeKind(var) == NK_VAR && cc_sizable(f, var) ? var : 0;
     }
     Type *type = NodeType(root);
     if (TypeKind(type) != TK_ARRAY || TypeSize(type) <= 0)
@@ -459,6 +460,75 @@
         return cc_stretches(root) ? 0 : root;
     if (kind == NK_DEREF) // a row
         return cc_object(f, cc_root(NodeLhs(root))) ? root : 0;
+    return 0;
+}
+
+// The pointer `address` was before its access was wrapped in a check, or NULL if
+// it cannot be read a second time.
+[[cccc::comptime]] Node *cc_unchecked(Node *address) {
+    Node *n = address;
+    while (NodeKind(n) == NK_CAST)
+        n = NodeLhs(n);
+    if (NodeKind(n) != NK_STMT_EXPR)
+        return NodeKind(n) == NK_COMMA ? 0 : address;
+    Node *call = NodeLhs(NodeChildAt(n, NodeChildCount(n) - 1));
+    while (NodeKind(call) == NK_CAST)
+        call = NodeLhs(call);
+    if (NodeKind(call) != NK_FUNCALL || NodeKind(NodeLhs(call)) != NK_VAR)
+        return 0;
+    const char *name = ObjName(NodeVarObj(NodeLhs(call)));
+    if (strcmp(name, "__cccc_check_bounds") && strcmp(name, "__cccc_check_copy"))
+        return 0;
+    Node *pointer = CallArgAt(call, 0);
+    while (NodeKind(pointer) == NK_CAST)
+        pointer = NodeLhs(pointer);
+    return cc_has_effects(pointer) ? 0 : pointer;
+}
+
+// What a row or member array is part of: a variable, or with `*through` set the
+// pointer it is reached through. NULL for anything else.
+[[cccc::comptime]] Node *cc_outer(Node *root, bool *through) {
+    int kind = NodeKind(root);
+    *through = false;
+    if ((kind != NK_MEMBER && kind != NK_DEREF) ||
+        TypeKind(NodeType(root)) != TK_ARRAY)
+        return 0;
+    Node *at = root;
+    for (;;) {
+        kind = NodeKind(at);
+        if (kind == NK_MEMBER) {
+            at = NodeLhs(at);
+        } else if (kind == NK_DEREF) {
+            Node *base = cc_root(NodeLhs(at));
+            if (TypeKind(NodeType(base)) != TK_ARRAY) {
+                Node *pointer = cc_unchecked(NodeLhs(at));
+                *through      = pointer != 0;
+                return pointer;
+            }
+            at = base;
+        } else {
+            return kind == NK_VAR ? at : 0;
+        }
+    }
+}
+
+// How an allocator's arguments give the size of what it returns: 1 the first,
+// 2 the product of both, 3 the second. 0 for any other call.
+[[cccc::comptime]] int cc_allocates(Node *root) {
+    if (NodeKind(root) != NK_FUNCALL || NodeKind(NodeLhs(root)) != NK_VAR ||
+        TypeKind(NodeType(root)) != TK_PTR)
+        return 0;
+    Obj *callee = NodeVarObj(NodeLhs(root));
+    if (!ObjIsFunction(callee) || ObjIsStatic(callee) || FnBody(callee))
+        return 0;
+    const char *name = ObjName(callee);
+    int         n    = CallArgCount(root);
+    if (n == 1 && !strcmp(name, "malloc"))
+        return 1;
+    if (n == 2 && !strcmp(name, "calloc"))
+        return 2;
+    if (n == 2 && (!strcmp(name, "realloc") || !strcmp(name, "aligned_alloc")))
+        return 3;
     return 0;
 }
 
@@ -521,16 +591,55 @@
         *nt = source->nt;
         return source->from;
     }
-    return cc_object(f, root) ? CCR_EXTENT : 0;
+    if (cc_allocates(root))
+        return CCR_EXTENT | CCR_ALLOC;
+    Node *object = cc_object(f, root);
+    if (!object)
+        return 0;
+    int kind = NodeKind(object);
+    return kind == NK_MEMBER || kind == NK_DEREF ? CCR_EXTENT | CCR_SUB
+                                                 : CCR_EXTENT;
+}
+
+// Whether `value` has a range for a raw memory function, which may have the
+// whole object where only a part of it is named.
+[[cccc::comptime]] bool cc_raw_roots(struct CcFn *f, Node *value) {
+    bool nt = false, through = false;
+    if (cc_roots(f, value, &nt))
+        return true;
+    Node *outer = cc_outer(cc_root(value), &through);
+    return outer && through && cc_roots(f, outer, &nt);
+}
+
+// The range of the whole object a row or member is part of.
+[[cccc::comptime]] void cc_whole(struct CcFn *f, Node *root, Node **before,
+                                 struct CcRange *range) {
+    bool  through = false, nt = false;
+    Node *outer = cc_outer(root, &through);
+    if (!outer)
+        return;
+    if (!through) {
+        if (!cc_sizable(f, outer))
+            return;
+        range->wlo = Quote("(char *)&($1)", CopyNode(outer));
+        range->whi = Quote("(char *)&($1) + $2", CopyNode(outer),
+                           MakeIntLiteral(TypeSize(NodeType(outer))));
+    } else if (cc_roots(f, outer, &nt)) {
+        Node *end = 0;
+        cc_capture(f, outer, before, &range->wlo, &range->whi, &end, true);
+    } else {
+        range->wlo = Quote("(char *)1");
+        range->whi = Quote("(char *)0");
+    }
 }
 
 // The range of `value`, evaluated after `*before`. `value` may be changed to
-// read a temporary that `*before` sets.
+// read a temporary that `*before` sets. `raw` asks for the whole object too.
 [[cccc::comptime]] void cc_source(struct CcFn *f, Node *value, Node **before,
-                                  struct CcRange *range) {
+                                  struct CcRange *range, bool raw) {
     bool nt = false;
-    *range  = (struct CcRange){0, 0, 0, 0, 0};
-    if (!cc_roots(f, value, &nt))
+    *range  = (struct CcRange){0, 0, 0, 0, 0, 0, 0};
+    if (!cc_roots(f, value, &nt) && !(raw && cc_raw_roots(f, value)))
         return;
     Node         *inner = cc_chained(f, value);
     struct CcRun *run   = inner ? cc_run_of(f, inner) : 0;
@@ -552,6 +661,10 @@
             range->alo = CopyNode(source->alo);
             range->ahi = CopyNode(source->ahi);
         }
+        if (raw && source->wlo) {
+            range->wlo = CopyNode(source->wlo);
+            range->whi = CopyNode(source->whi);
+        }
     } else if (cc_ranged(d)) {
         Node *lo = 0, *hi = 0;
         cc_bounds(f->fn, value, d, true, before, &lo, &hi);
@@ -564,8 +677,25 @@
                            "(const void *)($2), 0)",
                            CopyNode(lo), hi);
         range->lo  = lo;
+    } else if (cc_allocates(root)) {
+        int   form = cc_allocates(root);
+        Node *args[2];
+        for (int i = 0; i < CallArgCount(root); i++)
+            args[i] = cc_hoist(before, CallArgAt(root, i));
+        Node *got  = cc_hoist(before, root);
+        Node *size = form == 2 ? Quote("__cccc_libc_mul($1, $2)",
+                                       CopyNode(args[0]), CopyNode(args[1]))
+                               : CopyNode(args[form == 1 ? 0 : 1]);
+        range->alo = Quote("(char *)($1)", CopyNode(got));
+        range->ahi = Quote("(char *)__cccc_copy_end((const void *)($1), "
+                           "(long long)($2), 1)",
+                           CopyNode(got), size);
     } else {
+        if (raw)
+            cc_whole(f, root, before, range);
         Node *object = cc_object(f, root);
+        if (!object)
+            return;
         cc_once(before, object); // in place, so `object` stays the object
         range->alo = Quote("(char *)&($1)", CopyNode(object));
         range->ahi = Quote("(char *)&($1) + $2", CopyNode(object),
@@ -573,12 +703,11 @@
     }
 }
 
-// Puts the range of `value` into three temporaries for a check: the carried
-// one, or the object's where that is none.
-[[cccc::comptime]] void cc_capture(struct CcFn *f, Node *value, Node **before,
-                                   Node **lo, Node **hi, Node **end) {
-    struct CcRange r;
-    cc_source(f, value, before, &r);
+// Puts a range into three temporaries for a check: the carried one, or the
+// object's where that is none.
+[[cccc::comptime]] void cc_capture_range(struct CcRange *range, Node **before,
+                                         Node **lo, Node **hi, Node **end) {
+    struct CcRange r = *range;
     Type *type = MakePointer(GetType("char"));
     *lo        = MakeLocalVarUnique(type);
     *hi        = MakeLocalVarUnique(type);
@@ -601,6 +730,18 @@
                     CopyNode(*hi), r.ahi, CopyNode(*end));
     }
     *before = cc_then(*before, set);
+}
+
+// The range of `value` for a check; `raw` takes the whole object it is part of.
+[[cccc::comptime]] void cc_capture(struct CcFn *f, Node *value, Node **before,
+                                   Node **lo, Node **hi, Node **end, bool raw) {
+    struct CcRange r;
+    cc_source(f, value, before, &r, raw);
+    if (r.wlo) {
+        r.alo = r.wlo;
+        r.ahi = r.whi;
+    }
+    cc_capture_range(&r, before, lo, hi, end);
 }
 
 // The check that what `d` declares for `value` lies inside [slo, shi).

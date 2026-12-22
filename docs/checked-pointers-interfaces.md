@@ -33,9 +33,10 @@ Return bounds are about the arguments the function was called with: changing `n`
 | An array, a string literal, `buf + 1`, `&buf[i]` | the whole array |
 | A member array or a row (`h.data`, `m[i]`) | that member or row |
 | `&x` | the variable |
-| A plain local assigned from any of the four above | that object, only for this comparison |
+| `malloc`, `calloc`, `realloc`, `aligned_alloc` | the size asked for ([when stored](checked-pointers-libc.md#allocators)) |
+| A plain local assigned from any of the five above | that object, only for this comparison |
 
-Anything else is trusted: a `malloc` result, a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+Anything else is trusted: a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
 
 A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
 
@@ -78,7 +79,7 @@ dynamic_check(i < n);                          // traps when false
 
 - `assume_` is believed. `dynamic_` compares the claim with `p`'s own range.
 - A `dynamic_` cast of a pointer that can never have a range is a compile error. One that has none when it runs traps.
-- A `void *` takes the `_byte_count` casts. For `malloc`, cast first: `assume_count((int *)malloc(n * 4), n)`.
+- A `void *` takes the `_byte_count` casts. For `malloc`, cast first: `dynamic_count((int *)malloc(n * 4), n)`.
 - `dynamic_check(cond)` cannot have side effects in `cond`.
 
 With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the compile errors stay.
@@ -93,5 +94,5 @@ With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does no
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
 | Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
 | A cast to a typedef with bounds, `(two_ints)raw` | gives no range ([#399](https://github.com/takeiteasy/cccc/issues/399)) |
-| `-2` | reports leaks and an uninitialized read ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
+| `-2` | reports leaks ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
 | `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |

@@ -76,7 +76,8 @@ void *__cccc_check_bounds(const void *p, const void *lo,
 [[gnu::weak]]
 const void *__cccc_bounds_end(const void *base, long long count,
                                      unsigned long elem) {
-    unsigned long bytes;
+    // TODO(#402): -2 does not see the builtin write `bytes`, hence the zero.
+    unsigned long bytes = 0;
     if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
         (unsigned long)base + bytes < (unsigned long)base)
         __cccc_bounds_fail("Checked-pointer bounds are not a valid range", base,
@@ -99,7 +100,7 @@ void *__cccc_check_copy(const void *p, const void *lo, const void *hi,
 [[gnu::weak]]
 const void *__cccc_copy_end(const void *base, long long count,
                             unsigned long elem) {
-    unsigned long bytes;
+    unsigned long bytes = 0;
     if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
         (unsigned long)base + bytes < (unsigned long)base)
         return 0;
@@ -185,6 +186,32 @@ void __cccc_check_terminator(const void *p, unsigned long size,
                 p);
         __cccc_bounds_stop();
     }
+}
+
+// Lengths for the libc bounds. A product too large to be a length is -1, which
+// is no range.
+[[gnu::weak]]
+long long __cccc_libc_mul(unsigned long a, unsigned long b) {
+    unsigned long bytes = 0;
+    if (__builtin_mul_overflow(a, b, &bytes) || bytes > 0x7fffffffffffffffUL)
+        return -1;
+    return (long long)bytes;
+}
+
+[[gnu::weak]]
+unsigned long __cccc_libc_strnlen(const char *s, unsigned long n) {
+    unsigned long len = 0;
+    while (len < n && s[len])
+        len++;
+    return len;
+}
+
+[[gnu::weak]]
+unsigned long __cccc_libc_wcslen(const int *s) {
+    unsigned long len = 0;
+    while (s[len])
+        len++;
+    return len;
 }
 #pragma cccc emit end
 

@@ -235,6 +235,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
+| [checked-pointers-libc.md](docs/checked-pointers-libc.md) | libc calls checked without annotation; sizes from allocators |
 
 **Reference**
 

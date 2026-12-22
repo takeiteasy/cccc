@@ -24,8 +24,10 @@ int main(void) {
     b.data = table; // checked once the count is written too
     b.len  = 4;
 
-    // malloc's size is not known, so claim it.
-    int *heap = assume_count((int *)malloc(4 * sizeof *heap), 4);
+    // A plain pointer is not checked on access; this gives it a range.
+    int *heap @array @count(4) = malloc(4 * sizeof *heap);
+    if (!heap)
+        return 1;
     for (int i = 0; i < 4; i++)
         heap[i] = i;
 

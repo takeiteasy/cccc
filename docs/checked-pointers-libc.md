@@ -1,0 +1,132 @@
+# Checked Pointers: libc Calls and Allocators
+
+With `<cccc/checked.h>`, common libc calls are checked against the size they are given, with no annotation.
+
+```c
+#include <cccc/checked.h>
+#include <string.h>
+
+char a[8], b[16];
+memcpy(a, b, sizeof b);    // traps: a has 8 bytes
+strcpy(a, "too long!");    // traps: needs 10
+```
+
+A call is checked when the [size behind the pointer is known](checked-pointers-interfaces.md#which-sources-are-known). Unknown pointers are trusted.
+
+## Functions
+
+**Raw memory**
+
+| Functions | Bytes each buffer must hold |
+|---|---|
+| `memcpy`, `memmove` (both buffers), `memset`, `memset_explicit` | `n` |
+| `wmemcpy`, `wmemmove` (both), `wmemset` | `n` wide characters |
+| `fread`, `fwrite` | `size * nmemb` |
+| `read`, `write`, `pread`, `pwrite` | the length |
+| `qsort` | `nmemb * size` |
+
+**Strings, with a length** (the destination)
+
+| Functions | Room needed |
+|---|---|
+| `strncpy`, `strxfrm`, `snprintf`, `vsnprintf`, `fgets`, `strftime`, `wcstombs` | the length, in bytes |
+| `wcsncpy`, `swprintf`, `vswprintf`, `fgetws`, `mbstowcs` | the length, in wide characters |
+| `getcwd`, `readlink`, `gethostname` | the length, in bytes |
+
+**Strings, without a length** (the destination)
+
+| Functions | Room needed |
+|---|---|
+| `strcpy`, `wcscpy` | the source's length + 1 |
+| `strcat`, `wcscat` | both lengths + 1 |
+| `strncat` | both lengths + 1, reading at most `n` of the source |
+
+These measure the strings first, when the destination's size is known.
+
+The buffer must hold the whole length, even if the call would touch less: `read(fd, a, 16)` into `char a[8]` traps although only 4 bytes may arrive.
+
+## Rows and Members
+
+Raw memory functions may use the whole variable. String functions stay inside the row or member named.
+
+```c
+int m[2][4];
+memset(m[0], 0, sizeof m);                        // ok
+
+struct { char name[4], rest[12]; } s;
+memset(s.name, 0, sizeof s);                      // ok
+snprintf(s.name, sizeof s, "x");                  // traps: name has 4
+```
+
+For a member reached through a pointer, a raw memory function is checked against what the pointer has:
+
+| `h` | `memset(h->name, 0, n)` |
+|---|---|
+| checked (`@single`, `@count`), or assigned from one | `n` must fit in what `h` points at |
+| from `malloc`, as a local | `n` must fit in the allocation |
+| a plain parameter, or computed by a call | not checked |
+
+A string function is checked against the member itself, unless it is the last one, which may be longer than declared.
+
+## Terminators
+
+With `s` as `@ntarray @count(n)`, the terminator is one element past the count.
+
+| Call | |
+|---|---|
+| `memcpy(d, s, n + 1)`, `write(fd, s, n + 1)` | ok: reads the terminator |
+| `snprintf(s, n + 1, ...)`, `strcpy(s, text)` with `strlen(text) <= n` | ok: a string function ends it |
+| `memset(s, 'x', n + 1)` | traps |
+| `memcpy(s, text, strlen(text) + 1)` when that is `n + 1` | traps, though the last byte is a zero: use `strcpy` |
+
+## Allocators
+
+The result of `malloc`, `calloc`, `realloc` and `aligned_alloc` has a known size.
+
+```c
+void clear(int *p @array @count(n), int n);
+
+clear(malloc(8), 8);             // traps: 8 bytes are not 8 ints
+int *p = malloc(8);
+memset(p, 0, 16);                // traps
+p[9] = 0;                        // not checked: p is a plain pointer
+```
+
+A null result passes.
+
+A store into a checked variable or member whose bounds name a variable or member is compared **only when a write to it follows** in the same run of statements. This keeps the usual test for failure from trapping:
+
+```c
+v->data = malloc(n);             // not compared here
+if (!v->data) return 0;
+v->len = n;
+```
+
+| Form | Compared |
+|---|---|
+| `v->data = malloc(4); v->len = 8;` | yes |
+| `char *p @array @count(n) = malloc(4);`, `struct vec v = {malloc(4), n};` | yes |
+| `p = malloc(4);` with `@count(8)` | yes |
+| `p = malloc(4);` with `@count(n)`, `n` not written after | no |
+| `v->data = malloc(4); if (!v->data) return 0; v->len = 8;` | no ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
+
+## Your Own Declarations
+
+Bounds you declare replace the built-in ones for the parameters you annotate.
+
+```c
+void *memset_explicit(void * @array @byte_count(n * 2) s, int c, size_t n);
+```
+
+A function with a libc name gets no built-in bounds if it is `static`, is defined in the same file, or has other parameter types.
+
+## Limitations
+
+| Case | |
+|---|---|
+| Overrunning one member into the next with a raw memory function | not caught |
+| The source of `strcpy` and the other string functions | not checked for a terminator |
+| `sprintf`, `gets`, `memcmp`, `memchr`, `strncmp` and the source of `strncpy` | not checked |
+| Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
+
+With `--plugin-opt=checked=off` none of this is checked.
