@@ -101,6 +101,7 @@ struct Macro {
     bool              is_pp_operator; // __has_*: evaluated by eval_pp_operator
     int               use_count; // number of times this macro has been expanded
     Token *define_tok; // token at the #define site (the macro name token)
+    bool   is_guard;   // an include guard of its file
 };
 
 static Token *preprocess2(VirtualMachine *vm, Token *tok);
@@ -116,6 +117,10 @@ static char *include_resolve(VirtualMachine *vm, const char *name, char *why,
 }
 static Macro *find_macro(VirtualMachine *vm, Token *tok);
 static bool probe_function_definition(Token *tok);
+static void queue_file_undef(VirtualMachine *vm, Token *name);
+static void queue_comptime_entry(VirtualMachine *vm, ComptimeKind kind,
+                                 const char *text_or_name, const File *from);
+static HashMap *new_macro_view(VirtualMachine *vm, HashMap table);
 static bool file_exists(char *path);
 static char *format_relative_path(VirtualMachine *vm, const char *base_file,
                                   const char *filename);
@@ -158,8 +163,10 @@ static HashMap macro_scope_pop(VirtualMachine *vm);
 
 static void ctx_pop(VirtualMachine *vm) {
     ComptimeCtxEntry *top = ctx_top(vm);
-    if (top->scoped)
+    if (top->scoped) {
         hashmap_restore(&vm->compiler.macros, macro_scope_pop(vm));
+        vm->compiler.macro_view = top->outer; // the table is as it was
+    }
     vm->compiler.comptime.ctx_stack_len--;
 }
 
@@ -791,11 +798,46 @@ static int drop_file_macro_iter(char *key, int keylen, void *val, void *data) {
     return 0;
 }
 
+static bool is_system_function_macro(const Macro *m) {
+    return !m->is_objlike && !m->handler && m->define_tok &&
+           m->define_tok->file && m->define_tok->file->is_system_header;
+}
+
+static int seed_macro_iter(char *key, int keylen, void *val, void *data) {
+    MergeWalk *w = data;
+    Macro     *m = val;
+    if (m->define_tok && !m->is_guard && !is_system_function_macro(m) &&
+        !defined_in(m, w->path) &&
+        !hashmap_get2(w->into, key, keylen))
+        hashmap_put2(w->into, key, keylen, m);
+    return 0;
+}
+
+void cc_preprocessor_seed(VirtualMachine *vm, const char *path) {
+    ComptimeQueue *q = &vm->compiler.comptime_pending_includes;
+    for (int i = 0; i < q->len; i++) {
+        if (!q->data[i].macros || strcmp(q->data[i].source, path))
+            continue;
+        MergeWalk w = {&vm->compiler.macros, NULL, path};
+        hashmap_foreach(q->data[i].macros, seed_macro_iter, &w);
+        return;
+    }
+}
+
 void cc_preprocessor_merge_file(VirtualMachine *vm, HashMap *reread,
                                 const char *path) {
     MergeWalk w = {&vm->compiler.macros, reread, path};
     hashmap_foreach(&vm->compiler.macros, drop_file_macro_iter, &w);
     hashmap_foreach(reread, take_file_macro_iter, &w);
+}
+
+HashMap *cc_comptime_macros_reread(VirtualMachine *vm, const HashMap *had,
+                                   const HashMap *reread, const char *path) {
+    HashMap   table = hashmap_snapshot(had);
+    MergeWalk w     = {&table, (HashMap *)reread, path};
+    hashmap_foreach(&table, drop_file_macro_iter, &w);
+    hashmap_foreach(w.reread, take_file_macro_iter, &w);
+    return new_macro_view(vm, table);
 }
 
 // Starts a clean preprocessor state for re-reading a file in a live session:
@@ -1210,6 +1252,9 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
         }
     }
 
+    if (!vm->compiler.comptime.in_macro_mode)
+        queue_comptime_entry(vm, CC_QUEUED_FUNCTION, name, start->file);
+
     for (MacroFn *e = vm->compiler.comptime.macro_fns; e != vm->compiler.comptime.macro_fns_floor;
          e          = e->next)
         if (comptime_capture_is_duplicate(vm, func_name_tok, "function", name,
@@ -1374,6 +1419,9 @@ static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
     }
     cur->next = new_eof(vm, body_end);
     convert_pp_tokens(vm, head.next);
+
+    if (!vm->compiler.comptime.in_macro_mode)
+        queue_comptime_entry(vm, CC_QUEUED_VARIABLE, name, start->file);
 
     for (ComptimeVar *e                           = vm->compiler.comptime.comptime_vars;
          e != vm->compiler.comptime.comptime_vars_floor; e = e->next)
@@ -2255,6 +2303,188 @@ static Macro *find_macro(VirtualMachine *vm, Token *tok) {
     return m && shielded_from_user_macro(tok, m) ? NULL : m;
 }
 
+static Macro undefined_macro; // an #undef in the comptime macro log
+
+// The captured table no longer matches, and the comptime pass records what the
+// entry it is reading changes.
+static void note_macro_change(VirtualMachine *vm, const char *name, int len,
+                              Macro *m) {
+    vm->compiler.macro_view = NULL;
+    if (vm->compiler.macro_logging && vm->compiler.comptime.in_macro_mode)
+        hashmap_put2(&vm->compiler.macro_log, name, len, m);
+}
+
+// Keeps `table` for as long as the VM.
+static HashMap *new_macro_view(VirtualMachine *vm, HashMap table) {
+    if (vm->compiler.macro_view_count == vm->compiler.macro_view_cap) {
+        int cap = vm->compiler.macro_view_cap * 2 + 8;
+        vm->compiler.macro_views = realloc(vm->compiler.macro_views,
+                                           cap * sizeof(HashMap *));
+        if (!vm->compiler.macro_views)
+            error("out of memory queueing comptime code");
+        vm->compiler.macro_view_cap = cap;
+    }
+    HashMap *view = malloc(sizeof *view);
+    if (!view)
+        error("out of memory queueing comptime code");
+    *view = table;
+    vm->compiler.macro_views[vm->compiler.macro_view_count++] = view;
+    return view;
+}
+
+void cc_comptime_macros_sweep(VirtualMachine *vm) {
+    ComptimeQueue *q    = &vm->compiler.comptime_pending_includes;
+    int            kept = 0;
+    for (int i = 0; i < vm->compiler.macro_view_count; i++) {
+        HashMap *view = vm->compiler.macro_views[i];
+        bool     used = view == vm->compiler.macro_view;
+        for (int j = 0; j < q->len && !used; j++)
+            used = view == q->data[j].macros || view == q->data[j].outer;
+        if (used) {
+            vm->compiler.macro_views[kept++] = view;
+        } else {
+            hashmap_deinit(view);
+            free(view);
+        }
+    }
+    vm->compiler.macro_view_count = kept;
+}
+
+// The live macro table as it stands, shared by what is queued until it changes.
+static HashMap *macro_view(VirtualMachine *vm) {
+    if (!vm->compiler.macro_view)
+        vm->compiler.macro_view = new_macro_view(
+            vm, hashmap_snapshot(&vm->compiler.macros));
+    return vm->compiler.macro_view;
+}
+
+typedef struct {
+    // `under` is what the file had where it was written, `outer` what it had
+    // outside the block.
+    Macro *now, *under, *outer;
+} MacroOverlay;
+
+typedef struct {
+    const HashMap *view;
+    HashMap       *table;
+} OverlayApply;
+
+// Include guards go, so the comptime pass reads the headers the file read. So do
+// function-like macros of system headers: it re-scans tokens already
+// preprocessed, where a header's own redeclaration of `strchr (...)` would
+// expand the macro defined further down it.
+static int drop_captured_iter(char *key, int keylen, void *val, void *table) {
+    Macro *m = val;
+    if (m->is_guard || is_system_function_macro(m))
+        hashmap_delete2(table, key, keylen);
+    return 0;
+}
+
+static bool same_macro(Macro *a, Macro *b) {
+    if (a == b)
+        return true;
+    if (a->is_objlike != b->is_objlike || !a->va_args_name != !b->va_args_name)
+        return false;
+    MacroParam *p = a->params, *q = b->params;
+    for (; p && q; p = p->next, q = q->next)
+        if (strcmp(p->name, q->name))
+            return false;
+    if (p || q)
+        return false;
+    for (Token *x = a->body, *y = b->body;; x = x->next, y = y->next) {
+        bool x_end = !x || x->kind == TK_EOF, y_end = !y || y->kind == TK_EOF;
+        if (x_end || y_end)
+            return x_end == y_end;
+        if (x->len != y->len || memcmp(x->loc, y->loc, (size_t)x->len))
+            return false;
+    }
+}
+
+static bool same_definition(Macro *a, Macro *b) {
+    return a && b ? same_macro(a, b) : a == b;
+}
+
+static int apply_overlay_iter(char *key, int keylen, void *val, void *data) {
+    MacroOverlay *o = val;
+    OverlayApply *a = data;
+    // A header's guard records what the comptime pass has read; any other macro
+    // gives way once the file has defined it again.
+    Macro *have = hashmap_get2((HashMap *)a->view, key, keylen);
+    if (!o->now->is_guard && !same_definition(have, o->under) &&
+        !same_definition(have, o->outer))
+        return 0;
+    if (o->now == &undefined_macro)
+        hashmap_delete2(a->table, key, keylen);
+    else
+        hashmap_put2(a->table, key, keylen, o->now);
+    return 0;
+}
+
+HashMap cc_comptime_macros(const HashMap *view, HashMap *overlay) {
+    HashMap table = hashmap_snapshot(view);
+    OverlayApply apply = {view, &table};
+    hashmap_foreach((HashMap *)view, drop_captured_iter, &table);
+    hashmap_foreach(overlay, apply_overlay_iter, &apply);
+    return table;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    const HashMap  *view, *outer;
+    HashMap        *overlay;
+} OverlayWalk;
+
+static int record_overlay_iter(char *key, int keylen, void *val, void *data) {
+    OverlayWalk  *w = data;
+    MacroOverlay *o = arena_alloc(&w->vm->compiler.parser_arena, sizeof *o);
+    *o = (MacroOverlay){val, hashmap_get2((HashMap *)w->view, key, keylen),
+                        hashmap_get2((HashMap *)w->outer, key, keylen)};
+    hashmap_put2(w->overlay, key, keylen, o);
+    return 0;
+}
+
+void cc_comptime_macros_record(VirtualMachine *vm, const HashMap *view,
+                               const HashMap *outer, HashMap *overlay) {
+    OverlayWalk w = {vm, view, outer, overlay};
+    hashmap_foreach(&vm->compiler.macro_log, record_overlay_iter, &w);
+    hashmap_deinit(&vm->compiler.macro_log);
+    memset(&vm->compiler.macro_log, 0, sizeof(vm->compiler.macro_log));
+}
+
+
+static const char *walk_macro_uses(VirtualMachine *vm, Token *tok,
+                                   HashMap *uses, HashMap *walked,
+                                   bool *grew) {
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD)
+            continue;
+        Macro *m = hashmap_get2(&vm->compiler.macros, tok->loc, tok->len);
+        if (!m || shielded_from_user_macro(tok, m) || m->handler || m->is_pp_operator ||
+            hashmap_get2(walked, tok->loc, tok->len))
+            continue;
+        hashmap_put2(walked, tok->loc, tok->len, m);
+        Macro *first = hashmap_get2(uses, tok->loc, tok->len);
+        if (!first) {
+            hashmap_put2(uses, tok->loc, tok->len, m);
+            *grew = true;
+        } else if (!same_macro(first, m)) {
+            return m->name;
+        }
+        const char *clash = walk_macro_uses(vm, m->body, uses, walked, grew);
+        if (clash)
+            return clash;
+    }
+    return NULL;
+}
+
+const char *cc_macro_uses(VirtualMachine *vm, Token *tokens, HashMap *uses,
+                          bool *grew) {
+    HashMap     walked = {};
+    const char *clash  = walk_macro_uses(vm, tokens, uses, &walked, grew);
+    hashmap_deinit(&walked);
+    return clash;
+}
+
 static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
                         bool is_objlike, Token *body, Token *define_tok) {
     Macro *m = arena_alloc(&vm->compiler.parser_arena, sizeof(Macro));
@@ -2279,7 +2509,9 @@ static Macro *add_macro(VirtualMachine *vm, char *name, int name_len,
     m->is_objlike = is_objlike;
     m->body       = body;
     m->define_tok = define_tok;
+    m->is_guard = hashmap_get2(&vm->compiler.guard_macros, name, name_len);
     hashmap_put2(&vm->compiler.macros, name, name_len, m);
+    note_macro_change(vm, m->name, name_len, m);
     return m;
 }
 
@@ -3477,7 +3709,8 @@ static int add_root_deps_iter(char *key, int keylen, void *val, void *data) {
     ComptimeQueue *q     = &d->vm->compiler.comptime_pending_includes;
     int            input = (int)(intptr_t)val - 1;
     for (int i = 0; i < q->len; i++) {
-        if (q->data[i].input != input || strncmp(q->data[i].text, "#include", 8))
+        if (q->data[i].input != input || q->data[i].kind != CC_QUEUED_TEXT ||
+            strncmp(q->data[i].text, "#include", 8))
             continue;
         HashMap *set = hashmap_get2(&d->vm->compiler.deps.tu_deps, key, keylen);
         if (set)
@@ -5753,8 +5986,8 @@ Token *cc_decl_end(Token *tok) {
     return p;
 }
 
-static void queue_comptime_entry(VirtualMachine *vm, char *text,
-                                 const File *from) {
+static void queue_comptime_entry(VirtualMachine *vm, ComptimeKind kind,
+                                 const char *text_or_name, const File *from) {
     ComptimeQueue *q = &vm->compiler.comptime_pending_includes;
     if (q->len == q->capacity) {
         q->capacity = q->capacity ? q->capacity * 2 : 8;
@@ -5765,10 +5998,48 @@ static void queue_comptime_entry(VirtualMachine *vm, char *text,
     char        resolved[PATH_MAX];
     const char *source =
         realpath(from->name, resolved) ? resolved : from->name;
+    bool              text   = kind == CC_QUEUED_TEXT;
+    ComptimeCtxEntry *block  = ctx_top(vm);
+    bool              scoped = block && block->scoped;
+    // A directive reads no macro, so it needs no table of its own: a block's
+    // `#define` takes the one from before the block, a file's `#undef` that of
+    // the input's last entry.
+    HashMap *macros = NULL;
+    if (scoped && text && !strncmp(text_or_name, "#define", 7))
+        macros = block->outer;
+    else if (!scoped && text && !strncmp(text_or_name, "#undef", 6))
+        for (int i = q->len - 1; i >= 0 && !macros; i--)
+            if (q->data[i].input == vm->compiler.comptime.cur_input)
+                macros = q->data[i].macros;
+    if (!macros)
+        macros = macro_view(vm);
     q->data[q->len++] = (ComptimeText){
-        .text   = text,
+        .kind   = kind,
+        .text   = text ? (char *)text_or_name : NULL,
+        .name   = text ? NULL : text_or_name,
+        .macros = macros,
+        .outer  = scoped ? block->outer : macros,
         .source = arena_strndup(vm, source, (int)strlen(source)),
         .input  = vm->compiler.comptime.cur_input};
+}
+
+// A file's `#undef` ends what comptime code defined too, so the comptime pass
+// reads it once the input has queued anything.
+static void queue_file_undef(VirtualMachine *vm, Token *name) {
+    ComptimeQueue    *q     = &vm->compiler.comptime_pending_includes;
+    ComptimeCtxEntry *block = ctx_top(vm);
+    if (vm->compiler.comptime.in_macro_mode ||
+        (block && block->type == CTX_COMPTIME) || name->file->is_system_header ||
+        name->file->is_cccc_api)
+        return;
+    for (int i = q->len - 1; i >= 0; i--)
+        if (q->data[i].input == vm->compiler.comptime.cur_input) {
+            queue_comptime_entry(
+                vm, CC_QUEUED_TEXT,
+                arena_format(vm, "#undef %.*s", name->len, name->loc),
+                name->file);
+            return;
+        }
 }
 
 // Queues the source text of [first, end) for the comptime pass, keeping its
@@ -5782,7 +6053,7 @@ static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
     char *entry =
         arena_format(vm, "#line %d \"%s\"\n%s", first->line_no + first->file->line_delta,
                      first->file->display_name, text);
-    queue_comptime_entry(vm, entry, first->file);
+    queue_comptime_entry(vm, CC_QUEUED_TEXT, entry, first->file);
 }
 
 // A token of a comptime block in a source file: a function or variable becomes
@@ -6476,8 +6747,8 @@ static Token *pragma_clang_attribute(VirtualMachine *vm, Token *tok,
 static char *resolve_comptime_include_path(VirtualMachine *vm,
                                            Token *start_tok, char *filename,
                                            int filename_len, bool is_dquote);
-static void queue_comptime_entry(VirtualMachine *vm, char *text,
-                                 const File *from);
+static void queue_comptime_entry(VirtualMachine *vm, ComptimeKind kind,
+                                 const char *text_or_name, const File *from);
 static void queue_comptime_include(VirtualMachine *vm, const char *filename,
                                    bool is_dquote, const File *from);
 
@@ -6555,7 +6826,9 @@ static void queue_file_for_comptime(VirtualMachine *vm, File *file) {
     const char *line = arena_format(vm, "#include <%s>", name);
     ComptimeQueue *q = &vm->compiler.comptime_pending_includes;
     for (int i = 0; i < q->len; i++)
-        if (!strcmp(q->data[i].text, line))
+        if (q->data[i].kind == CC_QUEUED_TEXT &&
+            q->data[i].input == vm->compiler.comptime.cur_input &&
+            !strcmp(q->data[i].text, line))
             return;
     queue_comptime_include(vm, name, false, file);
 }
@@ -6586,6 +6859,7 @@ static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
         mark_cccc_only_file(vm, tok->file->name);
         queue_file_for_comptime(vm, tok->file);
     } else {
+        ctx_top(vm)->outer = macro_view(vm);
         macro_scope_push(vm, hashmap_snapshot(&vm->compiler.macros));
         ctx_top(vm)->scoped = true;
     }
@@ -6843,7 +7117,7 @@ static void queue_comptime_include(VirtualMachine *vm, const char *filename,
                                    bool is_dquote, const File *from) {
     char *line = arena_format(
         vm, is_dquote ? "#include \"%s\"" : "#include <%s>", filename);
-    queue_comptime_entry(vm, line, from);
+    queue_comptime_entry(vm, CC_QUEUED_TEXT, line, from);
 }
 
 // Resolve a quoted relative include (e.g. "local.h") against the including
@@ -7342,7 +7616,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         if (dir_ctx && dir_ctx->type == CTX_COMPTIME && !dir_ctx->header_block &&
             !one_line && start->file == dir_ctx->file &&
             (pp_directive(tok) == PP_DEFINE || pp_directive(tok) == PP_UNDEF))
-            queue_comptime_entry(vm, copy_raw_directive_line(vm, start),
+            queue_comptime_entry(vm, CC_QUEUED_TEXT,
+                                 copy_raw_directive_line(vm, start),
                                  start->file);
         if (dir_ctx && dir_ctx->type == CTX_COMPTIME && dir_ctx->header_block &&
             start->file == dir_ctx->file) {
@@ -7736,6 +8011,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (tok->kind != TK_IDENT)
                     error_tok(vm, tok, "macro name must be an identifier");
                 undef_macro(vm, arena_strndup(vm, tok->loc, tok->len));
+                queue_file_undef(vm, tok);
                 tok = skip_line(vm, tok->next);
                 break;
             case PP_IF: {
@@ -7952,6 +8228,7 @@ void undef_macro(VirtualMachine *vm, char *name) {
                      "macro '%s' defined but not used", m->name);
     }
     hashmap_delete2(&vm->compiler.macros, name, len);
+    note_macro_change(vm, name, len, &undefined_macro);
 }
 
 static Macro *add_builtin(VirtualMachine *vm, char *name,
@@ -8649,23 +8926,6 @@ static void join_adjacent_string_literals(VirtualMachine *vm, Token *tok) {
     }
 }
 
-static int drop_system_fn_macro_iter(char *key, int keylen, void *val,
-                                     void *user_data) {
-    Macro *m = (Macro *)val;
-    if (!m->is_objlike && !m->handler && m->define_tok && m->define_tok->file &&
-        m->define_tok->file->is_system_header)
-        hashmap_delete2((HashMap *)user_data, key, keylen);
-    return 0;
-}
-
-// Drops function-like macros defined by system headers. The comptime pass
-// re-scans tokens it already preprocessed, so a header's own redeclaration of
-// `strchr (...)` would otherwise expand the macro defined further down it.
-void drop_system_function_macros(VirtualMachine *vm) {
-    hashmap_foreach(&vm->compiler.macros, drop_system_fn_macro_iter,
-                    &vm->compiler.macros);
-}
-
 // Entry point function of the preprocessor.
 static int warn_unused_macro_cb(char *key, int keylen, void *val,
                                 void *user_data) {
@@ -8736,6 +8996,8 @@ void cc_finish_pp_tokens(VirtualMachine *vm, Token *tok) {
 }
 
 Token *preprocess(VirtualMachine *vm, Token *tok) {
+    // Anything may have changed the table since the last file.
+    vm->compiler.macro_view = NULL;
     tok = preprocess2(vm, tok);
     // Bare comptime entries (no begin/end, runs to EOF) are silently closed.
     // begin/end entries that reach EOF without an explicit close are errors.

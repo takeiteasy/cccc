@@ -1960,6 +1960,12 @@ void cc_destroy(VirtualMachine *vm) {
     for (int i = 0; i < c->input_macro_count; i++)
         hashmap_deinit(&c->input_macros[i]);
     free(c->input_macros);
+    for (int i = 0; i < c->macro_view_count; i++) {
+        hashmap_deinit(c->macro_views[i]);
+        free(c->macro_views[i]);
+    }
+    free(c->macro_views);
+    hashmap_deinit(&c->macro_log);
     hashmap_deinit(&c->cccc_only_files);
     hashmap_deinit(&c->include_children);
     hashmap_deinit(&c->cccc_only_cache);

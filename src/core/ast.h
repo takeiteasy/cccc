@@ -77,11 +77,21 @@ typedef struct StringArray {
     int    len;      /**< Current length (number of strings stored). */
 } StringArray;
 
-// A declaration or directive queued for the comptime pass.
+typedef enum {
+    CC_QUEUED_TEXT, // a declaration or directive
+    CC_QUEUED_FUNCTION,
+    CC_QUEUED_VARIABLE,
+} ComptimeKind;
+
+// What is queued for the comptime pass, in the order it is written.
 typedef struct {
-    char       *text;
-    const char *source; // the file it was written in, resolved
-    int         input;  // the input whose preprocessing queued it
+    ComptimeKind    kind;
+    char           *text;   // of CC_QUEUED_TEXT
+    const char     *name;   // of a function or variable
+    struct HashMap *macros; // those in force where it is written
+    struct HashMap *outer;  // the file's, outside a block
+    const char     *source; // the file it was written in, resolved
+    int             input;  // the input whose preprocessing queued it
 } ComptimeText;
 
 typedef struct {

@@ -42,6 +42,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a `static` `bool` initialized with a number or an address holds 0 or 1, instead of its low bytes or part of the address over its neighbours.
 - Fixed: a native build keeps constant addresses in static initializers, such as `(int *)16` and `(long)&x`.
 - Fixed: a header without an include guard can be included from two files' comptime blocks.
+- Changed: comptime code sees macros as they are where it is written, and each input file has its own. Code that uses a macro before its `#define`, after its `#undef`, or one that only another input defines (in a comptime block or a `--plugin=FILE` too) no longer compiles.
+- Changed: a comptime function or variable of a shared header that uses a macro two inputs define differently is a compile error.
+- Fixed: a file's own `#define` is visible to its comptime code when other files follow it on the command line, and files that define one name differently no longer all get the last one's value.
 - Fixed: the compiler crashed on `sizeof` or pointer arithmetic over a variable-length row in a parameter list, as in `int (*r)[n], int a[sizeof(r[1])]`.
 - Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.

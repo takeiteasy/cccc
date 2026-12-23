@@ -34,6 +34,9 @@
     if (count)                                                                 \
     NodeChildren(n, kid, count)
 
+#define CCF_ARRAY 1 // a checked array
+#define CCF_NT    2 // with a terminator
+
 #define CCK_NONE    0
 #define CCK_SINGLE  1
 #define CCK_ARRAY   2

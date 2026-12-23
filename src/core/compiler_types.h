@@ -451,6 +451,7 @@ typedef struct {
 typedef struct ComptimeVar {
     char  *name;        // Variable name
     Token *decl_tokens; // Full declaration tokens (included in macro program)
+    Token *expanded;    // decl_tokens under the macros where it is written
     bool   is_struct;   // True if the top-level type is a struct/union
     bool is_evaluated; // True after values have been read from the data segment
     bool is_float;     // True for float/double scalar types

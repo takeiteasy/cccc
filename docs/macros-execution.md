@@ -20,7 +20,7 @@ Global generation compiles before the main parse. Declarations resolve **on dema
 | Function definitions | By signature; the body is pulled in only if comptime code calls it or takes its address[^body] |
 | Uninitialized global object | From the main file, or a file that defines comptime code |
 | Initialized global object | Only from the main file, with a literal-only initializer[^snapshot] |
-| `#define` macros | Every file-scope `#define`, `-D` and `reflection.h` macros |
+| `#define` macros | Those in force where the comptime code is written, as in C ([Macros](#macros)) |
 | System headers (`<locale.h>`) | Only through a `comptime` or `shared` block ([macros-includes.md](macros-includes.md)) |
 
 ```c
@@ -51,20 +51,39 @@ Declarations in comptime blocks are shared by every input: one that two inputs w
 
 A header's comptime functions and variables are shared by every input that includes it. Two inputs may define the same name only with identical text; a different definition stops with `comptime function 'k' is already defined differently at a.c:1` (`comptime variable` for a variable).
 
-### Macros
-
-A file-scope `#define` is visible to every comptime body, and `-D` macros too:
+Because one definition is shared, the macros it uses must agree. A macro that only some of those inputs define is used; two different definitions stop the build:
 
 ```c
-#define AOT_MAX_SCOPE 64
-
-[[cccc::comptime]] Node *gen(void) {
-    int floats[AOT_MAX_SCOPE];     // fine
-    return MakeIntLiteral(0);
-}
+/* k.h */
+[[cccc::comptime]] Node *k(void) { return MakeIntLiteral(CFG); }
+/* a.c */  #define CFG 1     then  #include "k.h"
+/* b.c */  #define CFG 2     then  #include "k.h"
+// error: comptime function 'k' uses macro 'CFG', defined differently for a.c and b.c
 ```
 
+### Macros
+
+Comptime code sees each macro as it is where the code is written. Every input has its own macros, so the order of files on the command line makes no difference.
+
+```c
+#define SCOPE 64
+[[cccc::comptime]] Node *wide(void) { return MakeIntLiteral(SCOPE); }   // 64
+
+#undef SCOPE
+#define SCOPE 8
+[[cccc::comptime]] Node *narrow(void) { return MakeIntLiteral(SCOPE); } // 8
+```
+
+| Macro | Seen by |
+|---|---|
+| File-scope `#define` | Comptime code written after it, in that file |
+| `#define` in a comptime block or comptime-only include | The same, until the file redefines or `#undef`s it. Runtime code does not see it |
+| `-D` | Every file |
+| `#define` in another input, or in a `--plugin=FILE` | That file only |
+
 A `#define` inside one comptime body stays local to it ([macro isolation](#macro-isolation)).
+
+A header that the comptime pass reads whole (one starting with `#pragma cccc comptime`, or included from a block) shows all of its own macros to the code in it.
 
 ## Calling code across files
 
@@ -118,7 +137,7 @@ Each comptime function body gets its own macro table, so a `#define` in one body
 }
 ```
 
-File-scope macros, `reflection.h`, comptime include blocks and `-D` macros are visible to every body. A macro from a source file never expands inside `reflection.h` itself, so `#define Node int` or `#define GlobalCount 3` leaves the comptime API working; the macro still expands in your own code.
+Which outer macros a body sees is covered in [Macros](#macros). A macro from a source file never expands inside `reflection.h` itself, so `#define Node int` or `#define GlobalCount 3` leaves the comptime API working; the macro still expands in your own code.
 
 ## Comptime calling comptime
 

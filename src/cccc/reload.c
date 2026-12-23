@@ -486,6 +486,9 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         return -1;
     }
 
+    // No queue is held back for a rollback here.
+    cc_comptime_macros_sweep(vm);
+
     jmp_buf             jb;
     jmp_buf            *saved_jb     = vm->error_jmp_buf;
     Obj                *saved_fn     = vm->compiler.current_fn;
@@ -540,6 +543,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         vm->compiler.comptime.macro_fns_floor     = old_fns;
         vm->compiler.comptime.comptime_vars_floor = old_vars;
         vm->compiler.comptime.cur_input           = input;
+        if (!root)
+            cc_preprocessor_seed(vm, resolved);
         Token *tok                       = cc_preprocess(vm, resolved);
         vm->compiler.comptime.macro_fns_floor     = NULL;
         vm->compiler.comptime.comptime_vars_floor = NULL;

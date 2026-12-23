@@ -28,9 +28,6 @@
 #endif
 #include <cccc/reflection.h>
 
-#define CCF_ARRAY 1
-#define CCF_NT    2
-
 [[cccc::comptime]] bool cc_is_array(Type *type) {
     int kind = TypeKind(type);
     return kind == TK_ARRAY || kind == TK_VLA;

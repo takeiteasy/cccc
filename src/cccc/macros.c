@@ -237,15 +237,14 @@ static bool defines_return_type(Token *tok) {
 }
 
 static Token *append_macro_prototype(VirtualMachine *vm, Token *cur,
-                                     MacroFn *pm) {
+                                     Token *def) {
     // A type defined in the return type cannot be declared twice, so such a
     // function is visible only after its definition, as in C.
-    if (defines_return_type(pm->body_tokens))
+    if (defines_return_type(def))
         return cur;
-    Token *last  = pm->body_tokens;
+    Token *last  = def;
     bool   first = true;
-    for (Token *tok = pm->body_tokens; tok && tok->kind != TK_EOF;
-         tok        = tok->next) {
+    for (Token *tok = def; tok && tok->kind != TK_EOF; tok = tok->next) {
         last = tok;
         if (equal(tok, "{"))
             break;
@@ -254,21 +253,6 @@ static Token *append_macro_prototype(VirtualMachine *vm, Token *cur,
         first = false;
     }
     cur = cur->next = new_macro_punct(vm, ";", last);
-    return cur;
-}
-
-static Token *append_macro_definition(VirtualMachine *vm, Token *cur,
-                                      MacroFn *pm) {
-    Token *last  = pm->body_tokens;
-    bool   first = true;
-    for (Token *tok = pm->body_tokens; tok && tok->kind != TK_EOF;
-         tok        = tok->next) {
-        last = tok;
-        cur  = cur->next =
-            first ? copy_macro_token_bol(vm, tok) : copy_macro_token(vm, tok);
-        first = false;
-    }
-    (void)last;
     return cur;
 }
 
@@ -1354,6 +1338,11 @@ bool cc_comptime_resolve_value_name(VirtualMachine *vm, const char *name,
 
 // Find the first top-level '=' in a token list (brace-depth 0).
 // Returns the token AT '=', or NULL if none found.
+// The declaration as expanded, once the comptime program has been.
+static Token *var_tokens(const ComptimeVar *cv) {
+    return cv->expanded ? cv->expanded : cv->decl_tokens;
+}
+
 static Token *find_top_level_eq(Token *tokens) {
     int depth = 0;
     for (Token *t = tokens; t && t->kind != TK_EOF; t = t->next) {
@@ -1448,7 +1437,7 @@ static ComptimeAggregateCast comptime_aggregate_cast(ComptimeVar *cv) {
 // Aggregate initializers (= { ... }): routed iff a compound-literal cast can
 // be synthesized from a tag, typedef name, or typeof(var).
 static bool comptime_var_uses_init_fn(ComptimeVar *cv) {
-    Token *eq = find_top_level_eq(cv->decl_tokens);
+    Token *eq = find_top_level_eq(var_tokens(cv));
     if (!eq)
         return false; // No initializer at all.
     if (!eq->next || !equal(eq->next, "{"))
@@ -1476,100 +1465,72 @@ static Token *append_decl_stripped(VirtualMachine *vm, Token *cur,
 // initialized, though comptime code cannot assign to it.
 #define INIT_LVALUE "*(typeof_unqual(%s)*)&%s="
 
-// Build a __builtin_comptime_init function that assigns each comptime var's
+static Token *append_source(VirtualMachine *vm, Token *cur, const char *text) {
+    Token *tok = tokenize_string(vm, "<comptime-init-fn>",
+                                 arena_format(vm, "%s", text));
+    convert_pp_tokens(vm, tok);
+    for (; tok && tok->kind != TK_EOF; tok = tok->next)
+        cur = cur->next = tok;
+    return cur;
+}
+
+// Appends a __builtin_comptime_init function that assigns each comptime var's
 // initializer expression in source order. Handles:
 //   - scalar expression inits:  name = expr ;
 //   - aggregate inits:          name = (<aggregate type>){ ... } ;
-// Returns a token list via tokenize_string, or NULL when there are no vars
-// routed through the init fn.
-static Token *build_comptime_init_fn_tokens(VirtualMachine *vm,
-                                            ComptimeVar **vars, int count) {
+// Nothing is appended when no var is routed through it.
+static Token *append_comptime_init_fn(VirtualMachine *vm, Token *cur,
+                                      ComptimeVar **vars, int count) {
     bool has_any = false;
-    for (int i = 0; i < count; i++) {
-        if (comptime_var_uses_init_fn(vars[i]) && !vars[i]->keep_value) {
-            has_any = true;
-            break;
-        }
-    }
+    for (int i = 0; i < count && !has_any; i++)
+        has_any = comptime_var_uses_init_fn(vars[i]) && !vars[i]->keep_value;
     if (!has_any)
-        return NULL;
+        return cur;
 
-    char  buf[16384];
-    char *p    = buf;
-    char *end  = buf + sizeof(buf) - 4;
-
-    p         += snprintf(p, end - p, "void __builtin_comptime_init(void){\n");
-
+    cur = append_source(vm, cur, "void __builtin_comptime_init(void){\n");
     for (int i = 0; i < count; i++) {
         ComptimeVar *cv = vars[i];
         if (!comptime_var_uses_init_fn(cv) || cv->keep_value)
             continue;
 
-        Token *eq = find_top_level_eq(cv->decl_tokens);
-        if (!eq)
-            continue; // Should not happen if predicate is true, but be safe.
-
-        if (eq->next && equal(eq->next, "{")) {
-            // Aggregate init: emit  name = (<aggregate type>){ ... } ;
-            ComptimeAggregateCast cast = comptime_aggregate_cast(cv);
+        Token *eq        = find_top_level_eq(var_tokens(cv));
+        bool   aggregate = eq->next && equal(eq->next, "{");
+        ComptimeAggregateCast cast = {0};
+        if (aggregate) {
+            cast = comptime_aggregate_cast(cv);
             if (cast.kind == COMPTIME_AGG_CAST_NONE)
                 continue;
-            p += snprintf(p, end - p, INIT_LVALUE, cv->name, cv->name);
-            if (cast.kind == COMPTIME_AGG_CAST_TAGGED) {
-                p += snprintf(p, end - p, "(%.*s %.*s)", cast.kw->len,
-                              cast.kw->loc, cast.name->len, cast.name->loc);
-            } else if (cast.kind == COMPTIME_AGG_CAST_TYPEDEF) {
-                p += snprintf(p, end - p, "(%.*s)", cast.name->len,
-                              cast.name->loc);
-            } else {
-                p += snprintf(p, end - p, "(typeof(%s))", cv->name);
-            }
-
-            // Emit the brace-group '{ ... }' verbatim from eq->next.
-            int depth = 0;
-            for (Token *t = eq->next; t && t->kind != TK_EOF; t = t->next) {
-                if (equal(t, "{"))
-                    depth++;
-                else if (equal(t, "}")) {
-                    depth--;
-                } else if (depth == 0 && equal(t, ";"))
-                    break;
-                if (p + t->len + 2 >= end)
-                    error("comptime init function source overflow (too "
-                          "many/long tokens)");
-                p += snprintf(p, end - p, " %.*s", t->len, t->loc);
-                if (equal(t, "}") && depth == 0)
-                    break;
-            }
-            p += snprintf(p, end - p, ";\n");
-        } else {
-            // Scalar expression init: emit  name = expr ;
-            p += snprintf(p, end - p, INIT_LVALUE, cv->name, cv->name);
-
-            int depth  = 0;
-            for (Token *t = eq->next; t && t->kind != TK_EOF; t = t->next) {
-                if (equal(t, "{"))
-                    depth++;
-                else if (equal(t, "}"))
-                    depth--;
-                else if (depth == 0 && equal(t, ";"))
-                    break;
-                if (p + t->len + 2 >= end)
-                    error("comptime init function source overflow (too "
-                          "many/long tokens)");
-                p += snprintf(p, end - p, " %.*s", t->len, t->loc);
-            }
-            p += snprintf(p, end - p, ";\n");
         }
+        cur = append_source(vm, cur,
+                            arena_format(vm, INIT_LVALUE, cv->name, cv->name));
+        if (cast.kind == COMPTIME_AGG_CAST_TAGGED)
+            cur = append_source(vm, cur,
+                                arena_format(vm, "(%.*s %.*s)", cast.kw->len,
+                                             cast.kw->loc, cast.name->len,
+                                             cast.name->loc));
+        else if (cast.kind == COMPTIME_AGG_CAST_TYPEDEF)
+            cur = append_source(vm, cur,
+                                arena_format(vm, "(%.*s)", cast.name->len,
+                                             cast.name->loc));
+        else if (aggregate)
+            cur = append_source(vm, cur,
+                                arena_format(vm, "(typeof(%s))", cv->name));
+
+        int depth = 0;
+        for (Token *t = eq->next; t && t->kind != TK_EOF; t = t->next) {
+            if (equal(t, "{"))
+                depth++;
+            else if (equal(t, "}"))
+                depth--;
+            else if (depth == 0 && equal(t, ";"))
+                break;
+            cur = cur->next = copy_macro_token(vm, t);
+            if (aggregate && depth == 0)
+                break;
+        }
+        cur = append_source(vm, cur, ";\n");
     }
-
-    p           += snprintf(p, end - p, "}\n");
-
-    Token *toks  = tokenize_string(vm, "<comptime-init-fn>", buf);
-    if (!toks)
-        return NULL;
-    convert_pp_tokens(vm, toks);
-    return toks;
+    return append_source(vm, cur, "}\n");
 }
 
 // Names used as enum constants in reflection.h's TypeKind and NodeKind enums.
@@ -1706,11 +1667,170 @@ static Token *append_unshared(VirtualMachine *vm, HashMap *seen, Token *cur,
     return cur;
 }
 
-// What follows the queued declarations in the comptime program.
-static Token *build_macro_definition_tokens(VirtualMachine *vm, MacroFn **macros,
-                                            int count) {
+// A comptime function or variable as its first copy reads, and the macros
+// every copy of it names.
+typedef struct {
+    ComptimeText entry;
+    Token       *tokens; // expanded
+    HashMap      uses;
+} ComptimeCopy;
+
+typedef struct ComptimeGroup {
+    int                   input;   // the session is one, as it has one table
+    HashMap               overlay; // the macros only its comptime code defines
+    struct ComptimeGroup *next;
+} ComptimeGroup;
+
+typedef struct {
+    VirtualMachine *vm;
+    ComptimeGroup  *groups, *group; // the input the live table is for
+    const HashMap  *view;           // the table it was made from
+    HashMap         decls, fns, vars;
+} Expansion;
+
+// Makes the live macro table the one in force where `e` is written.
+// TODO: each input expands the comptime headers again; share an expansion
+// between inputs whose macros agree (#442).
+static void enter_entry(Expansion *x, const ComptimeText *e) {
+    VirtualMachine *vm = x->vm;
+    ComptimeGroup  *g  = x->groups;
+    while (g && g->input != e->input)
+        g = g->next;
+    if (!g) {
+        g  = arena_alloc(&vm->compiler.parser_arena, sizeof *g);
+        *g = (ComptimeGroup){.input = e->input, .next = x->groups};
+        x->groups = g;
+    }
+    if (g != x->group) {
+        // Each input reads its own headers.
+        hashmap_deinit(&vm->compiler.pragma_once);
+        hashmap_deinit(&vm->compiler.include_guards);
+        vm->compiler.pragma_once    = (HashMap){};
+        vm->compiler.include_guards = (HashMap){};
+    } else if (e->macros == x->view) {
+        return;
+    }
+    x->group = g;
+    x->view  = e->macros;
+    hashmap_restore(&vm->compiler.macros,
+                    cc_comptime_macros(e->macros, &g->overlay));
+    void *enum_macros[REFLECTION_ENUM_NAMES_COUNT];
+    reflection_enum_names_hide(vm, enum_macros);
+}
+
+static void expand_text(Expansion *x, Token **cur, const ComptimeText *e) {
+    VirtualMachine *vm  = x->vm;
+    Token          *tok = tokenize_string(vm, "<comptime-include>",
+                                          arena_format(vm, "%s\n", e->text));
+    vm->compiler.macro_logging = true;
+    tok                        = preprocess(vm, tok);
+    vm->compiler.macro_logging = false;
+    cc_comptime_macros_record(vm, e->macros, e->outer, &x->group->overlay);
+    *cur = append_unshared(vm, &x->decls, *cur, tok, e);
+}
+
+// `tokens` expanded, with what they #define their own.
+static Token *expand_isolated(VirtualMachine *vm, Token *tokens) {
     Token  head = {};
-    Token *cur  = &head;
+    Token *cur  = head.next =
+        new_macro_scope_marker(vm, TK_MACRO_SCOPE_PUSH, tokens);
+    cur         = append_token_list(vm, cur, tokens);
+    cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_POP, tokens);
+    cur->next       = new_macro_eof(vm, tokens);
+    return preprocess(vm, head.next);
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    StringArray     added;
+} FillWalk;
+
+static int fill_macro_iter(char *key, int keylen, void *val, void *data) {
+    FillWalk *w = data;
+    if (!hashmap_get2(&w->vm->compiler.macros, key, keylen)) {
+        hashmap_put2(&w->vm->compiler.macros, key, keylen, val);
+        strarray_push(&w->added, arena_strndup(w->vm, key, keylen));
+    }
+    return 0;
+}
+
+typedef struct {
+    int         input;
+    const char *path;
+} InputWalk;
+
+static int input_path_iter(char *key, int keylen, void *val, void *data) {
+    InputWalk *w = data;
+    if ((int)(intptr_t)val - 1 != w->input)
+        return 0;
+    w->path = key;
+    return 1;
+}
+
+// The command-line file that queued `e`, or the file itself in a session.
+static const char *input_name(VirtualMachine *vm, const ComptimeText *e) {
+    InputWalk w = {e->input, e->source};
+    if (e->input != CC_SESSION_INPUT)
+        hashmap_foreach(&vm->compiler.deps.tu_inputs, input_path_iter, &w);
+    const char *slash = strrchr(w.path, '/');
+    return slash ? slash + 1 : w.path;
+}
+
+// Expands one copy of a function or variable. Copies share one definition, so
+// their macros must not disagree; a macro only some define is used.
+static Token *expand_copy(Expansion *x, HashMap *copies, const ComptimeText *e,
+                          Token *tokens, const char *kind) {
+    VirtualMachine *vm = x->vm;
+    ComptimeCopy   *c  = hashmap_get(copies, (char *)e->name);
+    // A session redefinition replaces what it had.
+    if (c && e->input == CC_SESSION_INPUT && c->entry.input == e->input) {
+        hashmap_deinit(&c->uses);
+        c = NULL;
+    }
+    bool grew = false;
+    if (!c) {
+        c  = arena_alloc(&vm->compiler.parser_arena, sizeof *c);
+        *c = (ComptimeCopy){.entry = *e};
+        hashmap_put(copies, (char *)e->name, c);
+        cc_macro_uses(vm, tokens, &c->uses, &grew);
+        return c->tokens = expand_isolated(vm, tokens);
+    }
+    const char *clash = cc_macro_uses(vm, tokens, &c->uses, &grew);
+    if (clash)
+        error_tok(vm, tokens,
+                  "comptime %s '%s' uses macro '%s', defined differently for "
+                  "%s and %s",
+                  kind, e->name, clash, input_name(vm, &c->entry),
+                  input_name(vm, e));
+    if (grew) {
+        FillWalk w = {.vm = vm};
+        hashmap_foreach(&c->uses, fill_macro_iter, &w);
+        c->tokens = expand_isolated(vm, tokens);
+        for (int i = 0; i < w.added.len; i++)
+            hashmap_delete(&vm->compiler.macros, w.added.data[i]);
+        free(w.added.data);
+    }
+    return c->tokens;
+}
+
+static int free_uses_iter(char *key, int keylen, void *val, void *data) {
+    (void)key;
+    (void)keylen;
+    (void)data;
+    hashmap_deinit(&((ComptimeCopy *)val)->uses);
+    return 0;
+}
+
+// Appends the comptime program: every queued entry read under the macros where
+// it is written, in source order, then declarations, variables, prototypes,
+// definitions and the initializer function.
+static void append_comptime_program(VirtualMachine *vm, Token *cur,
+                                    MacroFn **macros, int count) {
+    Expansion x = {.vm = vm};
+    // An error may have left the last build's recording behind.
+    vm->compiler.macro_logging = false;
+    hashmap_deinit(&vm->compiler.macro_log);
+    vm->compiler.macro_log = (HashMap){};
 
     // Reverse comptime_vars to source order (list is prepended, so reversed).
     int nv = 0;
@@ -1723,44 +1843,77 @@ static Token *build_macro_definition_tokens(VirtualMachine *vm, MacroFn **macros
             vars[idx--] = cv;
     }
 
-    // Inject comptime variable declarations as file-scope globals.
-    // Vars routed through __builtin_comptime_init have their
-    // initializer stripped so the parser never sees a non-constant expression
-    // as a global initializer (which would hard-error via eval2). The stripped
-    // var is declared as a zero-initialized global; __builtin_comptime_init
-    // fills it in at VM run time. Uninitialised vars, and aggregate vars whose
-    // initializer is constant or whose tag cannot be synthesized, are injected
-    // as-is (constant path).
-    for (int i = 0; i < nv; i++) {
-        ComptimeVar *cv = vars[i];
-        if (comptime_var_uses_init_fn(cv)) {
-            // Strip initializer; __builtin_comptime_init will assign it.
-            Token *eq = find_top_level_eq(cv->decl_tokens);
-            cur       = append_decl_stripped(vm, cur, cv->decl_tokens, eq);
+    // Reading a header can queue more, which waits for the next build.
+    int           n = vm->compiler.comptime_pending_includes.len;
+    ComptimeText *q = arena_alloc(&vm->compiler.parser_arena,
+                                  (size_t)(n + 1) * sizeof *q);
+    if (n)
+        memcpy(q, vm->compiler.comptime_pending_includes.data,
+               (size_t)n * sizeof *q);
+    for (int i = 0; i < n; i++) {
+        ComptimeText *e = &q[i];
+        if (e->kind == CC_QUEUED_TEXT) {
+            enter_entry(&x, e);
+            expand_text(&x, &cur, e);
+        } else if (e->kind == CC_QUEUED_FUNCTION) {
+            for (int j = 0; j < count; j++)
+                if (!strcmp(macros[j]->name, e->name)) {
+                    enter_entry(&x, e);
+                    expand_copy(&x, &x.fns, e, macros[j]->body_tokens,
+                                "function");
+                    break;
+                }
         } else {
-            cur = append_token_list(vm, cur, cv->decl_tokens);
+            for (int j = 0; j < nv; j++)
+                if (!strcmp(vars[j]->name, e->name)) {
+                    enter_entry(&x, e);
+                    vars[j]->expanded = expand_copy(
+                        &x, &x.vars, e, vars[j]->decl_tokens, "variable");
+                    break;
+                }
         }
     }
 
-    for (int i = 0; i < count; i++)
-        cur = append_macro_prototype(vm, cur, macros[i]);
-    for (int i = 0; i < count; i++) {
-        cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_PUSH,
-                                                 macros[i]->body_tokens);
-        cur = append_macro_definition(vm, cur, macros[i]);
-        cur = cur->next = new_macro_scope_marker(vm, TK_MACRO_SCOPE_POP,
-                                                 macros[i]->body_tokens);
+    // Vars routed through __builtin_comptime_init have their initializer
+    // stripped so the parser never sees a non-constant expression as a global
+    // initializer. The stripped var is declared as a zero-initialized global;
+    // __builtin_comptime_init fills it in at VM run time. Uninitialised vars,
+    // and aggregate vars whose initializer is constant or whose tag cannot be
+    // synthesized, are injected as-is (constant path).
+    for (int i = 0; i < nv; i++) {
+        ComptimeVar *cv = vars[i];
+        if (comptime_var_uses_init_fn(cv))
+            cur = append_decl_stripped(vm, cur, var_tokens(cv),
+                                       find_top_level_eq(var_tokens(cv)));
+        else
+            cur = append_token_list(vm, cur, var_tokens(cv));
     }
 
-    // Synthesized init function: runs after bytecode is compiled to evaluate
-    // scalar comptime var initializers that call comptime functions.
-    Token *init_fn = build_comptime_init_fn_tokens(vm, vars, nv);
-    if (init_fn)
-        cur = append_token_list(vm, cur, init_fn);
+    Token **defs = arena_alloc(&vm->compiler.parser_arena,
+                               (size_t)(count + 1) * sizeof *defs);
+    for (int i = 0; i < count; i++) {
+        ComptimeCopy *c = hashmap_get(&x.fns, macros[i]->name);
+        if (!c)
+            error("comptime function '%s' was not queued", macros[i]->name);
+        defs[i] = c->tokens;
+        cur     = append_macro_prototype(vm, cur, defs[i]);
+    }
+    for (int i = 0; i < count; i++)
+        cur = append_token_list(vm, cur, defs[i]);
 
-    Token *tmpl = count > 0 ? macros[count - 1]->body_tokens : NULL;
-    cur->next   = new_macro_eof(vm, tmpl);
-    return head.next;
+    // Runs after bytecode is compiled to evaluate scalar comptime var
+    // initializers that call comptime functions.
+    cur = append_comptime_init_fn(vm, cur, vars, nv);
+
+    cur->next = new_macro_eof(vm, count > 0 ? macros[count - 1]->body_tokens : NULL);
+
+    for (ComptimeGroup *g = x.groups; g; g = g->next)
+        hashmap_deinit(&g->overlay);
+    hashmap_foreach(&x.fns, free_uses_iter, NULL);
+    hashmap_foreach(&x.vars, free_uses_iter, NULL);
+    hashmap_deinit(&x.fns);
+    hashmap_deinit(&x.vars);
+    hashmap_deinit(&x.decls);
 }
 
 static Obj *find_macro_function(Obj *prog, const char *name) {
@@ -2783,14 +2936,6 @@ static void link_pending_body(VirtualMachine *vm, ComptimePending *pd) {
 // This allows shared-block headers (and their transitive includes) to be fully
 // re-included in the comptime context. The macro table is already snapshotted
 // before compile_macro_program runs and is restored afterward.
-static int undefine_guard_macro_iter(char *key, int keylen, void *val,
-                                     void *user_data) {
-    (void)keylen;
-    (void)val;
-    hashmap_delete((HashMap *)user_data, key);
-    return 0; // continue
-}
-
 // A comptime global's function-pointer slot, noted before the comptime code
 // moves so the slot can follow it.
 typedef struct {
@@ -2991,8 +3136,8 @@ static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
 }
 
 // Preprocesses the comptime program, with the warnings the caller has turned
-// off: the queued declarations one by one, then the comptime code. What it read
-// is something every input that queued an include depends on.
+// off. What it read is something every input that queued an include depends
+// on.
 static Token *expand_comptime_program(VirtualMachine *vm, MacroFn **macros,
                                       int count) {
     // Isolate the comptime preprocessing from the runtime's include guard state
@@ -3005,24 +3150,10 @@ static Token *expand_comptime_program(VirtualMachine *vm, MacroFn **macros,
     HashMap saved_include_guards = vm->compiler.include_guards;
     vm->compiler.pragma_once     = (HashMap){};
     vm->compiler.include_guards  = (HashMap){};
-    hashmap_foreach(&vm->compiler.guard_macros, undefine_guard_macro_iter,
-                    &vm->compiler.macros);
     HashMap *outer_deps = cc_deps_begin(vm, NULL);
 
-    Token   head = {};
-    Token  *cur  = &head;
-    HashMap seen = {};
-    // Reading a header can queue more, which waits for the next build.
-    int n = vm->compiler.comptime_pending_includes.len;
-    for (int i = 0; i < n; i++) {
-        ComptimeText entry = vm->compiler.comptime_pending_includes.data[i];
-        Token *tok = tokenize_string(vm, "<comptime-include>",
-                                     arena_format(vm, "%s\n", entry.text));
-        cur = append_unshared(vm, &seen, cur, preprocess(vm, tok),
-                              &vm->compiler.comptime_pending_includes.data[i]);
-    }
-    hashmap_deinit(&seen);
-    cur->next = preprocess(vm, build_macro_definition_tokens(vm, macros, count));
+    Token head = {};
+    append_comptime_program(vm, &head, macros, count);
 
     cc_deps_add_comptime(vm, outer_deps);
     // Restore include guard state; the comptime-specific maps own their key
@@ -3063,12 +3194,9 @@ static uint64_t current_comptime_hash(VirtualMachine *vm) {
     vm->compiler.comptime.macro_snapshot_backup =
         hashmap_snapshot(&vm->compiler.macros);
     vm->compiler.comptime.has_macro_snapshot = true;
-    void *enum_macros[REFLECTION_ENUM_NAMES_COUNT];
-    reflection_enum_names_hide(vm, enum_macros);
     vm->compiler.comptime.in_macro_mode = true;
     Obj *saved_current_fn               = vm->compiler.current_fn;
     vm->compiler.current_fn             = NULL;
-    drop_system_function_macros(vm);
     uint64_t saved_warnings = vm->compiler.warnings;
     uint64_t saved_werror   = vm->compiler.warning_errors;
     vm->compiler.warnings       = 0;
@@ -3134,15 +3262,6 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.comptime.has_macro_snapshot    = true;
     HashMap saved_macros               = vm->compiler.comptime.macro_snapshot_backup;
 
-    // Suppress user-defined TK_*/NK_* macros for the ENTIRE comptime preprocess
-    // pass.
-    // Primary-file macros like SQLite's #define TK_FLOAT 154 survive
-    // gate_runtime_only_macros; without this they expand inside reflection.h's
-    // TypeKind/NodeKind enum initializers causing "expected an identifier".
-    // The macro_snapshot_backup taken above will restore them at the end.
-    void *saved_enum_macros_cmp[REFLECTION_ENUM_NAMES_COUNT];
-    reflection_enum_names_hide(vm, saved_enum_macros_cmp);
-
     vm->compiler.comptime.in_macro_mode         = true;
     vm->compiler.locals                = NULL;
     vm->compiler.globals               = NULL;
@@ -3152,7 +3271,6 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     // comptime functions as nested in it.
     vm->compiler.current_fn            = NULL;
 
-    drop_system_function_macros(vm);
     uint64_t saved_warnings     = vm->compiler.warnings;
     uint64_t saved_werror       = vm->compiler.warning_errors;
     vm->compiler.warnings       = 0;
@@ -3645,15 +3763,26 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     longjmp(*saved_jb, 1);
 }
 
-// A REPL line queues what it wrote; a copy of something already queued goes.
+// Both queue the same declaration, or the same function or variable.
+static bool same_queued(const ComptimeText *a, const ComptimeText *b) {
+    if (a->kind != b->kind)
+        return false;
+    return a->kind == CC_QUEUED_TEXT
+               ? !strcmp(pending_text(a->text), pending_text(b->text))
+               : !strcmp(a->name, b->name);
+}
+
+// A REPL line queues what it wrote; a copy of a declaration already queued
+// goes. A function or variable written again is read under its new macros.
 static void dedupe_pending_includes(VirtualMachine *vm, int from) {
     ComptimeQueue *q   = &vm->compiler.comptime_pending_includes;
     int            out = from;
     for (int i = from; i < q->len; i++) {
         bool seen = false;
         for (int j = 0; j < out && !seen; j++)
-            seen = !strcmp(pending_text(q->data[j].text),
-                           pending_text(q->data[i].text));
+            seen = q->data[i].kind == CC_QUEUED_TEXT &&
+                   strncmp(q->data[i].text, "#undef", 6) &&
+                   same_queued(&q->data[j], &q->data[i]);
         if (!seen)
             q->data[out++] = q->data[i];
     }
@@ -3687,6 +3816,11 @@ static void replace_pending(VirtualMachine *vm, int from, int input,
                  (!strcmp(e->source, path) || hashmap_get(&queued, e->source) ||
                   (read && hashmap_get(read, e->source)) ||
                   (had && hashmap_get(had, e->source)));
+        // A function or variable no longer written is kept, as it was.
+        bool again = e->kind == CC_QUEUED_TEXT;
+        for (int k = 0; k < fresh && !again; k++)
+            again = same_queued(&added[k], e);
+        own[i]  = own[i] && again;
         gone[i] = own[i];
     }
     for (int i = 0; i < from; i++) {
@@ -3697,8 +3831,7 @@ static void replace_pending(VirtualMachine *vm, int from, int input,
             continue;
         for (int j = 0; j < from && !gone[i]; j++)
             gone[i] = own[j] && !strcmp(q->data[j].source, e->source) &&
-                      !strcmp(pending_text(q->data[j].text),
-                              pending_text(e->text));
+                      same_queued(&q->data[j], e);
     }
 
     // Each input's new entries go where its first removed one was.
@@ -3733,7 +3866,14 @@ static void replace_pending(VirtualMachine *vm, int from, int input,
             if (e->input != input) {
                 if (strcmp(t.source, e->source))
                     continue;
-                t.input = e->input;
+                t.input  = e->input;
+                HashMap *macros = cc_comptime_macros_reread(vm, e->macros,
+                                                            t.macros, t.source);
+                t.outer = e->outer == e->macros
+                              ? macros
+                              : cc_comptime_macros_reread(vm, e->outer, t.outer,
+                                                          t.source);
+                t.macros = macros;
             }
             PUT(t);
         }

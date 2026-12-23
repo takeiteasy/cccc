@@ -32,6 +32,26 @@ bool node_is_stmt_kind(Node *n);
 void cc_claim_spliced_chain(VirtualMachine *vm, Node *head);
 bool equal(Token *tok, const char *op);
 bool cc_tokens_same(const Token *a, const Token *b);
+// Frees the tables no queued entry holds.
+void cc_comptime_macros_sweep(VirtualMachine *vm);
+// A copy of `view` for the comptime pass: without include guards and system
+// function-like macros, and with `overlay`, what only comptime code defines.
+HashMap cc_comptime_macros(const HashMap *view, HashMap *overlay);
+// Moves what the last entry read changed (vm->compiler.macro_log) into
+// `overlay`. `view` and `outer` are the file's tables where it was written and
+// outside its block.
+void cc_comptime_macros_record(VirtualMachine *vm, const HashMap *view,
+                               const HashMap *outer, HashMap *overlay);
+// `had` with what `reread` now defines in the file `path`.
+HashMap *cc_comptime_macros_reread(VirtualMachine *vm, const HashMap *had,
+                                   const HashMap *reread, const char *path);
+// Gives a header read on its own the macros in force where the comptime code
+// queued from it was written.
+void cc_preprocessor_seed(VirtualMachine *vm, const char *path);
+// Adds the live macros `tokens` reaches to `uses`; returns the name of one
+// `uses` holds with another definition.
+const char *cc_macro_uses(VirtualMachine *vm, Token *tokens, HashMap *uses,
+                          bool *grew);
 // The token after the file-scope declaration that starts at `tok`.
 Token *cc_decl_end(Token *tok);
 Token *skip(VirtualMachine *vm, Token *tok, char *op);
@@ -111,7 +131,6 @@ char *cc_object_macro_text(VirtualMachine *vm, const char *name);
 char **cc_member_alias_macro_names(VirtualMachine *vm);
 Token *preprocess(VirtualMachine *vm, Token *tok);
 bool is_compiler_owned_header(const char *name);
-void drop_system_function_macros(VirtualMachine *vm);
 bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                             bool emit_scan);
 // The user [[cccc::comptime(attribute(...))]] handler for [[ns::name]], or NULL.

@@ -211,6 +211,7 @@ typedef struct {
     File           *file;      // for comptime auto-close on file boundary
     Token          *open_tok;  // for unclosed-block diagnostics
     bool scoped;       // macros defined in the block end with it
+    struct HashMap *outer; // those from before it
     bool header_block; // the block is a bundled header's whole body: dropped
                        // here, the comptime pass reads the header itself
 } ComptimeCtxEntry;
@@ -631,8 +632,12 @@ typedef struct Compiler {
                               // output, so neither does their scaffolding --
                               // put a directive in an emit or shared block
                               // to opt one in from such a file.
-    ComptimeQueue comptime_pending_includes; // includes in comptime/shared blocks
-                                           // filenames queued for comptime pass
+    ComptimeQueue comptime_pending_includes; // what the comptime pass reads
+    HashMap     **macro_views; // the tables its entries captured
+    int           macro_view_count, macro_view_cap;
+    HashMap      *macro_view; // the live table's, or NULL once it changed
+    HashMap       macro_log;  // what the entry being read defines
+    bool          macro_logging;
     StringArray
         pragma_link_libs; // Library names queued by #pragma cccc link(...)
                           //, merged into the -l/--library list before
