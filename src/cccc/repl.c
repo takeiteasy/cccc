@@ -93,6 +93,7 @@ typedef struct {
                   const char *prompt); // malloc'd line, or NULL at EOF
     void           *ctx;
     VirtualMachine *vm;    // whose block pragmas hold a unit open, or NULL
+    bool            file;  // ends, so a unit may run to its end
     int             lines; // read so far
     int             start; // the line the last unit starts on
 } LineSource;
@@ -219,39 +220,152 @@ typedef struct {
     int  cond;      // open #if blocks
     bool directive; // the last logical line is a directive
     bool in_string, in_char, in_block_comment, escape;
+    int  blocks;     // open block pragmas
+    int  skip;       // the `cond` of an open `#if 0` group, or 0
+    bool raw;        // in a reader block, whose text is not C
+    bool to_end;     // a bare `#pragma cccc comptime`
     // `depth` at each open #if, so only one branch's brackets count.
     int  cond_depth[REPL_COND_DEPTH];
 } BalanceState;
 
-// `p` is just past a line's '#'.
-static void repl_scan_directive(BalanceState *st, const char *p) {
-    while (*p == ' ' || *p == '\t')
+// The next word of a directive line, or NULL at its end.
+static const char *directive_word(const char **p, size_t *len) {
+    while (**p == ' ' || **p == '\t')
+        (*p)++;
+    *len = 0;
+    while (isalnum((unsigned char)(*p)[*len]) || (*p)[*len] == '_')
+        (*len)++;
+    const char *word = *p;
+    *p += *len;
+    return *len ? word : NULL;
+}
+
+static bool word_is(const char *word, size_t len, const char *name) {
+    return word && strlen(name) == len && !strncmp(word, name, len);
+}
+
+// Whether only spaces and a comment are left on the line.
+static bool line_done(const char *p) {
+    while (*p == ' ' || *p == '\t' || *p == '\r')
         p++;
-    size_t len = 0;
-    while (p[len] >= 'a' && p[len] <= 'z')
-        len++;
-#define IS(name) (len == strlen(name) && !strncmp(p, name, len))
-    if (IS("if") || IS("ifdef") || IS("ifndef")) {
+    return !*p || *p == '\n' || (*p == '/' && (p[1] == '/' || p[1] == '*'));
+}
+
+// `p` is just past `#pragma`. Counts the block pragmas, the built-in ones and
+// those of the session's handlers.
+static void repl_scan_pragma(BalanceState *st, VirtualMachine *vm,
+                             const char *p) {
+    size_t      nlen, mlen, elen;
+    const char *ns   = directive_word(&p, &nlen);
+    const char *name = directive_word(&p, &mlen);
+    if (word_is(ns, nlen, "cccc")) {
+        if (word_is(name, mlen, "end")) {
+            st->blocks--;
+            return;
+        }
+        if (word_is(name, mlen, "reader")) {
+            st->raw = directive_word(&p, &elen) && line_done(p);
+            return;
+        }
+        if (word_is(name, mlen, "comptime") && line_done(p)) {
+            st->to_end = true;
+            return;
+        }
+        if (word_is(name, mlen, "comptime") || word_is(name, mlen, "emit") ||
+            word_is(name, mlen, "shared") || word_is(name, mlen, "suite")) {
+            const char *edge = directive_word(&p, &elen);
+            if (word_is(edge, elen, "begin"))
+                st->blocks++;
+            else if (word_is(edge, elen, "end"))
+                st->blocks--;
+            return;
+        }
+    }
+    const char *edge = directive_word(&p, &elen);
+    if (!vm || !ns || !name || !edge)
+        return;
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next) {
+        if (!r->block || !cc_syntax_reg_applies(r, CC_SESSION_INPUT) ||
+            !word_is(ns, nlen, r->ns) || !word_is(name, mlen, r->pragma))
+            continue;
+        if (word_is(edge, elen, "begin"))
+            st->blocks++;
+        else if (word_is(edge, elen, "end"))
+            st->blocks--;
+        return;
+    }
+}
+
+// `p` is just past a line's '#'.
+static void repl_scan_directive(BalanceState *st, VirtualMachine *vm,
+                                const char *p) {
+    size_t      len;
+    const char *word = directive_word(&p, &len);
+    if (word_is(word, len, "if") || word_is(word, len, "ifdef") ||
+        word_is(word, len, "ifndef")) {
         if (st->cond >= 0 && st->cond < REPL_COND_DEPTH)
             st->cond_depth[st->cond] = st->depth;
         st->cond++;
-    } else if (IS("else") || IS("elif") || IS("elifdef") || IS("elifndef")) {
+        const char *q = p;
+        size_t      vlen;
+        const char *value = directive_word(&q, &vlen);
+        if (!st->skip && word_is(word, len, "if") &&
+            word_is(value, vlen, "0") && line_done(q))
+            st->skip = st->cond;
+    } else if (word_is(word, len, "else") || word_is(word, len, "elif") ||
+               word_is(word, len, "elifdef") ||
+               word_is(word, len, "elifndef")) {
         if (st->cond > 0 && st->cond <= REPL_COND_DEPTH)
             st->depth = st->cond_depth[st->cond - 1];
-    } else if (IS("endif")) {
+        if (st->skip == st->cond)
+            st->skip = 0;
+    } else if (word_is(word, len, "endif")) {
+        if (st->skip == st->cond)
+            st->skip = 0;
         st->cond--;
+    } else if (word_is(word, len, "pragma") && !st->skip) {
+        repl_scan_pragma(st, vm, p);
     }
-#undef IS
+}
+
+// Past the reader block's line at `p`, ending the block at its `end`.
+static const char *repl_scan_raw(BalanceState *st, const char *p) {
+    const char *q = p;
+    size_t      len;
+    while (*q == ' ' || *q == '\t')
+        q++;
+    if (*q == '#') {
+        q++;
+        const char *w = directive_word(&q, &len);
+        if (word_is(w, len, "pragma")) {
+            w = directive_word(&q, &len);
+            if (word_is(w, len, "cccc")) {
+                w = directive_word(&q, &len);
+                if (word_is(w, len, "end") && line_done(q))
+                    st->raw = false;
+            }
+        }
+    }
+    const char *eol = strchr(p, '\n');
+    return eol ? eol : p + strlen(p);
 }
 
 // Re-scan the whole accumulated buffer from scratch each time (REPL input is
 // small, so this is cheap) rather than trying to resume an incremental scan
 // across line-append boundaries.
-static void repl_scan_balance(BalanceState *st, const char *buf) {
+static void repl_scan_balance(BalanceState *st, VirtualMachine *vm,
+                              const char *buf) {
     memset(st, 0, sizeof(*st));
     bool in_line_comment = false;
     bool line_start      = true;
     for (const char *p = buf; *p; p++) {
+        if (st->raw && (p == buf || p[-1] == '\n')) {
+            p = repl_scan_raw(st, p);
+            if (!*p)
+                break;
+            line_start = true;
+            continue;
+        }
         char c = *p;
         if (c == '\n') {
             in_line_comment = false;
@@ -267,7 +381,7 @@ static void repl_scan_balance(BalanceState *st, const char *buf) {
             line_start = false;
             if (c == '#' && !st->in_block_comment && !st->in_string) {
                 st->directive = true;
-                repl_scan_directive(st, p + 1);
+                repl_scan_directive(st, vm, p + 1);
                 continue;
             }
         }
@@ -343,59 +457,6 @@ static bool attributes_only(const char *line) {
     return !strpbrk(line, ";{}");
 }
 
-// The next word of a directive line, or NULL at its end.
-static const char *directive_word(const char **p, size_t *len) {
-    while (**p == ' ' || **p == '\t')
-        (*p)++;
-    *len = 0;
-    while (isalnum((unsigned char)(*p)[*len]) || (*p)[*len] == '_')
-        (*len)++;
-    const char *word = *p;
-    *p += *len;
-    return *len ? word : NULL;
-}
-
-// Whether `buf` opens a block pragma of the session's handlers and does not
-// end it.
-static bool open_block_pragmas(VirtualMachine *vm, const char *buf) {
-    if (!vm)
-        return false;
-    int open = 0;
-    for (const char *line = buf, *next; line; line = next) {
-        next = strchr(line, '\n');
-        if (next)
-            next++;
-        const char *p = line;
-        size_t      len;
-        while (*p == ' ' || *p == '\t')
-            p++;
-        if (*p++ != '#')
-            continue;
-        const char *w = directive_word(&p, &len);
-        if (!w || len != 6 || strncmp(w, "pragma", 6))
-            continue;
-        const char *ns   = directive_word(&p, &len);
-        size_t      nlen = len;
-        const char *name = directive_word(&p, &len);
-        size_t      mlen = len;
-        const char *edge = directive_word(&p, &len);
-        if (!ns || !name || !edge)
-            continue;
-        for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next) {
-            if (!r->block || !cc_syntax_reg_applies(r, CC_SESSION_INPUT) ||
-                strlen(r->ns) != nlen || strncmp(r->ns, ns, nlen) ||
-                strlen(r->pragma) != mlen || strncmp(r->pragma, name, mlen))
-                continue;
-            if (len == 5 && !strncmp(edge, "begin", 5))
-                open++;
-            else if (len == 3 && !strncmp(edge, "end", 3))
-                open--;
-            break;
-        }
-    }
-    return open > 0;
-}
-
 // Read one logical unit of input: one or more lines, newline-joined,
 // continuing while braces/parens/brackets are unbalanced, an #if block, a
 // string/char literal or a block comment is still open, or the line ends with
@@ -443,10 +504,10 @@ static char *repl_read_unit(LineSource *src, bool interactive,
         first = false;
 
         BalanceState st;
-        repl_scan_balance(&st, buf);
+        repl_scan_balance(&st, src->vm, buf);
         if (!explicit_cont && st.depth <= 0 && st.cond <= 0 && !st.in_string &&
-            !st.in_char && !st.in_block_comment &&
-            !open_block_pragmas(src->vm, buf))
+            !st.in_char && !st.in_block_comment && st.blocks <= 0 && !st.raw &&
+            !(st.to_end && src->file))
             break;
     }
     return buf;
@@ -830,9 +891,12 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         return 1;
     }
 
-    LineSource src = {.next = repl_read_file_line, .ctx = f, .vm = vm};
+    LineSource src = {
+        .next = repl_read_file_line, .ctx = f, .vm = vm, .file = true};
     // Files keep the name for the life of the session.
     repl_unit_name = arena_strdup(vm, path);
+    CcRegionCarry regions  = cc_tooling(vm)->regions;
+    cc_tooling(vm)->regions = (CcRegionCarry){.on = true};
     for (;;) {
         char *unit = repl_read_unit(&src, /*interactive=*/false,
                                     /*allow_commands=*/false);
@@ -842,6 +906,7 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         repl_process_unit(vm, unit);
         free(unit);
     }
+    cc_tooling(vm)->regions = regions;
     repl_unit_name = CCCC_REPL_UNIT;
     repl_unit_line = 1;
     fclose(f);
@@ -915,6 +980,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     volatile bool    faulted           = false;
     CcComptimeReload ctr               = {0};
     CcSyntaxMark     syntax            = cc_syntax_mark(vm);
+    CcRegionCarry    regions           = cc_tooling(vm)->regions;
     // `fix` text is the program's, and uses its last file's syntax macros.
     int input = expand_macros && old_input >= 0 ? old_input : CC_SESSION_INPUT;
     vm->compiler.comptime.cur_input = input;
@@ -930,8 +996,12 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                                         repl_unit_line);
         vm->compiler.pp_records_syntax = false;
 
+        // Declarations alone are compiled too, or their errors would surface
+        // at whichever line next built the comptime program.
         if ((vm->compiler.comptime.macro_fns != old_fns ||
-             vm->compiler.comptime.comptime_vars != old_vars) &&
+             vm->compiler.comptime.comptime_vars != old_vars ||
+             (vm->compiler.comptime_pending_includes.len > old_pending &&
+              !cc_tooling(vm)->no_comptime)) &&
             !cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr, NULL,
                                 tok))
             longjmp(jb, 1);
@@ -1066,6 +1136,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn        = saved_fn;
     vm->compiler.pp_records_syntax = false;
     cc_syntax_rollback(vm, &syntax);
+    cc_tooling(vm)->regions = regions;
     cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
     cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] = old_var_passes;
     repl_print_pending_error(vm);

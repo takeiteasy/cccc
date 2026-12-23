@@ -29,7 +29,7 @@ _Checked int sum(int *p @array @count(n), int n) {
 
 `@unchecked`, `_Unchecked` and `#pragma cccc unchecked begin` … `end` turn the rules off again. Regions nest, and the innermost wins. `@checked` also goes on a single declaration: `@checked int *g;`.
 
-A pragma covers its own file: not the headers it includes, and not the next [REPL](repl.md) entry. A region a header writes applies to that header. A file that uses a checked pragma must include the library itself, or the command fails when another of its files does.
+A pragma covers its own file: not the headers it includes, and not the next line typed at the [REPL](repl.md) prompt. A region a header writes applies to that header. A file that uses a checked pragma must include the library itself, or the command fails when another of its files does.
 
 ## What a Region Refuses
 

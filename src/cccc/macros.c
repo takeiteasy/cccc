@@ -3239,7 +3239,8 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     int count = 0;
     for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next)
         count++;
-    if (count == 0)
+    bool parse_only = rl && rl->parse_only;
+    if (count == 0 && !parse_only)
         return true;
 
     MacroFn **macros = alloca(count * sizeof(MacroFn *));
@@ -3287,6 +3288,12 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
             vm, saved_locals, saved_current_fn, saved_globals, saved_scope,
             saved_num_call_patches, saved_num_func_addr_patches, saved_macros);
         return false;
+    }
+    if (parse_only) {
+        restore_macro_compile_state(
+            vm, saved_locals, saved_current_fn, saved_globals, saved_scope,
+            saved_num_call_patches, saved_num_func_addr_patches, saved_macros);
+        return true;
     }
     vm->compiler.comptime.macro_context_scope = vm->compiler.scope;
 
@@ -4168,8 +4175,11 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     }
     // A declaration, a macro or a header that only the program's text shows.
     bool check_text = !changed && !session && st->prog;
-    if (!changed && !check_text)
+    bool new_text =
+        session && vm->compiler.comptime_pending_includes.len > old_pending;
+    if (!changed && !check_text && !new_text)
         return true;
+    st->parse_only = session && !vm->compiler.comptime.macro_fns;
 
     if (cc_tooling(vm)->no_comptime) {
         cc_comptime_reload_rollback(vm, st);
@@ -4237,6 +4247,12 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         hashmap_restore(&vm->compiler.global_decl_map, saved_decls);
         vm->compiler.comptime.macro_file_scope = saved_file_scope;
         if (ok && vm->error_count == errors) {
+            // Variables alone are recorded as a rebuild is.
+            if (st->parse_only && !changed) {
+                vm->compiler.current_fn = saved_fn;
+                vm->compiler.locals     = saved_loc;
+                return true;
+            }
             st->rebuilt                     = true;
             cc_tooling(vm)->macro_fns_compiled = true;
             // The rebuild gave its code back.

@@ -67,8 +67,9 @@ Token *checked_on(TokCursor *args) {
 ```
 
 A pragma's mark covers its own file only: not the headers it includes (also
-those included between `begin` and `end`), not the other inputs, and not the
-next REPL entry. A macro used in the file counts as part of it, wherever it is
+those included between `begin` and `end`), not the other inputs. At the REPL, a
+`RegionSet`, `RegionPush` or `RegionPop` in a `:load`-ed file reaches the end of
+that file, and one typed at the prompt covers only its own entry. A macro used in the file counts as part of it, wherever it is
 defined. What a syntax macro generates belongs to the region it is used in,
 unless the handler marks it.
 

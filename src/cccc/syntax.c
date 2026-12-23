@@ -62,7 +62,6 @@ struct TokCursor {
     Token *last; // last token taken, for errors at the end of a list
 };
 
-// One run of one syntax macro case, reader or pragma handler.
 // What a line pragma handler asked of the regions after it, in order.
 typedef struct RegionOp {
     enum { REGION_SET, REGION_PUSH, REGION_POP } kind;
@@ -71,6 +70,7 @@ typedef struct RegionOp {
     struct RegionOp *next;
 } RegionOp;
 
+// One run of one syntax macro case, reader or pragma handler.
 struct SyntaxAttempt {
     bool        line_pragma; // the case is a line pragma's handler
     Token      *block_begin; // the `begin` of the block pragma it handles
@@ -1015,6 +1015,8 @@ typedef struct {
     RegionOp       *saved; // values pushed by pragmas, the latest first
 } Expander;
 
+static void resume_regions(Expander *x, Token *tok);
+
 static void activate(Expander *x, SyntaxReg *reg) {
     reg->seen = true;
     for (int i = 0; i < x->count; i++) {
@@ -1519,6 +1521,9 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
                    .end     = end};
 }
 
+static void carry_region(VirtualMachine *vm, CcRegionCarry *carry,
+                         const char *name, bool on);
+
 // Applies a line pragma's region operations to what follows it in its file.
 static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
                              Token *site) {
@@ -1556,9 +1561,49 @@ static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
         }
         now->on = on;
     }
-    for (; set; set = set->next)
+    CcRegionCarry *carry = &cc_tooling(vm)->regions;
+    bool keep = carry->on && !cc_token_used_in(site)->included_by;
+    if (keep)
+        carry->saved = x->saved;
+    for (; set; set = set->next) {
         cc_region_stamp(vm, rest, NULL, set->name, set->on,
                         cc_region_id(site, set->name), site, NULL);
+        if (keep)
+            carry_region(vm, carry, set->name, set->on);
+    }
+}
+
+// Lists are replaced, never changed, so a failed unit can put the old back.
+static void carry_region(VirtualMachine *vm, CcRegionCarry *carry,
+                         const char *name, bool on) {
+    RegionOp *head = arena_alloc(&vm->compiler.parser_arena, sizeof(*head));
+    *head          = (RegionOp){.name = name, .on = on};
+    RegionOp *tail = head;
+    for (RegionOp *r = carry->values; r; r = r->next) {
+        if (!strcmp(r->name, name))
+            continue;
+        RegionOp *copy = arena_alloc(&vm->compiler.parser_arena,
+                                     sizeof(*copy));
+        *copy      = *r;
+        copy->next = NULL;
+        tail->next = copy;
+        tail       = copy;
+    }
+    carry->values = head;
+}
+
+// Puts a unit of a `:load`-ed file in the regions its earlier units left on,
+// not the headers it includes.
+static void resume_regions(Expander *x, Token *tok) {
+    CcRegionCarry *carry = &cc_tooling(x->vm)->regions;
+    x->saved             = carry->saved;
+    Token *own = tok;
+    while (own && own->kind != TK_EOF && cc_token_used_in(own)->included_by)
+        own = own->next;
+    if (!own)
+        return;
+    for (RegionOp *r = carry->values; r; r = r->next)
+        cc_region_stamp(x->vm, tok, NULL, r->name, r->on, 0, NULL, own);
 }
 
 static int by_loc(const void *a, const void *b) {
@@ -1855,6 +1900,8 @@ static void expand_input(VirtualMachine *vm, int input, Token **tok,
         if (cc_syntax_reg_applies(r, input))
             activate(&x, r);
     vm->compiler.comptime.cur_input = input;
+    if (session && cc_tooling(vm)->regions.on)
+        resume_regions(&x, *tok);
     Token dummy            = {.next = *tok};
     walk(&x, &dummy);
     *tok = dummy.next;

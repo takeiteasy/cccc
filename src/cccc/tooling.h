@@ -23,6 +23,13 @@ typedef struct DbgCond {
 // header only comptime-facing code includes.
 enum { CC_PASS_FUNCTION = 0, CC_PASS_VARIABLE = 2 };
 
+// What a `:load` carries from unit to unit: the regions its line pragmas left
+// on, and the values they pushed.
+typedef struct {
+    bool             on;
+    struct RegionOp *values, *saved;
+} CcRegionCarry;
+
 typedef struct CcTooling {
     DbgCond *conds; // compiled conditions, oldest first
     int      num_conds, conds_cap;
@@ -41,6 +48,7 @@ typedef struct CcTooling {
     bool in_macro_expansion; // True during macro AST expansion pass
     bool        macro_fns_compiled;  // True after compile_all_macros has run
     struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
+    CcRegionCarry         regions;
     struct Obj *macro_prog;          // The compiled comptime program, kept so a
                                      // live session can regenerate its code
     bool       session_comptime;     // A REPL unit or reload is in progress
@@ -185,6 +193,8 @@ typedef struct CcComptimeReload {
     bool compiled_before;   /**< macro_fns_compiled before the reload. */
     CcCodeMark code;        /**< The rebuild's code above the live code. */
     uint64_t hash;          /**< comptime_hash before the reload. */
+    bool parse_only;        /**< No comptime function: check the text, build
+                                 nothing. */
 } CcComptimeReload;
 
 /*!

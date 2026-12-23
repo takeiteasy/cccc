@@ -32,11 +32,26 @@ cccc> printf("%d\n", N)
 (int) 2
 ```
 
-A line stays open until its `#if` block reaches `#endif`, so a `:load`-ed file
-with an include guard is one unit: an error anywhere refuses the whole file. A
-line that holds only attributes stays open for the declaration below it, and a
-block [pragma](macros-pragmas.md) stays open until its `end`. Errors in a
-`:load`-ed file name its own lines.
+Some input stays open over several lines, and is one entry:
+
+| Opens | Closes |
+|---|---|
+| `#if` | `#endif` |
+| A block `#pragma cccc` `comptime`, `emit`, `shared`, `suite` or `reader`, or a handler's block [pragma](macros-pragmas.md) | Its `end` |
+| `#pragma cccc comptime` on its own, in a `:load`-ed file | The end of the file |
+| A line that holds only attributes | The declaration below it |
+
+An error in an entry refuses all of it, so a `:load`-ed file with an include
+guard loads whole or not at all. At the prompt `#pragma cccc comptime` on its
+own covers nothing after it. A block opened with `_Pragma` does not stay open
+(#444).
+
+A `#pragma CHECKED_SCOPE` in a `:load`-ed file reaches the end of the file, as
+[in a build](checked-pointers-regions.md). The next file and the prompt do not
+inherit it.
+
+Errors in a `:load`-ed file name its own lines, except preprocessor errors,
+which count from the start of the entry (#443).
 
 `:reload` reads a file on its own, so the file must include and define what it
 uses rather than rely on lines typed at the prompt. Its new `#define`s replace
