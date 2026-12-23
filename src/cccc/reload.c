@@ -434,6 +434,31 @@ static bool has_old_definition_in(Obj *old_head, const char *key) {
     return false;
 }
 
+static int last_input_iter(char *key, int keylen, void *val, void *data) {
+    (void)key;
+    (void)keylen;
+    int *last = data;
+    if ((int)(intptr_t)val - 1 > *last)
+        *last = (int)(intptr_t)val - 1;
+    return 0;
+}
+
+static int last_input(VirtualMachine *vm) {
+    int last = CC_SESSION_INPUT;
+    hashmap_foreach(&vm->compiler.deps.tu_inputs, last_input_iter, &last);
+    return last;
+}
+
+// Puts the macros of a new reading of `path` in the session's table: a file of
+// the command line replaces it, a loaded file only what it defines.
+static void apply_reread(VirtualMachine *vm, HashMap *reread, bool whole,
+                         const char *path) {
+    if (whole)
+        hashmap_restore(&vm->compiler.macros, hashmap_snapshot(reread));
+    else
+        cc_preprocessor_merge_file(vm, reread, path);
+}
+
 // quiet_noop: a file with nothing to redefine prints nothing (--watch reloads
 // every file of the program on each change).
 static int reload_locked(VirtualMachine *vm, const char *path,
@@ -472,6 +497,14 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     Scope *volatile fresh            = NULL;
     MacroFn      *old_fns            = vm->compiler.comptime.macro_fns;
     int           old_pending        = vm->compiler.comptime_pending_includes.len;
+    // A reload replaces queued comptime code in place.
+    ComptimeText *old_queue =
+        malloc((size_t)(old_pending + 1) * sizeof *old_queue);
+    if (!old_queue)
+        error("out of memory for a reload");
+    if (old_pending)
+        memcpy(old_queue, vm->compiler.comptime_pending_includes.data,
+               (size_t)old_pending * sizeof *old_queue);
     CcComptimeReload ctr             = {0};
     ComptimeVar  *old_vars           = vm->compiler.comptime.comptime_vars;
     Obj             *old_macro_globals  = vm->compiler.comptime.macro_globals;
@@ -493,8 +526,10 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     CcSyntaxMark syntax     = cc_syntax_mark(vm);
     int          old_passes = cc_tooling(vm)->num_passes[CC_PASS_FUNCTION];
     int old_var_passes = cc_tooling(vm)->num_passes[CC_PASS_VARIABLE];
-    // What a session file's #defines become once the reload is kept.
-    HashMap *volatile reread = NULL;
+    // What the file's #defines become once the reload is kept.
+    HashMap *volatile reread          = NULL;
+    volatile bool     replaces_macros = false;
+    HashMap *volatile before          = NULL; // the table to put back
     // While the reload expands, passes see the new text ahead of the old.
     Scope **volatile swapped = NULL;
     Scope *volatile  kept    = NULL;
@@ -513,16 +548,31 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             error("failed to preprocess %s", path);
         if (root)
             cc_syntax_end_input(vm, input, tok);
-        if (input == CC_SESSION_INPUT) {
+        // Comptime code sees the macros of the last input, so a new reading of
+        // it replaces them.
+        replaces_macros = root && input == last_input(vm);
+        if (input == CC_SESSION_INPUT || replaces_macros) {
             reread  = malloc(sizeof(HashMap));
             *reread = hashmap_snapshot(&vm->compiler.macros);
         }
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
+        // The comptime rebuild reads the macros the reload will leave.
+        if (reread) {
+            HashMap *keep = malloc(sizeof *keep);
+            *keep         = hashmap_snapshot(&vm->compiler.macros);
+            before        = keep;
+            apply_reread(vm, reread, replaces_macros, resolved);
+        }
         if (!cc_comptime_reload(vm, old_fns, old_vars, old_pending, &ctr,
                                 resolved, tok))
             goto refused;
+        if (before) {
+            hashmap_restore(&vm->compiler.macros, *before);
+            free(before);
+            before = NULL;
+        }
         Obj *generated = cc_session_expand_syntax(
             vm, resolved, input, &tok, cc_syntax_since(vm, &syntax));
         Obj *calls = cc_run_file_scope_calls(vm, resolved, &tok);
@@ -558,7 +608,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             free(name);
             goto refused;
         }
-        if (!match_objects(vm, old_head, &st, &promoted, ctr.rebuilt))
+        if (!match_objects(vm, old_head, &st, &promoted,
+                           ctr.rebuilt || cc_comptime_is_stale(vm, resolved)))
             goto refused;
         swapped = input_scope_slot(vm, input);
         if (swapped) {
@@ -596,10 +647,11 @@ static int reload_locked(VirtualMachine *vm, const char *path,
             printf("reloaded %s: %d changed, %d unchanged, %d new\n", path,
                    st.changed, st.unchanged, st.added);
         cc_deps_commit(vm);
+        cc_comptime_expanded(vm, resolved, ctr.rebuilt);
         cc_comptime_reload_commit(&ctr);
         cc_syntax_replace_commit(&old_syntax);
         if (reread)
-            cc_preprocessor_merge_file(vm, reread, resolved);
+            apply_reread(vm, reread, replaces_macros, resolved);
         rc = 0;
         cc_input_scopes_discard(&scopes);
         goto done;
@@ -629,6 +681,14 @@ refused:
     rollback_promoted(&promoted);
     cc_session_comptime_end(vm);
     cc_comptime_reload_rollback(vm, &ctr);
+    if (before) {
+        hashmap_restore(&vm->compiler.macros, *before);
+        free(before);
+    }
+    free(vm->compiler.comptime_pending_includes.data);
+    vm->compiler.comptime_pending_includes =
+        (ComptimeQueue){old_queue, old_pending, old_pending + 1};
+    old_queue = NULL;
     cc_storage_rollback(vm, old_tls, old_slots);
     if (deps_changed)
         cc_deps_rollback(vm, resolved);
@@ -642,6 +702,7 @@ done:
         free(reread);
     }
     free(promoted.v);
+    free(old_queue);
     vm->compiler.comptime.cur_input        = old_input;
     vm->compiler.runtime_forwards = old_forwards;
     flush_errors(vm, err_tail, err_count);

@@ -77,6 +77,18 @@ typedef struct StringArray {
     int    len;      /**< Current length (number of strings stored). */
 } StringArray;
 
+// A declaration or directive queued for the comptime pass.
+typedef struct {
+    char       *text;
+    const char *source; // the file it was written in, resolved
+    int         input;  // the input whose preprocessing queued it
+} ComptimeText;
+
+typedef struct {
+    ComptimeText *data;
+    int           len, capacity;
+} ComptimeQueue;
+
 /*!
  @brief One entry per libc Obj a reflection-API comptime builder
         (Memcpy()/Strlen()/Strcmp() et al)

@@ -617,6 +617,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
 // the set it replaced until it is committed or rolled back.
 HashMap *cc_deps_begin(VirtualMachine *vm, const char *root);
 void cc_deps_install(VirtualMachine *vm, const char *root, HashMap *outer);
+void cc_deps_add_comptime(VirtualMachine *vm, HashMap *outer);
 void cc_deps_commit(VirtualMachine *vm);
 void cc_deps_rollback(VirtualMachine *vm, const char *root);
 void cc_deps_abort(VirtualMachine *vm, HashMap *outer);

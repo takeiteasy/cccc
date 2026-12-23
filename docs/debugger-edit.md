@@ -73,13 +73,14 @@ A new or changed function gets the program's [function passes](macros-passes.md#
 |---|---|
 | New function or variable | Added and initialized |
 | Changed function | Replaced; `static` locals matching by name and type keep their values |
-| Variable with an edited declaration | Initialized again |
-| Unchanged variable | Keeps its value |
+| Edited declaration, `#define` or header that comptime code reads | Comptime code is built again |
+| Variable with an edited declaration, or a changed layout | Initialized again |
+| Other variables | Keep their values, `int v = K;` too when only `K` was edited |
 | Comptime code naming a global of the reloaded file | Reads its own copy, made from the initializer, as in a build ([macros-execution.md](macros-execution.md)) |
 | Function that calls comptime code, in the reloaded file | Expanded again, even if its own text is unchanged |
-| Same, in another file | Keeps its old expansion; reload that file |
+| Same, in another file | Keeps its old expansion until that file is reloaded |
 | [Syntax macro](macros-syntax.md) or [pragma handler](macros-pragmas.md) of the reloaded file | Replaced by the ones the new text defines, and the file's uses expanded again; one the file no longer defines stops applying to it |
-| Comptime code removed | Stays, with no note |
+| Comptime function or variable removed | Stays, with no note |
 | File-scope comptime call (`gen();`) | Runs again[^file-scope-calls] |
 
 [^comptime-reload]: Expansion regenerates the comptime code above the running program, runs it on top of the paused stack with the debugger off, and gives the code back before the new functions are compiled. A reload that changes comptime code builds the comptime program again the same way and runs only the initializers that are new or edited; an initializer that already ran is not undone when the reload is refused later. A comptime global, static, struct member or array element of function-pointer type that holds a comptime function follows the regenerated code. A pointer kept in heap memory or in a `void *` or integer is not moved.

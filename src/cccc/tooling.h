@@ -59,6 +59,9 @@ typedef struct CcTooling {
     // Runtime functions the comptime program calls whose bodies hold a syntax
     // macro use, each waiting for the expansion walk to reach its end.
     struct ComptimePending *comptime_pending;
+    uint64_t comptime_hash; // of the preprocessed comptime program
+    int      comptime_rebuilds; // by reloads
+    HashMap  expanded_against;  // reloaded file -> comptime_rebuilds, boxed
     bool reload_file_scope_calls; // File-scope calls run by a reload: the live
                                   // Objs they generated earlier may be redone
     bool macro_emit_recording;    // True while a macro call records generated
@@ -181,6 +184,7 @@ typedef struct CcComptimeReload {
     int pending_len;        /**< Queued comptime includes before the reload. */
     bool compiled_before;   /**< macro_fns_compiled before the reload. */
     CcCodeMark code;        /**< The rebuild's code above the live code. */
+    uint64_t hash;          /**< comptime_hash before the reload. */
 } CcComptimeReload;
 
 /*!
@@ -208,6 +212,18 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
                         ComptimeVar *old_vars, int old_pending,
                         CcComptimeReload *st, const char *path,
                         Token *tok);
+
+/*!
+ @brief Whether a reload has rebuilt the comptime program since the code of
+        `path` was expanded.
+*/
+bool cc_comptime_is_stale(VirtualMachine *vm, const char *path);
+
+/*!
+ @brief Record that a reload expanded `path` against the current program,
+        which `rebuilt` says it built.
+*/
+void cc_comptime_expanded(VirtualMachine *vm, const char *path, bool rebuilt);
 
 /*!
  @brief Release what a rebuilt comptime program replaced, once the reload is

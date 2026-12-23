@@ -3456,8 +3456,45 @@ static void dep_record(VirtualMachine *vm, const char *path) {
 HashMap *cc_deps_begin(VirtualMachine *vm, const char *root) {
     HashMap *outer       = vm->compiler.deps.dep_set;
     vm->compiler.deps.dep_set = calloc(1, sizeof(HashMap));
-    dep_record(vm, root);
+    if (root)
+        dep_record(vm, root);
     return outer;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    HashMap        *read;
+    int             input;
+} ComptimeDeps;
+
+static int add_dep_iter(char *key, int keylen, void *val, void *data) {
+    hashmap_put2(data, key, keylen, val);
+    return 0;
+}
+
+static int add_root_deps_iter(char *key, int keylen, void *val, void *data) {
+    ComptimeDeps  *d     = data;
+    ComptimeQueue *q     = &d->vm->compiler.comptime_pending_includes;
+    int            input = (int)(intptr_t)val - 1;
+    for (int i = 0; i < q->len; i++) {
+        if (q->data[i].input != input || strncmp(q->data[i].text, "#include", 8))
+            continue;
+        HashMap *set = hashmap_get2(&d->vm->compiler.deps.tu_deps, key, keylen);
+        if (set)
+            hashmap_foreach(d->read, add_dep_iter, set);
+        break;
+    }
+    return 0;
+}
+
+// Ends the set the comptime pass filled: the program is shared, so what it read
+// counts for every input that queued an include.
+void cc_deps_add_comptime(VirtualMachine *vm, HashMap *outer) {
+    ComptimeDeps d = {vm, vm->compiler.deps.dep_set, 0};
+    vm->compiler.deps.dep_set = outer;
+    if (d.read)
+        hashmap_foreach(&vm->compiler.deps.tu_inputs, add_root_deps_iter, &d);
+    dep_free(d.read);
 }
 
 // Files the root read become its entry in tu_deps.
@@ -5716,18 +5753,22 @@ static Token *block_decl_end(Token *tok) {
     return p;
 }
 
-// The inputs share one comptime program, so a declaration an earlier input
-// queued, as from a header both include, counts once.
-static bool queued_by_earlier_input(VirtualMachine *vm, const char *text) {
-    StringArray *q = &vm->compiler.comptime_pending_includes;
-    for (int i = 0; i < vm->compiler.comptime_pending_input_start; i++) {
-        const char *nl = strncmp(q->data[i], "#line ", 6)
-                             ? NULL
-                             : strchr(q->data[i], '\n');
-        if (nl && !strcmp(nl + 1, text))
-            return true;
+static void queue_comptime_entry(VirtualMachine *vm, char *text,
+                                 const File *from) {
+    ComptimeQueue *q = &vm->compiler.comptime_pending_includes;
+    if (q->len == q->capacity) {
+        q->capacity = q->capacity ? q->capacity * 2 : 8;
+        q->data     = realloc(q->data, (size_t)q->capacity * sizeof *q->data);
+        if (!q->data)
+            error("out of memory queueing comptime code");
     }
-    return false;
+    char        resolved[PATH_MAX];
+    const char *source =
+        realpath(from->name, resolved) ? resolved : from->name;
+    q->data[q->len++] = (ComptimeText){
+        .text   = text,
+        .source = arena_strndup(vm, source, (int)strlen(source)),
+        .input  = vm->compiler.comptime.cur_input};
 }
 
 // Queues the source text of [first, end) for the comptime pass, keeping its
@@ -5738,12 +5779,10 @@ static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
         last = last->next;
     char *text = arena_strndup(vm, first->loc,
                                last->loc + last->len - first->loc);
-    if (queued_by_earlier_input(vm, text))
-        return;
     char *entry =
         arena_format(vm, "#line %d \"%s\"\n%s", first->line_no + first->file->line_delta,
                      first->file->display_name, text);
-    strarray_push(&vm->compiler.comptime_pending_includes, entry);
+    queue_comptime_entry(vm, entry, first->file);
 }
 
 // A token of a comptime block in a source file: a function or variable becomes
@@ -6437,8 +6476,10 @@ static Token *pragma_clang_attribute(VirtualMachine *vm, Token *tok,
 static char *resolve_comptime_include_path(VirtualMachine *vm,
                                            Token *start_tok, char *filename,
                                            int filename_len, bool is_dquote);
-static void  queue_comptime_include(VirtualMachine *vm, const char *filename,
-                                    bool is_dquote);
+static void queue_comptime_entry(VirtualMachine *vm, char *text,
+                                 const File *from);
+static void queue_comptime_include(VirtualMachine *vm, const char *filename,
+                                   bool is_dquote, const File *from);
 
 // `#pragma cccc reader NAME "path"`; the tokenizer takes the block form.
 static Token *pragma_reader(VirtualMachine *vm, Token *tok, Token *name) {
@@ -6512,11 +6553,11 @@ static void queue_file_for_comptime(VirtualMachine *vm, File *file) {
     if (!strncmp(name, EMBEDDED, sizeof EMBEDDED - 1))
         name += sizeof EMBEDDED - 1;
     const char *line = arena_format(vm, "#include <%s>", name);
-    StringArray *q   = &vm->compiler.comptime_pending_includes;
+    ComptimeQueue *q = &vm->compiler.comptime_pending_includes;
     for (int i = 0; i < q->len; i++)
-        if (!strcmp(q->data[i], line))
+        if (!strcmp(q->data[i].text, line))
             return;
-    queue_comptime_include(vm, name, false);
+    queue_comptime_include(vm, name, false, file);
 }
 
 static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
@@ -6799,10 +6840,10 @@ static Token *handle_pragma_body(VirtualMachine *vm, Token *tok, Token *op,
 }
 
 static void queue_comptime_include(VirtualMachine *vm, const char *filename,
-                                   bool is_dquote) {
+                                   bool is_dquote, const File *from) {
     char *line = arena_format(
         vm, is_dquote ? "#include \"%s\"" : "#include <%s>", filename);
-    strarray_push(&vm->compiler.comptime_pending_includes, line);
+    queue_comptime_entry(vm, line, from);
 }
 
 // Resolve a quoted relative include (e.g. "local.h") against the including
@@ -7301,8 +7342,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         if (dir_ctx && dir_ctx->type == CTX_COMPTIME && !dir_ctx->header_block &&
             !one_line && start->file == dir_ctx->file &&
             (pp_directive(tok) == PP_DEFINE || pp_directive(tok) == PP_UNDEF))
-            strarray_push(&vm->compiler.comptime_pending_includes,
-                          copy_raw_directive_line(vm, start));
+            queue_comptime_entry(vm, copy_raw_directive_line(vm, start),
+                                 start->file);
         if (dir_ctx && dir_ctx->type == CTX_COMPTIME && dir_ctx->header_block &&
             start->file == dir_ctx->file) {
             switch (pp_directive(tok)) {
@@ -7341,8 +7382,12 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // Unresolved (e.g. a URL, or a name genuinely not found
                     // anywhere) falls back to the original filename/quoting
                     // unchanged.
+                    // The comptime pass reads it later: a change to it
+                    // reloads this input.
+                    if (resolved)
+                        dep_record(vm, resolved);
                     queue_comptime_include(vm, resolved ? resolved : filename,
-                                           resolved ? false : is_dquote);
+                                           resolved ? false : is_dquote, start->file);
                     break;
                 }
                 // Shared includes go to both contexts: queue for comptime, then
@@ -7357,7 +7402,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     // used directly (no relative-path ambiguity in comptime
                     // context).
                     queue_comptime_include(
-                        vm, shared_path ? shared_path : filename, false);
+                        vm, shared_path ? shared_path : filename, false, start->file);
                 }
                 // Gate standard headers that require a minimum C version.
                 {

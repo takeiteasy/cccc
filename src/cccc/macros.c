@@ -1615,6 +1615,30 @@ static void reflection_enum_names_hide(VirtualMachine *vm, void **saved) {
     }
 }
 
+// A captured declaration's text, without the `#line` that names where it was.
+static const char *pending_text(const char *entry) {
+    if (strncmp(entry, "#line ", 6))
+        return entry;
+    const char *nl = strchr(entry, '\n');
+    return nl ? nl + 1 : entry;
+}
+
+// The inputs share one comptime program, so a declaration another one queued,
+// as from a header both include, counts once. Repeats within one input stay.
+static bool queued_twice(VirtualMachine *vm, int at) {
+    const ComptimeText *q = vm->compiler.comptime_pending_includes.data;
+    if (strncmp(q[at].text, "#line ", 6))
+        return false;
+    for (int i = 0; i < at; i++)
+        if (!strncmp(q[i].text, "#line ", 6) &&
+            !strcmp(pending_text(q[i].text), pending_text(q[at].text)) &&
+            (q[i].input != q[at].input ||
+             (q[at].input == CC_SESSION_INPUT &&
+              strcmp(q[i].source, q[at].source))))
+            return true;
+    return false;
+}
+
 static Token *build_combined_macro_tokens(VirtualMachine *vm, MacroFn **macros,
                                           int count) {
     Token  head = {};
@@ -1623,8 +1647,10 @@ static Token *build_combined_macro_tokens(VirtualMachine *vm, MacroFn **macros,
     // Inject routed comptime directives so they are processed by the comptime
     // preprocessing pass.
     for (int i = 0; i < vm->compiler.comptime_pending_includes.len; i++) {
+        if (queued_twice(vm, i))
+            continue;
         char *src = arena_format(
-            vm, "%s\n", vm->compiler.comptime_pending_includes.data[i]);
+            vm, "%s\n", vm->compiler.comptime_pending_includes.data[i].text);
         Token *inc_toks = tokenize_string(vm, "<comptime-include>", src);
         cur             = append_token_list(vm, cur, inc_toks);
     }
@@ -2907,6 +2933,106 @@ static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
         report_non_node_param(vm, tok, pm, param, at, "an attribute");
 }
 
+// Runs the comptime pass's preprocessor over `tokens`, with the warnings the
+// caller has turned off, and records what it read as something every input that
+// queued an include depends on.
+static Token *preprocess_comptime(VirtualMachine *vm, Token *tokens) {
+    // Isolate the comptime preprocessing from the runtime's include guard state
+    // so that shared-block headers (and any transitive dependencies) can be
+    // fully re-included in the comptime context. The runtime preprocessing is
+    // already complete at this point, so modifying these maps does not affect
+    // runtime code. The macro table is already snapshotted by the caller and
+    // will be restored, so undeclaring guard macros here is safe.
+    HashMap saved_pragma_once    = vm->compiler.pragma_once;
+    HashMap saved_include_guards = vm->compiler.include_guards;
+    vm->compiler.pragma_once     = (HashMap){};
+    vm->compiler.include_guards  = (HashMap){};
+    hashmap_foreach(&vm->compiler.guard_macros, undefine_guard_macro_iter,
+                    &vm->compiler.macros);
+    HashMap *outer_deps = cc_deps_begin(vm, NULL);
+    tokens              = preprocess(vm, tokens);
+    cc_deps_add_comptime(vm, outer_deps);
+    // Restore include guard state; the comptime-specific maps own their key
+    // copies (via hashmap_put) so must be freed with hashmap_deinit, not
+    // _borrowed.
+    hashmap_deinit(&vm->compiler.pragma_once);
+    hashmap_deinit(&vm->compiler.include_guards);
+    vm->compiler.pragma_once    = saved_pragma_once;
+    vm->compiler.include_guards = saved_include_guards;
+    return tokens;
+}
+
+// FNV-1a over what the tokens say, not where: the synthesized initializer
+// function, last in the program, is left out, as it depends on which variables
+// keep their values.
+static uint64_t hash_comptime_tokens(Token *tok) {
+    uint64_t h = 1469598103934665603ULL;
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->file && !strcmp(tok->file->name, "<comptime-init-fn>"))
+            break;
+        for (int i = 0; i < tok->len; i++)
+            h = (h ^ (unsigned char)tok->loc[i]) * 1099511628211ULL;
+        h = (h ^ 0x100) * 1099511628211ULL;
+    }
+    return h;
+}
+
+// The hash a rebuild now would record.
+static uint64_t current_comptime_hash(VirtualMachine *vm) {
+    int count = 0;
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next)
+        count++;
+    MacroFn **macros = alloca((size_t)(count + 1) * sizeof *macros);
+    int       idx    = count - 1;
+    for (MacroFn *pm = vm->compiler.comptime.macro_fns; pm; pm = pm->next)
+        macros[idx--] = pm;
+
+    vm->compiler.comptime.macro_snapshot_backup =
+        hashmap_snapshot(&vm->compiler.macros);
+    vm->compiler.comptime.has_macro_snapshot = true;
+    void *enum_macros[REFLECTION_ENUM_NAMES_COUNT];
+    reflection_enum_names_hide(vm, enum_macros);
+    vm->compiler.comptime.in_macro_mode = true;
+    Obj *saved_current_fn               = vm->compiler.current_fn;
+    vm->compiler.current_fn             = NULL;
+    drop_system_function_macros(vm);
+    Token   *tokens         = build_combined_macro_tokens(vm, macros, count);
+    uint64_t saved_warnings = vm->compiler.warnings;
+    uint64_t saved_werror   = vm->compiler.warning_errors;
+    vm->compiler.warnings       = 0;
+    vm->compiler.warning_errors = 0;
+    uint64_t hash = hash_comptime_tokens(preprocess_comptime(vm, tokens));
+    vm->compiler.warnings       = saved_warnings;
+    vm->compiler.warning_errors = saved_werror;
+    vm->compiler.current_fn     = saved_current_fn;
+    vm->compiler.comptime.in_macro_mode      = false;
+    vm->compiler.comptime.has_macro_snapshot = false;
+    hashmap_restore(&vm->compiler.macros,
+                    vm->compiler.comptime.macro_snapshot_backup);
+    return hash;
+}
+
+// Marks the kept variables that lost their storage for initialization, and
+// says whether there were any.
+static bool reinit_moved_vars(VirtualMachine *vm, Obj *prog, Obj **kept,
+                              int n_kept) {
+    bool any = false;
+    for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv;
+         cv = cv->next) {
+        if (!cv->keep_value || !comptime_var_uses_init_fn(cv))
+            continue;
+        Obj *var   = find_macro_global(prog, cv->name);
+        bool found = !var;
+        for (int i = 0; i < n_kept && !found; i++)
+            found = kept[i] == var;
+        if (!found) {
+            cv->keep_value = false;
+            any            = true;
+        }
+    }
+    return any;
+}
+
 static bool compile_macro_program_ex(VirtualMachine    *vm,
                                      CcComptimeReload *rl) {
     int count = 0;
@@ -2956,43 +3082,14 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     drop_system_function_macros(vm);
     Token *tokens = build_combined_macro_tokens(vm, macros, count);
 
-    // Re-stamping during this preprocess pass would otherwise apply the
-    // user TU's -W flags to reflection.h's internal implementation tokens
-    // (e.g. VM expansions), producing warnings the user can't fix. Hard
-    // errors (error_tok) are unaffected since they aren't gated by
-    // vm->compiler.warnings.
     uint64_t saved_warnings     = vm->compiler.warnings;
     uint64_t saved_werror       = vm->compiler.warning_errors;
     vm->compiler.warnings       = 0;
     vm->compiler.warning_errors = 0;
-    // Isolate the comptime preprocessing from the runtime's include guard state
-    // so that shared-block headers (and any transitive dependencies) can be
-    // fully re-included in the comptime context. The runtime preprocessing is
-    // already complete at this point, so modifying these maps does not affect
-    // runtime code. The macro table is already snapshotted (line above) and
-    // will be restored, so undeclaring guard macros here is safe.
-    HashMap saved_pragma_once    = vm->compiler.pragma_once;
-    HashMap saved_include_guards = vm->compiler.include_guards;
-    vm->compiler.pragma_once     = (HashMap){};
-    vm->compiler.include_guards  = (HashMap){};
-    hashmap_foreach(&vm->compiler.guard_macros, undefine_guard_macro_iter,
-                    &vm->compiler.macros);
-    // any error collected while preprocessing/parsing the comptime
-    // program (e.g. an undefined identifier caught by error_tok_recover)
-    // must abort the comptime compile rather than let a program built from
-    // ty_error placeholder nodes reach gen_function and execute as garbage
-    // bytecode. collect_errors defaults on (src/cccc/main.c), so parse() can
-    // return a non-NULL tree that still isn't safe to compile.
     int saved_error_count = vm->error_count;
-    tokens                = preprocess(vm, tokens);
+    tokens                = preprocess_comptime(vm, tokens);
+    uint64_t hash         = hash_comptime_tokens(tokens);
     tokens                = cc_lower_token_quotes(vm, tokens);
-    // Restore include guard state; the comptime-specific maps own their key
-    // copies (via hashmap_put) so must be freed with hashmap_deinit, not
-    // _borrowed.
-    hashmap_deinit(&vm->compiler.pragma_once);
-    hashmap_deinit(&vm->compiler.include_guards);
-    vm->compiler.pragma_once    = saved_pragma_once;
-    vm->compiler.include_guards = saved_include_guards;
     Obj *macro_prog             = parse(vm, tokens);
     vm->compiler.warnings       = saved_warnings;
     vm->compiler.warning_errors = saved_werror;
@@ -3037,9 +3134,18 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     //         constant initializer bytes (init_data path).
     Obj **kept   = NULL;
     int   n_kept = 0;
-    if (rl)
+    if (rl) {
         n_kept = rebuild_macro_globals(vm, macro_prog, rl->prog, &kept);
-    else
+        // A kept variable whose layout changed has fresh storage, so it needs
+        // its initializer: build again with it.
+        if (reinit_moved_vars(vm, macro_prog, kept, n_kept)) {
+            restore_macro_compile_state(
+                vm, saved_locals, saved_current_fn, saved_globals, saved_scope,
+                saved_num_call_patches, saved_num_func_addr_patches,
+                saved_macros);
+            return compile_macro_program_ex(vm, rl);
+        }
+    } else
         init_macro_globals(vm, macro_prog);
 
     // Function-pointer slots of the globals that are kept follow the code to
@@ -3114,7 +3220,8 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.num_func_addr_patches = saved_num_func_addr_patches;
     vm->compiler.comptime.has_macro_snapshot    = false;
     hashmap_restore(&vm->compiler.macros, saved_macros);
-    cc_tooling(vm)->macro_prog = macro_prog;
+    cc_tooling(vm)->macro_prog    = macro_prog;
+    cc_tooling(vm)->comptime_hash = hash;
     if (rl) {
         // A new shadow reaches the runtime data with the definitions the
         // reload compiles.
@@ -3467,27 +3574,112 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     longjmp(*saved_jb, 1);
 }
 
-// A captured declaration's text, without the `#line` that names where it was.
-static const char *pending_text(const char *entry) {
-    if (strncmp(entry, "#line ", 6))
-        return entry;
-    const char *nl = strchr(entry, '\n');
-    return nl ? nl + 1 : entry;
-}
-
-// Re-preprocessing a file queues its comptime includes and block text again;
-// the file may be named differently the second time.
+// A REPL line queues what it wrote; a copy of something already queued goes.
 static void dedupe_pending_includes(VirtualMachine *vm, int from) {
-    StringArray *p   = &vm->compiler.comptime_pending_includes;
-    int          out = from;
-    for (int i = from; i < p->len; i++) {
+    ComptimeQueue *q   = &vm->compiler.comptime_pending_includes;
+    int            out = from;
+    for (int i = from; i < q->len; i++) {
         bool seen = false;
         for (int j = 0; j < out && !seen; j++)
-            seen = !strcmp(pending_text(p->data[j]), pending_text(p->data[i]));
+            seen = !strcmp(pending_text(q->data[j].text),
+                           pending_text(q->data[i].text));
         if (!seen)
-            p->data[out++] = p->data[i];
+            q->data[out++] = q->data[i];
     }
-    p->len = out;
+    q->len = out;
+}
+
+// A reload queued, from `from` on, what the files it read hold now: that takes
+// the place of what was queued from them before, so their order is kept.
+// Another input's copy of a replaced declaration is replaced with its own copy
+// of the new text, and stays where this input only stopped including the file.
+static void replace_pending(VirtualMachine *vm, int from, int input,
+                            const char *path) {
+    ComptimeQueue *q      = &vm->compiler.comptime_pending_includes;
+    HashMap       *read   = hashmap_get(&vm->compiler.deps.tu_deps, path);
+    HashMap       *had    = vm->compiler.deps.dep_replaced;
+    HashMap        queued = {};
+    for (int i = from; i < q->len; i++)
+        hashmap_put_borrowed(&queued, q->data[i].source, (void *)1);
+
+    int           fresh = q->len - from;
+    ComptimeText *added = malloc((size_t)(fresh + 1) * sizeof *added);
+    bool         *gone  = calloc((size_t)from + 1, sizeof *gone);
+    bool         *own   = calloc((size_t)from + 1, sizeof *own);
+    if (!added || !gone || !own)
+        error("out of memory for a reload");
+    if (fresh)
+        memcpy(added, q->data + from, (size_t)fresh * sizeof *added);
+    for (int i = 0; i < from; i++) {
+        ComptimeText *e = &q->data[i];
+        own[i]          = e->input == input &&
+                 (!strcmp(e->source, path) || hashmap_get(&queued, e->source) ||
+                  (read && hashmap_get(read, e->source)) ||
+                  (had && hashmap_get(had, e->source)));
+        gone[i] = own[i];
+    }
+    for (int i = 0; i < from; i++) {
+        ComptimeText *e = &q->data[i];
+        if (e->input == input ||
+            !(hashmap_get(&queued, e->source) ||
+              (read && hashmap_get(read, e->source))))
+            continue;
+        for (int j = 0; j < from && !gone[i]; j++)
+            gone[i] = own[j] && !strcmp(q->data[j].source, e->source) &&
+                      !strcmp(pending_text(q->data[j].text),
+                              pending_text(e->text));
+    }
+
+    // Each input's new entries go where its first removed one was.
+    ComptimeText *out    = NULL;
+    int           n      = 0, cap = 0;
+    HashMap       placed = {};
+#define PUT(entry)                                                             \
+    do {                                                                       \
+        if (n == cap) {                                                        \
+            cap = cap ? cap * 2 : 32;                                          \
+            out = realloc(out, (size_t)cap * sizeof *out);                     \
+            if (!out)                                                          \
+                error("out of memory for a reload");                           \
+        }                                                                      \
+        out[n++] = (entry);                                                    \
+    } while (0)
+    for (int i = 0; i < from; i++) {
+        ComptimeText *e = &q->data[i];
+        if (!gone[i]) {
+            PUT(*e);
+            continue;
+        }
+        const char *who =
+            e->input == input
+                ? "own"
+                : arena_format(vm, "%d %s", e->input, e->source);
+        if (hashmap_get(&placed, who))
+            continue;
+        hashmap_put_borrowed(&placed, who, (void *)1);
+        for (int k = 0; k < fresh; k++) {
+            ComptimeText t = added[k];
+            if (e->input != input) {
+                if (strcmp(t.source, e->source))
+                    continue;
+                t.input = e->input;
+            }
+            PUT(t);
+        }
+    }
+    if (!hashmap_get(&placed, "own"))
+        for (int k = 0; k < fresh; k++)
+            PUT(added[k]);
+#undef PUT
+    free(q->data);
+    q->data     = out;
+    q->len      = n;
+    q->capacity = cap;
+    free(added);
+    free(gone);
+    free(own);
+    hashmap_deinit_borrowed(&placed);
+    hashmap_deinit_borrowed(&queued);
 }
 
 typedef struct {
@@ -3673,7 +3865,11 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     session_comptime_drop(vm);
     *st                = (CcComptimeReload){0};
     st->compiled_before = cc_tooling(vm)->macro_fns_compiled;
-    dedupe_pending_includes(vm, old_pending);
+    if (session)
+        dedupe_pending_includes(vm, old_pending);
+    else
+        replace_pending(vm, old_pending, vm->compiler.comptime.cur_input, path);
+    st->hash = cc_tooling(vm)->comptime_hash;
 
     // A copy of what is already live is dropped; a changed one updates the
     // live entry in place, so the old state can be put back.
@@ -3759,7 +3955,9 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         } else
             link = &nw->next;
     }
-    if (!changed)
+    // A declaration, a macro or a header that only the program's text shows.
+    bool check_text = !changed && !session && st->prog;
+    if (!changed && !check_text)
         return true;
 
     if (cc_tooling(vm)->no_comptime) {
@@ -3793,6 +3991,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     HashMap  saved_once   = vm->compiler.pragma_once;
     HashMap  saved_guards = vm->compiler.include_guards;
     Scope   *saved_file_scope = vm->compiler.comptime.macro_file_scope;
+    HashMap *saved_deps       = vm->compiler.deps.dep_set;
     // On the scope the old program sat on, never the live one: that is the last
     // input's. A first build sits on the file scope.
     Scope *base =
@@ -3805,6 +4004,18 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         live_index = index_reloaded_file(vm, path, tok, true);
     if (setjmp(jb) == 0) {
         int errors = vm->error_count;
+        if (check_text && current_comptime_hash(vm) == st->hash) {
+            if (indexed)
+                put_comptime_index(vm, live_index);
+            vm->compiler.comptime.cur_input = saved_input;
+            vm->error_jmp_buf               = saved_jb;
+            vm->compiler.scope              = saved_scope;
+            hashmap_deinit(&saved_macros);
+            hashmap_deinit(&saved_decls);
+            return true;
+        }
+        if (check_text)
+            printf("note: comptime declarations changed\n");
         bool ok    = compile_macro_program_ex(vm, st);
         if (indexed)
             put_comptime_index(vm, live_index);
@@ -3835,6 +4046,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
         free_scope_maps(sc);
     }
     vm->compiler.scope                 = saved_scope;
+    cc_deps_abort(vm, saved_deps);
     vm->compiler.globals               = saved_globals;
     vm->compiler.locals                = saved_loc;
     vm->compiler.current_fn            = saved_fn;
@@ -3864,6 +4076,23 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
     longjmp(*saved_jb, 1);
 }
 
+bool cc_comptime_is_stale(VirtualMachine *vm, const char *path) {
+    CcTooling *tl   = cc_tooling(vm);
+    int       *seen = hashmap_get(&tl->expanded_against, path);
+    return (seen ? *seen : 0) != tl->comptime_rebuilds;
+}
+
+void cc_comptime_expanded(VirtualMachine *vm, const char *path, bool rebuilt) {
+    CcTooling *tl    = cc_tooling(vm);
+    tl->comptime_rebuilds += rebuilt;
+    int *seen        = hashmap_get(&tl->expanded_against, path);
+    if (!seen) {
+        seen = arena_alloc(&vm->compiler.parser_arena, sizeof *seen);
+        hashmap_put(&tl->expanded_against, path, seen);
+    }
+    *seen = tl->comptime_rebuilds;
+}
+
 void cc_comptime_reload_commit(CcComptimeReload *st) {
     if (st->rebuilt && st->context_scope)
         free_scope_maps(st->context_scope);
@@ -3883,6 +4112,7 @@ void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st) {
         vm->compiler.comptime.macro_context_scope != st->context_scope)
         free_scope_maps(vm->compiler.comptime.macro_context_scope);
     cc_tooling(vm)->macro_prog          = st->prog;
+    cc_tooling(vm)->comptime_hash       = st->hash;
     vm->compiler.comptime.macro_context_scope = st->context_scope;
     // Zero-initialized statics rely on finding the storage clear.
     if (vm->data_ptr > st->data_ptr)

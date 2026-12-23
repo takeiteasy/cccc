@@ -93,8 +93,6 @@ int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
             cc_reset_preprocessor_state_for_next_tu(vm);
 
         vm->compiler.comptime.cur_input = i;
-        vm->compiler.comptime_pending_input_start =
-            vm->compiler.comptime_pending_includes.len;
         u->tokens[i] = cc_preprocess(vm, u->inputs[i]);
         if (!u->tokens[i]) {
             fprintf(stderr, "error: failed to preprocess %s\n", u->inputs[i]);
@@ -102,8 +100,6 @@ int cc_unit_preprocess(VirtualMachine *vm, CcUnit *u) {
         }
         cc_syntax_end_input(vm, i, u->tokens[i]);
     }
-    // A later reload or :load queues its file's declarations again.
-    vm->compiler.comptime_pending_input_start = 0;
     return cc_unit_report(vm);
 }
 

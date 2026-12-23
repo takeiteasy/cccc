@@ -732,6 +732,22 @@ static uint32_t strip_vm_flags(uint32_t flags) {
     return flags & ~relevant;
 }
 
+static int watch_dep_file(char *key, int keylen, void *val, void *data) {
+    (void)val;
+    (void)data;
+    char *path = strndup(key, (size_t)keylen);
+    cc_watch_add(path);
+    free(path);
+    return 0;
+}
+
+static int watch_root_deps(char *key, int keylen, void *val, void *data) {
+    (void)key;
+    (void)keylen;
+    hashmap_foreach((HashMap *)val, watch_dep_file, data);
+    return 0;
+}
+
 // Starts the watcher and seeds it with the program's own files (those the
 // preprocessor read from disk, never the embedded headers), then the
 // --watch-path/--watch-ignore entries.
@@ -747,6 +763,8 @@ static void watch_begin(VirtualMachine *vm, const CcWatchOptions *wo,
         if (n && !(*f)->is_system_header && access(n, R_OK) == 0)
             cc_watch_add(n);
     }
+    // Headers only the comptime pass reads are not among them.
+    hashmap_foreach(&vm->compiler.deps.tu_deps, watch_root_deps, NULL);
     for (int i = 0; i < paths_count; i++)
         cc_watch_add(paths[i]);
     for (int i = 0; i < ignores_count; i++)
