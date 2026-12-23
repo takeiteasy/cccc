@@ -1219,6 +1219,8 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 
     for (int i = 0; i < attribute_names.len; i++) {
         const char *key = attribute_names.data[i];
+        if (!strncmp(key, "word ", 5)) // handlers may share a word
+            continue;
         for (MacroFn *e = vm->compiler.comptime.macro_fns;
              e != vm->compiler.comptime.macro_fns_floor; e = e->next)
             for (int j = 0; j < e->attribute_names.len; j++)
@@ -4772,6 +4774,23 @@ static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
 
 static bool is_builtin_cccc_pragma(const char *name);
 
+// words("a", "b"...): bare words the handler's attributes take as a sole
+// argument, kept as keys "word <w>" that no attribute can spell.
+static Token *read_words_option(VirtualMachine *vm, Token *p,
+                                StringArray *attribute_names) {
+    Token *end = p->next;
+    skip(vm, end, "(");
+    do {
+        char *word = NULL;
+        end = read_option_string(vm, end, "words", "word", &word);
+        if (!is_identifier_string(word))
+            error_tok(vm, p, "words(...) expects identifiers");
+        arena_strarray_push(vm, attribute_names,
+                            arena_format(vm, "word %s", word));
+    } while (equal(end, ","));
+    return skip(vm, end, ")");
+}
+
 // region("name"[, "on-attribute"[, "off-attribute"]]), as the key of an
 // attribute handler (see region.c).
 static Token *read_region_option(VirtualMachine *vm, Token *p,
@@ -4913,6 +4932,8 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 have |= !strcmp(attribute_names->data[i], key);
             if (!have)
                 arena_strarray_push(vm, attribute_names, key);
+        } else if (equal(p, "words")) {
+            p = read_words_option(vm, p, attribute_names);
         } else if (equal(p, "region")) {
             p = read_region_option(vm, p, attribute_names);
         } else if (equal(p, "pragma")) {
@@ -4952,6 +4973,14 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                       "and a %s",
                       *is_reader ? "reader" : "syntax macro");
     }
+    bool words = false, handles = false;
+    for (int i = 0; i < attribute_names->len; i++) {
+        bool word  = !strncmp(attribute_names->data[i], "word ", 5);
+        words     |= word;
+        handles   |= !word;
+    }
+    if (words && !handles)
+        error_tok(vm, macro_tok, "words(...) needs an attribute(...)");
 }
 
 // Records a syntax macro case or a reader at the point the preprocessor has

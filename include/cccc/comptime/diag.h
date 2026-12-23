@@ -82,6 +82,22 @@ void __builtin_macro_error_at(Node *node, const char *fmt, ...)
 void __builtin_macro_warning_at(Node *node, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 
+/*! @brief Emit a warning on by default, as a `[[gnu::warning]]` message is.
+ * @param node A node whose tok field provides file/line/col. May be NULL.
+ * @param fmt printf-style format string, followed by format arguments.
+ * @details Silenced by -Wno-user-defined-warnings and an error under -Werror.
+ *             Convenience wrapper: MacroUserWarningAt(node, ...).
+ */
+void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/*! @def MacroUserWarningAt
+ * @brief Emit a warning that is on by default.
+ * @param node A node whose tok field provides file/line/col, or NULL.
+ * @param ... printf-style format string, followed by format arguments. */
+#define MacroUserWarningAt(node, ...)                                         \
+    __builtin_macro_user_warning_at(node, __VA_ARGS__)
+
 // Diagnostic helpers — note: variadic macros require C99+
 /*! @def MacroErrorAt
  * @brief Emit a compiler error pointing at @a node's source location.

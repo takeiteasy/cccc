@@ -3630,6 +3630,28 @@ Token *attr_operator(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return cc_parse_operator_attr(vm, tok, site, attr);
 }
 
+// Whether `tok` opens an argument list holding only a word `handler` declares.
+static bool is_declared_word(const MacroFn *handler, Token *tok) {
+    if (!equal(tok, "(") || tok->next->kind != TK_IDENT ||
+        !equal(tok->next->next, ")"))
+        return false;
+    for (int i = 0; i < handler->attribute_names.len; i++) {
+        const char *key = handler->attribute_names.data[i];
+        if (!strncmp(key, "word ", 5) && equal(tok->next, key + 5))
+            return true;
+    }
+    return false;
+}
+
+// A bare word reaches its handler as a string of that word.
+static Node *bare_word_arg(VirtualMachine *vm, Token *word) {
+    Obj  *var  = new_string_literal(vm, arena_strndup(vm, word->loc, word->len),
+                                    array_of(vm, ty_char, word->len + 1));
+    Node *node = new_var_node(vm, var, word);
+    add_type(vm, node);
+    return node;
+}
+
 // Applies one attribute, whatever its spelling, to `ty` and/or `attr`.
 // `tok` is the token after the name; the token after the attribute is
 // returned.
@@ -3654,11 +3676,16 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
 
     // A handler owns its namespace and name, so it comes before the registry,
     // which may know the name in other namespaces.
-    if (find_attribute_macro(vm, site->ns, name_tok)) {
+    MacroFn *handler = find_attribute_macro(vm, site->ns, name_tok);
+    if (handler) {
         Node *args      = NULL;
         int   arg_count = 0;
         Token *args_tok = NULL;
-        if (equal(tok, "(") && vm->compiler.defer_attr_args &&
+        if (!vm->compiler.in_type_lookahead && is_declared_word(handler, tok)) {
+            args      = bare_word_arg(vm, tok->next);
+            arg_count = 1;
+            tok       = tok->next->next->next;
+        } else if (equal(tok, "(") && vm->compiler.defer_attr_args &&
             !vm->compiler.in_type_lookahead) {
             args_tok = tok;
             tok      = skip_optional_args(tok);

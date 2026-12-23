@@ -50,6 +50,7 @@ block; parameters and compiler temporaries are left out.
 | Drop implicit conversions | `StripImplicit(n)` |
 | Every child, whatever the kind | `NodeChildCount(n)`, `NodeChildAt(n, i)` |
 | The hidden `&a` of `a op= b`, `++`, `--` | `NodeIsRmwAddress(n)` |
+| A cast the source writes as `(T)e`, not an implicit conversion | `NodeIsExplicitCast(n)` |
 
 `NodeNext(n)` is the next sibling in a statement or argument list. Walking a
 list with `NodeNext` is linear; `BlockAt` and `CallArgAt` start from the

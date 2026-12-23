@@ -1553,6 +1553,11 @@ int __builtin_ast_obj_region(Obj *obj, const char *name) {
     return obj && name && cc_region_on(obj->tok, name);
 }
 
+CC_BUILTIN(__builtin_ast_node_is_explicit_cast, 1);
+int __builtin_ast_node_is_explicit_cast(Node *node) {
+    return node && node->kind == ND_CAST && node->is_explicit_cast;
+}
+
 CC_BUILTIN(__builtin_ast_node_is_rmw_address, 1);
 int __builtin_ast_node_is_rmw_address(Node *node) {
     return node && node->kind == ND_ADDR && node->rmw_addr_feeds_temp;
@@ -2492,6 +2497,29 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
             builtin_error(vm, "%s", buf);
         else
             fprintf(stderr, "warning: %s [-Wcccc-macro]\n", buf);
+    }
+}
+
+CC_BUILTIN_VARIADIC(__builtin_macro_user_warning_at, 2);
+void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...) {
+    VirtualMachine *vm = __builtin_current_vm;
+    va_list         ap;
+    va_start(ap, fmt);
+    char buf[4096];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    if (node && node->tok) {
+        warn_tok(vm, node->tok, CCCC_WARN_ATTRIBUTES, "%s", buf);
+    } else if (vm && (vm->compiler.warnings & CCCC_WARN_ATTRIBUTES)) {
+        bool as_error =
+            (vm->warnings_as_errors &&
+             !(vm->compiler.warning_no_errors & CCCC_WARN_ATTRIBUTES)) ||
+            (vm->compiler.warning_errors & CCCC_WARN_ATTRIBUTES);
+        if (as_error)
+            builtin_error(vm, "%s", buf);
+        else
+            fprintf(stderr, "warning: %s\n", buf);
     }
 }
 

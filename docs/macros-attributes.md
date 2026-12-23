@@ -101,6 +101,18 @@ macros. The target helpers are:
 | `AttrTargetParam(target)` | The parameter's `Type *` of a parameter target, else `NULL` |
 | `AttrTargetParamIndex(target)` | Position of a parameter target in its parameter list, else `-1` |
 
+### Bare words
+
+`words("unknown", ...)` lets an attribute take one of those identifiers as its
+only argument, without it naming anything. The handler receives it as a string:
+
+```c
+[[cccc::comptime(attribute("bounds"), words("unknown"))]]
+void bounds(AttrTarget *t, Node *first, ...) {
+    // @bounds(unknown): StringLiteralValue(first) is "unknown"
+}
+```
+
 ## Where attributes can go
 
 | Position | Target | Handler runs |

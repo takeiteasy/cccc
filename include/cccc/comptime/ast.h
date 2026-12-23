@@ -1154,6 +1154,12 @@ int __builtin_ast_obj_region(Obj *obj, const char *region);
  * @brief 1 when the object is declared inside the region, else 0. */
 #define ObjRegion(obj, region) __builtin_ast_obj_region(obj, region)
 
+/*! @brief Whether a node is a cast written as `(T)expr`. */
+int __builtin_ast_node_is_explicit_cast(Node *node);
+/*! @def NodeIsExplicitCast
+ * @brief 1 for a cast the source writes, 0 for an implicit conversion. */
+#define NodeIsExplicitCast(node) __builtin_ast_node_is_explicit_cast(node)
+
 /*! @def NodeIsRmwAddress
  * @brief Test for the hidden address of a compound assignment. */
 #define NodeIsRmwAddress(node) __builtin_ast_node_is_rmw_address(node)

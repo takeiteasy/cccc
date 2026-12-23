@@ -931,6 +931,10 @@ static bool attr_arg_equal(VirtualMachine *vm, Node *a, Node *b) {
                 return a->var->offset == b->var->offset &&
                        (a->var->offset >= 0 ||
                         !strcmp(a->var->name, b->var->name));
+            if (a->var->is_string_literal && b->var->is_string_literal)
+                return a->var->ty->size == b->var->ty->size &&
+                       !memcmp(a->var->init_data, b->var->init_data,
+                               a->var->ty->size);
             return a->var == b->var;
         case ND_MEMBER:
             return a->member == b->member &&
