@@ -514,9 +514,28 @@ bool cccc_comptime_addr_ok(VirtualMachine *vm, const void *p, size_t n,
     return comptime_region_left(vm, p, write) >= n;
 }
 
+static bool in_vm_heap(VirtualMachine *vm, const void *p) {
+    return (const char *)p >= vm->heap_seg && (const char *)p < vm->heap_end;
+}
+
+size_t cccc_comptime_arg_left(VirtualMachine *vm, const void *p, bool write) {
+    if (!in_vm_heap(vm, p))
+        return comptime_region_left(vm, p, write);
+    HeapBlockInfo b;
+    if (!heap_alloc_find(vm->heap_alloc, p, &b) || b.freed)
+        return 0;
+    size_t off = (size_t)((const char *)p - b.base);
+    return off < b.requested ? b.requested - off : 0;
+}
+
+bool cccc_comptime_arg_ok(VirtualMachine *vm, const void *p, size_t n,
+                          bool write) {
+    return n == 0 || cccc_comptime_arg_left(vm, p, write) >= n;
+}
+
 long long cccc_comptime_cstr_len(VirtualMachine *vm, const void *p,
                                  size_t limit) {
-    size_t left = comptime_region_left(vm, p, false);
+    size_t left = cccc_comptime_arg_left(vm, p, false);
     if (left > limit)
         left = limit;
     const char *nul = left ? memchr(p, 0, left) : NULL;
@@ -528,8 +547,19 @@ int cccc_comptime_fault(VirtualMachine *vm, const char *what, const void *p,
     printf("\n========== COMPTIME MEMORY ACCESS ==========\n");
     if (what)
         printf("%s: ", what);
-    printf("%s of %zu byte(s) at %p is outside VM memory\n",
-           write ? "Write" : "Read", n, p);
+    printf("%s of %zu byte(s) at %p ", write ? "Write" : "Read", n, p);
+    HeapBlockInfo b;
+    // In VM memory, so it is the heap block that refused it.
+    if (!in_vm_heap(vm, p) || comptime_vm_region_left(vm, p, write) < n)
+        printf("is outside VM memory\n");
+    else if (!heap_alloc_find(vm->heap_alloc, p, &b) || b.freed ||
+             (size_t)((const char *)p - b.base) > b.requested)
+        printf("is not in a live heap block\n");
+    else if (n <= b.requested - (size_t)((const char *)p - b.base))
+        printf("starts a string with no NUL in its %zu-byte heap block\n",
+               b.requested);
+    else
+        printf("runs past a %zu-byte heap block\n", b.requested);
     printf("PC: 0x%llx\n", (long long)vm->pc);
     printf("============================================\n");
     return -1;
@@ -549,6 +579,15 @@ static __attribute__((noinline)) int comptime_contain_fault(VirtualMachine *vm,
                                                             bool write) {
     return cccc_comptime_fault(vm, NULL, p, n, write);
 }
+
+// A copy or fill of a whole object is held to its heap block too.
+#define COMPTIME_CONTAIN_BLOCK(vm, p, n, write)                                \
+    do {                                                                       \
+        if (__builtin_expect((vm)->comptime_depth != 0, 0) &&                  \
+            !cccc_comptime_arg_ok((vm), (const void *)(p), (n), (write)))      \
+            return comptime_contain_fault((vm), (const void *)(p), (n),        \
+                                          (write));                            \
+    } while (0)
 
 #define COMPTIME_CONTAIN(vm, p, n, write)                                      \
     do {                                                                       \
@@ -2646,8 +2685,8 @@ static inline int op_MCPY_fn(VirtualMachine *vm) {
     void  *dest  = (void *)vm->regs[REG_A0];
     void  *src   = (void *)vm->regs[REG_A1];
     size_t count = (size_t)vm->regs[REG_A2];
-    COMPTIME_CONTAIN(vm, src, count, false);
-    COMPTIME_CONTAIN(vm, dest, count, true);
+    COMPTIME_CONTAIN_BLOCK(vm, src, count, false);
+    COMPTIME_CONTAIN_BLOCK(vm, dest, count, true);
     memmove(dest, src, count); // self-assignment passes dest == src
     return 0;
 }
@@ -2658,7 +2697,7 @@ static inline int op_MSET_fn(VirtualMachine *vm) {
     // aggregate initialisers).
     void  *dest  = (void *)vm->regs[REG_A0];
     size_t count = (size_t)vm->regs[REG_A2];
-    COMPTIME_CONTAIN(vm, dest, count, true);
+    COMPTIME_CONTAIN_BLOCK(vm, dest, count, true);
     memset(dest, 0, count);
     return 0;
 }

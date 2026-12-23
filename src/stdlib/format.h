@@ -9,6 +9,15 @@
 #include <stddef.h>
 #include <stdio.h>
 
+// C23's %b/%B is in glibc 2.35 and newer. Without it (older glibc, macOS), the
+// custom engines are registered instead of the host's printf family.
+#if defined(__GLIBC__)
+#include <features.h>
+#if __GLIBC_PREREQ(2, 35)
+#define CCCC_HAVE_NATIVE_PCT_B 1
+#endif
+#endif
+
 // ---- printf family (format_printf.c) ----
 int cccc_vsnprintf(char *buf, size_t count, const char *fmt, va_list ap);
 int cccc_vsprintf(char *buf, const char *fmt, va_list ap);

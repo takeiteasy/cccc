@@ -69,6 +69,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: comptime code can call libc functions declared by those headers, under the `fs` and `process` capability classes.
 - Added: a host call that blocks no longer holds up the program's other threads.
 - Added: `-ffreestanding`: the program gets no library functions unless it defines them or links them with `-l`. It replaces `-fno-stdlib`, which only skipped functions reached without an `#include`.
+- Changed: a comptime library call or struct copy that runs past a `malloc`, `alloca` or VLA block, or uses a freed one, is a compile error.
 
 ### Fixed
 

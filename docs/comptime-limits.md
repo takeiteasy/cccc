@@ -16,10 +16,31 @@ error: compile-time macro 'poke' aborted (opcode 'CALLF' faulted)
 call to 'memcpy' argument 0: Write of 4 byte(s) at 0x8 is outside VM memory
 ```
 
+A library call, and a struct copy or zeroing, must also stay inside the `malloc`, `alloca` or VLA block it starts in:
+
+```c
+char *p = malloc(4);
+strcpy(p, "hello"); // Write of 6 byte(s) at 0x... runs past a 4-byte heap block
+free(p);
+memset(p, 0, 4);    // Write of 4 byte(s) at 0x... is not in a live heap block
+```
+
+The size a call states must fit, even when it writes less: `snprintf(p, 32, "hi")` into 4 bytes is refused. A length that only limits how far a call reads may be longer: `memchr` and `memccpy` when they stop at a match inside the block, and `mbtowc`, `mblen` and `mbrtowc` when the string ends inside it.
+
+These are not caught:
+
+| Access | Example |
+|---|---|
+| A single load or store | `p[10] = 1`, `p[0]` after `free(p)` |
+| Past a fixed local or static array | `char s[4]; strcpy(s, "hello");` |
+| `scanf` with no field width | `sscanf(text, "%s", p)` |
+| A pointer already inside another block | A freed address that `malloc` has handed out again |
+
 | Argument | Checked as |
 |---|---|
-| Buffer (`memcpy`, `qsort`, `fread`-style) | The bytes the call touches lie inside VM memory |
-| String (`strlen`, `strcmp`, `puts`) | A NUL inside VM memory |
+| Buffer (`memcpy`, `qsort`, `fread`-style) | The bytes the call touches lie inside VM memory and one heap block |
+| String (`strlen`, `strcmp`, `puts`) | A NUL inside VM memory, and inside the heap block it starts in |
+| Output (`sprintf`, `strcpy`, `wcscat`) | The result and its NUL fit the destination |
 | Format string (`printf`, `sscanf`) | The `%s` and `%n`-style arguments it consumes; `%n` and `%1$d` are rejected |
 | `FILE *` | A handle libc returned earlier in the same compile |
 | `free`, `realloc` | A VM-heap pointer or a host allocation libc returned |

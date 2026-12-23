@@ -64,6 +64,8 @@
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"
+#include "../stdlib/format.h"
+#include "../stdlib/va_ffi_helper.h"
 #include "tooling.h"
 #include "tooling.h"
 
@@ -138,16 +140,16 @@ static const struct {
     {"localtime", "r=8 > B=tm"},
     {"localtime_r", "r=8 w=tm"},
     {"malloc", ""},
-    {"mblen", "r@1? -"},
-    {"mbrlen", "r@1? - w=mbstate?"},
-    {"mbrtoc16", "w=2? r@2? - w=mbstate?"},
-    {"mbrtoc32", "w=4? r@2? - w=mbstate?"},
-    {"mbrtoc8", "w=1? r@2? - w=mbstate?"},
-    {"mbrtowc", "w=4? r@2? - w=mbstate?"},
+    {"mblen", "n@1? -"},
+    {"mbrlen", "n@1? - w=mbstate?"},
+    {"mbrtoc16", "w=2? n@2? - w=mbstate?"},
+    {"mbrtoc32", "w=4? n@2? - w=mbstate?"},
+    {"mbrtoc8", "w=1? n@2? - w=mbstate?"},
+    {"mbrtowc", "w=4? n@2? - w=mbstate?"},
     {"mbsinit", "r=mbstate?"},
     {"mbsrtowcs", "w@2*=4? w=8[s] - w=mbstate?"},
     {"mbstowcs", "w@2*=4? s -"},
-    {"mbtowc", "w=4? r@2? -"},
+    {"mbtowc", "w=4? n@2? -"},
     {"memalignment", ""},
     {"memccpy", "w@3 r@3 - -"},
     {"memchr", "r@2 - -"},
@@ -610,7 +612,7 @@ int cccc_comptime_check_builtin(VirtualMachine *vm, const CcBuiltin *b,
         char what[96];
         snprintf(what, sizeof what, "call to '%s' argument %d", b->name, i);
         if ((size_t)count > SIZE_MAX / sizeof *arr ||
-            !cccc_comptime_addr_ok(vm, arr, (size_t)count * sizeof *arr, false))
+            !cccc_comptime_arg_ok(vm, arr, (size_t)count * sizeof *arr, false))
             return cccc_comptime_fault(vm, what, arr, 1, false);
         for (long long e = 0; e < count; e++) {
             if (kind == CC_H_STR) {
@@ -739,7 +741,7 @@ static bool eval_size(CallCtx *c, const char **p, size_t *out) {
             int i  = (*p)[2] - '0';
             *p    += 3;
             if (i >= c->nargs ||
-                !cccc_comptime_addr_ok(c->vm, (void *)c->args[i],
+                !cccc_comptime_arg_ok(c->vm, (void *)c->args[i],
                                        sizeof(size_t), false))
                 return false;
             memcpy(&term, (void *)c->args[i], sizeof term);
@@ -783,11 +785,28 @@ static bool eval_size(CallCtx *c, const char **p, size_t *out) {
     return true;
 }
 
+// memchr and memccpy stop at a match, so their length may run past a buffer
+// that holds one: the bytes up to it are what a buffer argument needs.
+static size_t length_to_match(CallCtx *c, int arg, size_t n) {
+    bool chr = !strcmp(c->name, "memchr") && arg == 0;
+    bool ccpy = !strcmp(c->name, "memccpy") && arg <= 1;
+    if (!chr && !ccpy)
+        return n;
+    const char *src  = (const char *)c->args[chr ? 0 : 1];
+    size_t      left = cccc_comptime_arg_left(c->vm, src, false);
+    if (left > n)
+        left = n;
+    const char *at = left ? memchr(src, (int)c->args[chr ? 1 : 2], left) : NULL;
+    return at ? (size_t)(at - src) + 1 : n;
+}
+
 static bool wide_str_ok(VirtualMachine *vm, const void *p) {
     const char *b = p;
-    for (size_t i = 0; i < ((size_t)1 << 24); i++, b += sizeof(wchar_t)) {
-        if (!cccc_comptime_addr_ok(vm, b, sizeof(wchar_t), false))
-            return false;
+    // Taken from the start: an element past the block may be in the next one.
+    size_t max = cccc_comptime_arg_left(vm, p, false) / sizeof(wchar_t);
+    if (max > (size_t)1 << 24)
+        max = (size_t)1 << 24;
+    for (size_t i = 0; i < max; i++, b += sizeof(wchar_t)) {
         wchar_t w;
         memcpy(&w, b, sizeof w);
         if (w == 0)
@@ -886,7 +905,7 @@ static int check_printf(CallCtx *c, Slots *s, const char *fmt) {
                               : (cccc_comptime_cstr_len(c->vm, (void *)v,
                                                         SIZE_MAX) >= 0 ||
                                  (prec >= 0 &&
-                                  cccc_comptime_addr_ok(c->vm, (void *)v,
+                                  cccc_comptime_arg_ok(c->vm, (void *)v,
                                                         (size_t)prec, false)));
                 if (!ok)
                     return fault(c, s->va_mode ? -1 : s->next - 1, (void *)v, 1,
@@ -968,7 +987,7 @@ static int check_scanf(CallCtx *c, Slots *s, const char *fmt) {
             continue;
         if (!slot_take(s, &v))
             return 0;
-        if (!cccc_comptime_addr_ok(c->vm, (void *)v, n, true))
+        if (!cccc_comptime_arg_ok(c->vm, (void *)v, n, true))
             return fault(c, s->va_mode ? -1 : s->next - 1, (void *)v, n, true);
     }
     return 0;
@@ -1064,7 +1083,7 @@ static int check_leaf(CallCtx *c, int arg, char kind, size_t n, void *ptr) {
     switch (kind) {
         case 'r':
         case 'w':
-            if (n && !cccc_comptime_addr_ok(vm, ptr, n, kind == 'w'))
+            if (n && !cccc_comptime_arg_ok(vm, ptr, n, kind == 'w'))
                 return fault(c, arg, ptr, n, kind == 'w');
             break;
         case 's':
@@ -1075,13 +1094,13 @@ static int check_leaf(CallCtx *c, int arg, char kind, size_t n, void *ptr) {
             long long len = cccc_comptime_cstr_len(vm, ptr, SIZE_MAX);
             if (len < 0)
                 return fault(c, arg, ptr, 1, true);
-            if (!cccc_comptime_addr_ok(vm, ptr, (size_t)len + 1, true))
+            if (!cccc_comptime_arg_ok(vm, ptr, (size_t)len + 1, true))
                 return fault(c, arg, ptr, (size_t)len + 1, true);
             break;
         }
         case 'n':
             if (cccc_comptime_cstr_len(vm, ptr, n) < 0 &&
-                !cccc_comptime_addr_ok(vm, ptr, n, false))
+                !cccc_comptime_arg_ok(vm, ptr, n, false))
                 return fault(c, arg, ptr, n, false);
             break;
         case 'W':
@@ -1123,7 +1142,7 @@ static int check_deref(CallCtx *c, int arg, const Tok *t, void *outer) {
         c->in_deref  = true;
         c->deref_off = (int)off;
         int rc       = 0;
-        if (!cccc_comptime_addr_ok(c->vm, slot, sizeof inner, false)) {
+        if (!cccc_comptime_arg_ok(c->vm, slot, sizeof inner, false)) {
             rc = fault(c, arg, slot, sizeof inner, false);
         } else {
             memcpy(&inner, slot, sizeof inner);
@@ -1149,6 +1168,69 @@ static int check_deref(CallCtx *c, int arg, const Tok *t, void *outer) {
 
 typedef int (*PrecheckFn)(CallCtx *c);
 
+// The destination must hold `bytes` of output that only the arguments size.
+static int check_output(CallCtx *c, size_t bytes) {
+    void *dest = (void *)c->args[0];
+    if (cccc_comptime_arg_ok(c->vm, dest, bytes, true))
+        return 0;
+    return fault(c, 0, dest, bytes, true);
+}
+
+// Formats to nothing, to learn the length. The format's arguments are already
+// checked.
+static int check_formatted(CallCtx *c, void *format, const char *fmt,
+                           const int *types, const int64_t *vals, int n) {
+    int64_t fixed[] = {0, 0, (int64_t)fmt};
+    int     len =
+        (int)cccc_ffi_call_variadic(format, 3, fixed, n, types, vals);
+    return len < 0 ? 0 : check_output(c, (size_t)len + 1);
+}
+
+static int pre_sprintf(CallCtx *c) {
+    if (c->nargs < 2)
+        return 0;
+    const char *fmt = (const char *)c->args[1];
+    int         types[CCCC_VA_MAX_ARGS];
+    int         n = cccc_parse_printf_fmt(fmt, types, CCCC_VA_MAX_ARGS);
+    int64_t     vals[CCCC_VA_MAX_ARGS];
+    if (n > c->nargs - 2)
+        return 0;
+    for (int i = 0; i < n; i++)
+        vals[i] = c->args[2 + i];
+    // The formatter src/stdlib/stdio.c registers as `sprintf`.
+#ifdef CCCC_HAVE_NATIVE_PCT_B
+    void *format = (void *)snprintf;
+#else
+    void *format = (void *)cccc_snprintf;
+#endif
+    return check_formatted(c, format, fmt, types, vals, n);
+}
+
+static int pre_vsprintf(CallCtx *c) {
+    if (c->nargs < 3)
+        return 0;
+    const char *fmt = (const char *)c->args[1];
+    CCCC_VA_LOCAL(va, c->args[2]);
+    int     types[CCCC_VA_MAX_ARGS];
+    int     n = cccc_parse_printf_fmt(fmt, types, CCCC_VA_MAX_ARGS);
+    int64_t vals[CCCC_VA_MAX_ARGS];
+    cccc_va_extract(va, types, n, vals);
+    return check_formatted(c, (void *)cccc_snprintf, fmt, types, vals, n);
+}
+
+static int pre_wcscpy(CallCtx *c) {
+    size_t len = wcslen((const wchar_t *)c->args[1]);
+    return check_output(c, (len + 1) * sizeof(wchar_t));
+}
+
+static int pre_wcscat(CallCtx *c) {
+    wchar_t *dest = (wchar_t *)c->args[0];
+    if (!wide_str_ok(c->vm, dest))
+        return fault(c, 0, dest, sizeof(wchar_t), true);
+    size_t len = wcslen(dest) + wcslen((const wchar_t *)c->args[1]);
+    return check_output(c, (len + 1) * sizeof(wchar_t));
+}
+
 // A Quote template's placeholders each take a Node * from the variadic tail.
 static int pre_quote(CallCtx *c) {
     if (c->nargs < 1 || !c->args[0])
@@ -1173,7 +1255,9 @@ static const struct {
     const char *name;
     PrecheckFn  fn;
 } PRECHECKS[] = {
-    {"__builtin_quote", pre_quote},
+    {"__builtin_quote", pre_quote}, {"sprintf", pre_sprintf},
+    {"vsprintf", pre_vsprintf},     {"wcscpy", pre_wcscpy},
+    {"wcscat", pre_wcscat},
 };
 
 static HashMap        prechecks;
@@ -1211,8 +1295,13 @@ static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
         if (!ptr && t.opt)
             continue;
         size_t n = 0;
-        if (t.size && !eval_size(&c, &(const char *){t.size}, &n))
-            return fault(&c, i, ptr, 1, t.kind == 'w');
+        if (t.size && !eval_size(&c, &(const char *){t.size}, &n)) {
+            // `$N` fails on the string it measures, not on this argument.
+            int from = t.size[0] == '$' ? t.size[1] - '0' : i;
+            return fault(&c, from, (void *)args[from], 1,
+                         from == i && t.kind == 'w');
+        }
+        n = length_to_match(&c, i, n);
         switch (t.kind) {
             case 'f':
             case 'F':
@@ -1239,7 +1328,7 @@ static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
                     return fault(&c, i, ptr, 1, true);
                 if (sl < 0)
                     sl = t.kind == 'C' && i + 2 < nargs ? args[i + 2] : 0;
-                if (!cccc_comptime_addr_ok(vm, ptr, (size_t)(dl + sl + 1),
+                if (!cccc_comptime_arg_ok(vm, ptr, (size_t)(dl + sl + 1),
                                            true))
                     return fault(&c, i, ptr, (size_t)(dl + sl + 1), true);
                 break;
@@ -1249,7 +1338,7 @@ static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
                     char *reg_ptr, *stack_ptr;
                     int   reg_count;
                 } *va = ptr;
-                if (!cccc_comptime_addr_ok(vm, ptr, 20, false))
+                if (!cccc_comptime_arg_ok(vm, ptr, 20, false))
                     return fault(&c, i, ptr, 20, false);
                 if (fmt_idx >= 0) {
                     Slots s  = {&c,
@@ -1467,7 +1556,7 @@ void cccc_comptime_after_call(VirtualMachine *vm, const char *name,
             case 'A': {
                 char **out = nargs > 0 ? (char **)args[0] : NULL;
                 if (out && *result >= 0 &&
-                    cccc_comptime_addr_ok(vm, out, sizeof *out, true) && *out &&
+                    cccc_comptime_arg_ok(vm, out, sizeof *out, true) && *out &&
                     !cccc_comptime_in_vm(vm, *out)) {
                     char *host = *out;
                     *out       = vm_copy(vm, host, strlen(host) + 1);

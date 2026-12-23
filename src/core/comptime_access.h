@@ -12,6 +12,12 @@ bool cccc_comptime_in_vm(VirtualMachine *vm, const void *p);
 // registered host range.
 bool cccc_comptime_addr_ok(VirtualMachine *vm, const void *p, size_t n,
                            bool write);
+// Bytes a library call or a bulk copy may touch from `p`: what is left of its
+// heap block's requested size (0 when no live block holds it), else the rest of
+// the region. Single loads and stores are only held to the region.
+size_t cccc_comptime_arg_left(VirtualMachine *vm, const void *p, bool write);
+bool   cccc_comptime_arg_ok(VirtualMachine *vm, const void *p, size_t n,
+                            bool write);
 long long cccc_comptime_cstr_len(VirtualMachine *vm, const void *p,
                                  size_t limit);
 int cccc_comptime_fault(VirtualMachine *vm, const char *what, const void *p,

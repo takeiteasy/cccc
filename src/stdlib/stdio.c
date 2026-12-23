@@ -5,19 +5,6 @@
 #include <errno.h>
 #include <stdarg.h>
 
-// C23 adds the %b/%B (binary integer) conversion specifier to the
-// printf/scanf families. It's natively supported by glibc >= 2.35, but
-// absent on macOS and older glibc, where printf("%b", ...) prints a
-// literal 'b' and sscanf(..., "%b", ...) fails to match. On those
-// platforms, register the custom engines from format_printf.c/
-// format_scanf.c instead of the host libc functions.
-#if defined(__GLIBC__)
-#include <features.h>
-#if __GLIBC_PREREQ(2, 35)
-#define CCCC_HAVE_NATIVE_PCT_B 1
-#endif
-#endif
-
 // Always pull in the custom engines: format_printf.c is only used when
 // CCCC_HAVE_NATIVE_PCT_B is unset, but format_scanf.c is used unconditionally
 // (see the scanf-family registration below -- glibc's scanf only accepts
