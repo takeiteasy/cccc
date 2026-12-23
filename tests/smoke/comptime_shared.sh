@@ -78,6 +78,43 @@ printf 'int other(void);\nint main(void) { return answer() + other(); }\n' >a.c
 printf 'int other(void) { return answer(); }\n' >b.c
 expect_exit 42 "$CCCC" run --plugin=plugin.h a.c b.c
 
+# A header without a guard, included from each file's own block.
+echo 'enum { K = 21 };' >bare_enum.h
+unit() { # file function rest
+    {
+        echo '#include <cccc/reflection.h>'
+        printf '#pragma cccc comptime begin\n#include "bare_enum.h"\n#pragma cccc comptime end\n'
+        echo "[[cccc::comptime]] Node *$2(void) { return MakeIntLiteral(K); }"
+        echo "$3"
+    } >"$1"
+}
+unit a.c k 'int other(void); int main(void) { return k() + other(); }'
+unit b.c k2 'int other(void) { return k2(); }'
+expect_exit 42 "$CCCC" run a.c b.c
+expect_exit 42 "$CCCC" run b.c a.c
+
+# Including it twice in one file is an error, shared with another file or not.
+sed 's/^#include "bare_enum.h"$/&\n&/' a.c >twice.c
+expect_fail "$CCCC" run twice.c b.c
+grep -q "redeclaration of enumerator 'K'" err.txt || fail "twice: wrong error"
+expect_fail "$CCCC" run b.c twice.c
+
+# A header each file configures declares something else for each.
+echo 'enum { NAME = VALUE };' >param.h
+unit() { # file name value rest
+    {
+        echo '#include <cccc/reflection.h>'
+        printf '#pragma cccc comptime begin\n#define NAME %s\n#define VALUE %s\n' "$2" "$3"
+        printf '#include "param.h"\n#undef NAME\n#undef VALUE\n#pragma cccc comptime end\n'
+        echo "[[cccc::comptime]] Node *get$2(void) { return MakeIntLiteral($2); }"
+        echo "$4"
+    } >"$1"
+}
+unit a.c KA 20 'int other(void); int main(void) { return getKA() + other(); }'
+unit b.c KB 22 'int other(void) { return getKB(); }'
+expect_exit 42 "$CCCC" run a.c b.c
+expect_exit 42 "$CCCC" run b.c a.c
+
 # Different values, from two inputs or twice in one file, stay errors.
 block() {
     printf '#pragma cccc comptime begin\n%s\n#pragma cccc comptime end\n' "$1"

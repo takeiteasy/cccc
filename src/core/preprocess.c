@@ -210,7 +210,7 @@ static void suite_pop(VirtualMachine *vm) {
 // Stack of vm->compiler.macros snapshots used to isolate #define/#undef
 // directives inside individual [[cccc::comptime]] function bodies from each
 // other. Pushed/popped by TK_MACRO_SCOPE_PUSH/POP marker tokens
-// synthesized in build_combined_macro_tokens.
+// synthesized in expand_comptime_program.
 static void macro_scope_push(VirtualMachine *vm, HashMap snap) {
     if (vm->compiler.comptime.macro_scope_stack_len ==
         vm->compiler.comptime.macro_scope_stack_cap) {
@@ -5728,7 +5728,7 @@ static bool try_extract_comptime_block_decl(VirtualMachine *vm,
 
 // The token after the declaration at `tok`: a function definition ends at its
 // closing brace, anything else at its `;`.
-static Token *block_decl_end(Token *tok) {
+Token *cc_decl_end(Token *tok) {
     Token *end = probe_struct_type_def_end(tok);
     if (!end)
         end = probe_passthrough_decl_end(tok);
@@ -5798,10 +5798,10 @@ static bool capture_block_token(VirtualMachine *vm, Token **tok_ptr,
         try_extract_comptime_block_decl(vm, tok_ptr))
         return true;
     if (tok->kind == TK_IDENT && equal(tok->next, "(")) {
-        *passthrough_end = block_decl_end(tok);
+        *passthrough_end = cc_decl_end(tok);
         return false;
     }
-    Token *end = block_decl_end(tok);
+    Token *end = cc_decl_end(tok);
     queue_comptime_text(vm, tok, end);
     *tok_ptr = end;
     return true;
@@ -6849,7 +6849,7 @@ static void queue_comptime_include(VirtualMachine *vm, const char *filename,
 // Resolve a quoted relative include (e.g. "local.h") against the including
 // file's directory (and the include search paths) before it gets replayed
 // under the synthetic <comptime-include> filename during the comptime pass
-// (build_combined_macro_tokens in src/cccc/macros.c) — that synthetic file has no
+// (expand_comptime_program in src/cccc/macros.c) — that synthetic file has no
 // real directory of its own, so an unresolved relative path can't be found
 // from there. Returns NULL (caller falls back to the raw filename) for URLs
 // or names that don't resolve to an existing path.

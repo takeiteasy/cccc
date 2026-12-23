@@ -145,7 +145,7 @@ static Token *copy_macro_token(VirtualMachine *vm, Token *tok) {
     return copy;
 }
 
-// Every chunk build_combined_macro_tokens() splices into the synthesized
+// Every chunk spliced into the synthesized
 // comptime program (a routed #include/#define line, a macro prototype, a
 // macro body, a stripped declaration, a scope marker, the trailing EOF) is a
 // genuine file-scope construct in that program and so genuinely begins a
@@ -349,7 +349,7 @@ static bool comptime_ctx_file_allowed(VirtualMachine *vm,
 // `semi` (the terminating ';') is a literal, punctuator, or keyword --
 // never a bare identifier. Tokens here are already macro-expanded (this
 // runs on the same preprocessed streams cc_execute_inline_macros hands to
-// build_combined_macro_tokens), so ordinary object-like #define constants
+// expand_comptime_program), so ordinary object-like #define constants
 // and NULL are already gone by this point; a surviving TK_IDENT means a
 // function call, another global, an enum constant, or a typedef-name cast,
 // none of which are safely resolvable inside the isolated comptime
@@ -1440,7 +1440,7 @@ static ComptimeAggregateCast comptime_aggregate_cast(ComptimeVar *cv) {
 
 // True if this comptime var's initializer should be evaluated via
 // __builtin_comptime_init rather than the constant
-// init_data path. Both build_combined_macro_tokens and
+// init_data path. Both expand_comptime_program and
 // build_comptime_init_fn_tokens call this so they agree on which vars are
 // routed through the init fn.
 //
@@ -1626,37 +1626,91 @@ static const char *pending_text(const char *entry) {
     return nl ? nl + 1 : entry;
 }
 
-// The inputs share one comptime program, so a declaration another one queued,
-// as from a header both include, counts once. Repeats within one input stay.
-static bool queued_twice(VirtualMachine *vm, int at) {
-    const ComptimeText *q = vm->compiler.comptime_pending_includes.data;
-    if (strncmp(q[at].text, "#line ", 6))
-        return false;
-    for (int i = 0; i < at; i++)
-        if (!strncmp(q[i].text, "#line ", 6) &&
-            !strcmp(pending_text(q[i].text), pending_text(q[at].text)) &&
-            (q[i].input != q[at].input ||
-             (q[at].input == CC_SESSION_INPUT &&
-              strcmp(q[i].source, q[at].source))))
-            return true;
-    return false;
+// The inputs share one comptime program, so a declaration two of them expand
+// alike counts once, as from a header both include. Each file of a session is
+// an input of its own here.
+typedef struct SharedDecl {
+    uint64_t            hash; // the key
+    // Counted, as appending a declaration relinks its last token.
+    Token              *first;
+    int                 len;
+    const ComptimeText *group; // the entry whose input emitted `seen` copies
+    int                seen, emitted;
+    struct SharedDecl *next;
+} SharedDecl;
+
+static bool same_group(const ComptimeText *a, const ComptimeText *b) {
+    return a->input == b->input &&
+           (a->input != CC_SESSION_INPUT || !strcmp(a->source, b->source));
 }
 
-static Token *build_combined_macro_tokens(VirtualMachine *vm, MacroFn **macros,
-                                          int count) {
+static bool same_regions(const CcRegion *a, const CcRegion *b) {
+    for (; a && b; a = a->next, b = b->next)
+        if (a->on != b->on || strcmp(a->name, b->name))
+            return false;
+    return !a && !b;
+}
+
+// The same spellings, laid out and checked the same way.
+static bool same_decl(Token *a, Token *b, int len) {
+    for (int i = 0; i < len; i++, a = a->next, b = b->next) {
+        if (a->kind != b->kind || a->len != b->len ||
+            memcmp(a->loc, b->loc, (size_t)a->len))
+            return false;
+        const TokenState *x = tok_state(a), *y = tok_state(b);
+        if (x != y && (x->pack_align != y->pack_align ||
+                       x->visibility != y->visibility || x->stdc != y->stdc ||
+                       !same_regions(x->regions, y->regions)))
+            return false;
+    }
+    return true;
+}
+
+// Appends the declarations of `tok`, one entry's expansion, that no earlier
+// input already gave. Repeats within one input stay, to be reported.
+static Token *append_unshared(VirtualMachine *vm, HashMap *seen, Token *cur,
+                              Token *tok, const ComptimeText *entry) {
+    while (tok && tok->kind != TK_EOF) {
+        Token   *end = cc_decl_end(tok);
+        uint64_t h   = 1469598103934665603ULL;
+        int      len = 0;
+        for (Token *t = tok; t != end; t = t->next, len++) {
+            for (int i = 0; i < t->len; i++)
+                h = (h ^ (unsigned char)t->loc[i]) * 1099511628211ULL;
+            h = (h ^ 0x100) * 1099511628211ULL;
+        }
+        SharedDecl *head = hashmap_get2(seen, (char *)&h, sizeof h);
+        SharedDecl *d    = head;
+        while (d && (d->len != len || !same_decl(d->first, tok, len)))
+            d = d->next;
+        if (!d) {
+            d  = arena_alloc(&vm->compiler.parser_arena, sizeof *d);
+            *d = (SharedDecl){
+                .hash = h, .first = tok, .len = len, .next = head};
+            hashmap_put2(seen, (char *)&d->hash, sizeof h, d);
+        }
+        if (!d->group || !same_group(d->group, entry)) {
+            d->group = entry;
+            d->seen  = 0;
+        }
+        bool keep = ++d->seen > d->emitted;
+        if (keep)
+            d->emitted = d->seen;
+        while (tok != end) {
+            Token *next = tok->next;
+            if (keep)
+                cur = cur->next = tok;
+            tok = next;
+        }
+    }
+    return cur;
+}
+
+// What follows the queued declarations in the comptime program.
+static Token *build_macro_definition_tokens(VirtualMachine *vm, MacroFn **macros,
+                                            int count) {
     Token  head = {};
     Token *cur  = &head;
-
-    // Inject routed comptime directives so they are processed by the comptime
-    // preprocessing pass.
-    for (int i = 0; i < vm->compiler.comptime_pending_includes.len; i++) {
-        if (queued_twice(vm, i))
-            continue;
-        char *src = arena_format(
-            vm, "%s\n", vm->compiler.comptime_pending_includes.data[i].text);
-        Token *inc_toks = tokenize_string(vm, "<comptime-include>", src);
-        cur             = append_token_list(vm, cur, inc_toks);
-    }
 
     // Reverse comptime_vars to source order (list is prepended, so reversed).
     int nv = 0;
@@ -2936,10 +2990,11 @@ static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
         report_non_node_param(vm, tok, pm, param, at, "an attribute");
 }
 
-// Runs the comptime pass's preprocessor over `tokens`, with the warnings the
-// caller has turned off, and records what it read as something every input that
-// queued an include depends on.
-static Token *preprocess_comptime(VirtualMachine *vm, Token *tokens) {
+// Preprocesses the comptime program, with the warnings the caller has turned
+// off: the queued declarations one by one, then the comptime code. What it read
+// is something every input that queued an include depends on.
+static Token *expand_comptime_program(VirtualMachine *vm, MacroFn **macros,
+                                      int count) {
     // Isolate the comptime preprocessing from the runtime's include guard state
     // so that shared-block headers (and any transitive dependencies) can be
     // fully re-included in the comptime context. The runtime preprocessing is
@@ -2953,7 +3008,22 @@ static Token *preprocess_comptime(VirtualMachine *vm, Token *tokens) {
     hashmap_foreach(&vm->compiler.guard_macros, undefine_guard_macro_iter,
                     &vm->compiler.macros);
     HashMap *outer_deps = cc_deps_begin(vm, NULL);
-    tokens              = preprocess(vm, tokens);
+
+    Token   head = {};
+    Token  *cur  = &head;
+    HashMap seen = {};
+    // Reading a header can queue more, which waits for the next build.
+    int n = vm->compiler.comptime_pending_includes.len;
+    for (int i = 0; i < n; i++) {
+        ComptimeText entry = vm->compiler.comptime_pending_includes.data[i];
+        Token *tok = tokenize_string(vm, "<comptime-include>",
+                                     arena_format(vm, "%s\n", entry.text));
+        cur = append_unshared(vm, &seen, cur, preprocess(vm, tok),
+                              &vm->compiler.comptime_pending_includes.data[i]);
+    }
+    hashmap_deinit(&seen);
+    cur->next = preprocess(vm, build_macro_definition_tokens(vm, macros, count));
+
     cc_deps_add_comptime(vm, outer_deps);
     // Restore include guard state; the comptime-specific maps own their key
     // copies (via hashmap_put) so must be freed with hashmap_deinit, not
@@ -2962,7 +3032,7 @@ static Token *preprocess_comptime(VirtualMachine *vm, Token *tokens) {
     hashmap_deinit(&vm->compiler.include_guards);
     vm->compiler.pragma_once    = saved_pragma_once;
     vm->compiler.include_guards = saved_include_guards;
-    return tokens;
+    return head.next;
 }
 
 // FNV-1a over what the tokens say, not where: the synthesized initializer
@@ -2999,12 +3069,12 @@ static uint64_t current_comptime_hash(VirtualMachine *vm) {
     Obj *saved_current_fn               = vm->compiler.current_fn;
     vm->compiler.current_fn             = NULL;
     drop_system_function_macros(vm);
-    Token   *tokens         = build_combined_macro_tokens(vm, macros, count);
     uint64_t saved_warnings = vm->compiler.warnings;
     uint64_t saved_werror   = vm->compiler.warning_errors;
     vm->compiler.warnings       = 0;
     vm->compiler.warning_errors = 0;
-    uint64_t hash = hash_comptime_tokens(preprocess_comptime(vm, tokens));
+    uint64_t hash =
+        hash_comptime_tokens(expand_comptime_program(vm, macros, count));
     vm->compiler.warnings       = saved_warnings;
     vm->compiler.warning_errors = saved_werror;
     vm->compiler.current_fn     = saved_current_fn;
@@ -3083,14 +3153,12 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     vm->compiler.current_fn            = NULL;
 
     drop_system_function_macros(vm);
-    Token *tokens = build_combined_macro_tokens(vm, macros, count);
-
     uint64_t saved_warnings     = vm->compiler.warnings;
     uint64_t saved_werror       = vm->compiler.warning_errors;
     vm->compiler.warnings       = 0;
     vm->compiler.warning_errors = 0;
     int saved_error_count = vm->error_count;
-    tokens                = preprocess_comptime(vm, tokens);
+    Token *tokens         = expand_comptime_program(vm, macros, count);
     uint64_t hash         = hash_comptime_tokens(tokens);
     tokens                = cc_lower_token_quotes(vm, tokens);
     Obj *macro_prog             = parse(vm, tokens);
@@ -3173,7 +3241,7 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
 
     // Step 2: generate bytecode for all functions, including the synthesized
     //         __builtin_comptime_init helper produced by
-    //         build_combined_macro_tokens.
+    //         expand_comptime_program.
     for (Obj *fn = macro_prog; fn; fn = fn->next) {
         if (fn->is_function && obj_fn(fn)->body)
             gen_function(vm, fn);
