@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types` and `-Wincompatible-pointer-types`, which is an error (`-Wno-error=incompatible-pointer-types` makes it a warning).
+gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types`, and `-Wincompatible-pointer-types` and `-Wint-conversion`, which are errors (`-Wno-error=<name>` makes one a warning).
 
 Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
@@ -130,7 +130,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`), including a nested qualifier (`char **` to `const char **`), a function pointer whose parameters differ in a qualifier, and `_Atomic T *` to `T *`; an error by default |
 | `compare-distinct-pointer-types` | A D | `==`, `!=`, `<`, `<=`, `>`, `>=` between pointers to unrelated types (not `void *`) |
 | `pointer-sign` | A | The same between integer types that differ only in signedness |
-| `int-conversion` | A | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; the null constant `0` is exempt; file-scope initializers are not checked |
+| `int-conversion` | A D | Integer to pointer or back without a cast, in assignment, initialization, `return` and prototyped arguments; a null pointer constant and a conversion to `bool` are exempt; an error by default |
 | `cast-qual` | | A cast removes `const`, `volatile` or `restrict` |
 | `cast-align` | | A cast raises the pointer target's alignment |
 | `missing-prototypes` | | A non-static function is defined without a prior prototype |

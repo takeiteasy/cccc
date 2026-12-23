@@ -1496,7 +1496,8 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         error_tok(vm, tok, "vector values are not supported");
 
     // An array or function operand converts to a pointer first.
-    if (to->kind == TY_PTR && from->kind == TY_ARRAY && from->base) {
+    if ((to->kind == TY_PTR || (is_integer(to) && to->kind != TY_BOOL)) &&
+        (from->kind == TY_ARRAY || from->kind == TY_VLA) && from->base) {
         // A string literal is writable as far as the types go.
         bool literal = expr->kind == ND_VAR && expr->var &&
                        expr->var->is_string_literal;
@@ -1559,15 +1560,12 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     }
 
     // -Wint-conversion: implicit integer <-> pointer conversion with no cast
-    // (e.g. `const char *p = 'a';` or `int n = some_ptr;`). Suppressed when
-    // the source is the null pointer constant `0`, matching the standard
-    // exemption for `T *p = 0;`.
+    // (e.g. `const char *p = 'a';` or `int n = some_ptr;`). A null pointer
+    // constant and a conversion to bool are not among them.
     if ((vm->compiler.warnings & CCCC_WARN_INT_CONVERSION) &&
         ((to->kind == TY_PTR && is_integer(from)) ||
-         (from->kind == TY_PTR && is_integer(to)))) {
-        bool is_null_const =
-            to->kind == TY_PTR && expr->kind == ND_NUM && expr->val == 0;
-        if (!is_null_const)
+         (from->kind == TY_PTR && is_integer(to) && to->kind != TY_BOOL))) {
+        if (!(to->kind == TY_PTR && is_null_ptr_const(vm, expr)))
             warn_tok(vm, tok, CCCC_WARN_INT_CONVERSION,
                      to->kind == TY_PTR
                          ? "incompatible integer to pointer conversion"

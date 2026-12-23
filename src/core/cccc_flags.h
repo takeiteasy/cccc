@@ -226,10 +226,12 @@ typedef enum {
     ((uint64_t)CCCC_WARN_UNKNOWN_ATTRIBUTES |                                  \
      (uint64_t)CCCC_WARN_ATTRIBUTES |                                          \
      (uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
+     (uint64_t)CCCC_WARN_INT_CONVERSION |                                      \
      (uint64_t)CCCC_WARN_DISCARDED_QUALIFIERS |                                \
      (uint64_t)CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES |                      \
      (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
      (uint64_t)CCCC_WARN_EMPTY_DECLARATION |                                   \
      (uint64_t)CCCC_WARN_TENTATIVE_DEFINITION_ARRAY)
 #define CCCC_WARN_ERROR_BY_DEFAULT                                             \
-    ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES)
+    ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
+     (uint64_t)CCCC_WARN_INT_CONVERSION)

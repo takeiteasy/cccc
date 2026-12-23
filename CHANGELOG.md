@@ -34,6 +34,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: after comptime code changes, reloading each other file that calls it expands that file's calls again.
 - Fixed: `--watch` reloads when a header that only comptime code includes is saved.
 - Fixed: a `const` comptime variable with an initializer compiles.
+- Changed: converting an integer to a pointer, or back, without a cast is an error (`-Wint-conversion`); `-Wno-error=int-conversion` makes it a warning.
+- Fixed: file-scope and `static` initializers report the pointer and conversion diagnostics that block initializers do.
 - Fixed: converting between a floating value and a pointer, or `nullptr` to an arithmetic type, is an error instead of compiling.
 - Fixed: two spellings of the same block pointer type are compatible.
 - Fixed: the built-in `dlopen` and `dlsym` take `const char *`.

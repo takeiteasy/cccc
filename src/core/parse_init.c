@@ -2297,9 +2297,10 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
 // Calls fn on every slot of an initializer tree that holds an expression, in
 // the order write_gvar_data visits them.
 static void each_init_expr(Initializer *init, Type *ty,
-                           void (*fn)(Initializer *, void *), void *ctx) {
+                           void (*fn)(Initializer *, Type *, void *),
+                           void *ctx) {
     if (init->expr)
-        fn(init, ctx);
+        fn(init, ty, ctx);
     if (!init->children)
         return;
     if (ty->kind == TY_ARRAY) {
@@ -2313,7 +2314,7 @@ static void each_init_expr(Initializer *init, Type *ty,
     }
 }
 
-static void note_macro_call(Initializer *init, void *ctx) {
+static void note_macro_call(Initializer *init, Type *ty, void *ctx) {
     if (cc_expr_contains_macro_call(init->expr))
         *(bool *)ctx = true;
 }
@@ -2324,13 +2325,37 @@ static bool init_has_macro_call(Initializer *init, Type *ty) {
     return found;
 }
 
+// Reports what assigning each slot would: a static-storage initializer is
+// written out as data, so no assignment checks it.
+typedef struct {
+    VirtualMachine *vm;
+    HashMap         checked; // Node *, which a range designator repeats
+} InitCheck;
+
+static void check_init_conversion(Initializer *init, Type *ty, void *ctx) {
+    InitCheck *c = ctx;
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector ||
+        hashmap_get2(&c->checked, (char *)&init->expr, sizeof init->expr))
+        return;
+    hashmap_put2(&c->checked, (char *)&init->expr, sizeof init->expr, c);
+    add_type(c->vm, init->expr);
+    warn_implicit_conversion(c->vm, init->expr, ty, init->expr->tok);
+}
+
+static void check_static_init(VirtualMachine *vm, Initializer *init,
+                              Type *ty) {
+    InitCheck ctx = {.vm = vm};
+    each_init_expr(init, ty, check_init_conversion, &ctx);
+    hashmap_deinit(&ctx.checked);
+}
+
 // Slots of one range designator share an expression, which expands once.
 typedef struct {
     VirtualMachine *vm;
     HashMap         expanded; // original Node * -> expansion
 } InitExpansion;
 
-static void expand_init_expr(Initializer *init, void *ctx) {
+static void expand_init_expr(Initializer *init, Type *ty, void *ctx) {
     InitExpansion *ex = ctx;
     Node *done = hashmap_get2(&ex->expanded, (char *)&init->expr,
                               sizeof init->expr);
@@ -2378,6 +2403,8 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
         return;
     }
 
+    check_static_init(vm, init, var->ty);
+
     Relocation head = {};
     char      *buf  = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
     memset(buf, 0, var->ty->size);
@@ -2406,6 +2433,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
         InitExpansion ex = {.vm = vm};
         each_init_expr(init, var->ty, expand_init_expr, &ex);
         hashmap_deinit(&ex.expanded);
+        check_static_init(vm, init, var->ty);
         // Serialize the expanded expression to .data.
         Relocation head = {};
         char      *buf = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
