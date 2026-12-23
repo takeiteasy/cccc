@@ -71,6 +71,19 @@ violations 2 "checked arrays"
 
 session <<'C'
 #include <cccc/checked.h>
+int m[2][4] @array = {0};
+int f(int k) { int (*r)[4] = m; int *q = r[0]; return q[k]; }
+f(3)
+f(4)
+int a _Checked[3] = {0};
+int g(int k) { int (*p)[3] = &a; return (*p)[k]; }
+g(3)
+99
+C
+violations 2 "pointers to arrays"
+
+session <<'C'
+#include <cccc/checked.h>
 #include <string.h>
 char small[4];
 strcpy(small, "abc")

@@ -52,11 +52,45 @@
         cc_scan_escapes(f, NodeChildAt(n, i), in_asm || kind == NK_ASM);
 }
 
+// The size of the terminator ending the rows `value` points at, as 1 if it
+// depends on a carried one; 0 if they have none.
+[[cccc::comptime]] long cc_row_slot(struct CcFn *f, Node *value,
+                                    struct CcCarry **from) {
+    Node         *root = cc_root(value);
+    struct CcDecl d    = cc_decl_of(f->fn, root);
+    *from              = 0;
+    if (!cc_ranged(d)) {
+        struct CcCarry *carry = cc_carry_of(f, root);
+        if (!carry)
+            carry = cc_row_carry(f, root);
+        if (!carry || !(carry->from & CCR_NTROWS))
+            return 0;
+        *from = carry;
+        return 1;
+    }
+    bool nt = cc_is_array(d.type)
+                  ? (cc_flags(d) & CCF_NT) && cc_is_array(TypeBase(d.type))
+                  : cc_is_array(TypeBase(d.type)) &&
+                        (cc_has(d, "ntarray") ||
+                         ParamHasAttr(TypeBase(d.type), "ntarray"));
+    if (!nt)
+        return 0;
+    Type *elem = TypeBase(d.type);
+    while (cc_is_array(elem))
+        elem = TypeBase(elem);
+    return TypeSize(elem);
+}
+
 // One round of following ranges from local to local.
 [[cccc::comptime]] bool cc_scan_roots(struct CcFn *f, Node *n) {
     bool            changed = false, nt = false;
     struct CcCarry *carry   = cc_assigns(f, n);
     int             from    = carry ? cc_roots(f, NodeRhs(n), &nt) : 0;
+    if (from && cc_is_array(TypeBase(ObjType(carry->var)))) {
+        struct CcCarry *source = 0;
+        if (cc_row_slot(f, NodeRhs(n), &source))
+            from |= CCR_NTROWS;
+    }
     if (from) {
         changed     = (from & ~carry->from) || (nt && !carry->nt);
         carry->from |= from;
@@ -108,6 +142,8 @@
             carry->hi  = MakeLocalVarUnique(range);
             carry->end = MakeLocalVarUnique(range);
         }
+        if ((carry->from & CCR_ACCESS) && (carry->from & CCR_NTROWS))
+            carry->slot = MakeLocalVarUnique(GetType("long"));
         if (carry->from & CCR_EXTENT) {
             carry->alo = MakeLocalVarUnique(range);
             carry->ahi = MakeLocalVarUnique(range);
@@ -234,6 +270,8 @@
         if (carry->alo)
             cc_prepend(f, Quote("$1 = (char *)1, $2 = 0;",
                                 CopyNode(carry->alo), CopyNode(carry->ahi)));
+        if (carry->slot)
+            cc_prepend(f, Quote("$1 = 0;", CopyNode(carry->slot)));
         if (carry->wlo)
             cc_prepend(f, Quote("$1 = (char *)1, $2 = 0;",
                                 CopyNode(carry->wlo), CopyNode(carry->whi)));
@@ -246,7 +284,10 @@
                                         struct CcCarry *carry) {
     Node          *value  = NodeRhs(assign);
     Node          *before = 0;
-    struct CcRange r;
+    struct CcRange  r;
+    // Read before the source is, which rearranges `value`.
+    struct CcCarry *rows = 0;
+    long            slot = carry->slot ? cc_row_slot(f, value, &rows) : 0;
     cc_source(f, value, &before, &r, carry->wlo != 0);
     // A source that is a whole object is its own.
     if (carry->wlo && !r.wlo && r.alo) {
@@ -269,6 +310,14 @@
                                                            : "(char *)0");
         before = cc_then(before, MakeAssign(next, got));
         stores = cc_then(stores, MakeAssign(CopyNode(into[i]), CopyNode(next)));
+    }
+    if (carry->slot) {
+        Node *next = MakeLocalVarUnique(GetType("long"));
+        before     = cc_then(before, MakeAssign(next, rows
+                                                    ? CopyNode(rows->slot)
+                                                    : MakeIntLiteral(slot)));
+        stores     = cc_then(stores, MakeAssign(CopyNode(carry->slot),
+                                                CopyNode(next)));
     }
     Node *held = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
     Node *next = cc_then(before, MakeAssign(held, cc_move(value)));

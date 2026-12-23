@@ -77,6 +77,37 @@ slots[i][j] = 1;     // i and j are both checked
 
 The array does not have to be checked for its pointers to be.
 
+## Pointers to Arrays
+
+A pointer to rows keeps each row's length.
+
+```c
+int m _Checked[2][4] = {0};
+int (*r)[4] = m;
+r[0][4] = 1;        // traps: a row has four elements
+f(r[0]);            // compared with f's bounds, as f(m[0]) is
+
+int a _Checked[3] = {0};
+int (*p)[3] = &a;
+(*p)[3] = 1;        // traps
+```
+
+Naming a row through a pointer is checked even without an access: the row just
+past the last is allowed, one further traps.
+
+| Pointer | Rows are checked |
+|---|---|
+| Declared checked (`int (* @array @count(2) r)[4]`) | Always |
+| Its rows spelled checked (`int (*r) _Checked[4]`) | Always |
+| A plain local last assigned a checked array or `&array` | Yes |
+| A plain local or parameter holding plain memory | No |
+
+An attribute after `[4]` describes the row and one inside the parentheses describes the pointer, so `int (*r)[4] @array @count(2)` is an error.
+
+`&a` of a checked array is bounded as `a` is, so `int *q = (int *)&a;` keeps the bounds. `(int *)m` over two dimensions still reaches the whole array.
+
+`memset(r[0], 0, sizeof m)` may cover the whole array. A row first copied to `int *q = r[0];` is bounded by the row.
+
 ## Flexible Array Members
 
 A checked flexible array member names its bounds.
@@ -90,12 +121,14 @@ struct packet {
 
 ## Limitations
 
-| Case | Example, with `int (*r)[4] = m;` where it names `r` |
+| Case | Example |
 |---|---|
-| A pointer to arrays bounds the inner index by the whole array, not the row | `r[0][6] = 1;` |
-| A row reached that way is not compared when passed or copied | `f(r[0])` with `count(8)`; `int *q = r[0]; q[9];` |
-| A pointer to one whole array is not followed | `int (*p)[3] = &a; (*p)[3] = 1;` |
-| Terminators inside a larger write or a pointer to rows are not guarded | `memcpy(s, src, sizeof s)` over `char s[2][4]`; `memcpy(&v, src, 4)` over a struct; `r[0][7] = 'x';` |
+| Terminators inside a larger write are not guarded | `memcpy(s, src, sizeof s)` over `char s[2][4]`; `memcpy(&v, src, 4)` over a struct |
 | Compound literals and type names cannot be checked: a compile error | `(int _Checked[2]){1, 2}` |
 | An `extern` array with no length in the file indexing it is unchecked | `extern int e[] @array;` |
 | A plain array is not checked, nor is a pointer taken from it | `int a[3]; a[3] = 1;` |
+| A plain pointer to rows that is a parameter, global or member is unchecked | `void f(int (*r)[4]) { r[0][4] = 1; }` |
+| A checked pointer to rows guards their terminators only if the rows are spelled `_Nt_checked` | `char (* @array @count(2) r)[8] = s; r[0][7] = 'x';` |
+| `@count` or `@single` on a pointer to variable-length rows does not check inside a row, and can trap valid accesses past the first ([#415](https://github.com/takeiteasy/cccc/issues/415)) | `int (* @array @count(2) r)[n]; r[0][n] = 1;` passes, `r[1][3] = 1;` can trap |
+| Passing on the end of an inner row of a 3-D array through a pointer traps | `int (*r)[3][4] = m; f(r[1][3]);` |
+| A checked array parameter with variable-length rows traps valid accesses past its first row ([#415](https://github.com/takeiteasy/cccc/issues/415)) | `void f(int n, int m[2][n] @array) { m[1][n - 1] = 0; }` |

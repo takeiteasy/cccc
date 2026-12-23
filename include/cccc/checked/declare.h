@@ -46,6 +46,7 @@ struct CcDecl {
 #define CCR_EXTENT 2 // an object of known size: checked when it moves on
 #define CCR_SUB    4 // a row or member, which libc may go beyond
 #define CCR_ALLOC  8 // what an allocator returned
+#define CCR_NTROWS 16 // rows of an ntarray, for a pointer to arrays
 
 // A plain local that takes its range from what is assigned to it, held in
 // locals of its own. Accesses stop at `hi`, and a read may go on to `end`, past
@@ -54,6 +55,7 @@ struct CcCarry {
     Obj  *var;
     Node *lo, *hi, *end, *alo, *ahi;
     Node *wlo, *whi; // the whole object, where [alo, ahi) is part of one
+    Node *slot;      // the size of the terminator each row ends in, or 0
     bool  out;       // cannot be followed
     int   from; // CCR_* of the ranges it is given
     bool  nt;   // one may end at a terminator
@@ -95,6 +97,7 @@ struct CcFn {
     int             njoined;
     Obj            *alias;     // the temporary an update writes through,
     Node           *alias_of;  // and what it points at
+    Node           *under;     // the row an access being walked goes through
 };
 
 // Where a bounds argument's parameter and member names lead.

@@ -72,16 +72,57 @@ void *__cccc_check_bounds(const void *p, const void *lo,
     return (void *)p;
 }
 
-// Where a row of a checked array ends: at `lo`, leaving nothing to access, if
-// it is not inside the array [first, last). `first > last` is no array to ask.
+// Where a row of a checked array ends: no later than the array [first, last)
+// does, or at `lo`, leaving nothing to access, if it starts outside it.
+// `first > last` is no array to ask.
 [[gnu::weak]]
 const void *__cccc_row_clip(const void *lo, const void *hi, const void *first,
                             const void *last) {
     const char *at = (const char *)lo;
+    if (!at || !first) // a row of a null pointer
+        return lo;
+    if ((const char *)first <= (const char *)last) {
+        if (at < (const char *)first || at >= (const char *)last)
+            return lo;
+        if ((const char *)hi > (const char *)last)
+            return last;
+    }
+    return hi;
+}
+
+// The same for variable-length rows, which have no size to compare.
+[[gnu::weak]]
+const void *__cccc_row_start(const void *lo, const void *hi,
+                             const void *first, const void *last) {
+    const char *at = (const char *)lo;
+    if (!at || !first)
+        return lo;
     if ((const char *)first <= (const char *)last &&
         (at < (const char *)first || at >= (const char *)last))
         return lo;
     return hi;
+}
+
+// Narrows the range a pointer to arrays was given to the row [row, past),
+// whose last `slot` bytes are a terminator. No range stays no range.
+[[gnu::weak]]
+void __cccc_row_within(const char **lo, const char **hi, const char **end,
+                       const void *row, const void *past, unsigned long slot) {
+    if (*lo > *hi)
+        return;
+    const char *from = (const char *)row, *read = (const char *)past,
+               *to = read - slot;
+    if (from < *lo)
+        from = *lo;
+    if (to > *hi)
+        to = *hi;
+    if (read > *end)
+        read = *end;
+    if (!row || to < from)
+        from = to = read = *lo;
+    *lo  = from;
+    *hi  = to;
+    *end = read;
 }
 
 // `base + count * elem`, refusing a count that leaves the address space.

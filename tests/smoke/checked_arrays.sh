@@ -166,6 +166,136 @@ refuse fill_member 'fills the terminator' \
     'struct S { char s[3] @ntarray; }; struct S g = {"abc"};' ''
 refuse effects 'side effects' 'void f(int n, int a[n++] @array);' ''
 
+# Through a pointer to arrays. Each trap has a twin that must run.
+R="$M int (*r)[4] = m;"
+trap_ to_row '' "$R r[0][at(4)] = 1;"
+ok to_row_in '' "$R r[1][at(3)] = 1;"
+trap_ to_row_passed 'void f(int *p @array @count(8)) {}' "$R f(r[0]);"
+ok to_row_passed_in 'void f(int *p @array @count(4)) {}' "$R f(r[0]); f(r[1]);"
+trap_ to_row_star '' "$R int *q = *r; q[at(4)] = 1;"
+trap_ to_row_zeroed '' "$R memset(r[0], 0, sizeof m + 1);"
+ok to_row_zeroed_in '' "$R memset(r[0], 0, sizeof m);"
+trap_ to_whole '' 'int a[3] @array = {0}; int *q = (int *)&a; q[at(3)] = 1;'
+trap_ to_member 'struct S { int a[3] @array; int k; };' \
+    'struct S s = {0}; int (*p)[3] = &s.a; (*p)[at(3)] = 1;'
+ok to_member_in 'struct S { int a[3] @array; int k; };' \
+    'struct S s = {0}; int (*p)[3] = &s.a; (*p)[at(2)] = 1;'
+trap_ to_whole_nt '' 'char s[8] @ntarray = {0}; char (*p)[8] = &s; (*p)[at(7)] = 120;'
+ok to_whole_nt_zeroed '' 'char s[8] @ntarray = {0}; memset(&s, 0, sizeof s);'
+ok to_whole_nt_passed 'void f(char (* @single p)[8]) { (*p)[0] = 1; }' \
+    'char s[8] @ntarray = {0}; f(&s);'
+trap_ to_whole_nt_copied '' \
+    'char b[8] = {1}; char s[8] @ntarray = {0}; memcpy(&s, b, 8);'
+ok to_nt_rows_replaced '' 'char s[2][8] @ntarray = {0}; char t[2][8] = {0};
+    char (*r)[8] = s; r = t; r[0][at(7)] = 1;'
+ok to_plain_replaced '' "$R int x[2][4] = {0}; r = x; r[0][at(6)] = 1;"
+trap_ to_vla_row '' 'int n = at(4); int v[2][n] @array; int (*r)[n] = v; r[0][at(4)] = 1;'
+T='int c[2][3][4] @array = {0}; int (*r)[3][4] = c;'
+trap_ to_middle '' "$T r[0][at(3)][0] = 1;"
+trap_ to_middle_copied '' "$T int (*q)[4] = r[0]; q[at(3)][0] = 1;"
+ok to_three_in '' "$T r[at(1)][at(2)][at(3)] = 1; int (*q)[4] = r[1]; q[2][3] = 1;"
+trap_ to_reshaped '' 'int a[8] @array = {0}; int (*r)[4] = (int (*)[4])a; r[0][at(4)] = 1;'
+trap_ to_reshaped_wide '' \
+    'int a[8] @array = {0}; int (*r)[16] = (int (*)[16])a; r[0][at(10)] = 1;'
+D="$M int (* @array @count(2) r)[4] = m;"
+trap_ rows_declared '' "$D r[0][at(4)] = 1;"
+trap_ rows_declared_outer '' "$D r[at(2)][0] = 1;"
+ok rows_declared_in '' "$D r[at(1)][at(3)] = 1;"
+trap_ rows_bytes '' "$M int (* @array @byte_count(20) r)[4] = m; r[1][at(3)] = 1;"
+trap_ rows_parameter 'void f(int (* @array @count(2) r)[4]) { r[0][at(4)] = 1; }' \
+    'int x[2][4] = {0}; f(x);'
+trap_ rows_single '' \
+    'int a[3] @array = {0}; int (* @single p)[3] = &a; (*p)[at(3)] = 1;'
+trap_ rows_nt_parameter \
+    'void f(char s[2][8] @ntarray) { char (*r)[8] = s; r[0][at(7)] = 120; }' \
+    'char s[2][8] @ntarray = {0}; f(s);'
+
+trap_ to_nt_row_copied '' \
+    'char s[2][8] @ntarray = {0}; char (*r)[8] = s; char *q = r[0]; q[at(7)] = 120;'
+ok to_nt_row_copied_zero '' 'char s[2][8] @ntarray = {0}; char (*r)[8] = s;
+    char *q = r[0]; q[at(7)] = 0; q[at(6)] = 120;'
+trap_ to_nt_row_memcpy '' \
+    'char s[2][4] @ntarray = {0}; char (*r)[4] = s; memcpy(r[0], "abcdefg", 8);'
+ok to_nt_row_cleared '' \
+    'char s[2][4] @ntarray = {0}; char (*r)[4] = s; memset(r[0], 0, sizeof s);'
+
+trap_ rows_null '' 'int (* @single p)[3] = 0; (*p)[at(1)] = 1;'
+trap_ rows_null_counted '' 'int (* @array @count(2) p)[3] = 0; p[0][at(1)] = 1;'
+B='int x[2][4] = {0}; int (*lo)[4] = x, (*hi)[4] = x + 2;
+    int (* @array @bounds(hi, lo) r)[4] = x;'
+trap_ rows_reversed '' "$B r[0][at(0)] = 1;"
+trap_ rows_reversed_copy '' "$B int *q = r[0]; q[at(0)] = 1;"
+trap_ to_replaced_raw '' \
+    "int x[2][4] = {0}; $R r = x; memset(r[0], 0, sizeof x + at(4));"
+trap_ rows_nt_spelled_copy '' 'char s[2][8] @ntarray = {0};
+    char (* @array @count(2) r) _Nt_checked[8] = s;
+    char (*q)[8] = r; q[0][at(7)] = 120;'
+
+OVER='int x[2][4] = {0}; int (* @array @count(2) r)[4] = x;'
+SINK='static void g(int *p) { (void)p; }'
+trap_ row_past_far "$SINK" "$OVER g(r[at(5)]);"
+trap_ row_past_elem '' "$OVER r[at(2)][0] = 1;"
+N='static int k = 5; static int next(void) { return k++; }'
+for use in 'int *q = r[next()];' 'int *q; q = r[next()];' \
+    'int *q = at(1) ? r[next()] : 0;'; do
+    trap_ "row_far_used" "$N" "$OVER $use"
+done
+trap_ row_far_nested "$SINK" \
+    'int x[2][3][4] = {0}; int (* @array @count(2) r)[3][4] = x; g(r[at(5)][0]);'
+trap_ vla_rows_past \
+    'static void f(int n, int (* @array @count(2) r)[n]) { r[at(2)][0] = 1; }' \
+    'int x[2][4] = {0}; f(at(4), x);'
+cat >once.c <<'END'
+#include <cccc/checked.h>
+static int k;
+static int next(void) { return k++; }
+static int got(int *p) { return p[0]; }
+static void vla(int n, int m[2][n] @array, int (* @array @count(2) r)[n],
+                int (* @single p)[n]) {
+    m[0][5] = 1;
+    r[0][6] = 2;
+    (*p)[7] = 3;
+}
+int main(void) {
+    int m[3][4] @array = {0};
+    int c[3][3][4] @array = {0};
+    int (*r)[4] = m;
+    r[next()][next()] = 7;
+    if (k != 2 || m[0][1] != 7)
+        return 1;
+    int (*t)[3][4] = c;
+    k = 0;
+    t[next()][next()][next()] = 8;
+    if (k != 3 || c[0][1][2] != 8)
+        return 2;
+    int *q = *r++;
+    if (q[1] != 7 || r != m + 1)
+        return 3;
+    k = 0;
+    r = m;
+    if (got(r[next()]) != 0 || k != 1)
+        return 4;
+    r[next() - 1][next() - 1] += 7;
+    if (k != 3 || m[0][1] != 14)
+        return 5;
+    int x[2][8] = {0};
+    vla(8, x, x, x);
+    return x[0][5] + x[0][6] + x[0][7] == 6 ? 42 : 6;
+}
+END
+expect_exit 42 "$CCCC" run once.c
+expect_exit 0 "$CCCC" once.c -o once
+expect_exit 42 ./once
+
+for name in to_row to_whole_nt to_reshaped_wide rows_bytes to_vla_row; do
+    expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
+    expect_exit 255 "./$name.out"
+done
+for name in to_row_in to_row_zeroed_in to_whole_nt_passed to_three_in rows_declared_in; do
+    expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
+    expect_exit 42 "./$name.out"
+done
+
 # Each in-range twin reads back what it wrote, in the VM and natively.
 # both NAME DECLARATIONS BODY
 both() {

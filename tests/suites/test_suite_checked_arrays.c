@@ -903,11 +903,179 @@ void test_repeated_access_across_control_flow(void) {
     AssertEq(dom_fallthrough(a, 4, 3, 0), 3);
 }
 
-// Rows reached through a plain pointer to them are bounded by the whole array.
+// ---- Pointers to arrays ----------------------------------------------------
+
+#define ROWS(m, n)                                                             \
+    int m = 3, n = 4;                                                          \
+    int a _Checked[m][n];                                                      \
+    for (int i = 0; i < m; i++)                                                \
+        for (int j = 0; j < n; j++)                                            \
+            a[i][j] = i * n + j
+
+[[cccc::test]]
+void test_row_pointer_keeps_the_row_length(void) {
+    ROWS(m, n);
+    int (*p)[n] = a, (*q)[n] = p;
+    AssertEq(p[2][3], 11);
+    AssertEq(q[1][0], 4);
+}
+
 [[cccc::test(exit_code = 255)]]
-void test_row_pointer_is_bounded_by_the_array(void) {
+void test_row_pointer_column(void) {
+    ROWS(m, n);
+    int (*p)[n]    = a;
+    volatile int j = n;
+    p[1][j]        = 0;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_row_pointer_row(void) {
+    ROWS(m, n);
+    int (*p)[n]    = a;
+    volatile int i = m;
+    p[i][0]        = 0;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_row_pointer_is_bounded_by_the_row(void) {
     int a _Checked[3][5] = {{0}};
     int (*p)[5]          = a;
-    volatile int j       = 15;
+    volatile int j       = 5;
     p[0][j]              = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_row_copied_from_a_row_pointer(void) {
+    int a _Checked[2][4] = {{0}};
+    int (*p)[4]          = a;
+    int *q               = p[0];
+    volatile int j       = 4;
+    q[j]                 = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_pointer_to_a_whole_array(void) {
+    int a _Checked[3] = {0};
+    int (*p)[3]       = &a;
+    volatile int j    = 3;
+    (*p)[j]           = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_rows_of_a_checked_pointer(void) {
+    int a[2][4]    = {{0}};
+    int (* @array @count(2) p)[4] = a;
+    volatile int j = 4;
+    p[0][j]        = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_terminator_through_a_row_pointer(void) {
+    char s _Nt_checked[2][4] = {0};
+    char (*p)[4]             = s;
+    volatile int j           = 3;
+    p[1][j]                  = 'x';
+}
+
+[[cccc::test]]
+void test_rows_that_stay_unchecked(void) {
+    int a _Checked[2][4] = {{0}};
+    int x[2][4]          = {{0}};
+    int (*p)[4]          = a;
+    int *flat            = (int *)p;
+    volatile int j       = 6;
+    flat[j]              = 1;
+    AssertEq(a[1][2], 1);
+    p       = x;
+    p[0][j] = 2;
+    AssertEq(x[1][2], 2);
+}
+
+[[cccc::test]]
+void test_row_pointer_that_moves(void) {
+    int a _Checked[2][4] = {{0}};
+    int (*p)[4]          = a;
+    (*p++)[3]            = 1;
+    (*p)[3]              = 2;
+    AssertEq(a[0][3] + a[1][3], 3);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_pointer_to_row_inner_oob(void) {
+    int a _Checked[3][5] = {{0}};
+    int (*p)[5]          = a;
+    volatile int j       = 5;
+    p[0][j]              = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_optional_row_pointer_inner_oob(void) {
+    int a        _Checked[3][5] = {{0}};
+    int          plain[3][5]    = {{0}};
+    volatile int c              = 1;
+    int (*p)[5]                 = plain;
+    if (c)
+        p = a;
+    volatile int j = 5;
+    p[0][j]        = 3;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_optional_row_pointer_inner_oob_compound(void) {
+    int a        _Checked[3][5] = {{0}};
+    int          plain[3][5]    = {{0}};
+    volatile int c              = 1;
+    int (*p)[5]                 = plain;
+    if (c)
+        p = a;
+    volatile int j  = 5;
+    p[0][j]        += 3;
+}
+
+// A row of an OPT row pointer is a source for a declared-checked target
+// on the path where the pointer was rooted.
+[[cccc::test(exit_code = 255)]]
+void test_multidim_optional_row_pointer_row_source_trap(void) {
+    int a        _Checked[3][5] = {{0}};
+    int          plain[3][5]    = {{0}};
+    volatile int c              = 1;
+    int (*p)[5]                 = plain;
+    if (c)
+        p = a;
+    int n                                  = 8;
+    int *[[cccc::array, cccc::count(n)]] t = p[0]; // count(8) from a row of 5
+    (void)t;
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_row_argument_oob(void) {
+    int a _Checked[3][5] = {{0}};
+    int (*p)[5]          = a;
+    volatile int n       = 8;
+    (void)row_sink(p[0], n);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_row_argument_deref_oob(void) {
+    int a _Checked[3][5] = {{0}};
+    int (*p)[5]          = a;
+    (void)row_sink(*p, 8);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_nested_row_argument_oob(void) {
+    int a _Checked[2][3][5] = {{{0}}};
+    int (*p)[3][5]          = a;
+    (void)row_sink(p[0][1], 8);
+}
+
+[[cccc::test(exit_code = 255)]]
+void test_multidim_optional_row_argument_oob_rooted(void) {
+    int          plain[3][5]    = {{0}};
+    int a        _Checked[3][5] = {{0}};
+    volatile int c              = 1;
+    int (*p)[5]                 = plain;
+    if (c)
+        p = a;
+    (void)row_sink(p[0], 8);
 }

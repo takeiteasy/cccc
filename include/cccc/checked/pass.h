@@ -286,6 +286,15 @@ struct CcParam {
 #define CCU_ADDRESS 1
 #define CCU_UPDATE  2
 
+// The row `address` leads through, if its elements can be checked for it.
+[[cccc::comptime]] Node *cc_row_under(Node *address) {
+    Node *root = cc_root(address);
+    return NodeKind(root) == NK_DEREF && cc_is_array(NodeType(root)) &&
+                   !cc_unsized(NodeType(root))
+               ? root
+               : 0;
+}
+
 [[cccc::comptime]] void cc_walk(struct CcFn *f, Node *n, int use) {
     int kind = NodeKind(n);
     if (kind == NK_ADD || kind == NK_SUB)
@@ -296,6 +305,7 @@ struct CcParam {
         Node *address = NodeLhs(NodeLhs(n));
         if (cc_guards_terminator(f, cc_root(address)) &&
             !cc_constant_inside(f, address, TypeSize(NodeType(NodeLhs(n))))) {
+            f->under = cc_row_under(address);
             cc_walk(f, address, CCU_ACCESS);
             cc_walk(f, NodeRhs(n), CCU_ACCESS);
             cc_store(f, n);
@@ -309,13 +319,18 @@ struct CcParam {
         inner = NodeIsRmwAddress(n) ? CCU_UPDATE : CCU_ADDRESS;
     else if (kind == NK_MEMBER)
         inner = use;
-    int count = NodeChildCount(n);
+    int   count = NodeChildCount(n);
+    Node *under = f->under;
+    if (kind == NK_DEREF && use != CCU_ADDRESS)
+        f->under = cc_row_under(NodeLhs(n));
     for (int i = 0; i < count; i++)
         cc_walk(f, NodeChildAt(n, i), inner);
+    f->under = under;
 
     // An update stores through a temporary, so its address cannot reach an
     // ntarray's terminator.
-    if (f->checks && kind == NK_DEREF && use != CCU_ADDRESS)
+    // The access through a row covers it, so only its own is left to check.
+    if (f->checks && kind == NK_DEREF && use != CCU_ADDRESS && n != under)
         cc_check_deref(f, n, use == CCU_ACCESS);
     struct CcCarry *carry = cc_assigns(f, n);
     struct CcRun   *run   = kind == NK_ASSIGN ? cc_run_of(f, n) : 0;
