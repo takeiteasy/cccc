@@ -505,6 +505,15 @@ static inline bool node_is_deferred_vla_ptr_init(Node *n) {
     return deferred_vla_ptr_init_of(n) != NULL;
 }
 
+// The variable a statement declares that way, or NULL. A comptime pass may have
+// rewritten the initializer in place, so it need not be an assignment any more.
+static inline Obj *stmt_deferred_vla_ptr(Node *s) {
+    return s && s->kind == ND_EXPR_STMT && s->var &&
+                   obj_size(s->var)->deferred_vla_ptr_init == s->lhs
+               ? s->var
+               : NULL;
+}
+
 // true if any of blk's *immediate* statements is a VLA_PTR assignment
 // or (follow-up) a deferred pointer-to-VLA initializer. declaration
 // bundles a statement's per-declarator initializers into one ND_BLOCK (e.g.
@@ -522,8 +531,8 @@ static inline bool block_defines_vla(Node *blk) {
     if (!blk || blk->kind != ND_BLOCK)
         return false;
     for (Node *s = blk->body; s; s = s->next)
-        if (s->kind == ND_EXPR_STMT && (node_is_vla_ptr_assign(s->lhs) ||
-                                        node_is_deferred_vla_ptr_init(s->lhs)))
+        if (s->kind == ND_EXPR_STMT &&
+            (node_is_vla_ptr_assign(s->lhs) || stmt_deferred_vla_ptr(s)))
             return true;
     return false;
 }

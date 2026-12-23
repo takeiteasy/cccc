@@ -324,6 +324,18 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 emit_deferred_nested_upvar_store(f, vm, ctx, indent, var);
                 break;
             }
+            // A rewritten one: declare it here, then run what replaced the
+            // initializer, which assigns it.
+            if (stmt_deferred_vla_ptr(node)) {
+                Obj  *var      = node->var;
+                Type *ty       = copy_type(vm, var->ty);
+                ty->is_const   = false;
+                print_indent_level(f, indent);
+                serialize_type_decl(f, ctx, ty, var->name);
+                serialize_cleanup_attr(f, vm, ctx, var);
+                fprintf(f, ";\n");
+                emit_deferred_nested_upvar_store(f, vm, ctx, indent, var);
+            }
             // An atomic store written as its own statement (the usual case)
             // discards its value, so hand it to the ND_ASTORE statement case
             // and emit the plain void-returning call rather than the

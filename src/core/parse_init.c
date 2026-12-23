@@ -427,6 +427,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             if (type_contains_vla(var->ty))
                 obj_size_mut(vm, var)->deferred_vla_ptr_init = expr;
             cur = cur->next = new_unary(vm, ND_EXPR_STMT, expr, tok);
+            if (obj_size(var)->deferred_vla_ptr_init == expr)
+                cur->var = var;
             if (obj_attr(var)->cleanup_fn)
                 cleanup_open_after(vm, var, marker, cur);
             // Don't clear here - will be cleared by next init or at end of
