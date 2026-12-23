@@ -32,6 +32,11 @@ state), and its `CC_BUILTIN` line. The [driver API](driver.md) is the exception:
 prototypes are in `include/cccc/driver.h` and its definitions in `src/cccc/driver.c`,
 with `Unit` and `Program` as their own handle kinds (`CC_H_UNIT`, `CC_H_PROGRAM`).
 
+A parameter that points at handles (`Node **`) is an input array, and every element
+is checked before the call. Declare an array the builtin fills as `void *`, give it
+a `w@N*=8` row in `SPECS` (`src/cccc/comptime_args.c`), and register each handle
+written with `cccc_comptime_handle_add`.
+
 `comptime/handles.h` also hand-copies three of the compiler's internal enums for
 macro code to use: `TypeKind` (`TK_*`), `NodeKind` (`NK_*`, one per `ND_*`),
 and `AttrTargetKind` (`ATTR_TARGET_*`). Their numeric values must match

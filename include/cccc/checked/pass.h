@@ -203,9 +203,9 @@ struct CcParam {
 [[cccc::comptime]] bool cc_params_exist(Node *n, int params) {
     if (NodeParamIndex(n) >= params)
         return false;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        if (!cc_params_exist(NodeChildAt(n, i), params))
+        if (!cc_params_exist(kid[i], params))
             return false;
     return true;
 }
@@ -253,9 +253,9 @@ struct CcParam {
         cc_prepend(f, Quote("$1 = $2;", CopyNode(f->saved[param]),
                             MakeParamRef(f->fn, ObjName(var))));
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_save_params(f, NodeChildAt(n, i));
+        cc_save_params(f, kid[i]);
 }
 
 [[cccc::comptime]] void cc_start_returns(struct CcFn *f) {
@@ -318,12 +318,12 @@ struct CcParam {
         inner = NodeIsRmwAddress(n) ? CCU_UPDATE : CCU_ADDRESS;
     else if (kind == NK_MEMBER)
         inner = use;
-    int   count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     Node *under = f->under;
     if (kind == NK_DEREF && use != CCU_ADDRESS)
         f->under = cc_row_under(NodeLhs(n));
     for (int i = 0; i < count; i++)
-        cc_walk(f, NodeChildAt(n, i), inner);
+        cc_walk(f, kid[i], inner);
     f->under = under;
 
     // An update stores through a temporary, so its address cannot reach an

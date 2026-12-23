@@ -47,9 +47,9 @@
     struct CcCarry *carry = var ? cc_carry_of(f, var) : 0;
     if (carry)
         carry->out = true;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_scan_escapes(f, NodeChildAt(n, i), in_asm || kind == NK_ASM);
+        cc_scan_escapes(f, kid[i], in_asm || kind == NK_ASM);
 }
 
 // The size of the terminator ending the rows `value` points at, as 1 if it
@@ -96,9 +96,9 @@
         carry->from |= from;
         carry->nt   = carry->nt || nt;
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        if (cc_scan_roots(f, NodeChildAt(n, i)))
+        if (cc_scan_roots(f, kid[i]))
             changed = true;
     return changed;
 }
@@ -170,9 +170,9 @@
 
 [[cccc::comptime]] int cc_count_choices(Node *n) {
     int total = cc_chooses(n);
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        total += cc_count_choices(NodeChildAt(n, i));
+        total += cc_count_choices(kid[i]);
     return total;
 }
 
@@ -236,9 +236,9 @@
 [[cccc::comptime]] bool cc_join(struct CcFn *f, Node *n, Node *into) {
     int  kind    = NodeKind(n);
     bool changed = false;
-    int  count   = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++) {
-        Node *child = NodeChildAt(n, i);
+        Node *child = kid[i];
         Node *next  = 0;
         if (kind == NK_ASSIGN && i == 1 && cc_stored(f, NodeLhs(n)).type)
             next = NodeLhs(n);

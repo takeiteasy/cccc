@@ -52,9 +52,9 @@ bool node_set_add(NodeSet *set, Node *n) {
     return true;
 }
 
-// TODO: each lookup rescans the lists, so a walk is O(n^2) in a block's length;
-// hand the children over as one array if that shows up (#383).
-Node *node_child_at(Node *n, int index, int *count) {
+// Writes the children numbered [first, first + capacity) to `out` and returns
+// how many there are.
+static int walk_children(Node *n, int first, Node **out, int capacity) {
     // The fields serialize_ast_walk descends into, without the aliases (a
     // switch's case chain) that lead to nodes reached otherwise. Only `body`
     // and `args` are lists.
@@ -72,15 +72,23 @@ Node *node_child_at(Node *n, int index, int *count) {
                       n->body,
                       n->args};
     size_t nfields = sizeof(fields) / sizeof(*fields);
-    Node  *found   = NULL;
     int    seen    = 0;
     for (size_t i = 0; i < nfields; i++)
         for (Node *c = fields[i]; c; c = i + 2 >= nfields ? c->next : NULL) {
-            if (seen++ == index)
-                found = c;
+            if (seen >= first && seen - first < capacity)
+                out[seen - first] = c;
+            seen++;
         }
-    if (count)
-        *count = seen;
+    return seen;
+}
+
+int node_child_list(Node *n, Node **out, int capacity) {
+    return walk_children(n, 0, out, capacity);
+}
+
+Node *node_child_at(Node *n, int index) {
+    Node *found = NULL;
+    walk_children(n, index, &found, 1);
     return found;
 }
 

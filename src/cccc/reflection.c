@@ -27,6 +27,7 @@
 #include "tooling.h"
 #include "tooling.h"
 #include "ast_walk.h"
+#include "comptime_policy.h"
 #include "parse_internal.h"
 #include "serialize_internal.h"
 #include "driver.h"
@@ -1520,15 +1521,26 @@ Obj *__builtin_ast_node_var_obj(Node *node) {
 
 CC_BUILTIN(__builtin_ast_node_child_count, 1);
 int __builtin_ast_node_child_count(Node *node) {
-    int count = 0;
-    if (node)
-        node_child_at(node, -1, &count);
+    return node ? node_child_list(node, NULL, 0) : 0;
+}
+
+// `out` is `void *` to the comptime prototype, which would otherwise have its
+// elements checked as handles on the way in.
+CC_BUILTIN(__builtin_ast_node_children, 3);
+int __builtin_ast_node_children(Node *node, void *out, int capacity) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !node)
+        return 0;
+    Node **kid   = out;
+    int    count = node_child_list(node, kid, capacity);
+    for (int i = 0; i < count && i < capacity; i++)
+        cccc_comptime_handle_add(vm, kid[i], CC_H_NODE);
     return count;
 }
 
 CC_BUILTIN(__builtin_ast_node_child_at, 2);
 Node *__builtin_ast_node_child_at(Node *node, int index) {
-    return node && index >= 0 ? node_child_at(node, index, NULL) : NULL;
+    return node && index >= 0 ? node_child_at(node, index) : NULL;
 }
 
 // Attribute arguments name parameters and members before any body exists, so

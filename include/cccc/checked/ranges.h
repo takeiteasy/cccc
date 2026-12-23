@@ -212,9 +212,9 @@
 }
 
 [[cccc::comptime]] void cc_bind_children(Node *n, struct CcScope *scope) {
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++) {
-        Node *child = NodeChildAt(n, i);
+        Node *child = kid[i];
         int   param = NodeParamIndex(child);
         if (param >= 0)
             ReplaceNode(child, scope->args
@@ -267,7 +267,7 @@
 // Whether two expressions are spelled the same and name the same things.
 [[cccc::comptime]] bool cc_same(Node *a, Node *b) {
     int kind  = NodeKind(a);
-    int count = NodeChildCount(a);
+    CC_CHILDREN(a, count, left);
     if (kind != NodeKind(b) || count != NodeChildCount(b) ||
         kind == NK_FUNCALL || kind == NK_BLOCK_CALL)
         return false;
@@ -277,8 +277,9 @@
         return false;
     if (kind == NK_NUM && NodeIntValue(a) != NodeIntValue(b))
         return false;
-    for (int i = 0; i < count; i++)
-        if (!cc_same(NodeChildAt(a, i), NodeChildAt(b, i)))
+    CC_CHILDREN(b, same, right);
+    for (int i = 0; i < same; i++)
+        if (!cc_same(left[i], right[i]))
             return false;
     return true;
 }

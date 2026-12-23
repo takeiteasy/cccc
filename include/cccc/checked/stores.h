@@ -69,9 +69,9 @@
     }
     if (var && run->nvars < 8)
         run->vars[run->nvars++] = var;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_names(f, run, NodeChildAt(n, i));
+        cc_names(f, run, kid[i]);
 }
 
 [[cccc::comptime]] struct CcRun *cc_open_run(struct CcFn *f, Node *store,
@@ -141,9 +141,9 @@
 [[cccc::comptime]] bool cc_mentions(Node *n, Node *lvalue) {
     if (cc_same(n, lvalue))
         return true;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        if (cc_mentions(NodeChildAt(n, i), lvalue))
+        if (cc_mentions(kid[i], lvalue))
             return true;
     return false;
 }
@@ -244,9 +244,9 @@
 }
 
 [[cccc::comptime]] void cc_sequence(struct CcFn *f, Node *block) {
-    int count = NodeChildCount(block);
+    CC_CHILDREN(block, count, kid);
     for (int i = 0; i < count; i++)
-        cc_statement(f, NodeChildAt(block, i));
+        cc_statement(f, kid[i]);
 }
 
 // An initializer: a comma chain that starts by zeroing what it fills.
@@ -265,9 +265,9 @@
 }
 
 [[cccc::comptime]] void cc_plan_inits(struct CcFn *f, Node *n) {
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_plan_inits(f, NodeChildAt(n, i));
+        cc_plan_inits(f, kid[i]);
     if (cc_is_init(n))
         cc_init_runs(f, NodeRhs(n), n);
 }
@@ -281,9 +281,9 @@
         cc_sequence(f, n);
         cc_close_runs(f);
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_plan_statements(f, NodeChildAt(n, i), list);
+        cc_plan_statements(f, kid[i], list);
 }
 
 // The stores outside a statement list: a comma chain is still a sequence, and
@@ -294,18 +294,18 @@
         cc_feed(f, n);
         cc_close_runs(f);
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_plan_rest(f, NodeChildAt(n, i));
+        cc_plan_rest(f, kid[i]);
     if (!cc_run_of(f, n) && cc_is_store(f, n))
         cc_open_run(f, n, n);
 }
 
 [[cccc::comptime]] int cc_count_assigns(Node *n) {
     int total = NodeKind(n) == NK_ASSIGN;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        total += cc_count_assigns(NodeChildAt(n, i));
+        total += cc_count_assigns(kid[i]);
     return total;
 }
 
@@ -323,14 +323,14 @@
 // A declaration's initializer is compared like any other, allocator or not. It
 // follows the statement that sizes a variable-length type, empty for the rest.
 [[cccc::comptime]] void cc_plan_declarations(struct CcFn *f, Node *n) {
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_plan_declarations(f, NodeChildAt(n, i));
+        cc_plan_declarations(f, kid[i]);
     if (NodeKind(n) != NK_BLOCK)
         return;
     bool sized = false;
     for (int i = 0; i < count; i++) {
-        Node *statement = NodeChildAt(n, i);
+        Node *statement = kid[i];
         bool  plain     = NodeKind(statement) == NK_EXPR_STMT;
         Node *value     = plain ? NodeLhs(statement) : 0;
         if (sized && value && cc_run_of(f, value))

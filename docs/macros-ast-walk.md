@@ -48,12 +48,27 @@ block; parameters and compiler temporaries are left out.
 | Bit operations, checked arithmetic | `BitopOp(n)`, `BitopWidth(n)`, `OverflowOp(n)`, `OverflowResultPtr(n)` |
 | Comptime calls not yet expanded | `MacroCallName(n)`, `MacroCallArgCount(n)`, `MacroCallArgAt(n, i)` |
 | Drop implicit conversions | `StripImplicit(n)` |
-| Every child, whatever the kind | `NodeChildCount(n)`, `NodeChildAt(n, i)` |
+| Every child, whatever the kind | `NodeChildren(n, out, capacity)`, or `NodeChildCount(n)` and `NodeChildAt(n, i)` |
 | The hidden `&a` of `a op= b`, `++`, `--` | `NodeIsRmwAddress(n)` |
 | A cast the source writes as `(T)e`, not an implicit conversion | `NodeIsExplicitCast(n)` |
 | Something a `<...>` header's macro expands to | `TokFromSystemMacro(TokenFromNode(n))` |
 | A type a `<...>` header's typedef names, such as `jmp_buf` | `TypeInSystemHeader(ty)` |
 | The unnamed object of a `(T){...}` | `ObjIsCompoundLiteral(obj)` |
+
+Visit every child with one `NodeChildren` call. It writes up to `capacity`
+children into your array and returns how many there are; `NodeChildAt` starts
+from the front each time, so a loop over it is quadratic in a long block.
+
+```c
+int    count = NodeChildCount(n);
+Node **kid   = __builtin_alloca(count * sizeof *kid);
+NodeChildren(n, kid, count);
+for (int i = 0; i < count; i++)
+    visit(kid[i]);
+```
+
+The array is a snapshot: `ReplaceNode` on a child changes the node the array
+points at, and an argument set with `CallSetArg` is not seen.
 
 `NodeNext(n)` is the next sibling in a statement or argument list. Walking a
 list with `NodeNext` is linear; `BlockAt` and `CallArgAt` start from the

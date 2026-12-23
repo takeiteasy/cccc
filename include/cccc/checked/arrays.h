@@ -160,9 +160,9 @@
 }
 
 [[cccc::comptime]] void cc_check_fills(Node *n) {
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_check_fills(NodeChildAt(n, i));
+        cc_check_fills(kid[i]);
     if (NodeKind(n) == NK_COMMA && NodeKind(NodeLhs(n)) == NK_MEMZERO)
         cc_check_fill(NodeVarObj(NodeLhs(n)), NodeRhs(n));
 }

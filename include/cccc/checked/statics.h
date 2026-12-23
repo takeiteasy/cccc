@@ -107,9 +107,9 @@ struct CcStatic {
         ReplaceNode(n, MakeIntLiteral(value));
         return true;
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        if (!cc_static_members(s, NodeChildAt(n, i), type, base))
+        if (!cc_static_members(s, kid[i], type, base))
             return false;
     return true;
 }

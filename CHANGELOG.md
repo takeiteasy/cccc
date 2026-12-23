@@ -44,6 +44,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
 - Fixed: `:reload`, `--watch` and the debugger's `reload` no longer loop forever on a file that declares `free`, `signal`, `raise` or a `dl*` function, as `<stdlib.h>` does.
 - Fixed: a header's comptime block declaring an enum or a typedef of an unnamed struct can be included from two inputs.
+- Added: `NodeChildren`, which writes all of a node's children in one call. Checked pointers use it, and their compile time no longer grows quadratically with the length of a block.
 
 - Added: bundled POSIX headers over the host's libc (`<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<spawn.h>`, `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`) and the POSIX extras of the C23 headers (`getline`, `popen`, `setenv`, `strtok_r`, `clock_gettime`, the `E*` codes, `PATH_MAX`). Constants and opaque-type sizes take the host's values. See [docs/posix.md](docs/posix.md).
 - Added: `<ftw.h>`, `<glob.h>`, `<search.h>` and `scandir`/`alphasort` in `<dirent.h>`: POSIX calls that take your functions as callbacks.

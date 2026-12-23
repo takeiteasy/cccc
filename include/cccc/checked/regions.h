@@ -238,9 +238,9 @@ __cccc_region_declaration(AttrTarget *target) {
         }
         return;
     }
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        cc_check_region(f, NodeChildAt(n, i));
+        cc_check_region(f, kid[i]);
 }
 
 #endif // __CCCC_CHECKED_REGIONS_H

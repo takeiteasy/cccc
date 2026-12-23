@@ -27,8 +27,13 @@
 #endif
 #include <cccc/reflection.h>
 
-// Macros and tagged structs: every input that includes this shares one comptime
-// program, where an enum would be declared twice.
+// Declares `count` and `kid`, the children of `n`, on the caller's stack.
+#define CC_CHILDREN(n, count, kid)                                             \
+    int    count = NodeChildCount(n);                                          \
+    Node **kid   = __builtin_alloca(count * sizeof *kid);                      \
+    if (count)                                                                 \
+    NodeChildren(n, kid, count)
+
 #define CCK_NONE    0
 #define CCK_SINGLE  1
 #define CCK_ARRAY   2
@@ -160,9 +165,9 @@ struct CcScope {
         kind == NK_CAS || kind == NK_EXCH || kind == NK_ASTORE ||
         kind == NK_BLOCK_CALL || kind == NK_OVERFLOW_ARITH || kind == NK_ASM)
         return true;
-    int count = NodeChildCount(n);
+    CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
-        if (cc_has_effects(NodeChildAt(n, i)))
+        if (cc_has_effects(kid[i]))
             return true;
     return false;
 }

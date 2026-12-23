@@ -225,6 +225,15 @@ int __builtin_ast_node_child_count(Node *node);
  */
 Node *__builtin_ast_node_child_at(Node *node, int index);
 
+/*! @brief Write a node's direct children into an array.
+ * @param node The node to inspect.
+ * @param out An array of `capacity` `Node *`, filled in NodeChildAt order.
+ * @param capacity The most children to write; 0 writes none.
+ * @return How many children the node has, which may exceed `capacity`.
+ * @details Convenience wrapper: NodeChildren(node, out, capacity).
+ */
+int __builtin_ast_node_children(Node *node, void *out, int capacity);
+
 /*! @brief Return the parameter an attribute argument names.
  * @param node A node from an attribute argument.
  * @return The parameter's position, or -1 when the node names no parameter.
@@ -1133,6 +1142,12 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 /*! @def NodeChildAt
  * @brief Return a direct child of a node. */
 #define NodeChildAt(node, i) __builtin_ast_node_child_at(node, i)
+
+/*! @def NodeChildren
+ * @brief Write a node's direct children into an array and return their number.
+ */
+#define NodeChildren(node, out, capacity)                                      \
+    __builtin_ast_node_children(node, out, capacity)
 
 /*! @def NodeParamIndex
  * @brief Return the parameter position an attribute argument names. */
