@@ -205,7 +205,7 @@ __cccc_region_declaration(AttrTarget *target) {
     } else if (kind == NK_ASSIGN) {
         cc_region_into(f, cc_decl_of(f->fn, NodeLhs(n)), NodeRhs(n));
     } else if (kind == NK_FUNCALL && !cc_helper_call(n)) {
-        Type *callee = cc_callee(n);
+        Type *callee = cc_callee(f->fn, n);
         for (int i = 0; i < TypeParamCount(callee) && i < CallArgCount(n);
              i++) {
             struct CcDecl to = {TypeParamAt(callee, i), 0};

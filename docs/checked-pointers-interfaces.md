@@ -24,6 +24,18 @@ The new range must lie inside the old one, or the program prints `Checked-pointe
 
 Return bounds are about the arguments the function was called with: changing `n` in the body does not change what `@count(n)` promises.
 
+## Function Pointers
+
+A function type takes bounds as a function does, and calls through it compare them.
+
+```c
+void (*each)(int * @array @count(n) p, int n) = visit;
+each(small, 8);                // traps
+typedef void visit_fn(int * @array @count(n) p, int n);
+```
+
+A function or function pointer cannot move into a type that declares other bounds for a parameter or the return value: that is a compile error, with `checked=off` too. A side with no bounds agrees with any. A written cast converts, except in a `static` or file-scope initializer.
+
 ## Which Sources Are Known
 
 | Source | Range |
@@ -127,6 +139,6 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
-| Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
+| Block calls, and the parameters of nested functions | not checked, and refused attributes ([#446](https://github.com/takeiteasy/cccc/issues/446)) |
 | `-2` | reports leaks ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
 | `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |

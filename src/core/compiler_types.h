@@ -55,7 +55,7 @@ typedef struct AttrTarget {
 // declaration sits on something that is not a function declaration.
 typedef struct PendingParamAttrs {
     struct PendingParamAttrs *next;
-    Type                     *params; // first parameter of the list
+    Type                     *fn; // the function type the list was written in
     Token                    *tok;
 } PendingParamAttrs;
 
@@ -68,6 +68,7 @@ typedef struct PendingAttrs {
     Obj                 *local;
     CustomAttrUse       *local_attrs;
     CustomAttrUse       *region; // a region handler for the target below
+    Type                *prototype; // a block-scope declaration of `obj`
     AttrTargetKind       kind;
     char                *name;
     Type                *ty;

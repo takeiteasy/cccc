@@ -841,7 +841,10 @@ void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
                               mem->ty, NULL, at, mem, owner, 0);
 }
 
-// Runs the handlers of every queued local and member. Called once the enclosing
+static void run_declared_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
+
+// Runs the handlers of every queued local, member and block-scope
+// declaration. Called once the enclosing
 // file-scope declaration is complete, so layout is final and a handler never
 // runs inside a half-parsed struct or function.
 void run_pending_attrs(VirtualMachine *vm) {
@@ -856,6 +859,10 @@ void run_pending_attrs(VirtualMachine *vm) {
         vm->compiler.pending_attrs = p->next;
         if (!p->next)
             vm->compiler.pending_attrs_tail = NULL;
+        if (p->prototype) {
+            run_declared_attrs(vm, p->obj, p->prototype);
+            continue;
+        }
         if (p->region) {
             // A variable's type may be completed by its initializer.
             Type *ty = p->kind == ATTR_TARGET_LOCAL ||
@@ -896,10 +903,70 @@ void run_pending_attrs(VirtualMachine *vm) {
     vm->compiler.draining_attrs = false;
 }
 
-void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok) {
+// The first name in `n` that a call through the parameter list being parsed
+// could not reach: a local, or a parameter of an enclosing list.
+static Obj *unbindable_name(VirtualMachine *vm, Node *n) {
+    if (!n)
+        return NULL;
+    if (n->kind == ND_VAR) {
+        Obj *var = n->var;
+        if (!var->is_local || (var->is_proto_param && var->offset < 0))
+            return NULL;
+        VarScope *here =
+            find_var_in_current_scope(vm, var->name, strlen(var->name));
+        return here && here->var == var ? NULL : var;
+    }
+    Obj *found = unbindable_name(vm, n->lhs);
+    if (!found)
+        found = unbindable_name(vm, n->rhs);
+    for (Node *a = n->args; !found && a; a = a->next)
+        found = unbindable_name(vm, a);
+    if (!found && n->kind == ND_COND) {
+        found = unbindable_name(vm, node_ctl(n)->cond);
+        if (!found)
+            found = unbindable_name(vm, node_ctl(n)->then);
+        if (!found)
+            found = unbindable_name(vm, node_ctl(n)->els);
+    }
+    return found;
+}
+
+// Attribute arguments, and the length of an attributed array parameter, may
+// name globals and their own list's parameters.
+void check_bound_names(VirtualMachine *vm, Type *params) {
+    for (Type *p = params; p; p = p->next) {
+        for (Type *t = p; t && type_takes_object_attrs(t); t = t->base)
+            for (CustomAttrUse *u = type_attrs(t)->custom_attrs; u;
+                 u = u->next) {
+                Obj *bad = NULL;
+                for (Node *a = u->args; !bad && a; a = a->next)
+                    bad = unbindable_name(vm, a);
+                if (!bad && t == p)
+                    bad = unbindable_name(vm, type_arr(p)->param_bound);
+                if (bad)
+                    error_tok(vm, u->tok,
+                              "'%s' cannot name '%s': a parameter's attribute "
+                              "names globals and parameters of its own list",
+                              u->name, bad->name);
+            }
+    }
+}
+
+// A block call compares nothing, so its parameters take no attributes.
+void reject_block_param_attrs(VirtualMachine *vm, Type *params) {
+    if (vm->compiler.in_type_lookahead)
+        return;
+    for (Type *p = params; p; p = p->next)
+        if (has_unhandled_attrs(type_attrs(p)->custom_attrs))
+            error_tok(vm, type_attrs(p)->custom_attrs->tok,
+                      "custom attributes on the parameters of a block are not "
+                      "supported");
+}
+
+void queue_param_attrs(VirtualMachine *vm, Type *fn, Token *tok) {
     PendingParamAttrs *p =
         arena_alloc(&vm->compiler.parser_arena, sizeof(PendingParamAttrs));
-    p->params                        = params;
+    p->fn                            = fn;
     p->tok                           = tok;
     p->next                          = vm->compiler.pending_param_attrs;
     vm->compiler.pending_param_attrs = p;
@@ -974,7 +1041,32 @@ static bool has_level_attrs(Type *ty) {
     for (; ty && type_takes_object_attrs(ty); ty = ty->base)
         if (type_attrs(ty)->custom_attrs)
             return true;
+    if (ty && ty->kind == TY_FUNC)
+        for (Type *p = ty->params; p; p = p->next)
+            if (has_level_attrs(p))
+                return true;
     return false;
+}
+
+static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
+                             const char *what, const char *name);
+
+// A copy of the function type `into` with the attributes of `from`'s
+// parameters.
+static Type *merge_fn_params(VirtualMachine *vm, Type *into, Type *from,
+                             const char *name) {
+    into = copy_type(vm, into);
+    Type head = {}, *cur = &head;
+    Type *q = from->params;
+    for (Type *p = into->params; p; p = p->next) {
+        cur = cur->next = copy_type(vm, p);
+        if (q) {
+            merge_type_attrs(vm, cur, q, "parameter", name);
+            q = q->next;
+        }
+    }
+    into->params = head.next;
+    return into;
 }
 
 // Adds to `into`, which the caller owns, the attributes of `from` it lacks, at
@@ -1013,6 +1105,10 @@ static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
         into->base = copy_type(vm, into->base);
         merge_type_attrs(vm, into->base, from->base, what, name);
     }
+    if (into->kind == TY_PTR && from->kind == TY_PTR &&
+        into->base->kind == TY_FUNC && from->base->kind == TY_FUNC &&
+        into->base != from->base && has_level_attrs(from->base))
+        into->base = merge_fn_params(vm, into->base, from->base, name);
 }
 
 // Merges the attributes on the type of a redeclared object or return value.
@@ -1035,7 +1131,7 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
             vm, fn->ty->return_ty, decl_ty->return_ty, "return", fn->name);
 
     PendingParamAttrs **pp = &vm->compiler.pending_param_attrs;
-    while (*pp && (*pp)->params != decl_ty->params)
+    while (*pp && (*pp)->fn->params != decl_ty->params)
         pp = &(*pp)->next;
     if (!*pp)
         return;
@@ -1059,13 +1155,33 @@ void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
     }
 }
 
-// Runs the handlers of the attributes written on `decl_ty`'s parameters, once
-// claim_param_attrs has merged them onto fn's canonical type.
-void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
-    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_attrs)
-        return;
-    // A handler's comptime program parses declarations of its own.
-    vm->compiler.draining_attrs = true;
+// The handlers of the attributes on the parameters `written`, of the function
+// type `canon`.
+static void run_params(VirtualMachine *vm, Type *written, Type *canon) {
+    Type *cp    = canon->params;
+    int   index = 0;
+    for (Type *p = written; p && cp; p = p->next, cp = cp->next, index++) {
+        for (Type *t = p->kind == TY_PTR ? p->base : NULL;
+             t && t->kind == TY_PTR; t = t->base)
+            if (type_attrs(t)->custom_attrs)
+                run_custom_attrs(vm, type_attrs(t)->custom_attrs,
+                                 ATTR_TARGET_PARAM, NULL, t, NULL,
+                                 type_attrs(t)->custom_attrs->tok, NULL,
+                                 canon, index);
+        char *name = cp->param_name ? arena_strndup(vm, cp->param_name->loc,
+                                                    cp->param_name->len)
+                                    : NULL;
+        run_pointee_attrs(vm, p, ATTR_TARGET_PARAM, name, NULL, cp->param_name,
+                          NULL, canon, index);
+        CustomAttrUse *uses = type_attrs(p)->custom_attrs;
+        if (uses)
+            run_custom_attrs(vm, uses, ATTR_TARGET_PARAM, name, cp, NULL,
+                             cp->param_name ? cp->param_name : uses->tok, NULL,
+                             canon, index);
+    }
+}
+
+static void run_declared_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
     for (Type *t = decl_ty->return_ty; t && t->kind == TY_PTR; t = t->base)
         if (type_attrs(t)->custom_attrs)
             run_custom_attrs(vm, type_attrs(t)->custom_attrs,
@@ -1073,33 +1189,24 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
                              NULL, fn->ty, 0);
     run_pointee_attrs(vm, decl_ty->return_ty, ATTR_TARGET_RETURN, fn->name, fn,
                       fn->tok, NULL, fn->ty, 0);
-    Type *cp                           = fn->ty->params;
-    int   index                        = 0;
-    for (Type *p = decl_ty->params; p && cp;
-         p = p->next, cp = cp->next, index++) {
-        for (Type *t = p->kind == TY_PTR ? p->base : NULL;
-             t && t->kind == TY_PTR; t = t->base)
-            if (type_attrs(t)->custom_attrs)
-                run_custom_attrs(vm, type_attrs(t)->custom_attrs,
-                                 ATTR_TARGET_PARAM, NULL, t, NULL,
-                                 type_attrs(t)->custom_attrs->tok, NULL,
-                                 fn->ty, index);
-        run_pointee_attrs(vm, p, ATTR_TARGET_PARAM,
-                          cp->param_name
-                              ? arena_strndup(vm, cp->param_name->loc,
-                                              cp->param_name->len)
-                              : NULL,
-                          NULL, cp->param_name, NULL, fn->ty, index);
-        CustomAttrUse *uses = type_attrs(p)->custom_attrs;
-        if (!uses)
-            continue;
-        char *name = cp->param_name ? arena_strndup(vm, cp->param_name->loc,
-                                                    cp->param_name->len)
-                                    : NULL;
-        run_custom_attrs(vm, uses, ATTR_TARGET_PARAM, name, cp, NULL,
-                         cp->param_name ? cp->param_name : uses->tok, NULL,
-                         fn->ty, index);
+    run_params(vm, decl_ty->params, fn->ty);
+}
+
+// Runs the handlers of the attributes written on `decl_ty`'s parameters, once
+// claim_param_attrs has merged them onto fn's canonical type. One declared in a
+// function waits until that function is complete.
+void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.draining_attrs)
+        return;
+    if (vm->compiler.current_fn) {
+        PendingAttrs *p = queue_attrs(vm);
+        p->prototype    = decl_ty;
+        p->obj          = fn;
+        return;
     }
+    // A handler's comptime program parses declarations of its own.
+    vm->compiler.draining_attrs = true;
+    run_declared_attrs(vm, fn, decl_ty);
     vm->compiler.draining_attrs = false;
 }
 
@@ -1127,15 +1234,21 @@ void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok) {
 }
 
 // A parameter list still queued once its file-scope declaration is complete
-// belongs to something other than a function declaration.
-void reject_stray_param_attrs(VirtualMachine *vm) {
-    PendingParamAttrs *p = vm->compiler.pending_param_attrs;
-    if (!p)
+// belongs to a function type: a pointer's, a typedef's or a cast's.
+void run_fn_type_attrs(VirtualMachine *vm) {
+    if (vm->compiler.comptime.in_macro_mode) {
+        vm->compiler.pending_param_attrs = NULL;
         return;
-    vm->compiler.pending_param_attrs = NULL;
-    error_tok(vm, p->tok,
-              "custom attributes on parameters are only supported on a "
-              "function declaration at file scope");
+    }
+    if (vm->compiler.draining_attrs || vm->compiler.current_fn)
+        return;
+    while (vm->compiler.pending_param_attrs) {
+        PendingParamAttrs *p             = vm->compiler.pending_param_attrs;
+        vm->compiler.pending_param_attrs = p->next;
+        vm->compiler.draining_attrs      = true;
+        run_params(vm, p->fn->params, p->fn);
+        vm->compiler.draining_attrs = false;
+    }
 }
 
 // generic programmatic attribute application for AST-generated

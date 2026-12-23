@@ -614,3 +614,64 @@ TRAPS void test_cast_narrows(void) {
     int *q                  = (two_ints)a;
     q[2]                    = 0;
 }
+
+// Bounds on function types.
+typedef void sink_fn(int * @array @count(n) p, int n);
+typedef void (*sink_ptr)(int * @array @count(n) p, int n);
+
+static void quiet(int *p, int n) {
+    (void)p;
+    (void)n;
+}
+static void takes_four(int * @array @count(4) p, int n) {
+    (void)p;
+    (void)n;
+}
+
+struct sinks {
+    void (*f)(int * @array @count(n) p, int n);
+};
+
+static void (*global_sink)(int * @array @count(n) p, int n) = quiet;
+
+extern void (*later_sink)(int * @array @count(n) p, int n);
+void (*later_sink)(int *, int) = quiet;
+
+static void through_param(void (*f)(int * @array @count(n) p, int n));
+static void through_param(void (*f)(int *, int)) { f(two, 3); }
+
+[[cccc::test]]
+void test_function_type_calls_within_bounds(void) {
+    sink_fn *f = quiet;
+    sink_ptr g = sink;
+    f(two, 2);
+    g(two, 2);
+    global_sink(two, 2);
+    ((sink_fn *)takes_four)(two, 2);
+    void (*unbounded)(int *, int) = takes_four;
+    (void)unbounded;
+}
+
+TRAPS void test_pointer_local(void) {
+    void (*f)(int *p @array @count(n), int n) = quiet;
+    f(two, 3);
+}
+TRAPS void test_pointer_typedef(void) {
+    sink_fn *f = quiet;
+    f(two, 3);
+}
+TRAPS void test_pointer_member(void) {
+    struct sinks s = {quiet};
+    s.f(two, 3);
+}
+TRAPS void test_pointer_global(void) { global_sink(two, 3); }
+TRAPS void test_pointer_redeclared(void) { later_sink(two, 3); }
+TRAPS void test_pointer_parameter(void) { through_param(quiet); }
+TRAPS void test_pointer_cast(void) {
+    void *v = (void *)quiet;
+    ((sink_fn *)v)(two, 3);
+}
+TRAPS void test_block_scope_prototype(void) {
+    void sink(int * @array @count(n) p, int n);
+    sink(two, 3);
+}

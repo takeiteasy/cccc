@@ -29,11 +29,6 @@
 
 // ---- Calls and returns -----------------------------------------------------
 
-[[cccc::comptime]] Type *cc_callee(Node *call) {
-    Type *callee = NodeType(NodeLhs(call));
-    return TypeKind(callee) == TK_PTR ? TypeBase(callee) : callee;
-}
-
 // A call to one of the `dynamic_` casts.
 [[cccc::comptime]] bool cc_is_dynamic(Node *call) {
     Node *callee = NodeLhs(call);
@@ -77,7 +72,7 @@
     Obj *row     = *name ? 0 : FindGlobal(full);
     if (!row)
         return 0;
-    Type *have = cc_callee(call), *want = ObjType(row);
+    Type *have = cc_callee(0, call), *want = ObjType(row);
     if (TypeParamCount(have) != TypeParamCount(want) ||
         !cc_passes_as(TypeReturnType(have), TypeReturnType(want)))
         return 0;
@@ -119,7 +114,7 @@ struct CcParam {
 // argument's range can be known.
 [[cccc::comptime]] struct CcParam cc_parameter(struct CcFn *f, Node *call,
                                                int i) {
-    Type          *callee = cc_callee(call);
+    Type          *callee = cc_callee(f->fn, call);
     struct CcParam p      = {{0, 0}, false, false};
     bool           nt     = false;
     if (i < TypeParamCount(callee))
@@ -186,7 +181,7 @@ struct CcParam {
         Node         *value = args[i];
         // A dynamic_ cast claims the bounds of its result.
         if (dynamic && !i)
-            d.type = TypeReturnType(cc_callee(call));
+            d.type = TypeReturnType(cc_callee(f->fn, call));
         if (lo[i] && cc_ranged(d))
             checks = cc_then(checks,
                              cc_covers(d, &scope, value, lo[i],
@@ -301,6 +296,62 @@ struct CcParam {
     return true;
 }
 
+// ---- Function pointers -----------------------------------------------------
+
+// A function pointer may not move into a type that declares other bounds for
+// it. A written cast says the change is meant.
+[[cccc::comptime]] void cc_check_signature(struct CcFn *f, Type *want,
+                                            Node *value) {
+    for (;;) {
+        int kind = NodeKind(value);
+        if ((kind == NK_CAST && !NodeIsExplicitCast(value)) || kind == NK_ADDR)
+            value = NodeLhs(value);
+        else if (kind == NK_COMMA || kind == NK_ASSIGN)
+            value = NodeRhs(value);
+        else
+            break;
+    }
+    if (NodeKind(value) == NK_COND) {
+        cc_check_signature(f, want, NodeThen(value));
+        cc_check_signature(f, want, NodeElse(value));
+        return;
+    }
+    if (NodeKind(value) == NK_CAST)
+        return;
+    Type *have = NodeKind(value) == NK_VAR && ObjIsFunction(NodeVarObj(value))
+                     ? ObjType(NodeVarObj(value))
+                     : cc_target_type(f->fn, value);
+    have = cc_function_type(have);
+    if (have && cc_signatures_differ(want, have))
+        MacroErrorAt(value, "these function types declare different bounds; "
+                            "a cast converts between them");
+}
+
+[[cccc::comptime]] void cc_check_signatures(struct CcFn *f, Node *n) {
+    int   kind = NodeKind(n);
+    Type *want = 0;
+    if (kind == NK_ASSIGN) {
+        want = cc_function_type(cc_target_type(f->fn, NodeLhs(n)));
+        if (want)
+            cc_check_signature(f, want, NodeRhs(n));
+    } else if (kind == NK_FUNCALL && !cc_helper_call(n)) {
+        Type *callee = cc_callee(f->fn, n);
+        for (int i = 0; i < TypeParamCount(callee) && i < CallArgCount(n);
+             i++) {
+            want = cc_function_type(TypeParamAt(callee, i));
+            if (want)
+                cc_check_signature(f, want, CallArgAt(n, i));
+        }
+    } else if (kind == NK_RETURN && NodeLhs(n)) {
+        want = cc_function_type(TypeReturnType(ObjType(f->fn)));
+        if (want)
+            cc_check_signature(f, want, NodeLhs(n));
+    }
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        cc_check_signatures(f, kid[i]);
+}
+
 // Pointer arithmetic on a [[cccc::single]] pointer.
 [[cccc::comptime]] void cc_check_arithmetic(Obj *fn, Node *n) {
     if (TypeKind(NodeType(n)) != TK_PTR)
@@ -394,6 +445,7 @@ struct CcParam {
     // Giving one condition a local can give another a range.
     cc_find_carries(&f);
     cc_check_region(&f, FnBody(fn)); // before the tree is rewritten
+    cc_check_signatures(&f, FnBody(fn));
     if (f.checks && cc_bind_casts(&f, FnBody(fn)))
         cc_find_carries(&f);
     while (cc_join(&f, FnBody(fn), 0))

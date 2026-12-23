@@ -72,6 +72,28 @@
     return TypeKind(type) == TK_VLA;
 }
 
+// The type of what is called. A parameter's bounds are on its function's type,
+// which a prototype may have declared.
+[[cccc::comptime]] Type *cc_target_type(Obj *fn, Node *target) {
+    int i;
+    if (NodeKind(target) == NK_VAR) {
+        Obj *owner = cc_param_owner(fn, NodeVarObj(target), &i);
+        if (owner)
+            return TypeParamAt(ObjType(owner), i);
+    } else if (NodeKind(target) == NK_DEREF) {
+        Type *type = cc_target_type(fn, NodeLhs(target));
+        if (TypeKind(type) == TK_PTR)
+            return TypeBase(type);
+    }
+    return NodeType(target);
+}
+
+// The function type of a call.
+[[cccc::comptime]] Type *cc_callee(Obj *fn, Node *call) {
+    Type *callee = cc_target_type(fn, NodeLhs(call));
+    return TypeKind(callee) == TK_PTR ? TypeBase(callee) : callee;
+}
+
 // The declaration whose attributes bound `root`, if it has a checked kind.
 [[cccc::comptime]] struct CcDecl cc_decl_of(Obj *fn, Node *root) {
     struct CcDecl d    = {0, 0};
@@ -89,10 +111,7 @@
         d.member = NodeMember(root);
         d.type   = MemberType(d.member);
     } else if (kind == NK_FUNCALL) {
-        Type *callee = NodeType(NodeLhs(root));
-        if (TypeKind(callee) == TK_PTR)
-            callee = TypeBase(callee);
-        d.type = TypeReturnType(callee);
+        d.type = TypeReturnType(cc_callee(fn, root));
     } else if (kind == NK_DEREF) { // a row, or a pointer out of an array
         Type         *type    = NodeType(root);
         Node         *address = cc_wrapped(NodeLhs(root));
@@ -189,6 +208,49 @@
     Node *x = cc_is_array(a.type) ? 0 : cc_param_bound(a);
     Node *y = cc_is_array(b.type) ? 0 : cc_param_bound(b);
     return cc_same_arg(x, y);
+}
+
+// ---- Function types --------------------------------------------------------
+
+// The function type `type` is or points to, or NULL.
+[[cccc::comptime]] Type *cc_function_type(Type *type) {
+    if (TypeKind(type) == TK_PTR)
+        type = TypeBase(type);
+    return TypeKind(type) == TK_FUNC ? type : 0;
+}
+
+// Whether two function types declare different bounds for a parameter or the
+// return value. A side that declares none agrees with any.
+[[cccc::comptime]] bool cc_signatures_differ(Type *a, Type *b) {
+    int n = TypeParamCount(a);
+    if (TypeParamCount(b) < n)
+        n = TypeParamCount(b);
+    for (int i = -1; i < n; i++) {
+        struct CcDecl x = {i < 0 ? TypeReturnType(a) : TypeParamAt(a, i), 0};
+        struct CcDecl y = {i < 0 ? TypeReturnType(b) : TypeParamAt(b, i), 0};
+        Type         *f = cc_function_type(x.type), *g = cc_function_type(y.type);
+        if (f && g) {
+            if (cc_signatures_differ(f, g))
+                return true;
+        } else if (TypeKind(x.type) == TK_PTR && TypeKind(y.type) == TK_PTR &&
+                   cc_ranged(x) && cc_ranged(y) && !cc_same_bounds(x, y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a function type declares any bounds.
+[[cccc::comptime]] bool cc_signature_ranged(Type *type) {
+    for (int i = -1; i < TypeParamCount(type); i++) {
+        struct CcDecl d = {i < 0 ? TypeReturnType(type)
+                                 : TypeParamAt(type, i), 0};
+        Type *inner = cc_function_type(d.type);
+        if (inner ? cc_signature_ranged(inner)
+                  : TypeKind(d.type) == TK_PTR && cc_ranged(d))
+            return true;
+    }
+    return false;
 }
 
 [[cccc::comptime]] Node *cc_bind(Node *arg, struct CcScope *scope);

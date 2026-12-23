@@ -271,12 +271,15 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
                 VarAttr  attr     = {};
                 Type    *param_ty = declspec(vm, &tok, tok, &attr);
                 DeclName dn;
+                // Queued unparsed: they are refused below.
+                vm->compiler.defer_attr_args++;
                 param_ty = declarator(vm, &tok, tok, param_ty, &dn);
+                vm->compiler.defer_attr_args--;
                 param_ty = apply_var_attrs_to_type(vm, param_ty, &attr);
                 if (has_custom_attrs(param_ty, &attr))
                     error_tok(vm, dn.tok ? dn.tok : tok,
-                              "custom attributes are only supported on "
-                              "file-scope declarations");
+                              "custom attributes on the parameters of a block "
+                              "are not supported");
 
                 // Convert array and function parameters to pointers
                 if (param_ty->kind == TY_ARRAY)

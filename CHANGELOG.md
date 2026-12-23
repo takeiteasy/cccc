@@ -55,6 +55,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: checked regions. With checked pointers, `@checked`, `_Checked`, `#pragma cccc checked begin` or `#pragma CHECKED_SCOPE on` refuses unchecked pointer and array declarations, pointer casts and unchecked-to-checked conversions; `--plugin-opt=checked-regions=warn` reports them as warnings.
 - Added: `@bounds(unknown)`, a checked pointer with no range.
 - Fixed: with checked pointers, a written cast to a typedef with bounds, as in `(two_ints)raw`, is checked instead of ignored.
+- Added: custom attributes on the parameters of function types (pointers, typedefs, members, parameters, casts) and of block-scope prototypes, so calls through function pointers are checked against parameter bounds.
+- Changed: with checked pointers, converting a function or function pointer to a type that declares different bounds is a compile error.
 - Fixed: a `#pragma` whose handlers only another input has is an error instead of being ignored.
 - Added: named regions. A comptime library declares one with `[[cccc::comptime(region("name", "on", "off"))]]`; attributes, `#pragma` handlers and `TokMarkRegion` mark source with it, and `NodeRegion` and `ObjRegion` ask. See [docs/macros-regions.md](docs/macros-regions.md).
 - Added: custom attributes on the members of structs and unions declared inside a function, so they can be checked pointers and arrays.

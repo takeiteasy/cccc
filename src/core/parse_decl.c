@@ -1123,6 +1123,12 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     }
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
+    if (is_nested && defines_body)
+        for (Type *p = ty->params; p; p = p->next)
+            if (has_unhandled_attrs(type_attrs(p)->custom_attrs))
+                error_tok(vm, type_attrs(p)->custom_attrs->tok,
+                          "custom attributes on the parameters of a nested "
+                          "function are not supported");
     merge_fn_align(vm, fn, dn.tok, ty, attr);
 
     // GNU89 `extern inline`, or C99 with gnu_inline: an inline-only
@@ -2419,7 +2425,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
     OperatorDef *operator_mark = vm->compiler.operator_attrs;
     while (tok->kind != TK_EOF) {
         cc_check_operator_attrs(vm, operator_mark);
-        reject_stray_param_attrs(vm);
+        run_fn_type_attrs(vm);
         run_pending_attrs(vm);
 
         if (stop_at_expr && !is_file_scope_item(vm, tok))
@@ -2529,7 +2535,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
         tok = global_variable(vm, tok, basety, &attr);
     }
     cc_check_operator_attrs(vm, operator_mark);
-    reject_stray_param_attrs(vm);
+    run_fn_type_attrs(vm);
     run_pending_attrs(vm);
     return tok;
 }

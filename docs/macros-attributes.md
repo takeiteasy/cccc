@@ -204,11 +204,12 @@ declarations in comptime code.
 
 ## Parameter attributes
 
-A custom attribute can sit on a parameter of a function declared at file
-scope, before the type or after the declarator:
+A custom attribute can sit on a parameter of a function or a function type,
+before the type or after the declarator:
 
 ```c
 int area(int w @fallback(80), @weight("2") int h);
+void (*shade)(int w @fallback(80));
 ```
 
 A handler registered for the name runs once per attributed parameter with an
@@ -246,5 +247,11 @@ attribute to a parameter that has none.
 that reads that parameter; use it to inspect the default, not to splice it into
 a body.
 
-Parameter attributes are rejected on function pointers, typedefs, nested
-parameter lists and block-scope declarations.
+On a function type (a pointer, typedef, member, parameter or cast) the handler's
+`AttrTargetOwner` is that function type, and `AttrTargetObj` is `NULL`. For a
+declaration inside a function, handlers run after the function.
+
+An argument can name globals and the parameters of its own list, not a local or
+a parameter of an enclosing list. Parameter attributes are rejected on nested
+functions, block literals and block pointer types
+([#446](https://github.com/takeiteasy/cccc/issues/446)).

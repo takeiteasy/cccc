@@ -129,6 +129,6 @@ A function with a libc name gets no built-in bounds if it is `static`, is define
 | Overrunning one member into the next with a raw memory function | not caught |
 | The source of `strcpy` and the other string functions | not checked for a terminator |
 | `sprintf`, `gets`, `memcmp`, `memchr`, `strncmp` and the source of `strncpy` | not checked |
-| Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
+| Calls through a pointer to one of these functions | not checked ([#445](https://github.com/takeiteasy/cccc/issues/445)) |
 
 With `--plugin-opt=checked=off` none of this is checked.

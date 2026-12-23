@@ -35,6 +35,7 @@ struct CcStatic {
     Obj  *var;
     char  path[128]; // `g.d`, `table[].name`, for the error
     int   length;
+    bool  checks; // bounds too, not only function types
 };
 
 [[cccc::comptime]] void cc_path_add(struct CcStatic *s, const char *text) {
@@ -47,7 +48,9 @@ struct CcStatic {
     int kind = TypeKind(type);
     if (kind == TK_PTR) {
         struct CcDecl d = {type, 0};
-        return cc_kind(d) != CCK_NONE;
+        Type         *function = cc_function_type(type);
+        return function ? cc_signature_ranged(function)
+                        : cc_kind(d) != CCK_NONE;
     }
     if (kind == TK_ARRAY) {
         struct CcDecl d = {type, 0};
@@ -220,7 +223,8 @@ struct CcStatic {
                                           Type *type, long base, long at) {
     Obj *target = 0;
     long start  = 0;
-    if (!cc_ranged(d) || !cc_static_stored(s, at, &target, &start))
+    if (!s->checks || !cc_ranged(d) ||
+        !cc_static_stored(s, at, &target, &start))
         return;
     Type *to = ObjType(target);
     if (!cc_known_size(target, to) || !ObjIsDefinition(target))
@@ -293,7 +297,7 @@ struct CcStatic {
                                        int flags, long offset) {
     struct CcDecl d    = {type, 0, flags};
     Type         *elem = TypeBase(type);
-    if (!(cc_flags(d) & CCF_NT) || cc_is_array(elem) ||
+    if (!s->checks || !(cc_flags(d) & CCF_NT) || cc_is_array(elem) ||
         TypeKind(elem) == TK_STRUCT)
         return;
     long size  = TypeSize(elem);
@@ -317,7 +321,15 @@ struct CcStatic {
     if (!(flags & CCF_NT) && !cc_holds_checked(type))
         return;
     int length = s->length;
-    if (TypeKind(type) == TK_PTR) {
+    if (TypeKind(type) == TK_PTR && cc_function_type(type)) {
+        Obj *target = VarInitTarget(s->var, offset);
+        if (target && ObjIsFunction(target) &&
+            cc_signatures_differ(cc_function_type(type), ObjType(target)))
+            MacroErrorAt(MakeIntLiteral(0),
+                         "'%s': its function type declares different bounds "
+                         "from %s",
+                         s->path, ObjName(target));
+    } else if (TypeKind(type) == TK_PTR) {
         struct CcDecl d = {type, 0};
         cc_static_pointer(s, d, holder, base, offset);
     } else if (TypeKind(type) == TK_ARRAY) {
@@ -361,10 +373,10 @@ struct CcStatic {
 
 [[cccc::comptime]] void __cccc_checked_statics(Obj *var) {
     const char *option = PluginOption("checked");
-    if ((option && !strcmp(option, "off")) ||
-        !strncmp(ObjName(var), "__cccc_", 7))
+    if (!strncmp(ObjName(var), "__cccc_", 7))
         return;
     struct CcStatic s = {var};
+    s.checks = !option || strcmp(option, "off");
     s.path[0] = 0;
     s.length  = 0;
     // A static local and a literal have names of the compiler's own.

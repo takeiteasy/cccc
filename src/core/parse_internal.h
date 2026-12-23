@@ -366,7 +366,9 @@ void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
 void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
                        AttrTargetKind kind, char *name, Type *ty, Obj *obj,
                        Token *tok, Member *mem, Type *owner, int param_index);
-void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok);
+void queue_param_attrs(VirtualMachine *vm, Type *fn, Token *tok);
+void check_bound_names(VirtualMachine *vm, Type *params);
+void reject_block_param_attrs(VirtualMachine *vm, Type *params);
 void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 bool has_unhandled_attrs(CustomAttrUse *list);
 void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs);
@@ -376,7 +378,7 @@ Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                             const char *what, const char *name);
 Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
-void reject_stray_param_attrs(VirtualMachine *vm);
+void run_fn_type_attrs(VirtualMachine *vm);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);
 Token *asm_label(VirtualMachine *vm, Token *tok, char **label);
 Node *assign(VirtualMachine *vm, Token **rest, Token *tok);

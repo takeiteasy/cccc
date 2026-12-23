@@ -837,10 +837,6 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
         if ((has_unhandled_attrs(attr.custom_attrs) ||
              has_unhandled_attrs(type_attrs(ty2)->custom_attrs)) &&
             !vm->compiler.in_type_lookahead) {
-            if (vm->compiler.current_fn)
-                error_tok(vm, dn.tok ? dn.tok : tok,
-                          "custom attributes on parameters are only supported "
-                          "on a function declaration at file scope");
             param_uses = clone_custom_attr_list(vm, attr.custom_attrs);
             append_custom_attr_list(
                 &param_uses,
@@ -930,6 +926,8 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
     for (Type *p = head.next; p; p = p->next)
         resolve_type_attr_args(vm, p);
     resolve_type_attr_args(vm, ty);
+    if (!vm->compiler.in_type_lookahead)
+        check_bound_names(vm, head.next);
     vm->compiler.defer_attr_args = saved_defer;
     vm->compiler.in_type_name    = saved_type_name;
     vm->compiler.proto_params--;
@@ -959,7 +957,7 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
                   "a parameter list without types is only allowed in a "
                   "function definition");
     if (attrs_tok)
-        queue_param_attrs(vm, ty->params, attrs_tok);
+        queue_param_attrs(vm, ty, attrs_tok);
     *rest = tok->next;
     return ty;
 }
@@ -1359,6 +1357,7 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         // This creates the function signature that the block will have
         Type *func_ty = type_suffix(vm, rest, after, ty);
 
+        reject_block_param_attrs(vm, func_ty->params);
         // Create a block type instead of function pointer
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
         block_ty->is_variadic     = func_ty->is_variadic;
@@ -1466,6 +1465,7 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         // Parse the parameter list
         Type *func_ty = type_suffix(vm, rest, tok, ty);
 
+        reject_block_param_attrs(vm, func_ty->params);
         // Create a block type
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
         block_ty->is_variadic     = func_ty->is_variadic;
