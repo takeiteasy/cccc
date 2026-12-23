@@ -499,9 +499,13 @@
 // The bounds of one access: `*lo` and `*hi` are pointer expressions, evaluated
 // after `*before` and ahead of the address, so `*p++` is measured from the old
 // `p`. `*wide` is where a read may reach: past an ntarray's terminator.
-[[cccc::comptime]] void cc_bounds(Obj *fn, Node *address, struct CcDecl d,
+[[cccc::comptime]] struct CcKept *cc_kept_of(struct CcFn *f, Node *slot);
+
+[[cccc::comptime]] void cc_bounds(struct CcFn *f, Node *address,
+                                  struct CcDecl d,
                                   bool copy, Node **before, Node **lo,
                                   Node **hi, Node **wide) {
+    Obj    *fn    = f->fn;
     Node   *root  = cc_root(address);
     struct CcScope scope = {fn, 0, 0};
     Node   *self  = 0;
@@ -539,7 +543,7 @@
         Node         *from  = cc_root(under ? under : NodeLhs(root));
         struct CcDecl outer = cc_decl_of(fn, from);
         if (cc_ranged(outer)) {
-            cc_bounds(fn, from, outer, copy, before, &first, &last, &end);
+            cc_bounds(f, from, outer, copy, before, &first, &last, &end);
         }
         if (cc_has_effects(NodeLhs(root)))
             cc_hoist(before, NodeLhs(root));
@@ -560,6 +564,9 @@
                             CopyNode(*hi),
                             cc_sizeof(TypeBase(own), &scope))
                     : CopyNode(*hi);
+    struct CcKept *kept = cc_kept_of(f, root);
+    if (kept)
+        cc_clip(*lo, hi, wide, kept->lo, kept->hi, kept->end);
     if (first)
     {
         const char *valid = "__cccc_copy_hi((const void *)($1), "
@@ -686,7 +693,7 @@
     bool copy = !cc_ranged(d); // the range is a carried one
     if (!copy) {
         Node *wide = 0;
-        cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
+        cc_bounds(f, address, d, false, &before, &lo, &hi, &wide);
         if (rows)
             cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end);
         if (widen)
@@ -751,7 +758,7 @@
         end = CopyNode(carry->end);
     } else {
         Node *wide = 0;
-        cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
+        cc_bounds(f, address, d, false, &before, &lo, &hi, &wide);
         if (rows)
             cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end);
         end = Quote("(long)((const char *)($1) - (const char *)($2))", wide,
@@ -1097,7 +1104,7 @@
             return;
         }
         Node *lo = 0, *hi = 0, *wide = 0;
-        cc_bounds(f->fn, value, d, true, before, &lo, &hi, &wide);
+        cc_bounds(f, value, d, true, before, &lo, &hi, &wide);
         // `bounds(lo, hi)` the wrong way round is empty, not unchecked.
         range->end = Quote("__cccc_copy_hi((const void *)($1), "
                            "(const void *)($2), 0)",
@@ -1130,6 +1137,26 @@
         cc_once(before, object); // in place, so `object` stays the object
         range->alo = Quote("(char *)&($1)", CopyNode(object));
         range->ahi = cc_object_end(f, object);
+        // A row, or a member of an element, outside its array has no range.
+        for (Node *at = object;;) {
+            int kind = NodeKind(at);
+            if (kind == NK_MEMBER) {
+                at = NodeLhs(at);
+                continue;
+            }
+            if (kind != NK_DEREF)
+                break;
+            Node *array = cc_root(NodeLhs(at));
+            // Nor is one clipped to an array that may be longer than declared.
+            if (!cc_is_array(NodeType(array)) || !cc_object(f, array))
+                break;
+            range->ahi = Quote("(char *)__cccc_row_clip((const void *)($1), "
+                               "(const void *)($2), (const void *)&($3), "
+                               "(const void *)($4))",
+                               CopyNode(range->alo), range->ahi,
+                               CopyNode(array), cc_object_end(f, array));
+            at = array;
+        }
     }
 }
 

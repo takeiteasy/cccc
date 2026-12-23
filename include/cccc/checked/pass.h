@@ -414,7 +414,9 @@ struct CcParam {
         cc_check_deref(f, n, use == CCU_ACCESS);
     struct CcCarry *carry = cc_assigns(f, n);
     struct CcRun   *run   = kind == NK_ASSIGN ? cc_run_of(f, n) : 0;
-    if (carry && (carry->lo || carry->alo))
+    if (kind == NK_ASSIGN && !run && !carry && !cc_steps(n))
+        cc_drop_kept(f, n);
+    else if (carry && (carry->lo || carry->alo))
         cc_assign_carry(f, n, carry);
     else if (run)
         cc_store_checked(f, run);
@@ -457,6 +459,13 @@ struct CcParam {
         cc_plan_statements(&f, FnBody(fn), false);
         cc_plan_rest(&f, FnBody(fn));
         cc_plan_declarations(&f, FnBody(fn));
+        f.kept = __builtin_alloca(cc_count_assigns(FnBody(fn)) *
+                                  sizeof *f.kept);
+        cc_find_taken(&f, FnBody(fn), false);
+        f.taken  = __builtin_alloca(f.ntaken * sizeof *f.taken);
+        f.ntaken = 0;
+        cc_find_taken(&f, FnBody(fn), false);
+        cc_find_kept(&f, FnBody(fn));
     }
     cc_start_returns(&f);
     // The parameters they do not name keep their own.
@@ -465,6 +474,7 @@ struct CcParam {
             f.saved[i] = MakeParamRef(fn, ObjName(FnParamAt(fn, i)));
     cc_walk(&f, FnBody(fn), CCU_ACCESS);
     cc_start_carries(&f);
+    cc_start_kept(&f);
     return 0;
 }
 

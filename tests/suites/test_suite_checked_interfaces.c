@@ -675,3 +675,108 @@ TRAPS void test_block_scope_prototype(void) {
     void sink(int * @array @count(n) p, int n);
     sink(two, 3);
 }
+
+// A count raised after its pointer was stored, and rows outside their array.
+static void later(void) {}
+static int many[200];
+
+TRAPS void test_late_count_passed(void) {
+    struct vec v = {0};
+    v.data       = two;
+    later();
+    v.len = 100;
+    sink(v.data, v.len);
+}
+TRAPS void test_late_count_accessed(void) {
+    struct vec v = {two, 0, 2};
+    later();
+    v.len      = 100;
+    v.data[50] = 0;
+}
+TRAPS void test_late_count_of_a_local(void) {
+    int  n = 0;
+    int *p @array @count(n) = two;
+    later();
+    n = 100;
+    p++;
+    p[1] = 0;
+}
+TRAPS void test_late_count_of_an_allocation(void) {
+    int  n = 0;
+    int *p @array @count(n) = malloc(2 * sizeof(int));
+    later();
+    n    = 100;
+    p[2] = 0;
+}
+TRAPS void test_count_after_a_null_test(void) {
+    struct vec v = {0};
+    v.data       = malloc(2 * sizeof(int));
+    if (!v.data)
+        return;
+    v.len = 100;
+}
+
+[[cccc::test]]
+void test_growing_the_count_first(void) {
+    struct vec v = {0};
+    int        n = 0;
+    for (int i = 0; i < 20; i++) {
+        if (n == v.len) {
+            v.len    = v.len ? v.len * 2 : 2;
+            int *tmp = realloc(v.data, v.len * sizeof(int));
+            AssertEq(tmp != 0, 1);
+            v.data = tmp;
+        }
+        v.data[n++] = i;
+    }
+    AssertEq(v.data[19], 19);
+    free(v.data);
+}
+
+[[cccc::test]]
+void test_kept_range_is_dropped(void) {
+    struct vec s = {two, 0, 2}, t = {many, 0, 200};
+    s = t;
+    AssertEq(s.data[150], 0);
+    struct vec u = {two, 0, 2};
+    u.data       = opaque(many);
+    u.len        = 200;
+    AssertEq(u.data[150], 0);
+}
+
+static int matrix[2][4];
+struct block {
+    int d[4];
+};
+TRAPS void test_row_past_its_array(void) {
+    int i = 5;
+    sink(matrix[i], 4);
+}
+TRAPS void test_row_before_its_array(void) {
+    int i = -1;
+    sink(matrix[i], 4);
+}
+TRAPS void test_member_of_an_element_outside(void) {
+    struct block blocks[2];
+    int          i = 5;
+    sink(blocks[i].d, 4);
+}
+
+TRAPS void test_ninth_name_joins_the_check(void) {
+    int  a = 1, b = 0, c = 0, d = 0, e = 0, f = 0, g2 = 0, h = 0, i = 0;
+    int *p @array @count(a + b + c + d + e + f + g2 + h + i);
+    p = two;
+    i = 5;
+}
+
+struct table {
+    int          n;
+    struct block items[];
+};
+
+[[cccc::test]]
+void test_rows_past_an_array_that_may_be_longer(void) {
+    struct table *t = malloc(sizeof *t + 4 * sizeof(struct block));
+    sink(t->items[2].d, 4);
+    free(t);
+}

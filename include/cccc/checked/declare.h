@@ -75,19 +75,24 @@ struct CcRange {
     Node *lo, *hi, *end, *alo, *ahi, *wlo, *whi;
 };
 
+// A checked pointer that only this function can change, a local or a member of
+// a local struct. [lo, hi), readable to `end`, is the range of what it was last
+// given; accesses stay inside it when its bounds grow afterwards.
+struct CcKept {
+    Node *slot; // the pointer
+    Node *lo, *hi, *end;
+};
+
 // A pointer stored into a checked variable or member. Its check runs after
 // `anchor`, the last of the writes to the names its bounds use.
-// TODO(#396): eight names a bounds expression; writes to more do not join.
 struct CcRun {
     Node       *store, *anchor, *check;
     Node       *lo, *hi, *end; // the range of what was stored
     bool        open;
     bool        alloc; // what was stored came from an allocator
-    Obj        *vars[8];
-    const char *members[8];
+    Obj        *owner; // whose parameters the bounds name by position
     struct CcDecl d;      // what was stored into
     Node         *object; // the struct around the array that was
-    int         nvars, nmembers;
 };
 
 struct CcFn {
@@ -98,6 +103,10 @@ struct CcFn {
     bool            narrow;     // the call may write data over a terminator
     struct CcRun   *run;
     int             nrun;
+    struct CcKept  *kept;
+    int             nkept;
+    Node          **taken; // whose address is taken, or that `asm` names
+    int             ntaken;
     Node          **saved;     // parameters as at entry, for return bounds
     // The conditions already given a local, and those locals, which FnLocalAt
     // does not list.

@@ -72,6 +72,26 @@ v.len  = 8;        // traps here, against the final count
 
 Keep a pointer and its count together. `v.data = small; log(); v.len = 2;` is checked before `log()`, against the old `v.len`, and may trap although the program is correct.
 
+A leave on a null pointer (`return`, `goto`, `break`, `continue`, `exit` or `abort`) does not end the group:
+
+```c
+v.data = malloc(n * sizeof(int));
+if (!v.data) return false;
+v.len = n;                     // checked here
+```
+
+A count raised after that is checked where the pointer is used, for a local pointer or a member of a local struct whose address is never taken. The pointer keeps the range it was stored from, so growing the count first is fine:
+
+```c
+v.data = small;                // two elements
+log();
+v.len = 8;                     // no check yet
+v.data[5] = 0;                 // traps
+
+v.cap *= 2;                    // fine: v.data is replaced next
+v.data = realloc(v.data, v.cap * sizeof(int));
+```
+
 ## Static Initializers
 
 The initializer of a `static` or file-scope pointer is data, so an overrun is a compile error, not a trap.
@@ -134,8 +154,7 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 
 | Case | |
 |---|---|
-| A count raised after other statements (`v.data = small; log(); v.len = 8;`) | not caught ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
-| A row index outside its array (`m[5]`) | given the row's size ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
+| A count raised later, for a global or a pointer reached through a pointer or whose address is taken | not caught ([#447](https://github.com/takeiteasy/cccc/issues/447)) |
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
