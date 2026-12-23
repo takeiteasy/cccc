@@ -2161,6 +2161,12 @@ static void apply_macro_global_relocations(VirtualMachine *vm,
                     // src/core/codegen_regalloc.c). The token is segment-
                     // independent, so no data reloc is recorded.
                     int ffi_idx = ffi_index_for_obj(vm, target);
+                    Pc  intrinsic =
+                        ffi_idx < 0 ? cc_intrinsic_stub_addr(vm, target) : 0;
+                    if (intrinsic) {
+                        *slot = cc_pc_to_byte_offset(intrinsic) + rel->addend;
+                        continue;
+                    }
                     if (ffi_idx < 0)
                         bad_macro_relocation(vm, var,
                                              "unsupported macro relocation to "
@@ -2242,6 +2248,11 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
             }
             if (ffi_idx >= 0) {
                 cc_write_i64_at(vm, loc, CCCC_FFI_TOKEN_BASE - ffi_idx);
+                continue;
+            }
+            Pc intrinsic = cc_intrinsic_stub_addr(vm, fn);
+            if (intrinsic) {
+                cc_write_i64_at(vm, loc, cc_pc_to_byte_offset(intrinsic));
                 continue;
             }
             no_comptime_body(vm, fn, true);

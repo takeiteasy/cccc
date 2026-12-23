@@ -884,6 +884,8 @@ void vm_alloc_segments(VirtualMachine *vm) {
     vm->stack_base = (long long *)((char *)vm->stack_seg + stack_top_off);
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;
+
+    cc_emit_intrinsic_stubs(vm);
 }
 
 void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
@@ -2659,7 +2661,8 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
     return -1;
 #else
     const char *name = obj_external_name(fn);
-    if (!fn->is_function || obj_fn(fn)->body || !name || !links_libc(vm))
+    if (!fn->is_function || obj_fn(fn)->body || !name ||
+        cc_is_vm_intrinsic(name) || !links_libc(vm))
         return -1;
     void *libc = libc_handle();
     void *sym  = libc ? dlsym(libc, name) : NULL;

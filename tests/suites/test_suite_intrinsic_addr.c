@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // Addresses of functions the VM lowers to opcodes: signal, raise, longjmp, dl*.
+// <stdio.h> links libc, which must not give these names host functions.
 
 #include <cccc/testing.h>
 #pragma cccc suite begin "intrinsic_addr"
@@ -7,6 +8,7 @@
 #include <setjmp.h>
 #include <signal.h>
 #include <stddef.h>
+#include <stdio.h>
 
 typedef void (*handler_t)(int);
 typedef handler_t (*signal_fn)(int, handler_t);
@@ -73,6 +75,60 @@ int test_dl_through_pointers(void) {
     void *again = g_dlopen(NULL, RTLD_NOW);
     if (!again || g_dlclose(again) != 0)
         return 3;
+    return 42;
+}
+static void throw_with(void (*f)(jmp_buf, int), jmp_buf jb) {
+    f(jb, 7);
+}
+
+[[cccc::test(return = 42)]]
+int test_longjmp_pointer_typed_by_jmp_buf(void) {
+    jmp_buf jb;
+    void (*local)(jmp_buf, int) = longjmp;
+    static void (*kept)(jmp_buf, int) = longjmp;
+    static struct {
+        void (*f)(jmp_buf, int);
+    } table = {longjmp};
+    volatile int step = 0;
+    int          v    = setjmp(jb);
+    if (v && v != 7)
+        return 1;
+    switch (step++) {
+        case 0:
+            local(jb, 7);
+            return 2;
+        case 1:
+            kept(jb, 7);
+            return 3;
+        case 2:
+            table.f(jb, 7);
+            return 4;
+        case 3:
+            throw_with(longjmp, jb);
+            return 5;
+    }
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_install_by_pointer_raise_directly(void) {
+    static signal_fn s = signal;
+    hit                = 0;
+    s(SIGTERM, on_signal);
+    if (raise(SIGTERM) != 0 || hit != SIGTERM)
+        return 1;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_install_directly_raise_by_pointer(void) {
+    static struct {
+        int (*r)(int);
+    } table = {raise};
+    hit     = 0;
+    signal(SIGINT, on_signal);
+    if (table.r(SIGINT) != 0 || hit != SIGINT)
+        return 1;
     return 42;
 }
 #pragma cccc suite end

@@ -84,34 +84,40 @@ static IntrinsicStub intrinsic_stubs[] = {
     {"dlclose", DLCLOSE, false, 0}, {"dlerror", DLERROR, false, 0},
 };
 
-void cc_reset_intrinsic_stubs(void) {
+bool cc_is_vm_intrinsic(const char *name) {
     for (size_t i = 0; i < sizeof intrinsic_stubs / sizeof *intrinsic_stubs;
          i++)
-        intrinsic_stubs[i].addr = 0;
+        if (!strcmp(intrinsic_stubs[i].name, name))
+            return true;
+    return !strcmp(name, "setjmp") || !strcmp(name, "_setjmp");
 }
 
-// Code address of the stub for a body-less intrinsic, emitting it at the top
-// of the text on first use; 0 when `target` is not an intrinsic.
-Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target) {
-    if (!target || !target->is_function || obj_fn(target)->body || !target->name)
-        return 0;
+// The stubs open the text segment, so a pointer to one stays good for as long
+// as the program: no reload, REPL line or comptime rebuild releases them.
+void cc_emit_intrinsic_stubs(VirtualMachine *vm) {
     for (size_t i = 0; i < sizeof intrinsic_stubs / sizeof *intrinsic_stubs;
          i++) {
         IntrinsicStub *st = &intrinsic_stubs[i];
-        if (strcmp(st->name, target->name))
-            continue;
-        if (!st->addr) {
-            st->addr = vm->text_ptr + 1;
-            emit(vm, ENT3);
-            emit_i64(vm, 2); // empty frame
-            emit_i64(vm, 0);
-            emit(vm, st->op);
-            if (st->returns_zero)
-                emit_li3(vm, REG_A0, 0);
-            emit(vm, LEV3);
-        }
-        return st->addr;
+        st->addr          = vm->text_ptr + 1;
+        emit(vm, ENT3);
+        emit_i64(vm, 2); // empty frame
+        emit_i64(vm, 0);
+        emit(vm, st->op);
+        if (st->returns_zero)
+            emit_li3(vm, REG_A0, 0);
+        emit(vm, LEV3);
     }
+}
+
+// Code address of the stub for a body-less intrinsic; 0 when `target` is not one.
+Pc cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target) {
+    (void)vm;
+    if (!target || !target->is_function || obj_fn(target)->body || !target->name)
+        return 0;
+    for (size_t i = 0; i < sizeof intrinsic_stubs / sizeof *intrinsic_stubs;
+         i++)
+        if (!strcmp(intrinsic_stubs[i].name, target->name))
+            return intrinsic_stubs[i].addr;
     return 0;
 }
 
@@ -509,7 +515,6 @@ void gen(VirtualMachine *vm, Obj *prog) {
     vm->compiler.num_call_patches      = 0;
     vm->compiler.num_func_addr_patches = 0;
     vm->compiler.num_data_relocs       = 0;
-    cc_reset_intrinsic_stubs();
 
     // Reset the persistent global label map (populated by define_label during
     // function codegen; consumed by apply_global_relocations for &&label
@@ -518,6 +523,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
 
     // Initialize text pointer - text_seg[0] is reserved for main entry point
     vm->text_ptr = 0;
+    cc_emit_intrinsic_stubs(vm);
     // The comptime code compiled before this point is about to be overwritten.
     vm->compiler.comptime.macro_code_stale = true;
     if (!(vm->flags & CCCC_ENABLE_DEBUGGER)) {
@@ -1307,11 +1313,9 @@ _Noreturn void cc_undefined_error(VirtualMachine *vm, Token *tok,
 
 void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                                 CcCodeMark *mark) {
-    cc_reset_intrinsic_stubs();
     if (!vm->text_seg) {
         vm_alloc_segments(vm);
         vm->compiler.current_codegen_fn = NULL;
-        vm->text_ptr = 0; // reserve text_seg[0], as gen() does
         if (vm->flags & CCCC_ENABLE_DEBUGGER) {
             vm->dbg.source_map_capacity = 1024;
             vm->dbg.source_map =

@@ -440,6 +440,7 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             continue;
         }
         if (obj->is_definition || !extern_name ||
+            cc_is_vm_intrinsic(extern_name) ||
             hashmap_get(&defined, obj->name))
             continue;
         int existing = ffi_index_by_name(vm, extern_name);

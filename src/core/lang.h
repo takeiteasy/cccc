@@ -233,6 +233,13 @@ int attr_output_home(const char *name, size_t len);
 
 bool is_flonum(Type *ty);
 
+// The VM lowers these to opcodes: none is bound to a native unless an embedder
+// registers one. A pointer to one holds a stub running the opcode, emitted at
+// the start of the text segment.
+bool cc_is_vm_intrinsic(const char *name);
+void cc_emit_intrinsic_stubs(VirtualMachine *vm);
+Pc   cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target);
+
 // Binds the functions and data `prog` leaves undefined to the symbols libc has
 // (`#pragma cccc link("c")`); a name libc lacks stays undefined.
 int  cc_bind_libc_extern(VirtualMachine *vm, Obj *fn);

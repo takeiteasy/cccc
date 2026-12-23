@@ -2277,8 +2277,9 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     vm->compiler.builtin_setjmp->is_definition = false;
 
     // longjmp(jmp_buf, int) -> void (noreturn)
+    // What a jmp_buf decays to, so `void (*)(jmp_buf, int)` accepts it.
     Type *longjmp_ty             = func_type(vm, ty_void);
-    longjmp_ty->params           = pointer_to(vm, ty_void);
+    longjmp_ty->params           = pointer_to(vm, ty_llong);
     longjmp_ty->params->next     = copy_type(vm, ty_int);
     vm->compiler.builtin_longjmp = new_gvar(vm, "longjmp", 7, longjmp_ty);
     vm->compiler.builtin_longjmp->is_definition = false;
