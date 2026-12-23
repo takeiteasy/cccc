@@ -163,7 +163,7 @@ long long cccc_rt_dlopen(VirtualMachine *vm, const char *path, int mode) {
     if (!vm)
         return 0;
     if (vm->comptime_hooks)
-        vm->comptime_hooks->enforce(vm, "dlopen");
+        vm->comptime_hooks->enforce(vm, NULL, "dlopen");
     cccc_clear_dyn_error(vm);
     if (vm->disable_all_ffi) {
         cccc_set_dyn_error(vm, "dlopen disabled by -fno-ffi");
@@ -197,7 +197,7 @@ long long cccc_rt_dlsym(VirtualMachine *vm, long long handle_token,
         return 0;
     }
     if (vm->comptime_hooks)
-        vm->comptime_hooks->enforce(vm, "dlsym");
+        vm->comptime_hooks->enforce(vm, NULL, "dlsym");
     cccc_clear_dyn_error(vm);
 
     int             lib_idx = -1;

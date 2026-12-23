@@ -201,8 +201,10 @@ typedef struct ComptimeVmHooks {
     // A host data object (`stdout`) loaded at comptime.
     void *(*host_data)(VirtualMachine *vm, const char *name, void *addr,
                        size_t size);
-    // Stops compilation when comptime may not call or load `name`.
-    void (*enforce)(VirtualMachine *vm, const char *name);
+    // Stops compilation when comptime may not call or load `name`; `func_ptr`
+    // is the callee, or NULL for a data object.
+    void (*enforce)(VirtualMachine *vm, const void *func_ptr,
+                    const char *name);
     // True for a function of the comptime API, which skips the --ffi flags.
     bool (*is_builtin)(const void *func_ptr);
     // True for a host API outside the --ffi flags (the build runner's natives).

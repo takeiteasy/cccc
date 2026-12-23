@@ -631,8 +631,16 @@ struct CcBuiltin {
     uint8_t ret_kind;
     uint8_t arg_kind[CC_BUILTIN_MAX_PARAMS];
     int8_t  arg_count[CC_BUILTIN_MAX_PARAMS]; // count arg of an array
+    // What the policy says about `name`, looked up once (cccc_builtin_find).
+    int         cls;       // ComptimeClass, or -1
+    const char *spec_row;  // its row of argument specs, or NULL
+    void       *precheck;  // its check beyond the spec, or NULL
+    bool        converts_result;
 };
 extern CcBuiltin *cc_builtins;
+
+// The CC_BUILTIN entry for `func_ptr`, or NULL.
+const CcBuiltin *cccc_builtin_find(const void *func_ptr);
 
 // A host string or Node array a builtin returned, copied into the VM heap.
 void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret, void *host);

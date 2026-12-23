@@ -25,6 +25,7 @@
 #include "lang.h"
 #include "vm_runtime.h"
 #include "comptime_policy.h"
+#include "tooling.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -83,6 +84,28 @@ static void check_header_functions(const char *path) {
     free(text);
 }
 
+// A builtin's stored properties are what looking its name up gives, so caching
+// them admits nothing the lookup would refuse.
+static void check_builtins(void) {
+    int count = 0;
+    for (const CcBuiltin *b = cc_builtins; b; b = b->next, count++) {
+        const CcBuiltin *found = cccc_builtin_find(b->fn);
+        CHECK(found && found->fn == b->fn, "%s not found", b->name);
+        if (!found || found != b)
+            continue;
+        const char *spec = cccc_comptime_arg_spec(b->name);
+        CHECK(b->cls == cccc_comptime_class_of(b->name), "%s class", b->name);
+        CHECK(b->spec_row ? spec && !strcmp(spec, b->spec_row)
+                          : !spec || !*spec,
+              "%s spec row", b->name);
+        CHECK(strcmp(b->name, "__builtin_quote") || b->precheck,
+              "%s lost its precheck", b->name);
+        CHECK(b->converts_result || !spec || !strchr(spec, '>'),
+              "%s skips its result conversion", b->name);
+    }
+    CHECK(count > 100, "only %d builtins linked", count);
+}
+
 int main(void) {
     VirtualMachine vm;
     cc_init(&vm, 0);
@@ -124,6 +147,8 @@ int main(void) {
     };
     for (size_t i = 0; i < sizeof POSIX_HEADERS / sizeof *POSIX_HEADERS; i++)
         check_header_functions(POSIX_HEADERS[i]);
+
+    check_builtins();
 
     CHECK(cccc_comptime_arg_spec("fopen") == NULL, "fopen is not spec'd");
     CHECK(strcmp(cccc_comptime_arg_spec("sqrtf"), "") == 0, "sqrtf spec");

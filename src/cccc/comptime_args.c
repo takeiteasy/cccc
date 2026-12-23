@@ -576,17 +576,18 @@ static int forged_handle(VirtualMachine *vm, const CcBuiltin *b, int arg,
 }
 
 static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
-                    long long *args, int nargs, bool locale_tail);
+                    long long *args, int nargs, bool locale_tail,
+                    void *precheck);
+static void *find_precheck(const char *name);
 
 // Strings and buffers by spec (a SPECS row wins over the prototype's), then
 // handles by kind.
 int cccc_comptime_check_builtin(VirtualMachine *vm, const CcBuiltin *b,
                                 long long *args, int nargs) {
-    pthread_once(&specs_once, build_specs);
-    const char *spec = hashmap_get(&specs, b->name);
+    const char *spec = b->spec_row;
     if (!spec)
         spec = b->sig_ready ? b->arg_spec : "";
-    int rc = run_spec(vm, b->name, spec, args, nargs, false);
+    int rc = run_spec(vm, b->name, spec, args, nargs, false, b->precheck);
     if (rc || !b->sig_ready)
         return rc;
     for (int i = 0; i < nargs && i < CC_BUILTIN_MAX_PARAMS; i++) {
@@ -1184,7 +1185,8 @@ static void build_prechecks(void) {
 }
 
 static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
-                    long long *args, int nargs, bool locale_tail) {
+                    long long *args, int nargs, bool locale_tail,
+                    void *precheck) {
     CallCtx     c        = {vm, name, args, nargs};
     const char *p        = spec;
     int         i        = 0;
@@ -1278,8 +1280,7 @@ static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
         }
     }
 
-    pthread_once(&prechecks_once, build_prechecks);
-    PrecheckFn pre = hashmap_get(&prechecks, name);
+    PrecheckFn pre = precheck;
     if (pre) {
         int rc = pre(&c);
         if (rc)
@@ -1303,6 +1304,11 @@ static int run_spec(VirtualMachine *vm, const char *name, const char *spec,
     return 0;
 }
 
+static void *find_precheck(const char *name) {
+    pthread_once(&prechecks_once, build_prechecks);
+    return hashmap_get(&prechecks, name);
+}
+
 int cccc_comptime_check_args(VirtualMachine *vm, const char *name,
                              long long *args, int nargs) {
     if (strncmp(name, "__builtin_", 10) == 0)
@@ -1314,7 +1320,8 @@ int cccc_comptime_check_args(VirtualMachine *vm, const char *name,
     lookup_spec(name, strlen(name), &locale_tail, &alias);
     if (!*spec && !locale_tail)
         return 0;
-    return run_spec(vm, name, spec, args, nargs, locale_tail);
+    return run_spec(vm, name, spec, args, nargs, locale_tail,
+                    find_precheck(name));
 }
 
 // --- Results
@@ -1408,6 +1415,22 @@ static void build_results(void) {
         hashmap_put(&results, RESULTS[i].name, (void *)RESULTS[i].fn);
 }
 
+static bool returns_host_ptr(const char *name) {
+    for (size_t i = 0;
+         i < sizeof(HOST_PTR_RESULTS) / sizeof(HOST_PTR_RESULTS[0]); i++)
+        if (strcmp(name, HOST_PTR_RESULTS[i]) == 0)
+            return true;
+    return false;
+}
+
+// Whether cccc_comptime_after_call does anything for `name`.
+static bool converts_result(const char *name) {
+    const char *spec = cccc_comptime_arg_spec(name);
+    pthread_once(&results_once, build_results);
+    return (spec && strchr(spec, '>')) || returns_host_ptr(name) ||
+           hashmap_get(&results, name);
+}
+
 void cccc_comptime_after_call(VirtualMachine *vm, const char *name,
                               long long *args, int nargs, long long *result) {
     const char *spec = cccc_comptime_arg_spec(name);
@@ -1456,14 +1479,12 @@ void cccc_comptime_after_call(VirtualMachine *vm, const char *name,
         return;
     }
 
-    for (size_t i = 0;
-         i < sizeof(HOST_PTR_RESULTS) / sizeof(HOST_PTR_RESULTS[0]); i++)
-        if (strcmp(name, HOST_PTR_RESULTS[i]) == 0) {
-            void *p = (void *)*result;
-            if (p && !cccc_comptime_in_vm(vm, p))
-                cccc_comptime_host_ptr_add(vm, p);
-            return;
-        }
+    if (returns_host_ptr(name)) {
+        void *p = (void *)*result;
+        if (p && !cccc_comptime_in_vm(vm, p))
+            cccc_comptime_host_ptr_add(vm, p);
+        return;
+    }
 
     pthread_once(&results_once, build_results);
     ResultFn fn = hashmap_get(&results, name);
@@ -1481,25 +1502,42 @@ static int cmp_builtin_fn(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-// The CC_BUILTIN entry for `func_ptr`, or NULL. Builtins are the comptime
-// macro API rather than user FFI.
-static const CcBuiltin *find_compiler_builtin(const void *func_ptr) {
-    static CcBuiltin **sorted;
-    static size_t      count;
-    if (!sorted) {
-        for (CcBuiltin *b = cc_builtins; b; b = b->next)
-            count++;
-        sorted    = malloc(count * sizeof(*sorted));
-        size_t ix = 0;
-        for (CcBuiltin *b = cc_builtins; b; b = b->next)
-            sorted[ix++] = b;
-        qsort(sorted, count, sizeof(*sorted), cmp_builtin_fn);
+static CcBuiltin **sorted_builtins;
+static size_t      builtin_count;
+
+static void build_builtins(void) {
+    pthread_once(&specs_once, build_specs);
+    for (CcBuiltin *b = cc_builtins; b; b = b->next)
+        builtin_count++;
+    sorted_builtins = malloc(builtin_count * sizeof(*sorted_builtins));
+    size_t ix = 0;
+    for (CcBuiltin *b = cc_builtins; b; b = b->next) {
+        b->cls             = cccc_comptime_class_of(b->name);
+        b->spec_row        = hashmap_get(&specs, b->name);
+        b->precheck        = find_precheck(b->name);
+        b->converts_result = converts_result(b->name);
+        sorted_builtins[ix++] = b;
     }
+    qsort(sorted_builtins, builtin_count, sizeof(*sorted_builtins),
+          cmp_builtin_fn);
+}
+
+// Builtins are the comptime macro API rather than user FFI. One call asks for
+// its callee several times, so the last answer is kept.
+const CcBuiltin *cccc_builtin_find(const void *func_ptr) {
+    static pthread_once_t                once = PTHREAD_ONCE_INIT;
+    static _Thread_local const CcBuiltin *last;
+    if (last && last->fn == func_ptr)
+        return last;
+    pthread_once(&once, build_builtins);
     CcBuiltin   key = {.fn = (void *)func_ptr};
     CcBuiltin  *k   = &key;
-    CcBuiltin **hit =
-        bsearch(&k, sorted, count, sizeof(*sorted), cmp_builtin_fn);
-    return hit ? *hit : NULL;
+    CcBuiltin **hit = bsearch(&k, sorted_builtins, builtin_count,
+                              sizeof(*sorted_builtins), cmp_builtin_fn);
+    if (!hit)
+        return NULL;
+    last = *hit;
+    return last;
 }
 
 static void hook_registry_init(VirtualMachine *vm) {
@@ -1525,7 +1563,7 @@ static void hook_registry_free(VirtualMachine *vm) {
 }
 
 static bool hook_is_builtin(const void *func_ptr) {
-    return find_compiler_builtin(func_ptr) != NULL;
+    return cccc_builtin_find(func_ptr) != NULL;
 }
 
 static bool hook_is_host_api(const char *name) {
@@ -1536,7 +1574,7 @@ static int hook_ffi_check(VirtualMachine *vm, const void *func_ptr,
                           const char *name, long long *args, int nargs) {
     if (cccc_comptime_check_args(vm, name, args, nargs))
         return -1;
-    const CcBuiltin *called = find_compiler_builtin(func_ptr);
+    const CcBuiltin *called = cccc_builtin_find(func_ptr);
     if (called && cccc_comptime_check_builtin(vm, called, args, nargs))
         return -1;
     return 0;
@@ -1545,13 +1583,15 @@ static int hook_ffi_check(VirtualMachine *vm, const void *func_ptr,
 static void hook_ffi_result(VirtualMachine *vm, const void *func_ptr,
                             const char *name, long long *args, int nargs,
                             long long *result) {
-    const CcBuiltin *builtin = find_compiler_builtin(func_ptr);
+    const CcBuiltin *builtin = cccc_builtin_find(func_ptr);
     if (builtin && builtin->ret != CC_RET_HANDLE && *result)
         *result = (long long)cc_builtin_result_to_vm(vm, builtin->ret,
                                                      (void *)*result);
     if (!vm->comptime_depth)
         return;
     if (builtin) {
+        bool converts = builtin->converts_result ||
+                        strcmp(name, builtin->name) != 0;
         if (builtin->ret == CC_RET_NODES && *result) {
             Node **nodes = (Node **)*result;
             for (int i = 0; i < vm->compiler.comptime.macro_vararg_count; i++)
@@ -1559,6 +1599,8 @@ static void hook_ffi_result(VirtualMachine *vm, const void *func_ptr,
         } else {
             cccc_comptime_note_builtin_result(vm, builtin, *result);
         }
+        if (!converts)
+            return;
     }
     cccc_comptime_after_call(vm, name, args, nargs, result);
 }

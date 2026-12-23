@@ -686,10 +686,7 @@ bool cccc_comptime_parse_classes(const char *list, unsigned *mask, char *bad,
     return true;
 }
 
-bool cccc_comptime_name_allowed(unsigned mask, const char *name, int *cls_out) {
-    int cls = cccc_comptime_class_of(name);
-    if (cls_out)
-        *cls_out = cls;
+static bool class_allowed(unsigned mask, int cls) {
     if (cls == CT_SAFE)
         return true;
     if (cls < 0)
@@ -697,11 +694,21 @@ bool cccc_comptime_name_allowed(unsigned mask, const char *name, int *cls_out) {
     return (mask & (1u << cls)) != 0;
 }
 
-void cccc_comptime_enforce(VirtualMachine *vm, const char *name) {
+bool cccc_comptime_name_allowed(unsigned mask, const char *name, int *cls_out) {
+    int cls = cccc_comptime_class_of(name);
+    if (cls_out)
+        *cls_out = cls;
+    return class_allowed(mask, cls);
+}
+
+void cccc_comptime_enforce(VirtualMachine *vm, const void *func_ptr,
+                           const char *name) {
     if (vm->comptime_depth == 0)
         return;
-    int cls;
-    if (cccc_comptime_name_allowed(cc_tooling(vm)->comptime_allow, name, &cls))
+    const CcBuiltin *b = func_ptr ? cccc_builtin_find(func_ptr) : NULL;
+    int cls = b && !strcmp(name, b->name) ? b->cls
+                                          : cccc_comptime_class_of(name);
+    if (class_allowed(cc_tooling(vm)->comptime_allow, cls))
         return;
     if (cls < 0)
         error("error: comptime call to '%s' denied (not in any capability "

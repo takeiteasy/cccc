@@ -67,6 +67,15 @@ Compile time grows linearly with the length of an operator chain.
 
 Nested parentheses in a declarator (`int ((((x))));`) also compile in time proportional to their depth: 64 levels take under 0.01 s.
 
+With checked pointers (`--plugin=checked`), seconds to compile and run a function of `x += p[i] + n;` statements:
+
+| Statements | Seconds |
+|---|---|
+| 100 | 0.09 |
+| 1,000 | 0.27 |
+| 4,000 | 0.95 |
+| 8,000 | 1.90 |
+
 ## Memory
 
 Peak memory, measured by `tools/bench.py` as the maximum resident set of each process (the footprint on macOS, which counts compressed pages).

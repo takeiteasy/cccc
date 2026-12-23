@@ -3422,6 +3422,7 @@ static FfiCalleeKind ffi_callee_kind(VirtualMachine *vm, const void *func_ptr,
 }
 
 static int cccc_check_ffi_policy(VirtualMachine *vm, FfiCalleeKind kind,
+                                 const void *func_ptr,
                                  const char *name, int actual_nargs,
                                  int is_variadic, int num_fixed_args) {
     if (kind == FFI_CALLEE_BUILD_API)
@@ -3433,7 +3434,7 @@ static int cccc_check_ffi_policy(VirtualMachine *vm, FfiCalleeKind kind,
             return policy;
     }
     if (__builtin_expect(vm->comptime_depth != 0, 0))
-        vm->comptime_hooks->enforce(vm, name);
+        vm->comptime_hooks->enforce(vm, func_ptr, name);
     if (kind == FFI_CALLEE_BUILTIN)
         return 1;
 
@@ -3472,7 +3473,7 @@ static inline int op_LDHA3_fn(VirtualMachine *vm) {
         if (cccc_check_ffi_name_policy(vm, hd->name) != 1)
             return -1;
         if (vm->comptime_depth != 0) {
-            vm->comptime_hooks->enforce(vm, hd->name);
+            vm->comptime_hooks->enforce(vm, NULL, hd->name);
             if (!addr)
                 return cccc_handle_ffi_policy_error(
                     vm, "Unresolved Symbol", hd->name,
@@ -4074,7 +4075,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     }
 
     FfiCalleeKind kind   = ffi_callee_kind(vm, func_ptr, name, verdict);
-    int           policy = cccc_check_ffi_policy(vm, kind, name, actual_nargs,
+    int           policy = cccc_check_ffi_policy(vm, kind, func_ptr, name, actual_nargs,
                                                  is_variadic, num_fixed_args);
     if (policy <= 0)
         return policy;
