@@ -2060,6 +2060,16 @@ static bool is_rewritten(Initializer *init, Type *ty, int off, bool root) {
     return false;
 }
 
+// The 0 or 1 a static bool holds. The address of an object is true.
+static bool eval_bool_init(VirtualMachine *vm, Node *expr) {
+    add_type(vm, expr);
+    if (is_flonum(expr->ty) || is_complex(expr->ty) || is_wide_bitint(expr->ty))
+        return eval_truthy(vm, expr);
+    char   **label = NULL;
+    uint64_t val   = eval2(vm, expr, &label);
+    return label || val;
+}
+
 static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                                    Initializer *init, Type *ty, char *buf,
                                    int offset) {
@@ -2146,7 +2156,9 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                                            mem->bit_offset, mem->bit_width);
                 } else {
                     uint64_t oldval = read_buf(loc, mem->ty->size);
-                    uint64_t newval = expr ? eval(vm, expr) : 0;
+                    uint64_t newval = !expr ? 0
+                        : mem->ty->kind == TY_BOOL ? eval_bool_init(vm, expr)
+                                                   : eval(vm, expr);
                     // (1L << 64) is UB (and, being `1L`, was already
                     // wrong on an LP64 host for bit_width==63/64 -- the sign
                     // bit of the shift result overlaps the arithmetic).
@@ -2259,9 +2271,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     }
 
     add_type(vm, init->expr);
-    if (ty->kind == TY_BOOL &&
-        (is_flonum(init->expr->ty) || is_complex(init->expr->ty))) {
-        write_buf(buf + offset, eval_truthy(vm, init->expr), ty->size);
+    if (ty->kind == TY_BOOL) {
+        write_buf(buf + offset, eval_bool_init(vm, init->expr), ty->size);
         return cur;
     }
 

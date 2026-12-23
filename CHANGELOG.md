@@ -37,6 +37,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: converting between a floating value and a pointer, or `nullptr` to an arithmetic type, is an error instead of compiling.
 - Fixed: two spellings of the same block pointer type are compatible.
 - Fixed: the built-in `dlopen` and `dlsym` take `const char *`.
+- Fixed: a `static` `bool` initialized with a number or an address holds 0 or 1, instead of its low bytes or part of the address over its neighbours.
 - Fixed: the compiler crashed on `sizeof` or pointer arithmetic over a variable-length row in a parameter list, as in `int (*r)[n], int a[sizeof(r[1])]`.
 - Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
