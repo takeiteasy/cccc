@@ -5716,6 +5716,20 @@ static Token *block_decl_end(Token *tok) {
     return p;
 }
 
+// The inputs share one comptime program, so a declaration an earlier input
+// queued, as from a header both include, counts once.
+static bool queued_by_earlier_input(VirtualMachine *vm, const char *text) {
+    StringArray *q = &vm->compiler.comptime_pending_includes;
+    for (int i = 0; i < vm->compiler.comptime_pending_input_start; i++) {
+        const char *nl = strncmp(q->data[i], "#line ", 6)
+                             ? NULL
+                             : strchr(q->data[i], '\n');
+        if (nl && !strcmp(nl + 1, text))
+            return true;
+    }
+    return false;
+}
+
 // Queues the source text of [first, end) for the comptime pass, keeping its
 // file and line for diagnostics.
 static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
@@ -5724,6 +5738,8 @@ static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
         last = last->next;
     char *text = arena_strndup(vm, first->loc,
                                last->loc + last->len - first->loc);
+    if (queued_by_earlier_input(vm, text))
+        return;
     char *entry =
         arena_format(vm, "#line %d \"%s\"\n%s", first->line_no + first->file->line_delta,
                      first->file->display_name, text);

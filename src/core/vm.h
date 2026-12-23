@@ -632,6 +632,7 @@ typedef struct Compiler {
                               // put a directive in an emit or shared block
                               // to opt one in from such a file.
     StringArray comptime_pending_includes; // includes in comptime/shared blocks
+    int comptime_pending_input_start; // while building: entries of earlier inputs
                                            // filenames queued for comptime pass
     StringArray
         pragma_link_libs; // Library names queued by #pragma cccc link(...)
