@@ -2291,15 +2291,17 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     vm->compiler.builtin__longjmp = new_gvar(vm, "_longjmp", 8, longjmp_ty);
     vm->compiler.builtin__longjmp->is_definition = false;
 
+    Type *const_char             = copy_type(vm, ty_char);
+    const_char->is_const         = true;
     Type *dlopen_ty             = func_type(vm, pointer_to(vm, ty_void));
-    dlopen_ty->params           = pointer_to(vm, ty_char);
+    dlopen_ty->params           = pointer_to(vm, const_char);
     dlopen_ty->params->next     = copy_type(vm, ty_int);
     vm->compiler.builtin_dlopen = new_gvar(vm, "dlopen", 6, dlopen_ty);
     vm->compiler.builtin_dlopen->is_definition = false;
 
     Type *dlsym_ty             = func_type(vm, pointer_to(vm, ty_void));
     dlsym_ty->params           = pointer_to(vm, ty_void);
-    dlsym_ty->params->next     = pointer_to(vm, ty_char);
+    dlsym_ty->params->next     = pointer_to(vm, const_char);
     vm->compiler.builtin_dlsym = new_gvar(vm, "dlsym", 5, dlsym_ty);
     vm->compiler.builtin_dlsym->is_definition = false;
 

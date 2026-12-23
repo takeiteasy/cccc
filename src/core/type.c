@@ -404,6 +404,7 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
             // `_Atomic` counts too (`_Atomic int *` / `int *` incompatible
             // under both gcc and clang), hence compat_nested.
             return compat_nested(t1->base, t2->base, strict, atomic_strict);
+        case TY_BLOCK:
         case TY_FUNC: {
             // A function's return and parameter types are compared after
             // adjustment, which drops their top-level cvr qualifiers (C:
