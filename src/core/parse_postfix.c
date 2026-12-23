@@ -2255,7 +2255,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 return new_var_node(vm, type_arr(ty)->vla_size, tok);
 
             Node *lhs = compute_vla_size(vm, ty, tok);
-            Node *rhs = new_var_node(vm, type_arr(ty)->vla_size, tok);
+            Node *rhs = vla_size_node(vm, ty, tok);
             return new_binary(vm, ND_COMMA, lhs, rhs, tok);
         }
 
@@ -2274,7 +2274,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         Type *operand = undecayed_type(node);
         check_sizeof_operand(vm, tok, operand, "sizeof");
         if (node->ty->kind == TY_VLA) {
-            Node *size = new_var_node(vm, type_arr(node->ty)->vla_size, tok);
+            Node *size = vla_size_node(vm, node->ty, tok);
             // A VLA-typed operand is evaluated (C11 6.5.3.4p2); only one
             // that assigns (a cast's size temporaries) is observable.
             if (node_assigns(node))

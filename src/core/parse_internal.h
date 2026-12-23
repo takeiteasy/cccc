@@ -403,6 +403,7 @@ int64_t classify_type_code(Type *ty);
 Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
                     Token **close_tok);
 Node *compute_vla_size(VirtualMachine *vm, Type *ty, Token *tok);
+Node *vla_size_node(VirtualMachine *vm, Type *ty, Token *tok);
 Node *conditional(VirtualMachine *vm, Token **rest, Token *tok);
 Node        *constexpr_expr_for_node(Node *node);
 Initializer *constexpr_init_for_node(Node *node);

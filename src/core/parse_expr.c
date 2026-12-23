@@ -1322,9 +1322,8 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     // VLA + num
     if (lhs->ty->base->kind == TY_VLA) {
         Node *spill = spill_if_assigns(vm, &lhs, NULL, tok);
-        rhs         = new_binary(
-            vm, ND_MUL, rhs,
-            new_var_node(vm, type_arr(lhs->ty->base)->vla_size, tok), tok);
+        rhs         = new_binary(vm, ND_MUL, rhs,
+                                 vla_size_node(vm, lhs->ty->base, tok), tok);
         return sequence_after(vm, spill, new_binary(vm, ND_ADD, lhs, rhs, tok),
                               tok);
     }
@@ -1379,9 +1378,8 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     // arm below was unreachable for the VLA case.
     if (lhs->ty->base->kind == TY_VLA && !rhs->ty->base) {
         Node *spill = spill_if_assigns(vm, &lhs, NULL, tok);
-        rhs         = new_binary(
-            vm, ND_MUL, rhs,
-            new_var_node(vm, type_arr(lhs->ty->base)->vla_size, tok), tok);
+        rhs         = new_binary(vm, ND_MUL, rhs,
+                                 vla_size_node(vm, lhs->ty->base, tok), tok);
         add_type(vm, rhs);
         Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
         node->ty   = lhs->ty;
@@ -1423,29 +1421,12 @@ Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
         }
         Node *node = new_binary(vm, ND_SUB, lhs, rhs, tok);
         node->ty   = ty_long;
-        // when lhs->ty->base is TY_VLA (e.g. `&v[1] - &v[0]` on a 2-D
-        // VLA, both sides `int (*)[m]`), TY_VLA's `size` is always the
-        // placeholder 8 a pointer-sized new_type() call gives it (vla_of(),
-        // type.c), not the row's runtime byte size -- divide by vla_size
-        // instead, mirroring the VLA arm the ptr-num cases above this
-        // function already have. Guarded on vla_size being non-NULL (unlike
-        // those ptr-num arms, which are only reached from a declared VLA's
-        // own arithmetic): a TY_VLA base can also arrive here from a
-        // declarator like `int (*p)[m]` for which compute_vla_size never
-        // ran, in which case the constant-size divide below is the best
-        // available fallback -- no worse than before this fix.
-        //
-        // The cast to ty_long is required, not cosmetic: vla_size is an Obj
-        // of type ty_ulong (parse.c, compute_vla_size), and dividing a
-        // ty_long numerator by a ty_ulong denominator promotes the whole
-        // division to unsigned via usual_arith_conv, which would turn a
-        // negative result (e.g. `&v[0] - &v[1]` == -1) into a huge positive
-        // garbage value instead.
-        if (lhs->ty->base->kind == TY_VLA &&
-            type_arr(lhs->ty->base)->vla_size) {
+        // A variably modified row's `size` is a placeholder: divide by what
+        // the row measures as the program runs. The cast keeps the division
+        // signed, so `&v[0] - &v[1]` is -1.
+        if (lhs->ty->base->kind == TY_VLA) {
             Node *divisor = new_cast(
-                vm, new_var_node(vm, type_arr(lhs->ty->base)->vla_size, tok),
-                ty_long);
+                vm, vla_size_node(vm, lhs->ty->base, tok), ty_long);
             add_type(vm, divisor);
             return sequence_after(
                 vm, spill, new_binary(vm, ND_DIV, node, divisor, tok), tok);

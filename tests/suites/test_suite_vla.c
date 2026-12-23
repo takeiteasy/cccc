@@ -626,4 +626,24 @@ int test_vla_type_in_nested_function(void) {
     return by_typeof() + by_typedef() + in_loop() + outer() == 23 ? 42 : 1;
 }
 
+// Parameters may do arithmetic on an earlier parameter's variable-length rows.
+static void proto_arithmetic(int n, int (*r)[n], int a[sizeof(r[1])]);
+static void proto_typeof(int n, int (*r)[n], __typeof__(r + 1) q);
+static void proto_difference(int n, int (*r)[n], int a[(r + 1) - r]);
+static void proto_star(int n, int (*r)[*], int a[sizeof(r[1])]);
+
+// Naming its type there leaves the body to size it.
+static int sized_after_typeof(int n, int (*r)[n],
+                              int s[sizeof(__typeof__(*r))],
+                              int t[sizeof((__typeof__(r))0)]) {
+    return (int)sizeof(*r) + (int)(&r[1] - &r[0]) + (int)((r + 1) - r);
+}
+
+[[cccc::test]]
+int test_vla_prototype_arithmetic() {
+    int m[2][8];
+    int b[64];
+    return sized_after_typeof(8, m, b, b) == 34 ? 42 : 1;
+}
+
 #pragma cccc suite end

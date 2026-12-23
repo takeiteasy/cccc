@@ -37,8 +37,9 @@ Node *compute_vla_size(VirtualMachine *vm, Type *ty, Token *tok) {
                           compute_vla_size(vm, ty->base, tok), tok);
 
     // Already evaluated: a typedef'd or typeof'd VLA keeps the size from the
-    // point it was declared.
-    if (ty->kind != TY_VLA || type_arr(ty)->vla_size)
+    // point it was declared. A prototype only names another parameter's type,
+    // which the body sizes.
+    if (ty->kind != TY_VLA || type_arr(ty)->vla_size || vm->compiler.proto_params)
         return node;
 
     Node *base_sz;
@@ -62,6 +63,21 @@ Node *compute_vla_size(VirtualMachine *vm, Type *ty, Token *tok) {
         vm, ND_ASSIGN, new_var_node(vm, type_arr(ty)->vla_size, tok),
         new_binary(vm, ND_MUL, type_arr(ty)->vla_len, base_sz, tok), tok);
     return new_binary(vm, ND_COMMA, node, expr, tok);
+}
+
+// The size in bytes of a variably modified type. A prototype's types have no
+// size variable, so theirs is worked out from the lengths; `[*]` has none, and
+// that code never runs.
+Node *vla_size_node(VirtualMachine *vm, Type *ty, Token *tok) {
+    if (ty->kind != TY_VLA)
+        return new_num(vm, get_vm_size(ty), tok);
+    if (type_arr(ty)->vla_size)
+        return new_var_node(vm, type_arr(ty)->vla_size, tok);
+    Node *len = type_arr(ty)->vla_len;
+    if (!len)
+        len = new_num(vm, 1, tok);
+    return new_binary(vm, ND_MUL, new_cast(vm, len, ty_ulong),
+                      vla_size_node(vm, ty->base, tok), tok);
 }
 
 static Node *new_alloca(VirtualMachine *vm, Node *sz) {
