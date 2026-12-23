@@ -2347,12 +2347,13 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     vm->compiler.builtin_free->is_function   = true;
     vm->compiler.builtin_free->is_definition = false;
 
-    // parse() empties the globals list after this; the first user declaration
-    // of one of these names links the Obj back in (adopt_hidden_builtin).
+    // These stay off the globals list until a user declaration of the name
+    // links the Obj back in (adopt_hidden_builtin).
     for (Obj *o = vm->compiler.globals; o && o != prior_globals; o = o->next) {
         o->is_hidden_builtin = true;
         o->is_function       = true;
     }
+    vm->compiler.globals = prior_globals;
 }
 
 // Parse file-scope declarations (typedef | function-definition |
