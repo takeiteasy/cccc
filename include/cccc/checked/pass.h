@@ -271,6 +271,36 @@ struct CcParam {
         }
 }
 
+// ---- Casts -----------------------------------------------------------------
+
+// A written cast to a type with bounds of its own, as through a typedef, is a
+// store into a variable of that type. What `assume_` and `dynamic_` expand to
+// is left alone, as is a cast that repeats its operand's bounds.
+[[cccc::comptime]] bool cc_bind_casts(struct CcFn *f, Node *n) {
+    bool changed = false;
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        if (cc_bind_casts(f, kid[i]))
+            changed = true;
+    if (NodeKind(n) != NK_CAST || !NodeIsExplicitCast(n))
+        return changed;
+    struct CcDecl to = {NodeType(n), 0};
+    if (TypeKind(to.type) != TK_PTR || !cc_ranged(to))
+        return changed;
+    Node *from = NodeLhs(n);
+    while (NodeKind(from) == NK_CAST && !NodeIsExplicitCast(from))
+        from = NodeLhs(from);
+    if (cc_helper_call(from))
+        return changed;
+    struct CcDecl have = cc_decl_of(f->fn, cc_root(from));
+    if (cc_ranged(have) && cc_same_bounds(have, to))
+        return changed;
+    Node *held = MakeLocalVarUnique(TypeUnqualified(to.type));
+    ReplaceNode(n, MakeComma(MakeAssign(held, cc_move(NodeLhs(n))),
+                             CopyNode(held)));
+    return true;
+}
+
 // Pointer arithmetic on a [[cccc::single]] pointer.
 [[cccc::comptime]] void cc_check_arithmetic(Obj *fn, Node *n) {
     if (TypeKind(NodeType(n)) != TK_PTR)
@@ -364,6 +394,8 @@ struct CcParam {
     // Giving one condition a local can give another a range.
     cc_find_carries(&f);
     cc_check_region(&f, FnBody(fn)); // before the tree is rewritten
+    if (f.checks && cc_bind_casts(&f, FnBody(fn)))
+        cc_find_carries(&f);
     while (cc_join(&f, FnBody(fn), 0))
         cc_find_carries(&f);
     if (f.checks) {

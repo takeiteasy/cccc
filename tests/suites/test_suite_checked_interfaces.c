@@ -574,3 +574,43 @@ TRAPS void test_dynamic_no_bounds_now(void) {
     (void)dynamic_count(q, 1);
 }
 TRAPS void test_dynamic_check(void) { dynamic_check(length == 1); }
+
+typedef int * @array @count(2) two_ints;
+typedef int * @single one_int;
+
+[[cccc::test]]
+void test_typedef_cast(void) {
+    AssertEq(((two_ints)opaque(g))[1], 2);
+    AssertEq(*(one_int)opaque(g), 1);
+    AssertEq(((typeof(two_ints))opaque(g))[0], 1);
+    two_ints none = (two_ints)0;
+    AssertEq(none == 0, 1);
+}
+
+[[cccc::test]]
+void test_cast_repeating_bounds(void) {
+    two_ints p = g;
+    p          = (typeof(p))(p + 1);
+    AssertEq(p[0], 2);
+    AssertEq(assume_count(p, 3)[2], 4);
+}
+
+TRAPS void test_cast_access(void) { ((two_ints)opaque(g))[2] = 0; }
+TRAPS void test_cast_access_in_a_choice(void) {
+    int *raw = opaque(g);
+    int *q   = g[0] ? (two_ints)raw : raw;
+    q[2]     = 0;
+}
+TRAPS void test_cast_source_too_small(void) {
+    static int one[1];
+    ((two_ints)one)[0] = 0;
+}
+TRAPS void test_cast_allocation_too_small(void) {
+    int *q = (two_ints)malloc(sizeof(int));
+    (void)q;
+}
+TRAPS void test_cast_narrows(void) {
+    int *a @array @count(4) = g;
+    int *q                  = (two_ints)a;
+    q[2]                    = 0;
+}

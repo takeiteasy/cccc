@@ -146,6 +146,51 @@
     return kind != CCK_ARRAY || cc_param_bound(d);
 }
 
+// Whether two bounds arguments read the same: parameters by position, members
+// by name.
+[[cccc::comptime]] bool cc_same_arg(Node *a, Node *b) {
+    if (!a || !b)
+        return a == b;
+    int param = NodeParamIndex(a);
+    if (param >= 0 || NodeParamIndex(b) >= 0)
+        return param == NodeParamIndex(b);
+    const char *name = NodeSiblingName(a), *other = NodeSiblingName(b);
+    if (name || other)
+        return name && other && !strcmp(name, other);
+    int kind = NodeKind(a);
+    CC_CHILDREN(a, count, left);
+    if (kind != NodeKind(b) || count != NodeChildCount(b))
+        return false;
+    if (kind == NK_VAR)
+        return NodeVarObj(a) == NodeVarObj(b);
+    if (kind == NK_MEMBER && NodeMember(a) != NodeMember(b))
+        return false;
+    if (kind == NK_NUM && NodeIntValue(a) != NodeIntValue(b))
+        return false;
+    CC_CHILDREN(b, same, right);
+    for (int i = 0; i < same; i++)
+        if (!cc_same_arg(left[i], right[i]))
+            return false;
+    return true;
+}
+
+// Whether two ranged declarations claim the same bounds.
+[[cccc::comptime]] bool cc_same_bounds(struct CcDecl a, struct CcDecl b) {
+    if (cc_kind(a) != cc_kind(b))
+        return false;
+    const char *names[3] = {"count", "byte_count", "bounds"};
+    for (int i = 0; i < 3; i++) {
+        if (cc_has(a, names[i]) != cc_has(b, names[i]))
+            return false;
+        for (int j = 0; cc_has(a, names[i]) && j < (i == 2 ? 2 : 1); j++)
+            if (!cc_same_arg(cc_arg(a, names[i], j), cc_arg(b, names[i], j)))
+                return false;
+    }
+    Node *x = cc_is_array(a.type) ? 0 : cc_param_bound(a);
+    Node *y = cc_is_array(b.type) ? 0 : cc_param_bound(b);
+    return cc_same_arg(x, y);
+}
+
 [[cccc::comptime]] Node *cc_bind(Node *arg, struct CcScope *scope);
 
 // The size of `type` in bytes. The lengths of a variable-length one are read

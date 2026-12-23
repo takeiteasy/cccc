@@ -107,6 +107,17 @@ dynamic_check(i < n);                          // traps when false
 
 With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the casts' compile errors stay.
 
+## Casts to a Typedef
+
+A written cast to a typedef with bounds is compared and checked like a store into a variable of that type.
+
+```c
+typedef int * @array @count(2) two_ints;
+
+((two_ints)raw)[5] = 1;        // traps: two elements
+two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
+```
+
 ## Limitations
 
 | Case | |
@@ -117,6 +128,5 @@ With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does no
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
 | Calls through function pointers | not checked ([#398](https://github.com/takeiteasy/cccc/issues/398)) |
-| A cast to a typedef with bounds, `(two_ints)raw` | gives no range ([#399](https://github.com/takeiteasy/cccc/issues/399)) |
 | `-2` | reports leaks ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
 | `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |
