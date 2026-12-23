@@ -56,6 +56,7 @@ struct CcDecl {
 #define CCR_SUB    4 // a row or member, which libc may go beyond
 #define CCR_ALLOC  8 // what an allocator returned
 #define CCR_NTROWS 16 // rows of an ntarray, for a pointer to arrays
+#define CCR_STRING 32 // an ntarray with no bounds: scanned as it is read
 
 // A plain local that takes its range from what is assigned to it, held in
 // locals of its own. Accesses stop at `hi`, and a read may go on to `end`, past
@@ -65,6 +66,8 @@ struct CcCarry {
     Node *lo, *hi, *end, *alo, *ahi;
     Node *wlo, *whi; // the whole object, where [alo, ahi) is part of one
     Node *slot;      // the size of the terminator each row ends in, or 0
+    Node *sbase;     // where an unbounded string it holds starts
+    Node *selem;     // and its element size, or 0
     bool  out;       // cannot be followed
     int   from; // CCR_* of the ranges it is given
     bool  nt;   // one may end at a terminator
@@ -73,6 +76,12 @@ struct CcCarry {
 // The range of one value: the carried one, the object's, or both.
 struct CcRange {
     Node *lo, *hi, *end, *alo, *ahi, *wlo, *whi;
+};
+
+// How far a local unbounded string has been scanned: [from, to) has no null.
+struct CcSeen {
+    Obj  *var;
+    Node *from, *to;
 };
 
 // A checked pointer that only this function can change, a local or a member of
@@ -107,6 +116,8 @@ struct CcFn {
     int             nkept;
     Node          **taken; // whose address is taken, or that `asm` names
     int             ntaken;
+    struct CcSeen  *seen;
+    int             nseen;
     Node          **saved;     // parameters as at entry, for return bounds
     // The conditions already given a local, and those locals, which FnLocalAt
     // does not list.

@@ -384,7 +384,9 @@ struct CcParam {
         cc_scalar(NodeType(NodeLhs(n)))) {
         Node *address = NodeLhs(NodeLhs(n));
         if (cc_guards_terminator(f, cc_root(address)) &&
-            !cc_constant_inside(f, address, TypeSize(NodeType(NodeLhs(n))))) {
+            (cc_may_be_open(f, cc_root(address)) ||
+             !cc_constant_inside(f, address,
+                                 TypeSize(NodeType(NodeLhs(n)))))) {
             f->under = cc_row_under(address);
             cc_walk(f, address, CCU_ACCESS);
             cc_walk(f, NodeRhs(n), CCU_ACCESS);
@@ -414,9 +416,10 @@ struct CcParam {
         cc_check_deref(f, n, use == CCU_ACCESS);
     struct CcCarry *carry = cc_assigns(f, n);
     struct CcRun   *run   = kind == NK_ASSIGN ? cc_run_of(f, n) : 0;
+    bool            moved = kind == NK_ASSIGN && !cc_steps(n);
     if (kind == NK_ASSIGN && !run && !carry && !cc_steps(n))
         cc_drop_kept(f, n);
-    else if (carry && (carry->lo || carry->alo))
+    else if (carry && (carry->lo || carry->alo || carry->selem))
         cc_assign_carry(f, n, carry);
     else if (run)
         cc_store_checked(f, run);
@@ -424,6 +427,8 @@ struct CcParam {
         cc_check_call(f, n);
     else if (kind == NK_RETURN && f->checks)
         cc_check_return(f, n);
+    if (moved && !run) // a checked store forgets its own
+        cc_forget_seen(f, n);
     cc_finish_runs(f, n);
 }
 
@@ -466,6 +471,12 @@ struct CcParam {
         f.ntaken = 0;
         cc_find_taken(&f, FnBody(fn), false);
         cc_find_kept(&f, FnBody(fn));
+        f.seen = __builtin_alloca(
+            (FnLocalCount(fn) + FnParamCount(fn) + f.ncarry) * sizeof *f.seen);
+        cc_find_seen(&f, FnBody(fn));
+        for (int i = 0; i < f.ncarry; i++)
+            if (f.carry[i].selem)
+                cc_add_seen(&f, f.carry[i].var);
     }
     cc_start_returns(&f);
     // The parameters they do not name keep their own.
@@ -475,6 +486,7 @@ struct CcParam {
     cc_walk(&f, FnBody(fn), CCU_ACCESS);
     cc_start_carries(&f);
     cc_start_kept(&f);
+    cc_start_seen(&f);
     return 0;
 }
 

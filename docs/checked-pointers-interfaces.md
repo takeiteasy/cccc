@@ -154,6 +154,7 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 
 | Case | |
 |---|---|
+| An `@ntarray` without bounds passed where bounds are declared | trusted ([#448](https://github.com/takeiteasy/cccc/issues/448)) |
 | A count raised later, for a global or a pointer reached through a pointer or whose address is taken | not caught ([#447](https://github.com/takeiteasy/cccc/issues/447)) |
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |

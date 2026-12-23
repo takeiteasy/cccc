@@ -331,3 +331,126 @@ void test_ntarray(void) {
     char *t @ntarray = text + 3;
     AssertEq(*t, 0);
 }
+
+// An ntarray with no bounds is read up to its first null.
+static char word[8]  = "abc";
+static char shorter[2] = "z";
+
+static void take(char *p) { (void)p; }
+static volatile int read_byte;
+static void n_check(int c) { read_byte = c; }
+
+#define TRAPS [[cccc::test(exit_code = 255)]]
+
+static int upper_cased(char *s @ntarray) {
+    for (char *q = s; *q; q++)
+        *q -= 'a' - 'A';
+    return (int)strlen(s);
+}
+
+[[cccc::test]]
+void test_unbounded_ntarray(void) {
+    char *s @ntarray = word;
+    int   n          = 0;
+    while (s[n])
+        n++;
+    AssertEq(n, 3);
+    AssertEq(s[3], 0);
+    s[3] = 0;
+    AssertEq(s[strlen(s) - 1], 'c');
+    char *q = s;
+    while (*q++)
+        ;
+    AssertEq(q[-2], 'c');
+    char *end = s + strlen(s) - 1;
+    while (end > s && *end == 'c')
+        end--;
+    end[1] = 0;
+    AssertEq((int)strlen(word), 2);
+    strcat(word, "cde");
+    AssertEq(s[4], 'e'); // what the string grew by is found
+    s = shorter;
+    AssertEq(s[1], 0);
+    strcpy(word, "abc");
+    AssertEq(upper_cased(word), 3);
+    strcpy(word, "abc");
+}
+
+[[cccc::test]]
+void test_string_or_counted_range(void) {
+    char  counted[4] @array = {1, 2, 3, 4};
+    char *s @ntarray        = word;
+    char *q                 = 0;
+    int   sum               = 0;
+    for (int i = 0; i < 4; i++) {
+        q = i % 2 ? counted : s;
+        sum += q[2];
+        take(q);
+    }
+    AssertEq(sum, 2 * 'c' + 2 * 3);
+}
+
+[[cccc::test]]
+void test_wide_unbounded_ntarray(void) {
+    int  text[4]    = {'a', 'b', 'c', 0};
+    int *w @ntarray = text;
+    int *q          = w;
+    AssertEq(q[2], 'c');
+    w[0] = 'z';
+    AssertEq(w[3], 0);
+}
+
+TRAPS void test_string_past_its_end(void) {
+    char *s @ntarray = word;
+    n_check(s[(int)strlen(s) + 1]);
+}
+TRAPS void test_string_copy_past_its_end(void) {
+    char *s @ntarray = word;
+    char *q          = s + 1;
+    n_check(q[3]);
+}
+TRAPS void test_string_before_its_start(void) {
+    char *s @ntarray = word;
+    int   i          = -1;
+    n_check(s[i]);
+}
+TRAPS void test_string_terminator_written(void) {
+    char *s @ntarray = word;
+    char *q          = s;
+    while (*q)
+        q++;
+    *q++ = '!';
+}
+TRAPS void test_string_terminator_updated(void) {
+    char *s @ntarray = word;
+    s[3]++;
+}
+TRAPS void test_string_copy_stepped_past_its_end(void) {
+    char *s @ntarray = word;
+    char *q          = s;
+    while (*q++)
+        ;
+    n_check(*q);
+}
+TRAPS void test_chained_string_copy(void) {
+    char *s @ntarray = word;
+    char *q, *r;
+    q = r = s;
+    n_check(q[4]);
+}
+
+[[cccc::test]]
+void test_packed_strings(void) {
+    char *s @ntarray = "a\0b\0";
+    int   n          = 0;
+    for (; *s; s += strlen(s) + 1)
+        n++;
+    AssertEq(n, 2);
+}
+TRAPS void test_string_cut_short(void) {
+    char *s @ntarray = word;
+    char *q          = s;
+    n_check(q[2]);
+    q[1] = 0;
+    n_check(q[2]);
+}

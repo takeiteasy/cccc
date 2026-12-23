@@ -36,7 +36,7 @@ Once one input includes the header, every input given in the same command is che
 |---|---|---|
 | `@single` | points at one object; arithmetic and `p[i]` are errors | checks that object, and NULL |
 | `@array` | points into an array | unchecked |
-| `@ntarray` | points into an array ending in a null element | only the terminator |
+| `@ntarray` | points into an array ending in a null element | [up to the first null](#strings-without-bounds) |
 
 ## Bounds
 
@@ -93,6 +93,30 @@ s[3] = 'x';    // CHECKED TERMINATOR VIOLATION
 s[3] += 1;     // bounds violation: updates stop at the count
 ```
 
+### Strings Without Bounds
+
+An `@ntarray` with no bounds reaches as far as its first null element, found as it is used.
+
+```c
+char text[8] = "abc";
+char *s @ntarray = text;
+
+while (s[i]) i++;          // ok
+*s = toupper(*s);          // ok: the element is not null
+s[5];                      // traps: past the terminator
+s[3] = '!';                // CHECKED TERMINATOR VIOLATION
+```
+
+| Access to `s[i]` | |
+|---|---|
+| Before the pointer, or past a null | traps |
+| Read | allowed, the terminator included |
+| Write over a non-null element | any value |
+| Write over the terminator | only a null |
+| `s[i]++`, `s[i] += c` | not of the terminator |
+
+A plain local assigned from one follows the same rules from where the string pointer was, so `q--` may go back to there. Passing either on is not checked, nor is a null written by a callee or through another pointer into what was already read.[^scan]
+
 ## Plain Locals and Parameters
 
 A plain pointer local or parameter assigned from a checked pointer takes its range, and is checked against it.
@@ -113,7 +137,7 @@ q = other;         // not from a checked pointer: q is unchecked again
 | Parameters | A plain parameter starts with no range: what the caller passed is not checked until the function assigns it |
 | When it is read | At the assignment: a later change to `n` in `@count(n)` does not move `q`'s range |
 | Copying | Never traps; a range that is not one (a negative count) traps at the access |
-| Terminators | A range from an `@ntarray` keeps its readable terminator and its guard. An `@ntarray` without bounds gives no range: `for (char *q = s; *q; q++)` is unchecked |
+| Terminators | A range from an `@ntarray` keeps its readable terminator and its guard. One without bounds gives [the string rules](#strings-without-bounds) |
 
 A local or parameter is left unchecked if it is `static`, `volatile` or `_Atomic`, if its address is taken, or if `asm`, a block or a nested function uses it.
 
@@ -130,3 +154,5 @@ A local or parameter is left unchecked if it is `static`, `volatile` or `_Atomic
 | `__atomic_*` calls, and [some library calls](checked-pointers-libc.md#limitations) | `sprintf(p, "%s", src)` |
 
 `&p[i]` and `&p->x` compute an address without accessing it, so they are not checked.
+
+[^scan]: A local or parameter remembers how far it has been read. A member or global is read from the pointer each time, so a loop over a long one is slow ([#449](https://github.com/takeiteasy/cccc/issues/449)).

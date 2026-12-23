@@ -86,6 +86,8 @@
     bool            changed = false, nt = false;
     struct CcCarry *carry   = cc_assigns(f, n);
     int             from    = carry ? cc_roots(f, NodeRhs(n), &nt) : 0;
+    if (carry && cc_open_source(f, NodeRhs(n)))
+        from |= CCR_STRING;
     if (from && cc_is_array(TypeBase(ObjType(carry->var)))) {
         struct CcCarry *source = 0;
         if (cc_row_slot(f, NodeRhs(n), &source))
@@ -148,6 +150,10 @@
             carry->alo = MakeLocalVarUnique(range);
             carry->ahi = MakeLocalVarUnique(range);
         }
+        if (carry->from & CCR_STRING) {
+            carry->sbase = MakeLocalVarUnique(range);
+            carry->selem = MakeLocalVarUnique(GetType("long"));
+        }
         if (carry->from & CCR_SUB) {
             carry->wlo = MakeLocalVarUnique(range);
             carry->whi = MakeLocalVarUnique(range);
@@ -196,7 +202,7 @@
 
 [[cccc::comptime]] bool cc_ranged_value(struct CcFn *f, Node *value) {
     bool nt = false;
-    return cc_roots(f, value, &nt) != 0;
+    return cc_roots(f, value, &nt) != 0 || cc_open_source(f, value);
 }
 
 [[cccc::comptime]] bool cc_join_choice(struct CcFn *f, Node *n, Node *into) {
@@ -272,9 +278,40 @@
                                 CopyNode(carry->alo), CopyNode(carry->ahi)));
         if (carry->slot)
             cc_prepend(f, Quote("$1 = 0;", CopyNode(carry->slot)));
+        if (carry->selem)
+            cc_prepend(f, Quote("$1 = 0, $2 = 0;", CopyNode(carry->sbase),
+                                CopyNode(carry->selem)));
         if (carry->wlo)
             cc_prepend(f, Quote("$1 = (char *)1, $2 = 0;",
                                 CopyNode(carry->wlo), CopyNode(carry->whi)));
+    }
+}
+
+// The start and element size of the string `value` points into, a size of 0 if
+// it is in none. A null `*base` is the value itself.
+[[cccc::comptime]] void cc_string_source(struct CcFn *f, Node *value,
+                                         Node **base, Node **elem) {
+    Node *inner = cc_chained(f, value);
+    if (inner) {
+        cc_string_source(f, NodeRhs(inner), base, elem);
+        return;
+    }
+    Node           *root   = cc_root(value);
+    struct CcDecl   d      = cc_decl_of(f->fn, root);
+    struct CcCarry *source = cc_ranged(d) ? 0 : cc_carry_of(f, root);
+    if (cc_open_string(d)) {
+        // The whole string from the pointer, not from what was added to it.
+        bool named = (NodeKind(root) == NK_VAR ||
+                      NodeKind(root) == NK_MEMBER) &&
+                     !cc_has_effects(root);
+        *base = named ? Quote("(char *)($1)", CopyNode(root)) : 0;
+        *elem = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+    } else if (source && source->selem) {
+        *base = CopyNode(source->sbase);
+        *elem = CopyNode(source->selem);
+    } else {
+        *base = Quote("(char *)0");
+        *elem = MakeIntLiteral(0);
     }
 }
 
@@ -288,6 +325,19 @@
     // Read before the source is, which rearranges `value`.
     struct CcCarry *rows = 0;
     long            slot = carry->slot ? cc_row_slot(f, value, &rows) : 0;
+    Node           *base = 0, *elem = 0;
+    // `q = r = s` takes what `r` holds, which is there once `r` is assigned.
+    Node *chain = carry->selem ? cc_chained(f, value) : 0;
+    if (carry->selem && !chain) {
+        Node *inner = value;
+        while (NodeKind(inner) == NK_CAST || NodeKind(inner) == NK_COMMA)
+            inner = NodeKind(inner) == NK_CAST ? NodeLhs(inner)
+                                               : NodeRhs(inner);
+        if (NodeKind(inner) == NK_ASSIGN && !cc_steps(inner))
+            chain = inner;
+    }
+    if (carry->selem && !chain)
+        cc_string_source(f, value, &base, &elem);
     cc_source(f, value, &before, &r, carry->wlo != 0);
     // A source that is a whole object is its own.
     if (carry->wlo && !r.wlo && r.alo) {
@@ -320,7 +370,38 @@
                                                 CopyNode(next)));
     }
     Node *held = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
+    Node *late = 0; // read after the value
+    if (carry->selem) {
+        Node *start = MakeLocalVarUnique(type);
+        Node *size  = MakeLocalVarUnique(GetType("long"));
+        struct CcCarry *inner =
+            chain ? cc_carry_of(f, NodeLhs(chain)) : 0;
+        if (chain && inner && inner->selem) {
+            base = CopyNode(inner->sbase);
+            elem = CopyNode(inner->selem);
+        } else if (chain) {
+            struct CcDecl d = cc_decl_of(f->fn, NodeLhs(chain));
+            elem = MakeIntLiteral(
+                cc_open_string(d) ? TypeSize(TypeBase(d.type)) : 0);
+        }
+        Node *taken = 0;
+        if (base)
+            taken = MakeAssign(start, base);
+        taken = cc_then(taken, MakeAssign(size, elem));
+        if (chain)
+            late = taken;
+        else
+            before = cc_then(before, taken);
+        stores = cc_then(stores, MakeAssign(CopyNode(carry->sbase),
+                                            base ? CopyNode(start)
+                                                 : Quote("(char *)($1)",
+                                                         CopyNode(held))));
+        stores = cc_then(stores, MakeAssign(CopyNode(carry->selem),
+                                            CopyNode(size)));
+    }
     Node *next = cc_then(before, MakeAssign(held, cc_move(value)));
+    if (chain)
+        next = MakeComma(next, late);
     next       = MakeComma(next, MakeComma(stores, CopyNode(held)));
     NodeSetRhs(assign, MakeCast(next, NodeType(value)));
 }

@@ -185,6 +185,70 @@ void __cccc_check_range(const void *slo, const void *shi, const void *send,
 }
 
 [[gnu::weak]]
+int __cccc_is_null(const char *element, unsigned long size) {
+    for (unsigned long i = 0; i < size; i++)
+        if (element[i])
+            return 0;
+    return 1;
+}
+
+// An ntarray with no bounds is readable up to its first null element. Scans
+// from `p` to the element the access at `at` ends in; [*from, *to) is what an
+// earlier scan found no null in. `own` asks that element not to be null either,
+// as an update in place needs.
+[[gnu::weak]]
+void *__cccc_check_string(const void *at, const void *p, unsigned long size,
+                          unsigned long elem, const char **from,
+                          const char **to, int own) {
+    const char *first = (const char *)p, *a = (const char *)at;
+    if (!first || a < first)
+        __cccc_bounds_fail("Checked-pointer access out of declared bounds", at,
+                           size, p, p);
+    const char *base = first, *seen = first;
+    if (from && *from && *from <= first && first <= *to) {
+        base = *from;
+        seen = *to;
+    }
+    const char *stop = own ? a + size : a + size - elem + 1;
+    while (seen < stop) {
+        if (__cccc_is_null(seen, elem)) {
+            // The terminator may be read, but not passed.
+            if (!own && seen >= first && a + size <= seen + elem)
+                break;
+            __cccc_bounds_fail("Checked-pointer access out of declared bounds",
+                               at, size, p, seen + elem);
+        }
+        seen += elem;
+    }
+    if (own && __cccc_is_null(first + (a - first) / elem * elem, elem))
+        __cccc_bounds_fail("Checked-pointer access out of declared bounds", at,
+                           size, p, a);
+    if (from) {
+        *from = base;
+        *to   = seen;
+    }
+    return (void *)at;
+}
+
+// Where a store through such a pointer may reach: not into its terminator.
+[[gnu::weak]]
+const void *__cccc_string_end(const void *at, const void *p,
+                              unsigned long size, unsigned long elem) {
+    const char *first = (const char *)p, *a = (const char *)at;
+    const char *last  = first + (a - first + size - 1) / elem * elem;
+    return __cccc_is_null(last, elem) ? a : a + size;
+}
+
+// A null stored into a scanned string ends what was found.
+[[gnu::weak]]
+void __cccc_string_cut(const void *at, unsigned long elem, const char **from,
+                       const char **to) {
+    const char *a = (const char *)at;
+    if (from && *from && a >= *from && a < *to && __cccc_is_null(a, elem))
+        *to = a;
+}
+
+[[gnu::weak]]
 void __cccc_dynamic_fail(void) {
     dprintf(2, "\n========== CHECKED DYNAMIC_CHECK FAILED ==========\n");
     __cccc_bounds_stop();

@@ -656,6 +656,67 @@
     }
 }
 
+// ---- Unbounded strings -----------------------------------------------------
+
+// An `@ntarray` pointer nothing gives a length.
+[[cccc::comptime]] bool cc_open_string(struct CcDecl d) {
+    return d.type && TypeKind(d.type) == TK_PTR && cc_kind(d) == CCK_NTARRAY &&
+           !cc_is_array(TypeBase(d.type)) && !cc_has(d, "count") &&
+           !cc_has(d, "byte_count") && !cc_has(d, "bounds") &&
+           !cc_param_bound(d);
+}
+
+[[cccc::comptime]] struct CcSeen *cc_seen_of(struct CcFn *f, Node *root) {
+    if (NodeKind(root) == NK_VAR)
+        for (int i = 0; i < f->nseen; i++)
+            if (f->seen[i].var == NodeVarObj(root))
+                return &f->seen[i];
+    return 0;
+}
+
+// Where the scan of `root` is kept, as the two arguments a helper takes.
+[[cccc::comptime]] void cc_scanned(struct CcFn *f, Node *root, Node **from,
+                                   Node **to) {
+    struct CcSeen *seen = cc_seen_of(f, root);
+    // TODO(#449): a member or global is scanned from its pointer every time.
+    *from = seen ? Quote("(const char **)&$1", CopyNode(seen->from))
+                 : Quote("(const char **)0");
+    *to   = seen ? Quote("(const char **)&$1", CopyNode(seen->to))
+                 : Quote("(const char **)0");
+}
+
+// The check of `size` bytes at `at` in the string that starts at `base`.
+[[cccc::comptime]] Node *cc_string_check(struct CcFn *f, Node *root, Node *at,
+                                         Node *base, Node *size, Node *elem,
+                                         bool own) {
+    Node *from = 0, *to = 0;
+    cc_scanned(f, root, &from, &to);
+    return Quote("__cccc_check_string((const void *)($1), "
+                 "(const void *)($2), $3, $4, $5, $6, $7)",
+                 CopyNode(at), CopyNode(base), size, elem, from, to,
+                 MakeIntLiteral(own));
+}
+
+// `*at = value` in the string that starts at `base`: only a null may replace
+// its terminator.
+[[cccc::comptime]] Node *cc_string_store(struct CcFn *f, Node *root, Node *at,
+                                         Node *value, Node *base, int size,
+                                         Node *elem) {
+    Node *check = cc_string_check(f, root, at, base, MakeIntLiteral(size),
+                                  CopyNode(elem), false);
+    Node *from = 0, *to = 0;
+    cc_scanned(f, root, &from, &to);
+    return Quote("({ $1 = $2; "
+                 "__cccc_check_terminator((const void *)$1, $3, "
+                 "__cccc_string_end((const void *)$1, (const void *)($4), $3, "
+                 "$5), $6 != 0); "
+                 "*$1 = $6; "
+                 "__cccc_string_cut((const void *)$1, $5, $7, $8); "
+                 "$6; })",
+                 CopyNode(at), check, MakeIntLiteral(size), CopyNode(base),
+                 elem, CopyNode(value), from, to);
+}
+
 [[cccc::comptime]] bool cc_scalar(Type *ty) {
     int kind = TypeKind(ty);
     return kind != TK_STRUCT && kind != TK_UNION && kind != TK_ARRAY;
@@ -669,8 +730,9 @@
     Node           *root    = cc_root(address);
     struct CcDecl   d       = cc_decl_of(f->fn, root);
     struct CcCarry *carry   = cc_ranged(d) ? 0 : cc_carry_of(f, root);
-    if (carry && !(carry->from & CCR_ACCESS))
+    if (carry && !(carry->from & (CCR_ACCESS | CCR_STRING)))
         carry = 0;
+    bool open = cc_open_string(d), held = carry && carry->selem;
     // Rows reached through a plain pointer stay inside what it was given.
     struct CcCarry *rows = cc_row_carry(f, root);
     if (!cc_ranged(d) && !carry && !rows)
@@ -684,7 +746,9 @@
     // unaccessed. It may be one past the last, but not a row of that one.
     bool row  = array && cc_row_base(root) == root;
     int  size = row ? 0 : TypeSize(NodeType(deref));
-    if (cc_constant_inside(f, address, size))
+    // An update in place may not be of a terminator, even the first element.
+    bool own = !(widen && cc_scalar(NodeType(deref)));
+    if (!((open || held) && own) && cc_constant_inside(f, address, size))
         return;
     Node *before = 0, *lo = 0, *hi = 0;
     cc_lift_commas(&before, address);
@@ -698,6 +762,8 @@
             cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end);
         if (widen)
             hi = wide;
+    } else if (!(carry && carry->lo) && !rows) {
+        // It holds no range but a string's.
     } else if (rows) {
         Node *end = 0;
         cc_carried_row(cc_root(address), rows, &before, &lo, &hi, &end);
@@ -707,7 +773,29 @@
         lo = CopyNode(carry->lo);
         hi = CopyNode(widen ? carry->end : carry->hi);
     }
-    Node *check = Quote(
+    if (open) {
+        Node *base = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
+        Node *at   = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
+        Node *next = MakeAssign(base, Quote("$1", lo));
+        next       = MakeComma(next, MakeAssign(at, address));
+        next       = MakeComma(
+            next, cc_string_check(f, root, at, base,
+                                  MakeIntLiteral(size > 0 ? size : 1),
+                                  MakeIntLiteral(TypeSize(TypeBase(d.type))),
+                                  own));
+        if (before)
+            next = MakeComma(before, next);
+        NodeSetLhs(deref, MakeCast(next, NodeType(address)));
+        return;
+    }
+    // A local that may hold a string, or a counted range, says which.
+    Node *at = 0, *first = 0;
+    if (held) {
+        at      = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
+        first   = MakeAssign(at, address);
+        address = CopyNode(at);
+    }
+    Node *check = !lo ? CopyNode(at) : Quote(
         copy ? "({ const void *__cccc_lo = (const void *)($1); "
                 "const void *__cccc_hi = (const void *)($2); "
                 "__cccc_check_copy((const void *)($3), __cccc_lo, __cccc_hi, "
@@ -721,6 +809,14 @@
         !row && cc_unsized(NodeType(deref))
             ? cc_sizeof(NodeType(deref), &(struct CcScope){f->fn, 0, 0})
             : MakeIntLiteral(size > 0 || row ? size : 1));
+    if (held) {
+        Node *string = cc_string_check(f, root, at, carry->sbase,
+                                       MakeIntLiteral(size > 0 ? size : 1),
+                                       CopyNode(carry->selem), own);
+        check = Quote("($1 ? (const void *)($2) : (const void *)($3))",
+                      CopyNode(carry->selem), string, check);
+        check = MakeComma(first, check);
+    }
     if (before)
         check = MakeComma(before, check);
     NodeSetLhs(deref, MakeCast(check, NodeType(address)));
@@ -734,7 +830,18 @@
     struct CcCarry *carry = cc_carry_of(f, root);
     if (!carry)
         carry = cc_row_carry(f, root);
-    return carry && (carry->from & CCR_ACCESS) && (carry->nt || carry->slot);
+    return carry && (((carry->from & CCR_ACCESS) &&
+                      (carry->nt || carry->slot)) ||
+                     (carry->from & CCR_STRING));
+}
+
+// Whether `root` may point into an unbounded string.
+[[cccc::comptime]] bool cc_may_be_open(struct CcFn *f, Node *root) {
+    struct CcDecl d = cc_decl_of(f->fn, root);
+    if (cc_ranged(d))
+        return cc_open_string(d);
+    struct CcCarry *carry = cc_carry_of(f, root);
+    return carry && carry->selem;
 }
 
 // `p[i] = v` through an ntarray: only a null may land on the terminator.
@@ -744,13 +851,39 @@
     Node           *root    = cc_root(address);
     struct CcDecl   d       = cc_decl_of(f->fn, root);
     struct CcCarry *carry   = cc_ranged(d) ? 0 : cc_carry_of(f, root);
-    if (carry && !(carry->from & CCR_ACCESS))
+    if (carry && !(carry->from & (CCR_ACCESS | CCR_STRING)))
         carry = 0;
+    bool  open = cc_open_string(d), held = carry && carry->selem;
+    int   size = TypeSize(NodeType(deref));
     Node *before = 0, *lo = 0, *hi = 0, *end = 0;
     cc_lift_commas(&before, address);
     struct CcCarry *rows = cc_row_carry(f, cc_root(address));
     bool            copy = !cc_ranged(d); // the range is a carried one
-    if (copy && rows) {
+    Node *at = 0, *value = 0, *first = 0;
+    if (open) {
+        Node *wide = 0;
+        cc_bounds(f, address, d, false, &before, &lo, &hi, &wide);
+    }
+    if (open || held) {
+        at      = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
+        value   = MakeLocalVarUnique(TypeUnqualified(NodeType(deref)));
+        first   = MakeAssign(at, address);
+        address = CopyNode(at);
+    }
+    if (open) {
+        Node *base = MakeLocalVarUnique(TypeUnqualified(NodeType(at)));
+        Node *next = MakeAssign(base, Quote("$1", lo));
+        next       = MakeComma(next, first);
+        next       = MakeComma(next, MakeAssign(value, NodeRhs(assign)));
+        next       = MakeComma(
+            next, cc_string_store(f, root, at, value, base, size,
+                                  MakeIntLiteral(TypeSize(TypeBase(d.type)))));
+        ReplaceNode(assign, before ? MakeComma(before, next) : next);
+        return;
+    }
+    if (held && !carry->lo) {
+        // Nothing but a string is checked.
+    } else if (copy && rows) {
         cc_carried_row(cc_root(address), rows, &before, &lo, &hi, &end);
     } else if (copy) {
         lo  = CopyNode(carry->lo);
@@ -767,7 +900,10 @@
 
     // `$5` is where a store may reach: a carried end, or the terminator's size
     // past the declared one. A carried range that is none has no terminator.
-    Node *store = Quote(
+    Node *stored = held ? CopyNode(value) : NodeRhs(assign);
+    Node *store = held && !carry->lo
+                      ? Quote("(*$1 = $2)", CopyNode(at), stored)
+                      : Quote(
         copy ? "({ const char *__cccc_lo = (const char *)($1); "
                 "const char *__cccc_hi = (const char *)($2); "
                 "$3 = __cccc_check_copy((const void *)($4), __cccc_lo, "
@@ -786,8 +922,15 @@
                 "$7 != 0); "
                 "*$3 = $7; })",
         lo, hi, MakeLocalVarUnique(TypeUnqualified(NodeType(address))), address,
-        end, MakeIntLiteral(TypeSize(NodeType(deref))),
-        MakeLocalVarUnique(TypeUnqualified(NodeType(deref))), NodeRhs(assign));
+        end, MakeIntLiteral(size),
+        MakeLocalVarUnique(TypeUnqualified(NodeType(deref))), stored);
+    if (held) {
+        Node *string = cc_string_store(f, root, at, value, carry->sbase, size,
+                                       CopyNode(carry->selem));
+        store = MakeCond(CopyNode(carry->selem), string, store);
+        store = MakeComma(MakeAssign(value, NodeRhs(assign)), store);
+        store = MakeComma(first, store);
+    }
     if (before)
         store = MakeComma(before, store);
     ReplaceNode(assign, store);
@@ -989,6 +1132,19 @@
     }
 }
 
+// Whether `value` points into an unbounded string.
+[[cccc::comptime]] bool cc_open_source(struct CcFn *f, Node *value) {
+    Node *inner = cc_chained(f, value);
+    if (inner)
+        return cc_open_source(f, NodeRhs(inner));
+    Node         *root = cc_root(value);
+    struct CcDecl d    = cc_decl_of(f->fn, root);
+    if (cc_ranged(d))
+        return cc_open_string(d);
+    struct CcCarry *source = cc_carry_of(f, root);
+    return source && (source->from & CCR_STRING);
+}
+
 // CCR_* of the range `value` comes with.
 [[cccc::comptime]] int cc_roots(struct CcFn *f, Node *value, bool *nt) {
     Node *inner = cc_chained(f, value);
@@ -1013,7 +1169,7 @@
     struct CcCarry *source = cc_carry_of(f, root);
     if (source) {
         *nt = source->nt;
-        return source->from;
+        return source->from & ~CCR_STRING;
     }
     if (cc_allocates(root))
         return CCR_EXTENT | CCR_ALLOC;
