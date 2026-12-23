@@ -450,18 +450,20 @@ TRAPS void test_object_temporary(void) { sink(make_holder().data, 3); }
 // Objects whose size is not what is declared are trusted.
 [[cccc::test]]
 void test_objects_of_unknown_size(void) {
-    int          n = 2;
-    int          vla[n];
     union pick   u  = {{0}};
     union pick  *up = &u;
     struct tail *t  = malloc(sizeof *t + sizeof(int) * 8);
-    sink(vla, 100);
     sink(up->small, 100);
     one(&t->n);
     sink((int *)&*(struct tail *)opaque((int *)t), 100);
     free(t);
 }
 
+TRAPS void test_object_variable_length(void) {
+    int n = 2;
+    int vla[n];
+    sink(vla, 3);
+}
 TRAPS void test_object_static(void) { sink(&extern_int, 2); }
 TRAPS void test_object_union(void) {
     union pick u = {{0}};

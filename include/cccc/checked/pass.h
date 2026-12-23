@@ -44,7 +44,7 @@
 // The type of a temporary holding `value` as an argument.
 [[cccc::comptime]] Type *cc_value_type(Node *value) {
     Type *type = NodeType(value);
-    if (TypeKind(type) == TK_ARRAY)
+    if (cc_is_array(type))
         return MakePointer(TypeBase(type));
     if (TypeKind(type) == TK_FUNC)
         return MakePointer(type);

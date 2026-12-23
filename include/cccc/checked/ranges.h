@@ -699,7 +699,7 @@
     if (!tail || NodeKind(at) != NK_DEREF)
         return false;
     int kind = TypeKind(NodeType(cc_root(NodeLhs(at))));
-    return kind != TK_ARRAY;
+    return kind != TK_ARRAY && kind != TK_VLA;
 }
 
 // A struct whose last member is a flexible array.
@@ -721,8 +721,7 @@
 
 // Whether an object of `type` is `sizeof` it.
 [[cccc::comptime]] bool cc_known_size(Obj *obj, Type *type) {
-    return !ObjIsFunction(obj) && TypeSize(type) > 0 && !cc_flexible(type) &&
-           TypeKind(type) != TK_VLA;
+    return !ObjIsFunction(obj) && TypeSize(type) > 0 && !cc_flexible(type);
 }
 
 // Whether all of `var`, a variable, is known to be `sizeof` it.
@@ -740,7 +739,8 @@
         return NodeKind(var) == NK_VAR && cc_sizable(f, var) ? var : 0;
     }
     Type *type = NodeType(root);
-    if (TypeKind(type) != TK_ARRAY || TypeSize(type) <= 0)
+    // A variable-length array's placeholder size is not zero either.
+    if (!cc_is_array(type) || TypeSize(type) <= 0)
         return 0;
     if (kind == NK_VAR)
         return root;
@@ -749,6 +749,13 @@
     if (kind == NK_DEREF) // a row
         return cc_object(f, cc_root(NodeLhs(root))) ? root : 0;
     return 0;
+}
+
+// Where `object`, a variable or a part of one, ends.
+[[cccc::comptime]] Node *cc_object_end(struct CcFn *f, Node *object) {
+    struct CcScope scope = {f->fn, 0, 0};
+    return Quote("(char *)&($1) + ($2)", CopyNode(object),
+                 cc_sizeof(NodeType(object), &scope));
 }
 
 // The pointer `address` was before its access was wrapped in a check, or NULL.
@@ -791,8 +798,7 @@
 [[cccc::comptime]] Node *cc_outer(Node *root, bool *through) {
     int kind = NodeKind(root);
     *through = false;
-    if ((kind != NK_MEMBER && kind != NK_DEREF) ||
-        TypeKind(NodeType(root)) != TK_ARRAY)
+    if ((kind != NK_MEMBER && kind != NK_DEREF) || !cc_is_array(NodeType(root)))
         return 0;
     Node *at = root;
     for (;;) {
@@ -801,7 +807,7 @@
             at = NodeLhs(at);
         } else if (kind == NK_DEREF) {
             Node *base = cc_root(NodeLhs(at));
-            if (TypeKind(NodeType(base)) != TK_ARRAY) {
+            if (!cc_is_array(NodeType(base))) {
                 Node *pointer = cc_unchecked(NodeLhs(at));
                 *through      = pointer != 0;
                 return pointer;
@@ -853,8 +859,9 @@
             value = NodeRhs(value);
         else if (kind == NK_ADD || kind == NK_SUB) {
             int left = TypeKind(NodeType(NodeLhs(value)));
-            value    = left == TK_PTR || left == TK_ARRAY ? NodeLhs(value)
-                                                          : NodeRhs(value);
+            value    = left == TK_PTR || left == TK_ARRAY || left == TK_VLA
+                           ? NodeLhs(value)
+                           : NodeRhs(value);
         } else if (kind == NK_ASSIGN && !cc_steps(value)) {
             int lvalue = NodeKind(NodeLhs(value));
             if ((lvalue == NK_VAR || lvalue == NK_MEMBER) &&
@@ -929,8 +936,7 @@
         if (!cc_sizable(f, outer))
             return;
         range->wlo = Quote("(char *)&($1)", CopyNode(outer));
-        range->whi = Quote("(char *)&($1) + $2", CopyNode(outer),
-                           MakeIntLiteral(TypeSize(NodeType(outer))));
+        range->whi = cc_object_end(f, outer);
     } else if (cc_roots(f, outer, &nt)) {
         Node *end = 0;
         cc_capture(f, outer, before, &range->wlo, &range->whi, &end, true);
@@ -1015,8 +1021,7 @@
             return;
         cc_once(before, object); // in place, so `object` stays the object
         range->alo = Quote("(char *)&($1)", CopyNode(object));
-        range->ahi = Quote("(char *)&($1) + $2", CopyNode(object),
-                           MakeIntLiteral(TypeSize(NodeType(object))));
+        range->ahi = cc_object_end(f, object);
     }
 }
 

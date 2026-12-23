@@ -30,13 +30,13 @@ Return bounds are about the arguments the function was called with: changing `n`
 |---|---|
 | A checked pointer with bounds, or a call with return bounds | what it declares |
 | A [plain local or parameter](checked-pointers.md#plain-locals-and-parameters) assigned from one | the range it took |
-| An array, a string literal, `buf + 1`, `&buf[i]` | the whole array |
+| An array (fixed or variable-length), a string literal, `buf + 1`, `&buf[i]` | the whole array |
 | A member array or a row (`h.data`, `m[i]`) | that member or row |
 | `&x` | the variable |
 | `malloc`, `calloc`, `realloc`, `aligned_alloc` | the size asked for ([when stored](checked-pointers-libc.md#allocators)) |
 | A plain local assigned from any of the five above | that object, only for this comparison |
 
-Anything else is trusted: a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are a variable-length array, an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+Anything else is trusted: a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
 
 A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
 

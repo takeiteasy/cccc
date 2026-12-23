@@ -160,6 +160,39 @@ ok vla_typedef_rows '' \
 trap_ vla_typedef_over '' \
     'int n = at(8); typedef int R[n]; int m[2][8]; R * @array @count(2) r = m; r[0][at(8)] = 1;'
 
+# A plain variable-length array has the size its declaration ran with.
+S='static void sink(int *p @array @count(k), int k) { p[k - 1] = 1; }'
+trap_ plain_vla_passed "$S" 'int n = at(2); int b[n]; sink(b, 8);'
+trap_ plain_vla_grown "$S" 'int n = at(2); int b[n]; n = 8; sink(b, 8);'
+trap_ plain_vla_address "$S" 'int n = at(2); int b[n]; sink((int *)&b, 3);'
+trap_ plain_vla_stored '' 'int n = at(2); int b[n]; int *p @array @count(3) = b;'
+trap_ plain_vla_copied "$S" 'int n = at(2); int b[n]; int *q = b; sink(q, 3);'
+trap_ plain_vla_block "$S" 'int n = at(2); int b[n]; void (^f)(void) = ^{ sink(b, 3); }; f();'
+trap_ plain_vla_memset '' 'int n = at(8); int b[n]; memset(b, 0, at(99));'
+trap_ plain_vla_string '' 'int n = at(4); char s[n]; strcpy(s, "abcdef");'
+trap_ plain_vla_row "$S" 'int n = at(8); int m[2][n]; sink(m[1], 9);'
+trap_ plain_vla_rows '' 'int n = at(8); int m[2][n]; memset(m, 0, at(65));'
+trap_ plain_vla_element 'struct S { char s[4]; };' \
+    'int n = at(4); struct S a[n]; strcpy(a[2].s, "abcdef");'
+ok plain_vla_in "$S" 'int n = at(8); int b[n]; sink(b, 8); memset(b, 0, sizeof b);
+    int m[2][n]; sink(m[1], 8); memset(m[0], 0, sizeof m); memset(m, 0, sizeof m);'
+ok plain_vla_variadic '#include <stdio.h>' \
+    'int n = at(8); char d[n], s[n]; strcpy(s, "abc"); snprintf(d, n, "%s", s);
+     if (d[2] != 99) return 1;'
+ok plain_vla_initialized '' \
+    'int n = at(8); int m[2][n];
+     int (* @array @count(2) const r)[n] = m; r[1][7] = 1;
+     int (* @array @count(2) a)[n] = m, (* @array @count(2) b)[n] = a;
+     int t = 0;
+     for (int (* @array @count(2) p)[n] = m; t < 1; t++) t += p[1][7] - 1;
+     void in(void) { b[1][7] += 1; }
+     in();
+     if (b[1][7] != 2) return 1;'
+ok plain_vla_loop "$S" \
+    'for (int n = 1; n < 9; n++) { int b[n]; sink(b, n); memset(b, 0, sizeof b); }'
+ok plain_vla_unchecked '' \
+    'int n = at(2); int b[n]; int *q = b; b[at(1)] = 1; q[at(1)] = 1;'
+
 # Terminators.
 trap_ nt_write '' 'char s _Nt_checked[3] = "ab"; s[at(2)] = 1;'
 trap_ nt_past '' 'char s[3] @ntarray = "ab"; return s[at(3)];'
@@ -344,11 +377,16 @@ expect_exit 42 "$CCCC" run once.c
 expect_exit 0 "$CCCC" once.c -o once
 expect_exit 42 ./once
 
-for name in vla_param_over vla_count_rows vla_bounds_grown vla_caller_long; do
+for name in plain_vla_in plain_vla_loop; do
+    expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
+    expect_exit 42 "./$name.out"
+done
+for name in plain_vla_passed plain_vla_memset plain_vla_row vla_param_over vla_count_rows vla_bounds_grown vla_caller_long; do
     expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
     expect_exit 255 "./$name.out"
 done
-for name in vla_caller_in vla_caller_flat vla_typedef_rows vla_local_bounds_in; do
+for name in vla_caller_in vla_caller_flat vla_typedef_rows vla_local_bounds_in \
+    plain_vla_variadic plain_vla_initialized; do
     expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
     expect_exit 42 "./$name.out"
 done

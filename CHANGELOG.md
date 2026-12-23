@@ -21,6 +21,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: the `ParamArrayBound` comptime helper, the length an array parameter's `[]` gave.
 - Added: checked arrays. With checked pointers, `int a[3] @array` or `int a _Checked[3]`, and `@ntarray` or `_Nt_checked` for terminated ones, bounds every index by the array's length, rows included. See [docs/checked-pointers-arrays.md](docs/checked-pointers-arrays.md).
 - Added: checked pointers follow an array's bounds through pointers to it: rows reached through `int (*r)[4] = m`, `&a`, and the rows of a checked pointer to arrays are bounded by their own length.
+- Changed: a plain variable-length array passed or stored into a checked pointer is compared with its size, as a fixed array is.
 - Fixed: checked pointers to variable-length rows measure each row, so accesses past the first row no longer trap and overruns of a row do.
 - Added: `TypeVlaLen`, the length of a variable-length array type, for comptime code.
 - Fixed: a native build failed when a comptime pass rewrote the initializer of a pointer to variable-length rows.
