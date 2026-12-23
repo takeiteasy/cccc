@@ -1802,12 +1802,28 @@ static bool is_aggregate(Type *ty) {
     return ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector;
 }
 
+// The scalar pairs with no conversion between them (C23 6.3 and 6.5.5): a
+// floating value and a pointer, and nullptr_t to anything but a pointer or bool.
+static bool scalars_convert(Type *from, Type *to) {
+    bool from_addr = from->kind == TY_PTR || from->kind == TY_ARRAY ||
+                     from->kind == TY_VLA || from->kind == TY_FUNC ||
+                     from->kind == TY_BLOCK;
+    bool to_addr = to->kind == TY_PTR || to->kind == TY_BLOCK;
+    if (to_addr &&
+        (is_flonum(from) || is_decimal(from) || is_complex(from)))
+        return false;
+    if (from_addr && (is_flonum(to) || is_decimal(to) || is_complex(to)))
+        return false;
+    return from->kind != TY_NULLPTR_T || to->kind == TY_NULLPTR_T || to_addr ||
+           to->kind == TY_BOOL || to->kind == TY_VOID;
+}
+
 bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
     Type *from = is_dependent(value->ty) ? NULL : value->ty;
     if (!from || !to || from->kind == TY_ERROR || to->kind == TY_ERROR)
         return true;
     if (!is_aggregate(from) && !is_aggregate(to))
-        return true;
+        return scalars_convert(from, to);
     // A vector converted to a pointer is refused where it decays.
     if (from->is_vector && to->kind == TY_PTR)
         return true;
