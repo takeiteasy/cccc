@@ -111,7 +111,7 @@ macros. The target helpers are:
 | Member, parameter | `MEMBER`, `PARAM` | after the declaration |
 | Cast, other type name, statement | none: a compile error | |
 
-On a pointer or array variable, a pointer return value, or a pointer or array typedef, the attribute stays on the type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments. On the pointers of an array of pointers (`int * @attr a[2]`) the handler runs with the element's pointer type as the target type.
+On a pointer or array variable, a pointer return value, or a pointer or array typedef, the attribute stays on the type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments. On the pointers of an array of pointers (`int * @attr a[2]`) the handler runs with the element's pointer type as the target type, and on an array behind a pointer (`int (*r)[4] @attr`) with the array type.
 
 ## Arguments that name other declarations
 

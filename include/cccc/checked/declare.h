@@ -156,9 +156,9 @@ struct CcScope {
 
 [[cccc::comptime]] struct CcDecl cc_target(AttrTarget *target) {
     struct CcDecl d = {AttrTargetType(target), AttrTargetMember(target)};
-    // The pointers in an array member carry attributes of their own.
-    if (d.member && d.type && TypeKind(d.type) == TK_PTR &&
-        TypeKind(MemberType(d.member)) != TK_PTR)
+    // The pointers in an array member, and the arrays a member points at, carry
+    // attributes of their own.
+    if (d.member && d.type && d.type != MemberType(d.member))
         d.member = 0;
     if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': write a return value's checked attribute after "
@@ -226,7 +226,8 @@ struct CcScope {
                      AttrTargetName(target));
     if (cc_is_array(d.type) &&
         (TypeKind(d.type) == TK_VLA || TypeArrayLen(d.type) > 0))
-        MacroErrorAt(0, "'%s': an array is bounded by its length",
+        MacroErrorAt(0, "'%s': an array is bounded by its length; bounds on "
+                        "a pointer to arrays follow its '*'",
                      AttrTargetName(target));
     if (cc_has(d, "count") + cc_has(d, "byte_count") + cc_has(d, "bounds") > 1)
         MacroErrorAt(0, "'%s': a pointer has one bounds expression",

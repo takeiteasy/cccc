@@ -618,6 +618,37 @@ static void run_element_attrs(VirtualMachine *vm, Type *ty,
                          tok, mem, owner, 0);
 }
 
+// Runs the attributes of the array types `ty` points at, as `int (*r)[4] @x`
+// writes, with each as the target type.
+static void run_pointee_attrs(VirtualMachine *vm, Type *ty,
+                              AttrTargetKind kind, char *name, Obj *obj,
+                              Token *tok, Member *mem, Type *owner,
+                              int param_index) {
+    bool pointee = false;
+    for (; ty && (ty->kind == TY_PTR || ty->kind == TY_ARRAY ||
+                  ty->kind == TY_VLA);
+         ty = ty->base) {
+        if (ty->kind == TY_PTR)
+            pointee = true;
+        else if (pointee && has_unhandled_attrs(type_attrs(ty)->custom_attrs))
+            run_custom_attrs(vm, type_attrs(ty)->custom_attrs, kind, name, ty,
+                             obj, tok, mem, owner, param_index);
+    }
+}
+
+static CustomAttrUse *pointee_attrs(Type *ty) {
+    bool pointee = false;
+    for (; ty && (ty->kind == TY_PTR || ty->kind == TY_ARRAY ||
+                  ty->kind == TY_VLA);
+         ty = ty->base) {
+        if (ty->kind == TY_PTR)
+            pointee = true;
+        else if (pointee && has_unhandled_attrs(type_attrs(ty)->custom_attrs))
+            return type_attrs(ty)->custom_attrs;
+    }
+    return NULL;
+}
+
 bool has_custom_attrs(Type *ty, VarAttr *attr) {
     return (ty && type_attrs(ty)->custom_attrs) || (attr && attr->custom_attrs);
 }
@@ -634,6 +665,8 @@ void run_decl_custom_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                          target_ty, obj, tok, NULL, NULL, 0);
     if (kind == ATTR_TARGET_GLOBAL || kind == ATTR_TARGET_TYPEDEF)
         run_element_attrs(vm, target_ty, kind, name, obj, tok, NULL, NULL);
+    if (kind == ATTR_TARGET_GLOBAL || kind == ATTR_TARGET_TYPEDEF)
+        run_pointee_attrs(vm, target_ty, kind, name, obj, tok, NULL, NULL, 0);
 }
 
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src) {
@@ -751,6 +784,8 @@ void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
     CustomAttrUse *first =
         has_unhandled_attrs(attrs) ? attrs : element_attrs(var->ty);
     if (!first)
+        first = pointee_attrs(var->ty);
+    if (!first)
         return;
     if (vm->compiler.comptime.in_macro_mode)
         error_tok(vm, first->tok,
@@ -765,6 +800,8 @@ void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
     CustomAttrUse *first = has_unhandled_attrs(mem->custom_attrs)
                                ? mem->custom_attrs
                                : element_attrs(mem->ty);
+    if (!first)
+        first = pointee_attrs(mem->ty);
     if (!first)
         return;
     if (vm->compiler.current_fn)
@@ -800,6 +837,10 @@ void run_pending_attrs(VirtualMachine *vm) {
                               var->display_name ? var->display_name
                                                 : var->name,
                               var, var->tok, NULL, NULL);
+            run_pointee_attrs(vm, var->ty, ATTR_TARGET_LOCAL,
+                              var->display_name ? var->display_name
+                                                : var->name,
+                              var, var->tok, NULL, NULL, 0);
             continue;
         }
         char *name = p->mem->name ? arena_strndup(vm, p->mem->name->loc,
@@ -811,6 +852,8 @@ void run_pending_attrs(VirtualMachine *vm) {
                          p->owner, 0);
         run_element_attrs(vm, p->mem->ty, ATTR_TARGET_MEMBER, name, NULL,
                           p->mem->name, p->mem, p->owner);
+        run_pointee_attrs(vm, p->mem->ty, ATTR_TARGET_MEMBER, name, NULL,
+                          p->mem->name, p->mem, p->owner, 0);
     }
     vm->compiler.draining_attrs = false;
 }
@@ -986,6 +1029,8 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
             run_custom_attrs(vm, type_attrs(t)->custom_attrs,
                              ATTR_TARGET_RETURN, fn->name, t, fn, fn->tok,
                              NULL, fn->ty, 0);
+    run_pointee_attrs(vm, decl_ty->return_ty, ATTR_TARGET_RETURN, fn->name, fn,
+                      fn->tok, NULL, fn->ty, 0);
     Type *cp                           = fn->ty->params;
     int   index                        = 0;
     for (Type *p = decl_ty->params; p && cp;
@@ -997,6 +1042,12 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
                                  ATTR_TARGET_PARAM, NULL, t, NULL,
                                  type_attrs(t)->custom_attrs->tok, NULL,
                                  fn->ty, index);
+        run_pointee_attrs(vm, p, ATTR_TARGET_PARAM,
+                          cp->param_name
+                              ? arena_strndup(vm, cp->param_name->loc,
+                                              cp->param_name->len)
+                              : NULL,
+                          NULL, cp->param_name, NULL, fn->ty, index);
         CustomAttrUse *uses = type_attrs(p)->custom_attrs;
         if (!uses)
             continue;

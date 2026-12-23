@@ -149,6 +149,11 @@ ok flexible_inside "$F" 'struct F *f = make(3); f->d[at(2)] = 1;'
 
 refuse single_array 'needs a pointer' '' 'int a[3] @single;'
 refuse array_count 'bounded by its length' '' 'int a[3] @array @count(2);'
+refuse row_count 'bounded by its length' '' 'int (*r)[4] @array @count(2) = 0;'
+refuse row_count_member 'bounded by its length' \
+    'struct S { int (*m)[4] @array @count(2); };' ''
+refuse row_count_param 'bounded by its length' \
+    'void f(int (*p)[4] @array @count(2));' ''
 refuse flexible_bare 'needs bounds' 'struct F { int n; int d _Checked[]; };' ''
 refuse nt_empty 'room for its terminator' '' 'char s _Nt_checked[0];'
 refuse nt_struct 'must be scalars' 'struct S { int a; };' 'struct S s _Nt_checked[2];'
