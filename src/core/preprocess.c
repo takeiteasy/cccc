@@ -4772,6 +4772,27 @@ static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
 
 static bool is_builtin_cccc_pragma(const char *name);
 
+// region("name"[, "on-attribute"[, "off-attribute"]]), as the key of an
+// attribute handler (see region.c).
+static Token *read_region_option(VirtualMachine *vm, Token *p,
+                                 StringArray *attribute_names) {
+    char *part[3] = {"", "", ""};
+    Token *spec   = p;
+    skip(vm, p->next, "(");
+    Token *end = read_option_string(vm, p->next, "region", "region name",
+                                    &part[0]);
+    for (int i = 1; i < 3 && equal(end, ","); i++)
+        end = read_option_string(vm, end, "region", "attribute name", &part[i]);
+    end = skip(vm, end, ")");
+    if (!*part[0] || strchr(part[0], ' ') || strchr(part[1], ' ') ||
+        strchr(part[2], ' '))
+        error_tok(vm, spec, "region(...) expects names without spaces");
+    arena_strarray_push(vm, attribute_names,
+                        arena_format(vm, "region %s %s %s", part[0], part[1],
+                                     part[2]));
+    return end;
+}
+
 // pragma("name") or pragma("ns", "name"), pushed onto *end.
 static Token *read_pragma_option(VirtualMachine *vm, Token *p,
                                  SyntaxReg **list) {
@@ -4892,6 +4913,8 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 have |= !strcmp(attribute_names->data[i], key);
             if (!have)
                 arena_strarray_push(vm, attribute_names, key);
+        } else if (equal(p, "region")) {
+            p = read_region_option(vm, p, attribute_names);
         } else if (equal(p, "pragma")) {
             p = read_pragma_option(vm, p, pragmas);
         } else if (equal(p, "syntax") || equal(p, "reader")) {

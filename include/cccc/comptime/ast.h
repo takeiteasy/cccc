@@ -1142,6 +1142,18 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
  * @brief Return the member name an attribute argument names. */
 #define NodeSiblingName(node) __builtin_ast_node_sibling_name(node)
 
+/*! @brief Whether a node is written inside a region that is on. */
+int __builtin_ast_node_region(Node *node, const char *region);
+/*! @brief Whether an object is declared inside a region that is on. */
+int __builtin_ast_obj_region(Obj *obj, const char *region);
+
+/*! @def NodeRegion
+ * @brief 1 when the node is written inside the region, else 0. */
+#define NodeRegion(node, region) __builtin_ast_node_region(node, region)
+/*! @def ObjRegion
+ * @brief 1 when the object is declared inside the region, else 0. */
+#define ObjRegion(obj, region) __builtin_ast_obj_region(obj, region)
+
 /*! @def NodeIsRmwAddress
  * @brief Test for the hidden address of a compound assignment. */
 #define NodeIsRmwAddress(node) __builtin_ast_node_is_rmw_address(node)

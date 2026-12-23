@@ -667,6 +667,8 @@ static void warn_switch_fallthrough(VirtualMachine *vm, Node *sw);
 //      | expr-stmt
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
     cc_stack_check(vm, tok);
+    if (equal(tok, "["))
+        cc_apply_region_attrs(vm, tok);
     bool in_substatement = tok == vm->compiler.substatement_tok;
     vm->compiler.substatement_tok = NULL; // tokens are recycled
     if (equal(tok, "_Static_assert") || equal(tok, "static_assert")) {
@@ -1279,6 +1281,8 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             vm->compiler.cleanup_scope_depth;
         node_ctl_mut(vm, node)->cleanup_chain = vm->compiler.cur_cleanup_chain;
         Token *body_tok           = tok->next->next;
+        if (equal(body_tok, "["))
+            cc_apply_region_attrs(vm, body_tok);
         body_tok = attribute_list(vm, body_tok, NULL, &label_attr);
         body_tok = c23_attribute_list(vm, body_tok, NULL, &label_attr);
         reject_stmt_custom_attrs(vm, &label_attr);
@@ -1311,6 +1315,8 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
         false; // true once first cleanup var is seen in this scope
     while (!equal(tok, "}")) {
         VarScopeNode *vars_before = vm->compiler.scope->vars;
+        if (equal(tok, "[") || is_decl_start(vm, tok))
+            cc_apply_region_attrs(vm, tok);
         for (const PendingPragma *p = tok_state(tok)->pragmas; p; p = p->next) {
             cur = cur->next        = new_node(vm, ND_BLOCK, tok);
             node_ctl_mut(vm, cur)->pragma_text = arena_strdup(vm, p->text);

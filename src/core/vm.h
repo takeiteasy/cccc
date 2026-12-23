@@ -585,6 +585,7 @@ typedef struct Compiler {
     Arena             parser_arena; // Fast bump-pointer allocator
     Token            *token_free;   // Recycled Tokens the preprocessor dropped
     const TokenState *token_state_cur; // state the last stamped token shares
+    unsigned          region_ids;      // of the last marked region
 
     StringArray       include_paths;   // Quote include search paths
     HashMap     include_cache;          // Cache for search_include_paths

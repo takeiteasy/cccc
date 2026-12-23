@@ -1543,6 +1543,16 @@ const char *__builtin_ast_node_sibling_name(Node *node) {
                : NULL;
 }
 
+CC_BUILTIN(__builtin_ast_node_region, 2);
+int __builtin_ast_node_region(Node *node, const char *name) {
+    return node && name && cc_region_on(node->tok, name);
+}
+
+CC_BUILTIN(__builtin_ast_obj_region, 2);
+int __builtin_ast_obj_region(Obj *obj, const char *name) {
+    return obj && name && cc_region_on(obj->tok, name);
+}
+
 CC_BUILTIN(__builtin_ast_node_is_rmw_address, 1);
 int __builtin_ast_node_is_rmw_address(Node *node) {
     return node && node->kind == ND_ADDR && node->rmw_addr_feeds_temp;

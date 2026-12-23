@@ -67,6 +67,13 @@ typedef struct PendingAttrs {
     Type                *owner;
     Obj                 *local;
     CustomAttrUse       *local_attrs;
+    CustomAttrUse       *region; // a region handler for the target below
+    AttrTargetKind       kind;
+    char                *name;
+    Type                *ty;
+    Obj                 *obj;
+    Token               *tok;
+    int                  param_index;
 } PendingAttrs;
 
 /*!

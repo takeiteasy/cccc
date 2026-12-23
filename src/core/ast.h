@@ -236,7 +236,16 @@ typedef struct PragmaOpt {
     const char             *text;
 } PragmaOpt;
 
-// Diagnostic and pack state stamped by the preprocessor.
+// A named region a token is written in, as a comptime library marks them. One
+// entry per name; `id` tells one marked stretch from another.
+typedef struct CcRegion {
+    const struct CcRegion *next;
+    const char            *name;
+    unsigned               id;
+    bool                   on;
+} CcRegion;
+
+// Diagnostic, pack and region state stamped on a token.
 // Immutable once stamped and shared by the tokens of a run
 // (cc_stamp_token_state).
 typedef struct TokenState {
@@ -256,6 +265,7 @@ typedef struct TokenState {
     unsigned char stdc;
     // Pragmas written inside a function body just before this token.
     const PendingPragma *pragmas;
+    const CcRegion      *regions;
 } TokenState;
 
 typedef struct TokenRare {

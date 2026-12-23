@@ -773,6 +773,7 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
     run_param_custom_attrs(vm, fn, ty);
     run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
                           fn, fn->tok);
+    region_function(vm, fn, ty, dn.tok);
 }
 
 void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
@@ -1144,6 +1145,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         run_param_custom_attrs(vm, fn, ty);
         run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name,
                               fn->ty, fn, fn->tok);
+        region_function(vm, fn, ty, dn.tok);
         return tok;
     }
 
@@ -1527,6 +1529,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     run_param_custom_attrs(vm, fn, ty);
     run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
                           fn, fn->tok);
+    region_function(vm, fn, ty, dn.tok);
 
     return tok;
 }
@@ -1665,13 +1668,15 @@ static bool type_has_vla(Type *ty) {
 }
 
 static void run_global_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
-                             Obj *var) {
+                             Obj *var, Token *name) {
     VarAttr uses = *attr;
     // Folded into the type already by add_specifier_attrs.
     if (type_takes_object_attrs(ty))
         uses.custom_attrs = NULL;
     run_decl_custom_attrs(vm, ty, &uses, ATTR_TARGET_GLOBAL, var->name, var->ty,
                           var, var->tok);
+    cc_region_declaration(vm, ATTR_TARGET_GLOBAL, var->name, var->ty, var, name,
+                          NULL, NULL, 0);
 }
 
 // Attributes written among the specifiers of a pointer or array declaration
@@ -1787,7 +1792,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             gvar_initializer(vm, &tok, eq_tok->next, var);
             var->is_tentative = false;
 
-            run_global_attrs(vm, ty, attr, var);
+            run_global_attrs(vm, ty, attr, var, dn.tok);
             continue;
         }
 
@@ -1824,7 +1829,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                 resolve_type_attr_args(vm, ty);
                 if (equal(tok, "="))
                     gvar_initializer(vm, &tok, tok->next, mg);
-                run_global_attrs(vm, ty, attr, mg);
+                run_global_attrs(vm, ty, attr, mg, dn.tok);
                 continue;
             }
         }
@@ -1885,7 +1890,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             !(var->in_headroom && var->ty->size <= CCCC_UNSIZED_SLOT))
             cc_unsized_error(vm, dn.tok, var);
 
-        run_global_attrs(vm, ty, attr, var);
+        run_global_attrs(vm, ty, attr, var, dn.tok);
     }
     return tok;
 }
@@ -2475,6 +2480,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
             continue;
         }
 
+        cc_apply_region_attrs(vm, tok);
         VarAttr attr   = {};
         attr.decl_start = tok;
         Type   *basety = declspec(vm, &tok, tok, &attr);

@@ -362,6 +362,10 @@ void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
+void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
+void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
+                       AttrTargetKind kind, char *name, Type *ty, Obj *obj,
+                       Token *tok, Member *mem, Type *owner, int param_index);
 void queue_param_attrs(VirtualMachine *vm, Type *params, Token *tok);
 void claim_param_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 bool has_unhandled_attrs(CustomAttrUse *list);

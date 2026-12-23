@@ -198,6 +198,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-syntax.md](docs/macros-syntax.md) | Syntax macros: pattern and cursor forms |
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
+| [macros-regions.md](docs/macros-regions.md) | Named regions of source |
 | [macros-operators.md](docs/macros-operators.md) | Operator definitions, `<=>` and `^^` |
 | [driver.md](docs/driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |

@@ -137,6 +137,29 @@ bool __builtin_tok_is(Token *tokens, const char *text);
  * @param c The cursor. */
 #define TokExpectArray(c) __builtin_tok_expect_group(c, "[")
 
+/*! @brief Return a copy of the tokens marked as inside or outside a region. */
+Token *__builtin_tok_mark_region(Token *tokens, const char *region, int on);
+/*! @brief Turn a region on or off for the rest of the pragma's file. */
+void __builtin_region_set(const char *region, int on);
+/*! @brief Save a region's value at the pragma. */
+void __builtin_region_push(const char *region);
+/*! @brief Restore the value last saved. */
+void __builtin_region_pop(const char *region);
+
+/*! @def TokMarkRegion
+ * @brief Tokens marked as inside (on) or outside (off) a region. */
+#define TokMarkRegion(tokens, region, on)                                     \
+    __builtin_tok_mark_region(tokens, region, on)
+/*! @def RegionSet
+ * @brief From a line pragma: set a region for the rest of the file. */
+#define RegionSet(region, on) __builtin_region_set(region, on)
+/*! @def RegionPush
+ * @brief From a line pragma: save a region's value. */
+#define RegionPush(region) __builtin_region_push(region)
+/*! @def RegionPop
+ * @brief From a line pragma: restore the saved value. */
+#define RegionPop(region) __builtin_region_pop(region)
+
 /*! @def TokRest
  * @brief Take the rest of the current group.
  * @param c The cursor. */

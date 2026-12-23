@@ -712,6 +712,31 @@ typedef enum {
 // outermost invocation in user code.
 Token *cc_diag_site_tok(Token *tok);
 void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
+
+// Named regions (region.c).
+bool cc_region_on(const Token *tok, const char *name);
+unsigned cc_region_id(const Token *tok, const char *name);
+// Marks [first, end) on or off, replacing only the tokens whose region has the
+// id `ref`, and with `site` only those used in its file.
+void cc_region_stamp(VirtualMachine *vm, Token *first, const Token *end,
+                     const char *name, bool on, unsigned ref,
+                     const Token *site);
+// `state` carrying `regions`.
+const TokenState *cc_region_state(VirtualMachine *vm, const TokenState *state,
+                                  const CcRegion *regions);
+// Gives the tokens of [first, end) the regions of `site` they lack.
+void cc_region_inherit(VirtualMachine *vm, Token *first, const Token *end,
+                       const Token *site);
+// The region the attribute `ns::name` marks, its value in `on`; NULL if none.
+const char *cc_region_attr(VirtualMachine *vm, const Token *ns,
+                           const Token *name, bool *on);
+// Marks the declaration or block at `tok` as its region attributes say.
+void cc_apply_region_attrs(VirtualMachine *vm, Token *tok);
+bool cc_has_region_handlers(VirtualMachine *vm);
+// Queues the region handlers for a declaration named or started by `tok`.
+void cc_region_declaration(VirtualMachine *vm, AttrTargetKind kind, char *name,
+                           Type *ty, Obj *obj, Token *tok, Member *mem,
+                           Type *owner, int param_index);
 void obj_set_asm_label(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_deprecated_msg(VirtualMachine *vm, Obj *o, char *value);
 void obj_set_rel(VirtualMachine *vm, Obj *o, Relocation *value);

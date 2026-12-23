@@ -778,7 +778,23 @@ Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     return ty;
 }
 
-void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
+void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
+                       AttrTargetKind kind, char *name, Type *ty, Obj *obj,
+                       Token *tok, Member *mem, Type *owner, int param_index) {
+    PendingAttrs *p = queue_attrs(vm);
+    p->region       = use;
+    p->kind         = kind;
+    p->name         = name;
+    p->ty           = ty;
+    p->obj          = obj;
+    p->tok          = tok;
+    p->mem          = mem;
+    p->owner        = owner;
+    p->param_index  = param_index;
+}
+
+static void queue_written_local_attrs(VirtualMachine *vm, Obj *var,
+                                      CustomAttrUse *attrs) {
     resolve_type_attr_args(vm, var->ty);
     resolve_attr_args(vm, attrs);
     CustomAttrUse *first =
@@ -796,13 +812,33 @@ void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
     p->local_attrs  = attrs;
 }
 
-void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
+// The written attributes' handlers run before the region's.
+void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
+    queue_written_local_attrs(vm, var, attrs);
+    cc_region_declaration(vm, ATTR_TARGET_LOCAL,
+                          var->display_name ? var->display_name : var->name,
+                          var->ty, var, var->tok, NULL, NULL, 0);
+}
+
+static void queue_written_member_attrs(VirtualMachine *vm, Member *mem,
+                                       Type *owner) {
     if (!has_unhandled_attrs(mem->custom_attrs) && !element_attrs(mem->ty) &&
         !pointee_attrs(mem->ty))
         return;
     PendingAttrs *p = queue_attrs(vm);
     p->mem          = mem;
     p->owner        = owner;
+}
+
+void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
+    queue_written_member_attrs(vm, mem, owner);
+    Token *at = mem->name ? mem->name : mem->tok;
+    if (at && tok_state(at)->regions)
+        cc_region_declaration(vm, ATTR_TARGET_MEMBER,
+                              mem->name ? arena_strndup(vm, mem->name->loc,
+                                                        mem->name->len)
+                                        : NULL,
+                              mem->ty, NULL, at, mem, owner, 0);
 }
 
 // Runs the handlers of every queued local and member. Called once the enclosing
@@ -820,6 +856,16 @@ void run_pending_attrs(VirtualMachine *vm) {
         vm->compiler.pending_attrs = p->next;
         if (!p->next)
             vm->compiler.pending_attrs_tail = NULL;
+        if (p->region) {
+            // A variable's type may be completed by its initializer.
+            Type *ty = p->kind == ATTR_TARGET_LOCAL ||
+                               p->kind == ATTR_TARGET_GLOBAL
+                           ? p->obj->ty
+                           : p->ty;
+            run_custom_attrs(vm, p->region, p->kind, p->name, ty, p->obj,
+                             p->tok, p->mem, p->owner, p->param_index);
+            continue;
+        }
         if (p->local) {
             Obj *var = p->local;
             run_custom_attrs(vm, p->local_attrs, ATTR_TARGET_LOCAL,
@@ -1051,6 +1097,29 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
                          fn->ty, index);
     }
     vm->compiler.draining_attrs = false;
+}
+
+// Queues the region handlers of a function declaration: of the function, its
+// return value and each parameter.
+void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok) {
+    if (vm->compiler.comptime.in_macro_mode || !cc_has_region_handlers(vm))
+        return;
+    cc_region_declaration(vm, ATTR_TARGET_FUNCTION, fn->name, fn->ty, fn, tok,
+                          NULL, NULL, 0);
+    cc_region_declaration(vm, ATTR_TARGET_RETURN, fn->name,
+                          fn->ty->return_ty, fn, tok, NULL, fn->ty, 0);
+    Type *cp    = fn->ty->params;
+    int   index = 0;
+    for (Type *p = decl_ty->params; p && cp;
+         p = p->next, cp = cp->next, index++) {
+        Token *name = p->param_name ? p->param_name : cp->param_name;
+        cc_region_declaration(vm, ATTR_TARGET_PARAM,
+                              name ? arena_strndup(vm, name->loc, name->len)
+                                   : NULL,
+                              cp, NULL,
+                              p->param_name ? p->param_name : p->param_name_pos,
+                              NULL, fn->ty, index);
+    }
 }
 
 // A parameter list still queued once its file-scope declaration is complete

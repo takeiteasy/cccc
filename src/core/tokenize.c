@@ -1044,7 +1044,8 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
     uint64_t          warnings = vm->compiler.warnings;
     uint64_t          werror   = vm->compiler.warning_errors;
     const TokenState *cur      = vm->compiler.token_state_cur;
-    if (!cur || cur->diag_warnings != warnings || cur->diag_werror != werror ||
+    const CcRegion   *regions  = tok_state(tok)->regions;
+    if (!cur || cur->regions != regions || cur->diag_warnings != warnings || cur->diag_werror != werror ||
         cur->pack_align != vm->compiler.pack_cur ||
         cur->visibility != vm->compiler.visibility_cur ||
         cur->gcc_opts != vm->compiler.gcc_opts_cur ||
@@ -1060,6 +1061,7 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok) {
         fresh->gcc_opts              = vm->compiler.gcc_opts_cur;
         fresh->stdc                  = vm->compiler.stdc_cur;
         fresh->pragmas               = vm->compiler.pending_pragmas;
+        fresh->regions               = regions;
         cur                          = fresh;
         vm->compiler.token_state_cur = cur;
     }
@@ -2806,6 +2808,8 @@ static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
 
     const AttrDef *known = lookup_attr(name, strlen(name));
     // A handled attribute stays as written; no older spelling has a namespace.
+    if (vm && bracketed && cc_region_attr(vm, it->ns, it->name, NULL))
+        return (AttrOut){OUT_DROP, it->ns};
     if (vm && bracketed && find_attribute_macro(vm, it->ns, it->name)) {
         bool keep = !equal(it->ns, "cccc") && vm->compiler.c_std >= CCCC_STD_C23;
         return (AttrOut){keep ? OUT_C23 : OUT_DROP, it->ns};

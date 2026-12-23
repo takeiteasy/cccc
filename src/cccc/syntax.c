@@ -63,7 +63,17 @@ struct TokCursor {
 };
 
 // One run of one syntax macro case, reader or pragma handler.
+// What a line pragma handler asked of the regions after it, in order.
+typedef struct RegionOp {
+    enum { REGION_SET, REGION_PUSH, REGION_POP } kind;
+    const char      *name;
+    bool             on;
+    struct RegionOp *next;
+} RegionOp;
+
 struct SyntaxAttempt {
+    bool        line_pragma; // the case is a line pragma's handler
+    RegionOp   *region_ops, **region_tail;
     bool        fatal; // a failed expect is an error, not a non-match
     // comptime_depth the case itself runs at; -1 while the host matches a
     // pattern
@@ -379,6 +389,58 @@ Token *__builtin_tok_rest(TokCursor *c) {
     while (end && end->kind != TK_EOF && !is_closer(end))
         end = tree_end(vm, end);
     return take(vm, c, end);
+}
+
+static void check_region_name(VirtualMachine *vm, const char *name) {
+    if (!name || !*name || strchr(name, ' '))
+        error("a region name is one word");
+}
+
+CC_BUILTIN(__builtin_tok_mark_region, 3);
+Token *__builtin_tok_mark_region(Token *tokens, const char *name, int on) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !tokens)
+        return tokens;
+    check_region_name(vm, name);
+    Token head = {0}, *cur = &head;
+    for (Token *t = tokens; t->kind != TK_EOF; t = t->next)
+        cur = copy_token_onto(vm, cur, t);
+    Token *out = finish_list(vm, &head, cur);
+    if (!out)
+        return tokens;
+    cc_region_stamp(vm, out, NULL, arena_strdup(vm, name), on,
+                    cc_region_id(out, name), NULL);
+    cccc_comptime_handle_add(vm, out, CC_H_TOKEN);
+    return out;
+}
+
+static void add_region_op(int kind, const char *name, bool on) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    check_region_name(vm, name);
+    struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
+    if (!a || !a->line_pragma)
+        error("a region can only be changed from a line pragma handler");
+    RegionOp *op = arena_alloc(&vm->compiler.parser_arena, sizeof(*op));
+    *op = (RegionOp){.kind = kind, .name = arena_strdup(vm, name), .on = on};
+    *a->region_tail = op;
+    a->region_tail  = &op->next;
+}
+
+CC_BUILTIN(__builtin_region_set, 2);
+void __builtin_region_set(const char *name, int on) {
+    add_region_op(REGION_SET, name, on);
+}
+
+CC_BUILTIN(__builtin_region_push, 1);
+void __builtin_region_push(const char *name) {
+    add_region_op(REGION_PUSH, name, false);
+}
+
+CC_BUILTIN(__builtin_region_pop, 1);
+void __builtin_region_pop(const char *name) {
+    add_region_op(REGION_POP, name, false);
 }
 
 CC_BUILTIN(__builtin_tok_at_end, 1);
@@ -947,6 +1009,7 @@ typedef struct {
     SyntaxReg     **active; // in the order the walk reached them
     int             count;
     bool            changed;
+    RegionOp       *saved; // values pushed by pragmas, the latest first
 } Expander;
 
 static void activate(Expander *x, SyntaxReg *reg) {
@@ -1238,6 +1301,7 @@ typedef struct {
     Token     *output;  // NULL: nothing
     Token     *hoisted; // NULL: nothing
     Token     *end;     // first token the use did not consume
+    RegionOp  *regions;
 } Match;
 
 static struct SyntaxAttempt *new_attempt(VirtualMachine *vm) {
@@ -1434,6 +1498,8 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     struct SyntaxAttempt *a     = new_attempt(vm);
     a->fatal                    = true;
     a->cursor                   = c;
+    a->line_pragma              = pu->edge == PRAGMA_LINE;
+    a->region_tail              = &a->region_ops;
     struct SyntaxAttempt *saved = cc_tooling(vm)->syntax_try;
     cc_tooling(vm)->syntax_try     = a;
     CcGeneration generation;
@@ -1445,7 +1511,50 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     return (Match){.reg     = reg,
                    .output  = check_output(vm, reg, site, out),
                    .hoisted = finish_list(vm, &a->hoisted, a->hoisted_tail),
+                   .regions = a->region_ops,
                    .end     = end};
+}
+
+// Applies a line pragma's region operations to what follows it in its file.
+static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
+                             Token *site) {
+    VirtualMachine *vm = x->vm;
+    RegionOp       *set = NULL; // the final value of each name it changed
+    for (RegionOp *op = ops; op; op = op->next) {
+        RegionOp *now = set;
+        while (now && strcmp(now->name, op->name))
+            now = now->next;
+        bool on = now ? now->on : cc_region_on(site, op->name);
+        if (op->kind == REGION_PUSH) {
+            RegionOp *push = arena_alloc(&vm->compiler.parser_arena,
+                                         sizeof(*push));
+            *push          = (RegionOp){.name = op->name, .on = on,
+                                        .next = x->saved};
+            x->saved       = push;
+            continue;
+        }
+        if (op->kind == REGION_POP) {
+            RegionOp **pushed = &x->saved;
+            while (*pushed && strcmp((*pushed)->name, op->name))
+                pushed = &(*pushed)->next;
+            if (!*pushed)
+                error_tok(vm, site, "nothing to pop: no '%s' region was pushed",
+                          op->name);
+            on      = (*pushed)->on;
+            *pushed = (*pushed)->next;
+        } else {
+            on = op->on;
+        }
+        if (!now) {
+            now  = arena_alloc(&vm->compiler.parser_arena, sizeof(*now));
+            *now = (RegionOp){.name = op->name, .next = set};
+            set  = now;
+        }
+        now->on = on;
+    }
+    for (; set; set = set->next)
+        cc_region_stamp(vm, rest, NULL, set->name, set->on,
+                        cc_region_id(site, set->name), site);
 }
 
 static int by_loc(const void *a, const void *b) {
@@ -1508,7 +1617,11 @@ static Token *prepare_output(Expander *x, Token *list, Token *site,
             t->line_no    = source->line_no;
             t->line_delta = source->line_delta;
             t->filename   = source->filename;
-            t->state      = source->state;
+            // A region the handler marked outlives the source's state.
+            const CcRegion *marked = tok_state(t)->regions;
+            t->state = cc_region_state(vm, tok_state(source),
+                                       marked ? marked
+                                              : tok_state(source)->regions);
         } else {
             rare->src_site = site;
         }
@@ -1582,6 +1695,9 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
         prepare_output(x, m.output, site, frame, consumed, n);
     Token *hoisted =
         prepare_output(x, m.hoisted, site, frame, consumed, n);
+    // What a use generates belongs to the regions it is written in.
+    cc_region_inherit(vm, output, NULL, site);
+    cc_region_inherit(vm, hoisted, NULL, site);
 
     // A registration that follows a consumed token now follows the output.
     Token *last = output ? last_token(output) : NULL;
@@ -1613,6 +1729,8 @@ static void expand_use(Expander *x, SyntaxReg *reg, Token **prev,
     } else {
         token_assign(vm, use, m.end);
     }
+    if (m.regions)
+        apply_region_ops(x, m.regions, (*prev)->next, site);
 
     if (hoisted) {
         Token dummy = {.next = hoisted};

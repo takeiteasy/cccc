@@ -3639,6 +3639,19 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     Token         *name_tok = site->name_tok;
     const AttrDef *def      = lookup_attr(name_tok->loc, name_tok->len);
 
+    // Applied to the whole declaration before it is parsed, which leaves the
+    // attribute itself marked. An unmarked one is where nothing applies it.
+    bool        on     = false;
+    const char *region = cc_region_attr(vm, site->ns, name_tok, &on);
+    if (region) {
+        if (!vm->compiler.in_type_lookahead &&
+            cc_region_on(name_tok, region) != on)
+            error_tok(vm, name_tok,
+                      "'%.*s' applies to a declaration or a block",
+                      name_tok->len, name_tok->loc);
+        return skip_optional_args(tok);
+    }
+
     // A handler owns its namespace and name, so it comes before the registry,
     // which may know the name in other namespaces.
     if (find_attribute_macro(vm, site->ns, name_tok)) {

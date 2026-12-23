@@ -137,6 +137,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 |---|---|
 | [macros-execution.md](macros-execution.md) | When comptime code runs, what it can see, isolation and cross-file calls |
 | [macros-attributes.md](macros-attributes.md) | Custom attribute handlers and member attributes |
+| [macros-regions.md](macros-regions.md) | Marking stretches of source for a library to check |
 | [macros-global.md](macros-global.md) | File-scope generation, comptime in initializers and constants |
 | [macros-emit.md](macros-emit.md) | Emitting directives, emit blocks, attributes on generated functions |
 | [macros-call-site.md](macros-call-site.md) | Call-site expansion with `Node *` macros |
