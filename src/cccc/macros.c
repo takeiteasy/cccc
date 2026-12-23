@@ -943,6 +943,18 @@ static void index_input(VirtualMachine *vm, Token *tok) {
                             eq_tok = tok;
                     }
 
+                    // An attribute group may stand between the ')' and '{'.
+                    if (equal(tok, "[") && equal(tok->next, "[")) {
+                        for (int open = 0; tok->kind != TK_EOF;
+                             tok      = tok->next) {
+                            open += equal(tok, "[") - equal(tok, "]");
+                            if (!open)
+                                break;
+                        }
+                        tok = tok->next;
+                        continue;
+                    }
+
                     if (equal(tok, "{") && prev_sig && equal(prev_sig, ")")) {
                         is_function_body = true;
                         // a function *definition*'s signature was

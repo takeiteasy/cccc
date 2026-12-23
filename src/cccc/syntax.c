@@ -1641,6 +1641,7 @@ static void walk(Expander *x, Token *dummy) {
     int    depth     = 0;
     Token *eq        = NULL;
     Token *body      = NULL; // '{' of the function body being walked
+    bool   suffix    = false; // only attributes since a ')'
     while (prev->next && prev->next->kind != TK_EOF) {
         Token *t = prev->next;
         activate_at_start(x, t);
@@ -1663,9 +1664,14 @@ static void walk(Expander *x, Token *dummy) {
         }
 
         bool boundary = false;
+        if (depth == 0 && equal(t, "[") && equal(t->next, "["))
+            suffix |= equal(prev, ")");
+        else if (depth == 0 && !equal(t, "[") && !equal(t, "]") &&
+                 !equal(t, "{"))
+            suffix = false;
         if (closer_of(t)) {
             if (depth == 0 && equal(t, "{") && !eq && prev != dummy &&
-                equal(prev, ")")) {
+                (equal(prev, ")") || suffix)) {
                 body = t;
                 cc_comptime_index_decl(
                     x->vm, skip_directives(decl_prev->next), t, NULL, true);
@@ -1691,6 +1697,7 @@ static void walk(Expander *x, Token *dummy) {
             decl_prev = t;
             eq        = NULL;
             body      = NULL;
+            suffix    = false;
         }
         prev = t;
         activate_after(x, t);

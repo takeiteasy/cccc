@@ -24,6 +24,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
 - Fixed: custom attribute handlers run for an array type behind a pointer, as in `int (*r)[4] @x`, so a checked pointer's misplaced `@count` there is an error.
+- Fixed: comptime code can call a function that has attributes after its parameter list.
 - Added: custom attributes on the members of structs and unions declared inside a function, so they can be checked pointers and arrays.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
 - Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
