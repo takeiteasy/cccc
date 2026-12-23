@@ -1462,10 +1462,20 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         return;
     }
 
-    if (ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T) {
+    // A pointer-sized integer can hold an address too.
+    if (ty->kind == TY_PTR || ty->kind == TY_NULLPTR_T ||
+        (is_integer(ty) && ty->size == sizeof(void *) &&
+         serialize_find_reloc(var, offset))) {
         Relocation *rel = serialize_find_reloc(var, offset);
         if (rel) {
             serialize_reloc_init(f, vm, ctx, var, ty, rel);
+            return;
+        }
+        // A constant address keeps its conversion.
+        uint64_t address = 0;
+        memcpy(&address, var->init_data + offset, (size_t)ty->size);
+        if (address && ty->kind == TY_PTR) {
+            fprintf(f, "(void *)0x%llx", (unsigned long long)address);
             return;
         }
     }
