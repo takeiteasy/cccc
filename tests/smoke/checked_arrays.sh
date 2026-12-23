@@ -154,6 +154,8 @@ refuse row_count_member 'bounded by its length' \
     'struct S { int (*m)[4] @array @count(2); };' ''
 refuse row_count_param 'bounded by its length' \
     'void f(int (*p)[4] @array @count(2));' ''
+refuse literal "'array' is not valid here" '' 'int *p = (int _Checked[2]){1, 2};'
+refuse size_of "'ntarray' is not valid here" '' 'return sizeof(char[2] @ntarray);'
 refuse flexible_bare 'needs bounds' 'struct F { int n; int d _Checked[]; };' ''
 refuse nt_empty 'room for its terminator' '' 'char s _Nt_checked[0];'
 refuse nt_struct 'must be scalars' 'struct S { int a; };' 'struct S s _Nt_checked[2];'

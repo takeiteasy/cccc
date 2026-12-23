@@ -331,6 +331,7 @@ typedef enum {
 // than the one that defines it, so each lost its `static` and gained a
 // prototype here.
 
+void reject_type_name_attrs(VirtualMachine *vm, Token *tok);
 Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
                           Type *ty);
 int align_down(int n, int align);

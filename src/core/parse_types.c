@@ -1494,12 +1494,26 @@ Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     return result;
 }
 
+// An array suffix leaves a following attribute to the caller, which would only
+// report a missing `)`.
+void reject_type_name_attrs(VirtualMachine *vm, Token *tok) {
+    if (!equal(tok, "[") || !equal(tok->next, "["))
+        return;
+    VarAttr after = {};
+    c23_attribute_list(vm, tok, NULL, &after);
+    if (after.custom_attrs)
+        error_tok(vm, after.custom_attrs->tok,
+                  "custom attribute '%s' is not valid here",
+                  after.custom_attrs->name);
+}
+
 // type-name = declspec abstract-declarator
 Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
     Type *ty = declspec(vm, &tok, tok, NULL);
     vm->compiler.in_type_name++;
     ty = abstract_declarator(vm, rest, tok, ty);
     vm->compiler.in_type_name--;
+    reject_type_name_attrs(vm, *rest);
     return ty;
 }
 

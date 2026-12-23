@@ -21,6 +21,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: the `ParamArrayBound` comptime helper, the length an array parameter's `[]` gave.
 - Added: checked arrays. With checked pointers, `int a[3] @array` or `int a _Checked[3]`, and `@ntarray` or `_Nt_checked` for terminated ones, bounds every index by the array's length, rows included. See [docs/checked-pointers-arrays.md](docs/checked-pointers-arrays.md).
 - Added: checked pointers follow an array's bounds through pointers to it: rows reached through `int (*r)[4] = m`, `&a`, and the rows of a checked pointer to arrays are bounded by their own length.
+- Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
 - Fixed: custom attribute handlers run for an array type behind a pointer, as in `int (*r)[4] @x`, so a checked pointer's misplaced `@count` there is an error.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
