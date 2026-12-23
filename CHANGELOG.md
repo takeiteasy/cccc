@@ -33,6 +33,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a reload applies edits to the declarations, `#define`s and headers that comptime code reads, instead of ignoring them and then refusing later comptime edits.
 - Fixed: after comptime code changes, reloading each other file that calls it expands that file's calls again.
 - Fixed: `--watch` reloads when a header that only comptime code includes is saved.
+- Fixed: a `const` comptime variable with an initializer compiles.
 - Fixed: the compiler crashed on `sizeof` or pointer arithmetic over a variable-length row in a parameter list, as in `int (*r)[n], int a[sizeof(r[1])]`.
 - Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.

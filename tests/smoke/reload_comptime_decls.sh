@@ -188,6 +188,15 @@ mv keep.c t.c
 session t.c
 check moved-layout "42 42 42"
 
+# A const variable keeps its value across a rebuild as any other does.
+kept 'enum { K = 21 };' '[[cccc::comptime]] const int v = K + two();' v
+mv t.c keep.c
+kept 'enum { K = 7 };' '[[cccc::comptime]] const int v = K + two();' v
+mv t.c next.c
+mv keep.c t.c
+session t.c
+check const-kept "23 23 23"
+
 # A reload that cannot read a comptime header, then one that can.
 echo 'enum { K = 21 };' >h.h
 program t '#include "h.h"' K

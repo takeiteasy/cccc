@@ -1472,6 +1472,10 @@ static Token *append_decl_stripped(VirtualMachine *vm, Token *cur,
     return cur;
 }
 
+// The lvalue the initializer stores through: a `const` variable is still
+// initialized, though comptime code cannot assign to it.
+#define INIT_LVALUE "*(typeof_unqual(%s)*)&%s="
+
 // Build a __builtin_comptime_init function that assigns each comptime var's
 // initializer expression in source order. Handles:
 //   - scalar expression inits:  name = expr ;
@@ -1508,18 +1512,17 @@ static Token *build_comptime_init_fn_tokens(VirtualMachine *vm,
         if (eq->next && equal(eq->next, "{")) {
             // Aggregate init: emit  name = (<aggregate type>){ ... } ;
             ComptimeAggregateCast cast = comptime_aggregate_cast(cv);
-            if (cast.kind == COMPTIME_AGG_CAST_TAGGED) {
-                p += snprintf(p, end - p, "%s=(%.*s %.*s)", cv->name,
-                              cast.kw->len, cast.kw->loc, cast.name->len,
-                              cast.name->loc);
-            } else if (cast.kind == COMPTIME_AGG_CAST_TYPEDEF) {
-                p += snprintf(p, end - p, "%s=(%.*s)", cv->name, cast.name->len,
-                              cast.name->loc);
-            } else if (cast.kind == COMPTIME_AGG_CAST_TYPEOF) {
-                p +=
-                    snprintf(p, end - p, "%s=(typeof(%s))", cv->name, cv->name);
-            } else {
+            if (cast.kind == COMPTIME_AGG_CAST_NONE)
                 continue;
+            p += snprintf(p, end - p, INIT_LVALUE, cv->name, cv->name);
+            if (cast.kind == COMPTIME_AGG_CAST_TAGGED) {
+                p += snprintf(p, end - p, "(%.*s %.*s)", cast.kw->len,
+                              cast.kw->loc, cast.name->len, cast.name->loc);
+            } else if (cast.kind == COMPTIME_AGG_CAST_TYPEDEF) {
+                p += snprintf(p, end - p, "(%.*s)", cast.name->len,
+                              cast.name->loc);
+            } else {
+                p += snprintf(p, end - p, "(typeof(%s))", cv->name);
             }
 
             // Emit the brace-group '{ ... }' verbatim from eq->next.
@@ -1541,7 +1544,7 @@ static Token *build_comptime_init_fn_tokens(VirtualMachine *vm,
             p += snprintf(p, end - p, ";\n");
         } else {
             // Scalar expression init: emit  name = expr ;
-            p         += snprintf(p, end - p, "%s=", cv->name);
+            p += snprintf(p, end - p, INIT_LVALUE, cv->name, cv->name);
 
             int depth  = 0;
             for (Token *t = eq->next; t && t->kind != TK_EOF; t = t->next) {
