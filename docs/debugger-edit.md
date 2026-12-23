@@ -60,7 +60,7 @@ The reload is refused, with nothing changed, if the file:
 - changes the layout of a struct, union, enum or typedef it defines, or the type of a global
 - changes the value of a `constexpr` object
 - has a comptime function or variable that does not compile[^comptime-reload]
-- has comptime code that reports an error when run
+- has comptime code, a [pass](macros-passes.md) included, that reports an error when run
 - uses a function or global that is declared but never defined
 
 Embedders call `cc_debug_reload(vm, path)`. `cccc --watch` runs this reload on every save without the debugger ([watch.md](watch.md)).

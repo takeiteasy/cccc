@@ -504,6 +504,9 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         if (!match_objects(vm, old_head, &st, &promoted, ctr.rebuilt))
             goto refused;
         cc_session_expand_macros(vm, old_head, NULL);
+        // A pass reports an error and returns.
+        if (vm->error_count > err_count)
+            goto refused;
         cc_session_comptime_end(vm);
 
         vm->compiler.current_fn = NULL;
