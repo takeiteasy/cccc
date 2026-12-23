@@ -510,6 +510,48 @@ static void repl_save_global(CcExprSnapshot *snap, Obj *o) {
                          .init = *obj_init(o)};
 }
 
+CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm) {
+    CcTooling   *tl = cc_tooling(vm);
+    CcScopeMarks m  = {.n = tl->input_scope_count};
+    if (!m.n)
+        return m;
+    m.v = calloc((size_t)m.n, sizeof *m.v);
+    if (!m.v)
+        error("out of memory for a snapshot");
+    for (int i = 0; i < m.n; i++) {
+        Scope *sc = tl->input_scopes[i];
+        if (!sc)
+            continue;
+        m.v[i] = (CcScopeMark){repl_hashmap_snapshot_borrowed(&sc->var_map),
+                               repl_hashmap_snapshot_borrowed(&sc->tag_map),
+                               sc->vars, sc->tags};
+    }
+    return m;
+}
+
+void cc_input_scopes_discard(CcScopeMarks *m) {
+    for (int i = 0; i < m->n; i++) {
+        repl_hashmap_discard_borrowed(&m->v[i].var_map);
+        repl_hashmap_discard_borrowed(&m->v[i].tag_map);
+    }
+    free(m->v);
+    *m = (CcScopeMarks){0};
+}
+
+void cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m) {
+    for (int i = 0; i < m->n; i++) {
+        Scope *sc = cc_tooling(vm)->input_scopes[i];
+        if (!sc)
+            continue;
+        repl_hashmap_restore_borrowed(&sc->var_map, m->v[i].var_map);
+        repl_hashmap_restore_borrowed(&sc->tag_map, m->v[i].tag_map);
+        sc->vars = m->v[i].vars;
+        sc->tags = m->v[i].tags;
+    }
+    free(m->v);
+    *m = (CcScopeMarks){0};
+}
+
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     Scope         *sc = vm->compiler.scope;
     CcExprSnapshot snap;
@@ -844,6 +886,8 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                          bool expand_macros, long long *result) {
     bool                entered = cccc_main_enter(vm);
     CcExprSnapshot      snap    = cc_expr_snapshot(vm);
+    // `fix` runs passes, which declare in their own input's scope.
+    CcScopeMarks        inputs  = cc_input_scopes_mark(vm);
     CcPreprocessorState pp      = cc_preprocessor_save(vm);
     jmp_buf             jb;
     jmp_buf            *saved_jmp_buf = vm->error_jmp_buf;
@@ -931,6 +975,10 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 snap.uninit[i].obj->init_data)
                 snap.uninit[i].obj->init_added = true;
 
+        if (expand_macros) // `fix` reaches the last input
+            cc_pass_input_new(vm, cc_tooling(vm)->input_scope_count - 1,
+                              snap.globals_head);
+
         if (kind != REPL_UNIT_EMPTY)
             cc_session_expand_macros(
                 vm, snap.globals_head,
@@ -1005,6 +1053,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.current_fn = saved_fn;
         vm->compiler.locals     = saved_locals;
         cc_expr_snapshot_discard(&snap);
+        cc_input_scopes_discard(&inputs);
         cc_preprocessor_discard(&pp);
         cc_comptime_reload_commit(&ctr);
         cc_session_add_input(vm, tok);
@@ -1032,6 +1081,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.comptime.cur_input            = old_input;
     vm->compiler.comptime_pending_includes.len = old_pending;
     cc_expr_snapshot_restore(vm, &snap);
+    cc_input_scopes_restore(vm, &inputs);
     cc_preprocessor_restore(vm, pp);
     cccc_main_leave(vm, entered);
     return 1;

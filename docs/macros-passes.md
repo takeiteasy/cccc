@@ -125,7 +125,7 @@ A pass applies to every input, whichever one registers it. A name it looks up (i
 
 A unit pass sees the names of its own file.
 
-A reload (`:reload`, `--watch`, the debugger's `fix`) is different: its passes look names up in the reloaded file only.[^reload]
+The same holds after a reload or the debugger's `fix`. A REPL session is one namespace: a pass sees every name defined in it.
 
 ## Plugins
 
@@ -150,5 +150,3 @@ cccc -Ilibs --plugin=trace --plugin-opt=level=2 prog.c
 ```
 
 `plugin` is a [trust option](config.md#trust) because it runs code; `plugin-opt` is free. A plugin is the command-line form of [`UnitAddPassSource`](driver.md#units).
-
-[^reload]: After a reload, a pass can bind to that file's `static` of the same name as its own helper, and a file that does not include `<cccc/checked.h>` loses its libc checks.

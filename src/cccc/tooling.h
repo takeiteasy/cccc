@@ -75,7 +75,8 @@ typedef struct CcTooling {
     Scope    **input_scopes;   // by input, its finished file scope
     int        input_scope_count;
     HashMap    obj_inputs;     // Obj to its input + 1
-    bool       building;       // run_passes is running, not a session's
+    // The scope a running pass chained onto its own, and what followed it.
+    Scope     *pass_link, *pass_linked;
     int macro_gensym_counter; // Counter for __cccc_gensym()
     unsigned               comptime_allow;
 } CcTooling;
@@ -91,6 +92,26 @@ extern "C" {
 // Keeps what passes need of input `input` of `count`, just parsed into `prog`:
 // its file scope and which globals are its own.
 void cc_pass_input_parsed(VirtualMachine *vm, int input, int count, Obj *prog);
+
+// What each input's kept scope held, to put back when a reload or `fix` is
+// refused: a pass may have declared names there.
+typedef struct {
+    HashMap              var_map, tag_map;
+    struct VarScopeNode *vars;
+    struct TagScopeNode *tags;
+} CcScopeMark;
+
+typedef struct {
+    CcScopeMark *v;
+    int          n;
+} CcScopeMarks;
+
+CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm);
+void         cc_input_scopes_discard(CcScopeMarks *m);
+void         cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m);
+
+// Records the globals newer than `old_head` as input `input`'s.
+void cc_pass_input_new(VirtualMachine *vm, int input, const Obj *old_head);
 
 // Whether `obj` is from an input before the last of a build of several.
 bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj);

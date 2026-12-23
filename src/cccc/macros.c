@@ -3290,6 +3290,7 @@ void cc_session_comptime_end(VirtualMachine *vm) {
     cc_tooling(vm)->session_comptime = false;
 }
 
+static void pass_scope_unlink(VirtualMachine *vm);
 static void run_function_passes(VirtualMachine *vm, Obj *fn);
 static bool variable_to_pass(const Obj *var);
 static void run_variable_passes(VirtualMachine *vm, Obj *var);
@@ -3383,6 +3384,8 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     Obj               *saved_locals = vm->compiler.locals;
     Scope             *saved_scope  = vm->compiler.scope;
     CcParseTransient   saved_transient = cc_parse_transient_save(vm);
+    Scope             *saved_file_scope = vm->compiler.runtime_file_scope;
+    int                saved_input      = vm->compiler.comptime.cur_input;
     vm->error_jmp_buf = &jb;
 
     if (setjmp(jb) == 0) {
@@ -3445,6 +3448,10 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
     vm->compiler.scope      = saved_scope;
+    // An error inside a pass skips its pass_scope_leave.
+    pass_scope_unlink(vm);
+    vm->compiler.runtime_file_scope = saved_file_scope;
+    vm->compiler.comptime.cur_input = saved_input;
     cc_parse_transient_restore(vm, &saved_transient);
     longjmp(*saved_jb, 1);
 }
@@ -5918,17 +5925,13 @@ void cc_pass_input_parsed(VirtualMachine *vm, int input, int count,
                         (void *)(intptr_t)(input + 1));
 }
 
-// What a pass displaced, to put back when it returns.
-typedef struct {
-    Scope *scope, *file_scope;
-    Scope *link, *linked; // the scope chained on, and what followed it
-    int    input;
-} PassScope;
-
-static Scope *input_scope(VirtualMachine *vm, int input) {
+void cc_pass_input_new(VirtualMachine *vm, int input, const Obj *old_head) {
     CcTooling *tl = cc_tooling(vm);
-    return input >= 0 && input < tl->input_scope_count ? tl->input_scopes[input]
-                                                       : NULL;
+    if (tl->input_scope_count < 2 || input < 0)
+        return;
+    for (Obj *o = vm->compiler.globals; o != old_head; o = o->next)
+        hashmap_put_int(&tl->obj_inputs, (long long)(intptr_t)o,
+                        (void *)(intptr_t)(input + 1));
 }
 
 // The input `obj` is from, or -1.
@@ -5956,6 +5959,26 @@ bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj) {
     return false;
 }
 
+// What a pass displaced, to put back when it returns.
+typedef struct {
+    Scope *scope, *file_scope;
+    int    input;
+} PassScope;
+
+// Undoes the chaining of one input's scope onto another's.
+static void pass_scope_unlink(VirtualMachine *vm) {
+    CcTooling *tl = cc_tooling(vm);
+    if (tl->pass_link)
+        tl->pass_link->next = tl->pass_linked;
+    tl->pass_link = NULL;
+}
+
+static Scope *input_scope(VirtualMachine *vm, int input) {
+    CcTooling *tl = cc_tooling(vm);
+    return input >= 0 && input < tl->input_scope_count ? tl->input_scopes[input]
+                                                       : NULL;
+}
+
 // Points name lookup, for one run of pass `i`, at the file scope of the input
 // that registered it, then at that of `target`'s input, if there is a target.
 static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
@@ -5965,7 +5988,7 @@ static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
                        .input      = vm->compiler.comptime.cur_input};
     int    input = cc_tooling(vm)->pass_inputs[kind][i];
     Scope *own   = input_scope(vm, input);
-    if (!cc_tooling(vm)->building || !own)
+    if (!own)
         return saved;
     int    from  = target ? obj_input(vm, target) : -1;
     Scope *other = from != input ? input_scope(vm, from) : NULL;
@@ -5980,9 +6003,9 @@ static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
             if (shared)
                 break;
         }
-        saved.link   = last;
-        saved.linked = last->next;
-        last->next   = other;
+        cc_tooling(vm)->pass_link   = last;
+        cc_tooling(vm)->pass_linked = last->next;
+        last->next                  = other;
     }
     vm->compiler.scope              = own;
     vm->compiler.runtime_file_scope = own;
@@ -5991,8 +6014,7 @@ static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
 }
 
 static void pass_scope_leave(VirtualMachine *vm, PassScope saved) {
-    if (saved.link)
-        saved.link->next = saved.linked;
+    pass_scope_unlink(vm);
     vm->compiler.scope              = saved.scope;
     vm->compiler.runtime_file_scope = saved.file_scope;
     vm->compiler.comptime.cur_input = saved.input;
@@ -6123,8 +6145,6 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
         !cc_tooling(vm)->num_passes[PASS_VARIABLE] &&
         !cc_tooling(vm)->num_passes[PASS_UNIT])
         return;
-    cc_tooling(vm)->building = true;
-
     Obj *last = prog;
     while (last->next)
         last = last->next;
@@ -6163,7 +6183,6 @@ static void run_passes(VirtualMachine *vm, Obj *prog) {
         pass_scope_leave(vm, scope);
         adopt_generated_globals(vm, prog);
     }
-    cc_tooling(vm)->building = false;
     cc_flush_deferred_unused_labels(vm);
 }
 

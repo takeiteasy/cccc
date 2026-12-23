@@ -363,14 +363,67 @@ static void unlink_reused(VirtualMachine *vm, Obj *old_head) {
     }
 }
 
-// Makes the file's new definitions reachable by name from the live scope.
-static void publish_new(VirtualMachine *vm, Obj *old_head) {
+// The kept file scope of `input`, in which passes look names up, or NULL.
+static Scope **input_scope_slot(VirtualMachine *vm, int input) {
+    CcTooling *tl = cc_tooling(vm);
+    return input >= 0 && input < tl->input_scope_count &&
+                   tl->input_scopes[input]
+               ? &tl->input_scopes[input]
+               : NULL;
+}
+
+// Makes the file's new definitions reachable by name: from the live scope, which
+// is the last input's, and from the scope of the file's own input. A static
+// stays in its own input's.
+static void publish_new(VirtualMachine *vm, Obj *old_head, int input) {
+    Scope **slot = input_scope_slot(vm, input);
+    Scope  *live = vm->compiler.scope;
+    Scope  *own  = slot && *slot != live ? *slot : NULL;
     for (Obj *nw = vm->compiler.globals; nw != old_head; nw = nw->next) {
         if (!is_file_scope_obj(nw) || obj_fn(nw)->reuse_of || obj_fn(nw)->reload_of ||
             !is_defined(nw))
             continue;
-        push_scope(vm, nw->name, (int)strlen(nw->name))->var = nw;
+        if (!own || !nw->is_static)
+            push_scope(vm, nw->name, (int)strlen(nw->name))->var = nw;
+        if (own) {
+            vm->compiler.scope = own;
+            push_scope(vm, nw->name, (int)strlen(nw->name))->var = nw;
+            vm->compiler.scope = live;
+        }
     }
+}
+
+// Gives `kept` the reloaded file's names, which a later pass may use: new ones,
+// and the new meaning of a typedef, enumerator or tag. A declared object keeps
+// its entry, which reaches the linked one.
+static void keep_names(VirtualMachine *vm, Scope *fresh, Scope *kept) {
+    Scope *live        = vm->compiler.scope;
+    vm->compiler.scope = kept;
+    for (VarScopeNode *v = fresh->vars; v; v = v->next) {
+        VarScope *nw = scope_find_var(kept, v->name, v->name_len);
+        if (nw && (v->var || nw->var))
+            continue;
+        if (!nw)
+            nw = push_scope(vm, v->name, v->name_len);
+        memcpy(nw, v, offsetof(VarScopeNode, name));
+        if (nw->var)
+            nw->var = reuse_root(nw->var);
+    }
+    for (TagScopeNode *t = fresh->tags; t; t = t->next) {
+        TagScopeNode *old =
+            hashmap_get2(&kept->tag_map, t->name, t->name_len);
+        if (old) {
+            old->ty = t->ty;
+            continue;
+        }
+        TagScopeNode *nw =
+            arena_alloc(&vm->compiler.parser_arena, sizeof *nw);
+        *nw        = *t;
+        nw->next   = kept->tags;
+        kept->tags = nw;
+        hashmap_put2_borrowed(&kept->tag_map, nw->name, nw->name_len, nw);
+    }
+    vm->compiler.scope = live;
 }
 
 static bool has_old_definition_in(Obj *old_head, const char *key) {
@@ -442,6 +495,10 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     int old_var_passes = cc_tooling(vm)->num_passes[CC_PASS_VARIABLE];
     // What a session file's #defines become once the reload is kept.
     HashMap *volatile reread = NULL;
+    // While the reload expands, passes see the new text ahead of the old.
+    Scope **volatile swapped = NULL;
+    Scope *volatile  kept    = NULL;
+    CcScopeMarks     scopes  = cc_input_scopes_mark(vm);
 
     cc_session_comptime_begin(vm);
     if (setjmp(jb) == 0) {
@@ -503,10 +560,21 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         }
         if (!match_objects(vm, old_head, &st, &promoted, ctr.rebuilt))
             goto refused;
+        swapped = input_scope_slot(vm, input);
+        if (swapped) {
+            kept        = *swapped;
+            fresh->next = kept;
+            *swapped    = fresh;
+        }
+        cc_pass_input_new(vm, input, old_head);
         cc_session_expand_macros(vm, old_head, NULL);
         // A pass reports an error and returns.
         if (vm->error_count > err_count)
             goto refused;
+        if (swapped) {
+            *swapped = kept;
+            swapped  = NULL;
+        }
         cc_session_comptime_end(vm);
 
         vm->compiler.current_fn = NULL;
@@ -518,7 +586,10 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         note_removed(vm, old_head, resolved, path, &st);
         if (ctr.rebuilt)
             note_stale_callers(vm, old_head, resolved);
-        publish_new(vm, old_head);
+        publish_new(vm, old_head, input);
+        Scope **own = input_scope_slot(vm, input);
+        if (own)
+            keep_names(vm, fresh, *own);
         unlink_reused(vm, old_head);
         debugger_reresolve_breakpoints(vm);
         if (!quiet_noop || st.changed || st.added)
@@ -530,6 +601,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         if (reread)
             cc_preprocessor_merge_file(vm, reread, resolved);
         rc = 0;
+        cc_input_scopes_discard(&scopes);
         goto done;
     }
 
@@ -548,6 +620,9 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     if (!deps_changed)
         cc_deps_abort(vm, saved_deps);
 refused:
+    if (swapped)
+        *swapped = kept;
+    cc_input_scopes_restore(vm, &scopes);
     cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
     cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] = old_var_passes;
     cc_syntax_replace_rollback(vm, &old_syntax, &syntax);

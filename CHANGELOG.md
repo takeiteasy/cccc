@@ -25,8 +25,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: checked pointers to variable-length rows measure each row, so accesses past the first row no longer trap and overruns of a row do.
 - Added: `TypeVlaLen`, the length of a variable-length array type, for comptime code.
 - Fixed: a native build failed when a comptime pass rewrote the initializer of a pointer to variable-length rows.
-- Fixed: the debugger's `fix` on an external function of an earlier file is refused instead of reporting success and leaving the old body running.
+- Fixed: after `:reload`, `--watch` or the debugger's `fix`, passes look names up as they did in the build, instead of in the reloaded file only, and a `static` added by a reload no longer shadows another file's.
 - Fixed: a reload in which a comptime pass reports an error is refused instead of running the half-rewritten function.
+- Fixed: the debugger's `fix` on an external function of an earlier file is refused instead of reporting success and leaving the old body running.
 - Fixed: the compiler crashed on `sizeof` or pointer arithmetic over a variable-length row in a parameter list, as in `int (*r)[n], int a[sizeof(r[1])]`.
 - Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
 - Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
