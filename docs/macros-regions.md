@@ -42,9 +42,9 @@ An attribute marks the whole declaration or block it is on:
 void h(void) @checked { }             // after the parameters too
 ```
 
-It goes on a declaration or a `{ }` block, not on an `if`, a loop or an
-expression, a member or a parameter; those are compile errors. A block at the
-REPL prompt goes inside a function.
+It goes on a declaration, a `{ }` block or an expression statement. On an `if`,
+a loop, a member or a parameter it is a compile error. A block at the REPL
+prompt goes inside a function.
 
 The attributes work in any file, including one whose library arrives with
 `--plugin`. A library's pragmas need an `#include`, as its syntax macros do.
@@ -66,10 +66,11 @@ Token *checked_on(TokCursor *args) {
 }
 ```
 
-A pragma's mark covers its own file only: not the headers it includes, not the
-other inputs, and not the next REPL entry. A macro used in the file counts as
-part of it, wherever it is defined. What a syntax macro generates belongs to the
-region it is used in, unless the handler marks it.
+A pragma's mark covers its own file only: not the headers it includes (also
+those included between `begin` and `end`), not the other inputs, and not the
+next REPL entry. A macro used in the file counts as part of it, wherever it is
+defined. What a syntax macro generates belongs to the region it is used in,
+unless the handler marks it.
 
 ## Asking
 

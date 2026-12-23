@@ -3501,6 +3501,8 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
     if (is_system && tok2->file && !tok2->file->is_cccc_api)
         tok2->file->is_system_header = true;
     if (tok2->file)
+        tok2->file->included_by = filename_tok->file;
+    if (tok2->file)
         tok2->file->include_next_start =
             include_next_start_for(vm, path, include_name);
 
@@ -3574,6 +3576,8 @@ static Token *include_embedded_header(VirtualMachine *vm, Token *tok,
                   filename);
     if (tok2->file && !tok2->file->is_cccc_api)
         tok2->file->is_system_header = true;
+    if (tok2->file)
+        tok2->file->included_by = filename_tok->file;
 
     register_stdlib_for_header(vm, filename);
 
@@ -5040,6 +5044,15 @@ static int count_params(Token *p) {
     return count;
 }
 
+// A pragma whose handlers only another file has: ignoring it would silently
+// drop what it asks for.
+static void error_elsewhere(VirtualMachine *vm, Token *tok, const char *ns) {
+    error_tok(vm, tok,
+              "namespace '%s' has handlers, but not in this file: #include "
+              "the library that defines them",
+              ns);
+}
+
 static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
                              Token *fn_tok) {
     if (!vm->compiler.pp_records_syntax)
@@ -5058,12 +5071,18 @@ static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
         reg->input   = vm->compiler.comptime.cur_input;
         reg->block   = params == 2;
 
-        for (PragmaMiss *m = vm->compiler.pragma_misses; m; m = m->next)
-            if (m->input == reg->input && equal(m->tok, reg->ns))
+        for (PragmaMiss *m = vm->compiler.pragma_misses; m; m = m->next) {
+            if (!equal(m->tok, reg->ns))
+                continue;
+            if (m->input == reg->input)
                 error_tok(vm, m->tok,
                           "this pragma comes before a handler of namespace "
                           "'%s' is defined",
                           reg->ns);
+            // Between files only: a session may load a library later.
+            if (m->input >= 0 && reg->input >= 0)
+                error_elsewhere(vm, m->tok, reg->ns);
+        }
 
         SyntaxReg **end = &vm->compiler.pragma_regs;
         for (; *end; end = &(*end)->next) {
@@ -6733,6 +6752,10 @@ static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
                       "no handler for this pragma is defined at this point, "
                       "and namespace '%s' has handlers",
                       r->ns);
+    for (SyntaxReg *r = vm->compiler.pragma_regs; r; r = r->next)
+        if (r->input >= 0 && vm->compiler.comptime.cur_input >= 0 &&
+            equal(tok, r->ns))
+            error_elsewhere(vm, tok, r->ns);
     if (vm->compiler.pp_records_syntax) {
         PragmaMiss *miss =
             arena_alloc(&vm->compiler.parser_arena, sizeof(*miss));

@@ -715,12 +715,15 @@ void cc_stamp_token_state(VirtualMachine *vm, Token *tok);
 
 // Named regions (region.c).
 bool cc_region_on(const Token *tok, const char *name);
+// The file a token is used in: a macro's expansion belongs to the use.
+File *cc_token_used_in(const Token *tok);
 unsigned cc_region_id(const Token *tok, const char *name);
 // Marks [first, end) on or off, replacing only the tokens whose region has the
-// id `ref`, and with `site` only those used in its file.
+// id `ref`, with `site` only those used in its file, and with `block` none of
+// the headers that file includes.
 void cc_region_stamp(VirtualMachine *vm, Token *first, const Token *end,
                      const char *name, bool on, unsigned ref,
-                     const Token *site);
+                     const Token *site, const Token *block);
 // `state` carrying `regions`.
 const TokenState *cc_region_state(VirtualMachine *vm, const TokenState *state,
                                   const CcRegion *regions);

@@ -26,7 +26,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: custom attribute handlers run for an array type behind a pointer, as in `int (*r)[4] @x`, so a checked pointer's misplaced `@count` there is an error.
 - Fixed: comptime code can call a function that has attributes after its parameter list.
 - Fixed: a redeclaration that repeats a custom attribute's string argument is no longer reported as conflicting.
-- Added: comptime attributes can take bare words with `words("unknown")`, and the `MacroUserWarningAt` and `NodeIsExplicitCast` comptime helpers.
+- Added: comptime attributes can take bare words with `words("unknown")`, and the `MacroUserWarningAt`, `NodeIsExplicitCast`, `TokFromSystemMacro`, `TypeInSystemHeader` and `ObjIsCompoundLiteral` comptime helpers.
+- Fixed: a `#pragma` whose handlers only another input has is an error instead of being ignored.
 - Added: named regions. A comptime library declares one with `[[cccc::comptime(region("name", "on", "off"))]]`; attributes, `#pragma` handlers and `TokMarkRegion` mark source with it, and `NodeRegion` and `ObjRegion` ask. See [docs/macros-regions.md](docs/macros-regions.md).
 - Added: custom attributes on the members of structs and unions declared inside a function, so they can be checked pointers and arrays.
 - Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.

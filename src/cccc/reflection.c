@@ -1553,6 +1553,23 @@ int __builtin_ast_obj_region(Obj *obj, const char *name) {
     return obj && name && cc_region_on(obj->tok, name);
 }
 
+CC_BUILTIN(__builtin_ast_token_from_system_macro, 1);
+int __builtin_ast_token_from_system_macro(Token *tok) {
+    return tok && tok->file && tok->file->is_system_header &&
+           cc_token_used_in(tok) != tok->file;
+}
+
+CC_BUILTIN(__builtin_ast_type_in_system_header, 1);
+int __builtin_ast_type_in_system_header(Type *ty) {
+    Token *name = ty ? type_agg(ty)->typedef_name : NULL;
+    return name && name->file && name->file->is_system_header;
+}
+
+CC_BUILTIN(__builtin_ast_obj_is_compound_literal, 1);
+int __builtin_ast_obj_is_compound_literal(Obj *obj) {
+    return obj && obj->is_compound_literal;
+}
+
 CC_BUILTIN(__builtin_ast_node_is_explicit_cast, 1);
 int __builtin_ast_node_is_explicit_cast(Node *node) {
     return node && node->kind == ND_CAST && node->is_explicit_cast;

@@ -83,7 +83,7 @@ unsigned cc_region_id(const Token *tok, const char *name) {
 }
 
 // The file a token is used in: a macro's expansion belongs to the use.
-static File *used_in(const Token *tok) {
+File *cc_token_used_in(const Token *tok) {
     for (;;) {
         const Token *from = tok_rare(tok)->src_site ? tok_rare(tok)->src_site
                                                     : tok->origin;
@@ -112,15 +112,25 @@ static const CcRegion *with_region(VirtualMachine *vm, const CcRegion *list,
     return head;
 }
 
+// Whether `file` was read by an #include in `root`, directly or not.
+static bool included_under(const File *file, const File *root) {
+    for (file = file->included_by; file; file = file->included_by)
+        if (file == root)
+            return true;
+    return false;
+}
+
 void cc_region_stamp(VirtualMachine *vm, Token *first, const Token *end,
                      const char *name, bool on, unsigned ref,
-                     const Token *site) {
+                     const Token *site, const Token *block) {
     unsigned          id    = ++vm->compiler.region_ids;
-    File             *file  = site ? used_in(site) : NULL;
+    File             *file  = site ? cc_token_used_in(site) : NULL;
+    File             *root  = block ? cc_token_used_in(block) : NULL;
     const TokenState *from  = NULL;
     const TokenState *to    = NULL;
     for (Token *t = first; t && t != end; t = t->next) {
-        if (cc_region_id(t, name) != ref || (file && used_in(t) != file))
+        if (cc_region_id(t, name) != ref || (file && cc_token_used_in(t) != file) ||
+            (root && included_under(cc_token_used_in(t), root)))
             continue;
         if (!to || from != tok_state(t)) {
             from = tok_state(t);
@@ -274,7 +284,7 @@ static void apply_group(VirtualMachine *vm, Token *tok, Token *end, Token *t) {
         const char *region = region_attr(vm, ns, name, &on);
         if (region)
             cc_region_stamp(vm, tok, end->next, region, on,
-                            cc_region_id(tok, region), NULL);
+                            cc_region_id(tok, region), NULL, NULL);
         t = name;
     }
 }

@@ -85,6 +85,7 @@ replaces the file's handlers with the ones its new text defines. Comptime functi
 |---|---|
 | `#pragma cccc ...` | Error |
 | Namespace that has a handler anywhere in the input | Error |
+| Namespace that has a handler in another input only | Error: include the library |
 | Any other namespace | `-Wcpp` warning, line ignored |
 
 ## Output modes

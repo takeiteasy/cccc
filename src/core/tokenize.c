@@ -310,6 +310,10 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
     const char *name = fr->name ? fr->name : "?";
     switch (fr->kind) {
         case EXPANSION_ATTR_HANDLER:
+            // A region handler's key holds the names its library declared.
+            if (!strncmp(name, "region ", 7))
+                name = arena_format(vm, "region %.*s",
+                                    (int)strcspn(name + 7, " "), name + 7);
             if (fr->target_desc)
                 return arena_format(vm,
                                     "while handling attribute '%s' on '%s' "

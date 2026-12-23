@@ -1160,6 +1160,26 @@ int __builtin_ast_node_is_explicit_cast(Node *node);
  * @brief 1 for a cast the source writes, 0 for an implicit conversion. */
 #define NodeIsExplicitCast(node) __builtin_ast_node_is_explicit_cast(node)
 
+/*! @brief Whether a macro of a `<...>` header wrote a token into another
+ * file. */
+int __builtin_ast_token_from_system_macro(Token *tok);
+/*! @def TokFromSystemMacro
+ * @brief 1 for what a system header's macro expands to where it is used. */
+#define TokFromSystemMacro(tok) __builtin_ast_token_from_system_macro(tok)
+
+/*! @brief Whether a type is named by a `<...>` header's typedef. */
+int __builtin_ast_type_in_system_header(Type *ty);
+/*! @def TypeInSystemHeader
+ * @brief 1 for a type such as `jmp_buf`, not for arrays or pointers of it. */
+#define TypeInSystemHeader(ty) __builtin_ast_type_in_system_header(ty)
+
+/*! @brief Whether an object is the storage of a compound literal. */
+int __builtin_ast_obj_is_compound_literal(Obj *obj);
+/*! @def ObjIsCompoundLiteral
+ * @brief 1 for the unnamed object a `(T){...}` creates. */
+#define ObjIsCompoundLiteral(obj)                                              \
+    __builtin_ast_obj_is_compound_literal(obj)
+
 /*! @def NodeIsRmwAddress
  * @brief Test for the hidden address of a compound assignment. */
 #define NodeIsRmwAddress(node) __builtin_ast_node_is_rmw_address(node)

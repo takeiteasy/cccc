@@ -226,6 +226,57 @@ C
 run len.c
 reports 'len:3 len:2' "arrays sized by their initializers"
 
+# A block pragma marks what its file writes, not the headers included in it.
+printf '#pragma once\nint in_header;\n' >inside.h
+cat >block.c <<'C'
+#include "toy.h"
+#pragma toy block begin
+#include "inside.h"
+int in_block;
+#pragma toy block end
+int main(void) { return 42; }
+C
+run block.c
+reports '4:in_block' "a header included inside a block"
+
+# Where a typedef is written, and compound literals.
+cat >origin.c <<'C'
+#include <cccc/reflection.h>
+#pragma cccc comptime include <stdio.h>
+#include <setjmp.h>
+[[cccc::comptime(region("from", "traced"))]] void from_decl(AttrTarget *t) {
+    printf("%s:%d%d ", AttrTargetName(t), TokFromSystemMacro(AttrTargetToken(t)),
+           TypeInSystemHeader(AttrTargetType(t)));
+}
+[[cccc::comptime]] int literals(Node *n) {
+    int found = NodeKind(n) == NK_VAR && ObjIsCompoundLiteral(NodeVarObj(n));
+    for (int i = 0; i < NodeChildCount(n) && !found; i++)
+        found = literals(NodeChildAt(n, i));
+    return found;
+}
+typedef int Row[3];
+@traced jmp_buf env;
+@traced Row row;
+int lit(void) { return *(int[1]){42}; }
+int var(void) { int x = 42; return x; }
+[[cccc::comptime]] Node *found(void) {
+    return MakeIntLiteral(literals(FnBody(FindGlobal("lit"))) * 10 +
+                          literals(FnBody(FindGlobal("var"))));
+}
+int main(void) { return found() == 10 ? 42 : 1; }
+C
+run origin.c
+reports 'env:01 row:00' "system typedefs and compound literals"
+
+# A pragma whose handlers only another input has is refused, in either order.
+printf '#include "toy.h"\nint main(void) { return 42; }\n' >has.c
+printf '#pragma toy on\nint other;\n' >lacks.c
+for pair in 'has.c lacks.c' 'lacks.c has.c'; do
+    expect_fail "$CCCC" run $pair
+    grep -q "handlers, but not in this file" err.txt ||
+        fail "$pair ignores the pragma"
+done
+
 for bad in 'struct S { int m @safe; };' 'void f(int p @safe) {}'; do
     printf '#include "toy.h"\n%s\nint main(void) { return 42; }\n' "$bad" >bad.c
     expect_fail "$CCCC" run bad.c

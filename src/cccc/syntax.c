@@ -73,6 +73,7 @@ typedef struct RegionOp {
 
 struct SyntaxAttempt {
     bool        line_pragma; // the case is a line pragma's handler
+    Token      *block_begin; // the `begin` of the block pragma it handles
     RegionOp   *region_ops, **region_tail;
     bool        fatal; // a failed expect is an error, not a non-match
     // comptime_depth the case itself runs at; -1 while the host matches a
@@ -408,8 +409,10 @@ Token *__builtin_tok_mark_region(Token *tokens, const char *name, int on) {
     Token *out = finish_list(vm, &head, cur);
     if (!out)
         return tokens;
+    struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
     cc_region_stamp(vm, out, NULL, arena_strdup(vm, name), on,
-                    cc_region_id(out, name), NULL);
+                    cc_region_id(out, name), NULL,
+                    a ? a->block_begin : NULL);
     cccc_comptime_handle_add(vm, out, CC_H_TOKEN);
     return out;
 }
@@ -1499,6 +1502,7 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     a->fatal                    = true;
     a->cursor                   = c;
     a->line_pragma              = pu->edge == PRAGMA_LINE;
+    a->block_begin              = pu->edge == PRAGMA_BEGIN ? site : NULL;
     a->region_tail              = &a->region_ops;
     struct SyntaxAttempt *saved = cc_tooling(vm)->syntax_try;
     cc_tooling(vm)->syntax_try     = a;
@@ -1554,7 +1558,7 @@ static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
     }
     for (; set; set = set->next)
         cc_region_stamp(vm, rest, NULL, set->name, set->on,
-                        cc_region_id(site, set->name), site);
+                        cc_region_id(site, set->name), site, NULL);
 }
 
 static int by_loc(const void *a, const void *b) {
