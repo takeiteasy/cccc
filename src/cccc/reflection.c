@@ -629,6 +629,11 @@ int __builtin_ast_type_array_len(Type *ty) {
     return ty->array_len;
 }
 
+CC_BUILTIN(__builtin_ast_type_vla_len, 1);
+Node *__builtin_ast_type_vla_len(Type *ty) {
+    return ty && ty->kind == TY_VLA ? type_arr(ty)->vla_len : NULL;
+}
+
 CC_BUILTIN(__builtin_ast_type_return_type, 1);
 Type *__builtin_ast_type_return_type(Type *ty) {
     if (!ty || ty->kind != TY_FUNC)

@@ -35,7 +35,7 @@ The length is the bound, so `@count`, `@byte_count` and `@bounds` on an array wi
 | Case | Rule |
 |---|---|
 | Each dimension | `m[i][j]` checks `i` against the rows and `j` against the row |
-| Variable length | The length the declaration ran with: a later change to `n` in `int a _Checked[n]` does not move it |
+| Variable length | The length the declaration ran with: a later change to `n` in `int a _Checked[n]` does not move it. Rows too, as in `int (*r)[n]` |
 | Parameter `int a[n] @array` | `n` elements, read at each access like `@count(n)` |
 | Decay | `int *p = a;`, `f(a)` and `return` keep the bounds, as for a [checked pointer](checked-pointers.md#plain-locals-and-parameters) |
 | A row | `int *r = m[1];` and `f(m[1])` are bounded by the row |
@@ -129,6 +129,4 @@ struct packet {
 | A plain array is not checked, nor is a pointer taken from it | `int a[3]; a[3] = 1;` |
 | A plain pointer to rows that is a parameter, global or member is unchecked | `void f(int (*r)[4]) { r[0][4] = 1; }` |
 | A checked pointer to rows guards their terminators only if the rows are spelled `_Nt_checked` | `char (* @array @count(2) r)[8] = s; r[0][7] = 'x';` |
-| `@count` or `@single` on a pointer to variable-length rows does not check inside a row, and can trap valid accesses past the first ([#415](https://github.com/takeiteasy/cccc/issues/415)) | `int (* @array @count(2) r)[n]; r[0][n] = 1;` passes, `r[1][3] = 1;` can trap |
 | Passing on the end of an inner row of a 3-D array through a pointer traps | `int (*r)[3][4] = m; f(r[1][3]);` |
-| A checked array parameter with variable-length rows traps valid accesses past its first row ([#415](https://github.com/takeiteasy/cccc/issues/415)) | `void f(int n, int m[2][n] @array) { m[1][n - 1] = 0; }` |

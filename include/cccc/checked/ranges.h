@@ -79,6 +79,7 @@
     if (kind == NK_VAR) {
         Obj *var = NodeVarObj(root);
         d.type   = ObjType(var);
+        d.sized  = d.type;
         // A prototype's attributes are on the function type, not the local.
         int  i;
         Obj *owner = cc_param_owner(fn, var, &i);
@@ -104,7 +105,7 @@
                 d.inherit = cc_flags(outer) |
                             (cc_has(outer, "ntarray") ? CCF_NT : 0);
             // the rows a checked pointer points at, if they have a size
-            else if (outer.type && !cc_unsized(type))
+            else if (outer.type)
                 d.inherit = CCF_ARRAY;
         } else if (TypeKind(type) == TK_PTR && address &&
                    (cc_is_array(NodeType(cc_root(address))) ||
@@ -117,17 +118,76 @@
     return d;
 }
 
+// Whether the size of `type` can be worked out from its lengths.
+[[cccc::comptime]] bool cc_measurable(Type *type) {
+    for (; cc_is_array(type); type = TypeBase(type))
+        if (TypeKind(type) == TK_VLA &&
+            (!TypeVlaLen(type) || cc_has_effects(TypeVlaLen(type))))
+            return false;
+    return true;
+}
+
 // Whether accesses have a range to check against. An array without bounds has
 // none, and is left alone.
 [[cccc::comptime]] bool cc_ranged(struct CcDecl d) {
     int kind = d.type ? cc_kind(d) : CCK_NONE;
     if (!kind || cc_unknown(d))
         return false;
-    if (cc_has(d, "count") || cc_has(d, "byte_count") || cc_has(d, "bounds"))
+    if (cc_has(d, "byte_count") || cc_has(d, "bounds"))
+        return true;
+    // `[*]` rows have no size to count in. A variable's own type has one.
+    if (!d.sized && TypeKind(d.type) == TK_PTR &&
+        !cc_measurable(TypeBase(d.type)))
+        return false;
+    if (cc_has(d, "count"))
         return true;
     if (cc_is_array(d.type))
         return TypeKind(d.type) == TK_VLA || TypeArrayLen(d.type) > 0;
     return kind != CCK_ARRAY || cc_param_bound(d);
+}
+
+[[cccc::comptime]] Node *cc_bind(Node *arg, struct CcScope *scope);
+
+// The size of `type` in bytes. The lengths of a variable-length one are read
+// where `scope` binds them: at a call, from the arguments.
+[[cccc::comptime]] Node *cc_sizeof(Type *type, struct CcScope *scope) {
+    if (!cc_unsized(type))
+        return MakeIntLiteral(TypeSize(type));
+    return Quote("(long long)($1) * ($2)", cc_bind(TypeVlaLen(type), scope),
+                 cc_sizeof(TypeBase(type), scope));
+}
+
+// Whether `type` is a pointer to variable-length rows.
+[[cccc::comptime]] bool cc_row_pointer(Type *type) {
+    return TypeKind(type) == TK_PTR && cc_unsized(TypeBase(type));
+}
+
+// Whether `n` moves a pointer to variable-length rows.
+[[cccc::comptime]] bool cc_row_step(Node *n) {
+    int kind = NodeKind(n);
+    if (kind != NK_ADD && kind != NK_SUB)
+        return false;
+    return cc_row_pointer(NodeType(NodeLhs(n))) &&
+           NodeKind(cc_uncast(NodeRhs(n))) == NK_MUL;
+}
+
+// The step was parsed where the parameters have no sizes: it is taken again
+// from the bound pointer, by the row's length.
+[[cccc::comptime]] void cc_bind_step(Node *n, struct CcScope *scope) {
+    Type *row  = TypeBase(NodeType(NodeLhs(n)));
+    bool  add  = NodeKind(n) == NK_ADD;
+    Node *from = NodeLhs(n);
+    // The cast to its own type that typing adds would keep the unsized rows.
+    while (NodeKind(from) == NK_CAST && cc_row_pointer(NodeType(NodeLhs(from))))
+        from = NodeLhs(from);
+    Node *base  = cc_bind(from, scope);
+    Node *index = cc_bind(NodeLhs(cc_uncast(NodeRhs(n))), scope);
+    if (scope->args) // the argument's own type need not have the callee's rows
+        ReplaceNode(n, Quote(add ? "(char *)($1) + ($2) * ($3)"
+                                 : "(char *)($1) - ($2) * ($3)",
+                             base, index, cc_sizeof(row, scope)));
+    else
+        ReplaceNode(n, Quote(add ? "($1) + ($2)" : "($1) - ($2)", base, index));
 }
 
 // A copy of a bounds argument with its names bound at the point of the access.
@@ -143,6 +203,8 @@
     } else if (NodeSiblingName(copy)) {
         ReplaceNode(copy, MakeMember(CopyNode(scope->object),
                                      NodeSiblingName(copy)));
+    } else if (cc_row_step(copy)) {
+        cc_bind_step(copy, scope);
     } else {
         cc_bind_children(copy, scope);
     }
@@ -163,6 +225,8 @@
         else if (NodeSiblingName(child))
             ReplaceNode(child, MakeMember(CopyNode(scope->object),
                                           NodeSiblingName(child)));
+        else if (cc_row_step(child))
+            cc_bind_step(child, scope);
         else
             cc_bind_children(child, scope);
     }
@@ -259,8 +323,14 @@
                                  struct CcScope *scope, bool copy, Node **lo,
                                  Node **hi) {
     bool  array = cc_is_array(d.type);
-    Node *base  = MakeCast(CopyNode(self),
-                           array ? MakePointer(TypeBase(d.type)) : d.type);
+    // A parameter's prototype type has no lengths: measure the variable's own,
+    // unless the call binds them.
+    Type *own = scope->args || !d.sized ? d.type : d.sized;
+    Node *base =
+        cc_unsized(TypeBase(own))
+            ? MakeCast(CopyNode(self), MakePointer(GetType("char")))
+            : MakeCast(CopyNode(self),
+                       array ? MakePointer(TypeBase(d.type)) : d.type);
     if (cc_has(d, "bounds")) {
         *lo = cc_bind(cc_arg(d, "bounds", 0), scope);
         *hi = cc_bind(cc_arg(d, "bounds", 1), scope);
@@ -269,27 +339,26 @@
     Node *count = 0;
     Node *elem  = MakeIntLiteral(1);
     // The terminator's slot is past the end of an ntarray.
-    int slot = cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0;
+    bool nt = cc_kind(d) == CCK_NTARRAY;
     if (cc_has(d, "count")) {
         count = cc_bind(cc_arg(d, "count", 0), scope);
-        // TODO(#415): a variable-length row has no size here.
-        elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
+        elem  = cc_sizeof(TypeBase(own), scope);
     } else if (cc_has(d, "byte_count")) {
         count = cc_bind(cc_arg(d, "byte_count", 0), scope);
     } else if (cc_kind(d) == CCK_SINGLE) {
         count = MakeIntLiteral(1);
-        elem  = MakeIntLiteral(TypeSize(TypeBase(d.type)));
-    } else if (array && TypeKind(d.type) == TK_VLA) { // worked out as it runs
-        count = Quote("(long long)sizeof($1) - $2", CopyNode(self),
-                      MakeIntLiteral(slot));
+        elem  = cc_sizeof(TypeBase(own), scope);
     } else if (array) { // in bytes; `self` may predate the length
-        count = MakeIntLiteral(TypeSize(d.type) - slot);
+        count = cc_sizeof(own, scope);
+        if (nt)
+            count = Quote("(long long)($1) - ($2)", count,
+                          cc_sizeof(TypeBase(own), scope));
     } else if (cc_param_bound(d)) {
         count = cc_bind(cc_param_bound(d), scope);
-        if (slot)
+        if (nt)
             count = Quote("(long long)($1) - 1", count);
-        elem = MakeIntLiteral(TypeSize(TypeBase(d.type)));
-    } else if (cc_kind(d) == CCK_NTARRAY) {
+        elem = cc_sizeof(TypeBase(own), scope);
+    } else if (nt) {
         count = MakeIntLiteral(0); // only the terminator
     }
     *lo = base;
@@ -298,15 +367,12 @@
                 CopyNode(base), count, elem);
 }
 
-// Keeps a row's bounds inside [first, last), or `past` for a read. `sized` is
-// false for variable-length rows, whose range is only checked for its start.
+// Keeps a row's bounds inside [first, last), or `past` for a read.
 [[cccc::comptime]] void cc_clip(Node *lo, Node **hi, Node **wide, Node *first,
-                                Node *last, Node *past, bool sized) {
-    const char *clip =
-        sized ? "__cccc_row_clip((const void *)($1), (const void *)($2), "
-                "(const void *)($3), (const void *)($4))"
-              : "__cccc_row_start((const void *)($1), (const void *)($2), "
-                "(const void *)($3), (const void *)($4))";
+                                Node *last, Node *past) {
+    const char *clip = "__cccc_row_clip((const void *)($1), "
+                       "(const void *)($2), (const void *)($3), "
+                       "(const void *)($4))";
     *hi   = Quote(clip, CopyNode(lo), *hi, CopyNode(first), CopyNode(last));
     *wide = Quote(clip, CopyNode(lo), *wide, CopyNode(first), CopyNode(past));
 }
@@ -333,7 +399,6 @@
     Node   *self  = 0;
     Node   *first = 0, *last = 0, *end = 0; // the array a row is in
     Node   *args[127]; // C's minimum limit on arguments
-    bool    sized = true; // whether the outer rows have a size to clamp to
 
     if (NodeKind(root) == NK_FUNCALL) {
         int n = CallArgCount(root);
@@ -366,7 +431,6 @@
         Node         *from  = cc_root(under ? under : NodeLhs(root));
         struct CcDecl outer = cc_decl_of(fn, from);
         if (cc_ranged(outer)) {
-            sized = !cc_unsized(TypeBase(outer.type));
             cc_bounds(fn, from, outer, copy, before, &first, &last, &end);
         }
         if (cc_has_effects(NodeLhs(root)))
@@ -382,16 +446,18 @@
     }
 
     cc_range(d, self, &scope, copy, lo, hi);
-    int slot = cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0;
-    *wide    = slot ? Quote("(const void *)((const char *)($1) + $2)",
-                            CopyNode(*hi), MakeIntLiteral(slot))
+    Type *own = scope.args || !d.sized ? d.type : d.sized;
+    *wide     = cc_kind(d) == CCK_NTARRAY
+                    ? Quote("(const void *)((const char *)($1) + ($2))",
+                            CopyNode(*hi),
+                            cc_sizeof(TypeBase(own), &scope))
                     : CopyNode(*hi);
     if (first)
     {
         const char *valid = "__cccc_copy_hi((const void *)($1), "
                             "(const void *)($2), 0)";
         cc_clip(*lo, hi, wide, first, Quote(valid, CopyNode(first), last),
-                Quote(valid, CopyNode(first), end), sized);
+                Quote(valid, CopyNode(first), end));
     }
 }
 
@@ -461,9 +527,8 @@
                                CopyNode(carry->end)));
     for (int i = rows - 1; i >= 0; i--) {
         Type *held = NodeType(row[i]);
-        Node *size = TypeKind(held) == TK_ARRAY && TypeSize(held) > 0
-                         ? MakeIntLiteral(TypeSize(held))
-                         : Quote("sizeof($1)", CopyNode(row[i]));
+        struct CcScope scope = {0, 0, 0};
+        Node          *size  = cc_sizeof(held, &scope);
         Node *slot = !i && carry->slot ? CopyNode(carry->slot)
                                        : MakeIntLiteral(0);
         *before = cc_then(
@@ -502,8 +567,7 @@
         return;
     // A row reached through a pointer is checked here, as it may be passed on
     // unaccessed. It may be one past the last, but not a row of that one.
-    bool row  = array && !cc_unsized(NodeType(deref)) &&
-                cc_row_base(root) == root;
+    bool row  = array && cc_row_base(root) == root;
     int  size = row ? 0 : TypeSize(NodeType(deref));
     if (cc_constant_inside(f, address, size))
         return;
@@ -516,7 +580,7 @@
         Node *wide = 0;
         cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
         if (rows)
-            cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end, true);
+            cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end);
         if (widen)
             hi = wide;
     } else if (rows) {
@@ -537,7 +601,11 @@
                 "const void *__cccc_hi = (const void *)($2); "
                 "__cccc_check_bounds((const void *)($3), __cccc_lo, "
                 "__cccc_hi, $4); })",
-        lo, hi, address, MakeIntLiteral(size > 0 || row ? size : 1));
+        lo, hi, address,
+        // A variable-length row has its size from its lengths.
+        !row && cc_unsized(NodeType(deref))
+            ? cc_sizeof(NodeType(deref), &(struct CcScope){f->fn, 0, 0})
+            : MakeIntLiteral(size > 0 || row ? size : 1));
     if (before)
         check = MakeComma(before, check);
     NodeSetLhs(deref, MakeCast(check, NodeType(address)));
@@ -577,7 +645,7 @@
         Node *wide = 0;
         cc_bounds(f->fn, address, d, false, &before, &lo, &hi, &wide);
         if (rows)
-            cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end, true);
+            cc_clip(lo, &hi, &wide, rows->lo, rows->hi, rows->end);
         end = Quote("(long)((const char *)($1) - (const char *)($2))", wide,
                     CopyNode(hi));
     }
@@ -1009,8 +1077,9 @@
                                    Node *send, bool required) {
     Node *lo = 0, *hi = 0;
     cc_range(d, value, scope, false, &lo, &hi);
-    Node *nt  = MakeIntLiteral(
-        cc_kind(d) == CCK_NTARRAY ? TypeSize(TypeBase(d.type)) : 0);
+    Type *own = scope->args || !d.sized ? d.type : d.sized;
+    Node *nt  = cc_kind(d) == CCK_NTARRAY ? cc_sizeof(TypeBase(own), scope)
+                                          : MakeIntLiteral(0);
     Node *end = Quote("__cccc_copy_hi((const void *)($1), "
                       "(const void *)($2), $3)",
                       CopyNode(lo), CopyNode(hi), nt);

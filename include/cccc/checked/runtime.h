@@ -90,19 +90,6 @@ const void *__cccc_row_clip(const void *lo, const void *hi, const void *first,
     return hi;
 }
 
-// The same for variable-length rows, which have no size to compare.
-[[gnu::weak]]
-const void *__cccc_row_start(const void *lo, const void *hi,
-                             const void *first, const void *last) {
-    const char *at = (const char *)lo;
-    if (!at || !first)
-        return lo;
-    if ((const char *)first <= (const char *)last &&
-        (at < (const char *)first || at >= (const char *)last))
-        return lo;
-    return hi;
-}
-
 // Narrows the range a pointer to arrays was given to the row [row, past),
 // whose last `slot` bytes are a terminator. No range stays no range.
 [[gnu::weak]]

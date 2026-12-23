@@ -39,6 +39,7 @@ struct CcDecl {
     Type   *type; // the declared pointer or array type
     Member *member;
     int     inherit; // CCF_* of the arrays a row is in
+    Type   *sized;   // a variable's own type, with the lengths it ran with
 };
 
 // What a value's range can come from.
@@ -223,7 +224,7 @@ struct CcScope {
             elem = TypeBase(elem);
     int base = TypeKind(elem);
     if (cc_has(d, "ntarray") && (base == TK_STRUCT || base == TK_UNION ||
-                                 base == TK_ARRAY))
+                                 base == TK_ARRAY || base == TK_VLA))
         MacroErrorAt(0, "'%s': an ntarray's elements must be scalars",
                      AttrTargetName(target));
 }

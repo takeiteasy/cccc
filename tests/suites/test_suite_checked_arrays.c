@@ -1104,3 +1104,68 @@ void test_local_struct_members(void) {
     int i = 1, j = 2;
     AssertEq(v.d[i] + v.a[j], 5);
 }
+
+// Variable-length rows: each row is as long as its lengths say, however the
+// pointer to it is declared.
+
+static void rows_param(int n, int m[2][n] @array) { m[1][n - 1] += 1; }
+static void rows_count(int n, int (* @array @count(2) r)[n]) { r[1][n - 1] += 1; }
+static void rows_single(int n, int (* @single p)[n]) { (*p)[n - 1] += 1; }
+static void rows_bounds(int n, int (* @array @bounds(r, r + 3 - 1) r)[n]) {
+    int k = n;
+    n     = 1; // the rows keep the length they had on entry
+    r[1][k - 1] += 1;
+}
+static void rows_plain(int n, int m[2][n] @array) {
+    int (*r)[n] = m;
+    r[1][n - 1] += 1;
+}
+static void rows_step(int n, int (* @array @count(2) r)[n]) {
+    int (*end)[n] = r + 2;
+    (void)end;
+    (*r++)[0]  += 1;
+    (*r)[n - 1] += 1;
+}
+static void rows_nested(int n, int (* @array @count(2) r)[n]) {
+    void (^block)(void) = ^{ r[1][7] += 1; };
+    void inner(void) { r[1][7] += 1; }
+    block();
+    inner();
+}
+static void rows_deep(int n, int (* @array @count(2) r)[3][n]) {
+    r[1][2][n - 1] += 1;
+}
+static void element_out(int * @array @count(k) p, int k) { p[k - 1] += 1; }
+static void row_passed(int n, int (* @array @count(2) r)[n]) {
+    element_out(r[1], n);
+}
+
+[[cccc::test]]
+void test_variable_rows(void) {
+    int m[2][8] = {{0}};
+    int c[2][3][4] = {0};
+    rows_param(8, m);
+    rows_count(8, m);
+    rows_single(8, m);
+    rows_bounds(8, m);
+    rows_plain(8, m);
+    rows_step(8, m);
+    rows_nested(8, m);
+    row_passed(8, m);
+    rows_deep(4, c);
+    AssertEq(m[1][7], 8);
+    AssertEq(m[0][7], 1); // through the single row
+    AssertEq(m[0][0], 1);
+    AssertEq(c[1][2][3], 1);
+}
+
+[[cccc::test]]
+void test_local_variable_rows(void) {
+    int n = 8;
+    int m[2][n] @array;
+    int (*p)[n] = m;
+    n       = 100;
+    m[1][7] = 1;
+    p[1][7] += 1;
+    AssertEq(m[1][7], 2);
+}

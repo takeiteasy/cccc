@@ -289,8 +289,7 @@ struct CcParam {
 // The row `address` leads through, if its elements can be checked for it.
 [[cccc::comptime]] Node *cc_row_under(Node *address) {
     Node *root = cc_root(address);
-    return NodeKind(root) == NK_DEREF && cc_is_array(NodeType(root)) &&
-                   !cc_unsized(NodeType(root))
+    return NodeKind(root) == NK_DEREF && cc_is_array(NodeType(root))
                ? root
                : 0;
 }

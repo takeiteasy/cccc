@@ -108,6 +108,58 @@ trap_ vla_rows '' 'int n = at(2); int a[n][3] @array; a[at(2)][0] = 1;'
 trap_ vla_parameter 'void f(int n, int a[n] @array) { a[at(3)] = 1; }' \
     'int b[8] = {0}; f(3, b);'
 
+# Variable-length rows: a parameter's, then a local's.
+rows() { # DECLARATION BODY
+    trap_ "$1" "static void f(int n, $2) { $3 }" 'int m[2][8] = {0}; f(at(8), m);'
+}
+rows vla_param_over 'int m[2][n] @array' 'm[0][at(8)] = 1;'
+rows vla_count_over 'int (* @array @count(2) r)[n]' 'r[0][at(8)] = 1;'
+rows vla_count_rows 'int (* @array @count(2) r)[n]' 'r[at(2)][0] = 1;'
+rows vla_count_grown 'int (* @array @count(2) r)[n]' 'n = 100; r[0][at(8)] = 1;'
+rows vla_single_over 'int (* @single p)[n]' '(*p)[at(8)] = 1;'
+rows vla_bounds_over 'int (* @array @bounds(r, r + 3 - 1) r)[n]' 'r[at(2)][0] = 1;'
+rows vla_bounds_grown 'int (* @array @bounds(r, r + 2) r)[n]' 'n = 100; r[at(2)][0] = 1;'
+rows vla_plain_over 'int m[2][n] @array' 'int (*r)[n] = m; r[1][at(8)] = 1;'
+rows vla_step_over 'int (* @array @count(2) r)[n]' 'r++; (*r)[at(8)] = 1;'
+rows vla_block_over 'int (* @array @count(2) r)[n]' \
+    'void (^b)(void) = ^{ r[0][at(8)] = 1; }; b();'
+rows vla_row_passed 'int (* @array @count(2) r)[n]' \
+    'memset(r[1], 0, at(n + 1) * sizeof(int));'
+trap_ vla_local_over '' 'int n = at(8); int m[2][n] @array; n = 100; m[1][at(8)] = 1;'
+trap_ vla_local_bounds '' \
+    'int n = at(8); int m[3][n]; int (* @array @bounds(r, r + 2) r)[n] = m; r[at(2)][0] = 1;'
+ok vla_local_bounds_in '' \
+    'int n = at(8); int m[2][n]; int (* @array @bounds(r, r + 2) r)[n] = m; r[at(1)][7] = 1;'
+C='static void f(int n, int (* @array @count(2) r)[n]) {}'
+trap_ vla_nt_over 'static void f(int n, char s[2][n] @ntarray) { s[1][at(n - 1)] = 120; }' \
+    'char m[2][8] = {0}; f(at(8), m);'
+trap_ vla_nt_local '' 'int n = at(8); char s[2][n] @ntarray; s[1][at(n - 1)] = 120;'
+ok vla_nt_in '' 'int n = at(8); char s[2][n] @ntarray; s[1][at(n - 2)] = 120;'
+trap_ vla_star_redeclared \
+    'static void f(int n, int (* @array @count(2) r)[*]);
+static void f(int n, int (*r)[n]) { r[0][at(n)] = 1; }' \
+    'int m[2][8]; f(at(8), m);'
+trap_ vla_called_length \
+    'static int len(void) { return 8; }
+static void f(int (* @array @count(2) r)[len()]) { r[at(2)][0] = 1; }' \
+    'int m[4][8]; f(m);'
+trap_ vla_caller_long "$C" \
+    'int m[2][8]; int (* @array @count(2) p)[8] = m; f(at(9), p);'
+trap_ vla_caller_few "$C" \
+    'int m[2][8]; int (* @array @count(1) p)[8] = m; f(at(8), p);'
+ok vla_caller_in "$C" 'int m[2][8]; int (* @array @count(2) p)[8] = m; f(at(8), p);'
+B='static void f(int n, int (* @array @bounds(r, r + 2) r)[n]) { r[1][n - 1] = 1; }'
+trap_ vla_caller_bounds "$B" \
+    'int m[2][8]; int (* @array @count(2) p)[8] = m; f(at(9), p);'
+ok vla_caller_flat "$B" \
+    'int m[16] = {0}; int * @array @count(16) p = m; f(at(8), (void *)p);'
+refuse vla_nt_rows 'must be scalars' \
+    'void f(int n, char (* @ntarray @count(2) r)[n]) {}' ''
+ok vla_typedef_rows '' \
+    'int n = at(8); typedef int R[n]; int m[2][8]; R * @array @count(2) r = m; r[1][7] = 1;'
+trap_ vla_typedef_over '' \
+    'int n = at(8); typedef int R[n]; int m[2][8]; R * @array @count(2) r = m; r[0][at(8)] = 1;'
+
 # Terminators.
 trap_ nt_write '' 'char s _Nt_checked[3] = "ab"; s[at(2)] = 1;'
 trap_ nt_past '' 'char s[3] @ntarray = "ab"; return s[at(3)];'
@@ -292,6 +344,14 @@ expect_exit 42 "$CCCC" run once.c
 expect_exit 0 "$CCCC" once.c -o once
 expect_exit 42 ./once
 
+for name in vla_param_over vla_count_rows vla_bounds_grown vla_caller_long; do
+    expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
+    expect_exit 255 "./$name.out"
+done
+for name in vla_caller_in vla_caller_flat vla_typedef_rows vla_local_bounds_in; do
+    expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
+    expect_exit 42 "./$name.out"
+done
 for name in to_row to_whole_nt to_reshaped_wide rows_bytes to_vla_row; do
     expect_exit 0 "$CCCC" "$name.c" -o "$name.out"
     expect_exit 255 "./$name.out"

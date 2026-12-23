@@ -104,6 +104,15 @@ Type *__builtin_ast_type_base(Type *ty);
  */
 int __builtin_ast_type_array_len(Type *ty);
 
+/*! @brief Return the length of a variable-length array type.
+ * @param ty The array type to inspect.
+ * @return The length expression, or NULL for any other type and for `[*]`. In
+ *         a function body it reads the value the declaration ran with; on a
+ *         prototype's parameter type it names parameters (NodeParamIndex).
+ * @details Convenience wrapper: TypeVlaLen(ty).
+ */
+Node *__builtin_ast_type_vla_len(Type *ty);
+
 /*! @brief Return the return type of a function type.
  * @param ty The function type to inspect.
  * @return The return Type*, or NULL if ty is not a function type.
@@ -531,6 +540,11 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Return the fixed length of an array type.
  * @param ty The array type to inspect. */
 #define TypeArrayLen(ty) __builtin_ast_type_array_len(ty)
+
+/*! @def TypeVlaLen
+ * @brief Return the length of a variable-length array type.
+ * @param ty The array type to inspect. */
+#define TypeVlaLen(ty) __builtin_ast_type_vla_len(ty)
 
 /*! @def TypeReturnType
  * @brief Return the return type of a function type.

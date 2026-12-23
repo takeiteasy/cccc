@@ -44,6 +44,7 @@ that receives it.
 | `TypeIsVolatile(ty)` / `TypeIsAtomic(ty)` | Test a `volatile` or `_Atomic` type |
 | `TypeBase(ty)` | Get pointer or array base type |
 | `TypeArrayLen(ty)` | Get array length, or `-1` |
+| `TypeVlaLen(ty)` | Length of a variable-length array type as a `Node *`, or `NULL` (also for `[*]`) |
 | `TypeReturnType(ty)` | Get function return type |
 | `TypeParamCount(ty)` | Count function parameters |
 | `TypeParamAt(ty, i)` | Get function parameter type |
