@@ -1,0 +1,157 @@
+# Checked regions: what a region refuses, each case as its own program.
+. "$(dirname "$0")/lib.sh"
+
+HEADER='#include <cccc/checked.h>
+#include <stdlib.h>'
+
+# refused PATTERN SOURCE: SOURCE does not compile, and says PATTERN.
+refused() {
+    printf '%s\n%s\nint main(void) { return 42; }\n' "$HEADER" "$2" >bad.c
+    expect_fail "$CCCC" run bad.c
+    grep -q "$1" err.txt || {
+        cat err.txt >&2
+        fail "expected '$1' from: $2"
+    }
+}
+# accepted SOURCE
+accepted() {
+    printf '%s\n%s\nint main(void) { return 42; }\n' "$HEADER" "$1" >good.c
+    "$CCCC" run good.c >out.txt 2>err.txt
+    got=$?
+    [ "$got" -eq 42 ] || {
+        cat err.txt >&2
+        fail "refused ($got): $1"
+    }
+}
+
+pointer="an unchecked pointer in a checked region"
+array="an unchecked array in a checked region"
+bounds="no bounds in a checked region"
+cast="a cast to a pointer type in a checked region"
+moved="an unchecked pointer becomes checked"
+literal="an unchecked array literal"
+
+# Declarations.
+refused "$pointer" '@checked int *g;'
+refused "$pointer" '@checked void f(void) { int *p; }'
+refused "$pointer" '@checked void f(int *p) { }'
+refused "$pointer" 'void f(int *p) _Checked { }'
+refused "$pointer" '_Checked int f(int *p);'
+refused "$pointer" '@checked int *f(void);'
+refused "$pointer" '@checked int f(int *);'
+accepted '@checked int f(int, int);'
+refused "$pointer" '@checked struct s { int *m; } v;'
+refused "$pointer" '@checked int * a _Checked[2];'
+refused "$pointer" '@checked void f(int * @single p) { auto q = p; }'
+refused "$pointer" '@checked void f(int n) { for (int *p = 0; n; n--) { } }'
+refused "$array" '@checked int a[3];'
+refused "$array" '@checked void f(void) { int a[3]; }'
+refused "$array" '@checked void f(void) { static int a[3]; }'
+refused "$array" '@checked void f(void) { char s[] = "hi"; }'
+refused "$array" '@checked struct s { int n; int m[]; } *v @single;'
+refused "$array" 'typedef int Row[3];
+@checked Row r;'
+refused "$bounds" '@checked int * @array g;'
+refused "$bounds" '@checked void f(int * @ntarray p) { }'
+refused "$bounds" '@checked void f(int p[] @array) { }'
+
+# Casts.
+refused "$cast" '@checked void f(int * @single p) { (void)(char *)p; }'
+refused "$cast" '@checked void f(long n) { (void)(int *)n; }'
+refused "$cast" '#define AS(p) ((char *)(p))
+@checked void f(int * @single p) { (void)AS(p); }'
+
+# Conversions.
+refused "$moved" 'int *raw(void);
+@checked void f(void) { int * @single p = raw(); }'
+refused "$moved" 'int *raw(void);
+@checked void f(int * @single p) { p = raw(); }'
+refused "$moved" 'int *raw(void);
+void take(int * @single p);
+@checked void f(void) { take(raw()); }'
+refused "$moved" 'int *raw(void);
+@checked int * @single f(void) { return raw(); }'
+refused "$moved" 'int *raw(void);
+@checked void f(int c, int * @single q) { int * @single p = c ? q : raw(); }'
+refused "$moved" 'struct s { int * @single m; };
+int *raw(void);
+@checked void f(void) { struct s v = { raw() }; }'
+refused "$literal" '@checked int f(void) { return (int[2]){1, 2}[0]; }'
+
+# Every spelling of a region.
+refused "$pointer" '#pragma cccc checked begin
+int *p;
+#pragma cccc checked end'
+refused "$pointer" '#pragma CHECKED_SCOPE on
+int *p;'
+refused "$pointer" '#pragma CHECKED_SCOPE ON
+#pragma CHECKED_SCOPE push
+#pragma CHECKED_SCOPE off
+int *q;
+#pragma CHECKED_SCOPE pop
+int *p;'
+refused "$pointer" 'void f(void) { _Checked { int *p; } }'
+refused "$pointer" 'void f(int x) { if (x) _Checked { int *p; } }'
+refused "$pointer" 'static _Checked void f(void) { int *p; }'
+refused "$pointer" 'void f(void) _Checked { _Unchecked { _Checked { int *p; } } }'
+
+refused "" '#pragma cccc checked begin
+int x;'
+refused "" '#pragma cccc checked end'
+
+# Unchecked code, and what a region does not reach.
+accepted '_Checked void f(void) { _Unchecked { int *p; int a[3]; } }'
+accepted '@checked void f(void) { @unchecked { int *p; } }'
+accepted '_Unchecked void f(int *p) { }'
+accepted '#pragma cccc checked begin
+#include <stdio.h>
+#pragma cccc unchecked begin
+int *p;
+#pragma cccc unchecked end
+#pragma cccc checked end'
+accepted '#pragma CHECKED_SCOPE on
+#pragma CHECKED_SCOPE off
+int *p;'
+accepted '@checked void f(void (*g)(void)) { void (*h)(void) = g; }'
+accepted 'int *raw(void) { return 0; }
+@checked void f(void) { int *p @array @bounds(unknown) = raw(); }'
+
+# A system header's casts are its own.
+mkdir -p sys
+printf '#pragma once\n#define FAILED ((char *)-1)\n' >sys/failed.h
+printf '%s\n#include <failed.h>\n@checked int f(void) { return FAILED == 0; }\nint main(void) { return 42 + f(); }\n' "$HEADER" >s.c
+"$CCCC" run -I sys s.c >out.txt 2>err.txt
+[ $? -eq 42 ] || { cat err.txt >&2; fail "a system header's cast"; }
+printf '#pragma once\n#define FAILED ((char *)-1)\n' >mine.h
+refused "$cast" '#include "mine.h"
+@checked int f(void) { return FAILED == 0; }'
+
+# A region a header writes holds, however it is included.
+printf '#pragma once\n#pragma CHECKED_SCOPE on\nstatic int *lib;\n' >own.h
+for include in '<own.h>' '"own.h"'; do
+    printf '%s\n#include %s\nint main(void) { return 42; }\n' "$HEADER" "$include" >h.c
+    expect_fail "$CCCC" run -I . h.c
+    grep -q "$pointer" err.txt || fail "a region in $include"
+done
+
+# A file that does not include the library cannot use its pragma.
+printf '%s\nint main(void) { return 42; }\n' "$HEADER" >main.c
+printf '#pragma CHECKED_SCOPE on\nint *g;\n' >util.c
+expect_fail "$CCCC" run main.c util.c
+grep -q "handlers, but not in this file" err.txt || fail "util.c ignores it"
+
+# A region's rules hold with the run-time checks off, and can warn instead.
+printf '%s\n@checked int *g;\nint main(void) { return 42; }\n' "$HEADER" >w.c
+expect_fail "$CCCC" run --plugin-opt=checked=off w.c
+"$CCCC" run --plugin-opt=checked-regions=warn w.c >out.txt 2>err.txt
+[ $? -eq 42 ] && grep -q "warning: .*$pointer" err.txt ||
+    fail "checked-regions=warn warns"
+expect_fail "$CCCC" run -Werror --plugin-opt=checked-regions=warn w.c
+
+# --plugin=checked includes the library, so its spellings work there.
+printf '#pragma CHECKED_SCOPE on\nint *g;\nint main(void) { return 42; }\n' >plug.c
+expect_fail "$CCCC" run --plugin=checked plug.c
+grep -q "$pointer" err.txt || fail "the pragma under --plugin=checked"
+
+refused "write bounds(lo, hi) or bounds(unknown)" 'void f(int *p @array @bounds(p)) { }'
+exit 0

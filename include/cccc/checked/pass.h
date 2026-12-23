@@ -363,9 +363,10 @@ struct CcParam {
     for (int i = 0; i < FnParamCount(fn); i++)
         f.saved[i] = 0;
     // Giving one condition a local can give another a range.
-    do
+    cc_find_carries(&f);
+    cc_check_region(&f, FnBody(fn)); // before the tree is rewritten
+    while (cc_join(&f, FnBody(fn), 0))
         cc_find_carries(&f);
-    while (cc_join(&f, FnBody(fn), 0));
     if (f.checks) {
         cc_hold_carries(&f);
         f.run = __builtin_alloca(cc_count_assigns(FnBody(fn)) * sizeof *f.run);

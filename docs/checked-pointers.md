@@ -16,6 +16,8 @@ A pointer passed, returned or stored is compared with the bounds it moves into: 
 
 [Checked arrays](checked-pointers-arrays.md) such as `int a _Checked[8]` are bounded by their length.
 
+[Checked regions](checked-pointers-regions.md) refuse unchecked pointers in a block, function or file.
+
 [libc calls](checked-pointers-libc.md) such as `memcpy` and `strcpy` are checked too, with no annotation.
 
 ## Turning It On
@@ -43,6 +45,7 @@ Once one input includes the header, every input given in the same command is che
 | `@count(n)` | `n` elements from `p` |
 | `@byte_count(n)` | `n` bytes from `p` |
 | `@bounds(lo, hi)` | from `lo` up to, not including, `hi` |
+| `@bounds(unknown)` | not known, so [not checked](checked-pointers-regions.md#pointers-with-no-bounds) |
 
 Bounds need `@array` or `@ntarray`, and a pointer takes one of them. The expression may name any parameter, sibling member, global, earlier local or the pointer itself, and cannot call a function or assign. It is evaluated at each access. A negative count traps, and so does one whose size in bytes overflows; arithmetic inside the expression, such as `w * h`, wraps as it does anywhere in C.
 
@@ -72,7 +75,7 @@ int sum(int *p @array @bounds(p, end), int *end) {
 | Return value, after the `*` | `int * @array @count(n) window(int *base, int n);` |
 | Typedef | `typedef int * @array @count(4) four_ints;` |
 
-Attributes on a prototype apply to the definition. Declarations that repeat them must agree. Members of a struct defined inside a function body cannot have them.
+Attributes on a prototype apply to the definition. Declarations that repeat them must agree.
 
 Blocks and nested functions check the pointers they read from the enclosing function. Their own parameters cannot have attributes.
 

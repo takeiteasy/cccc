@@ -1080,6 +1080,19 @@ void test_multidim_optional_row_argument_oob_rooted(void) {
     (void)row_sink(p[0], 8);
 }
 
+struct UnboundedFam {
+    int n;
+    int d _Checked[] @bounds(unknown);
+};
+
+[[cccc::test]]
+void test_unbounded_checked_members(void) {
+    struct UnboundedFam *u = malloc(sizeof *u + 3 * sizeof(int));
+    u->d[2]                = 10;
+    AssertEq(u->d[2], 10);
+    free(u);
+}
+
 [[cccc::test]]
 void test_local_struct_members(void) {
     int two[2] = {1, 2};

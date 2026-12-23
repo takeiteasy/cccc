@@ -238,6 +238,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [checked-pointers-arrays.md](docs/checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
 | [checked-pointers-libc.md](docs/checked-pointers-libc.md) | libc calls checked without annotation; sizes from allocators |
+| [checked-pointers-regions.md](docs/checked-pointers-regions.md) | Regions where only checked pointers and arrays are allowed |
 
 **Reference**
 

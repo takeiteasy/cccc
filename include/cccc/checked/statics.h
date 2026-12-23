@@ -231,6 +231,8 @@ struct CcStatic {
         name = "an unnamed object";
     long nt   = cc_kind(d) == CCK_NTARRAY ? elem : 0;
     long lo = start, hi = start, count = 0;
+    if (cc_unknown(d))
+        return;
     if (cc_has(d, "bounds")) {
         // Copies, as folding types them.
         Node *low  = CopyNode(cc_arg(d, "bounds", 0));

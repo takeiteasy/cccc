@@ -98,6 +98,7 @@ struct CcFn {
     Obj            *alias;     // the temporary an update writes through,
     Node           *alias_of;  // and what it points at
     Node           *under;     // the row an access being walked goes through
+    Obj            *literal;   // the last array literal a region reported
 };
 
 // Where a bounds argument's parameter and member names lead.
@@ -142,6 +143,14 @@ struct CcScope {
     return cc_has(d, "single") ? CCK_SINGLE : CCK_NONE;
 }
 
+// `@bounds(unknown)`: a checked pointer with no range to check.
+[[cccc::comptime]] bool cc_unknown(struct CcDecl d) {
+    if (!cc_has(d, "bounds"))
+        return false;
+    const char *word = StringLiteralValue(cc_arg(d, "bounds", 0));
+    return word && !strcmp(word, "unknown");
+}
+
 // ---- Declaration checks ----------------------------------------------------
 
 [[cccc::comptime]] bool cc_has_effects(Node *n) {
@@ -176,7 +185,8 @@ struct CcScope {
 // The library's helpers need no validating, and doing it faults under -3.
 // TODO(#400): a program with attributes of its own still faults there.
 [[cccc::comptime]] bool cc_own(AttrTarget *target) {
-    return !strncmp(AttrTargetName(target), "__cccc_", 7);
+    const char *name = AttrTargetName(target); // NULL: an unnamed parameter
+    return name && !strncmp(name, "__cccc_", 7);
 }
 
 [[cccc::comptime]] void cc_check_kind(AttrTarget *target) {
@@ -265,9 +275,17 @@ __cccc_attr_byte_count(AttrTarget *target, Node *count) {
     cc_check_bounds_attr(target, count, 0);
 }
 
-[[cccc::comptime(attribute("bounds"))]] void
-__cccc_attr_bounds(AttrTarget *target, Node *lo, Node *hi) {
-    cc_check_bounds_attr(target, lo, hi);
+[[cccc::comptime(attribute("bounds"), words("unknown"))]] void
+__cccc_attr_bounds(AttrTarget *target, Node *lo, ...) {
+    if (cc_own(target))
+        return;
+    struct CcDecl d     = cc_target(target);
+    int           count = d.member ? MemberAttrArgCount(d.member, "bounds")
+                                   : ParamAttrArgCount(d.type, "bounds");
+    if (count != (cc_unknown(d) ? 1 : 2))
+        MacroErrorAt(0, "'%s': write bounds(lo, hi) or bounds(unknown)",
+                     AttrTargetName(target));
+    cc_check_bounds_attr(target, lo, count == 2 ? cc_arg(d, "bounds", 1) : 0);
 }
 
 [[cccc::comptime]] inline Node *dynamic_check(Node *condition) {

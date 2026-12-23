@@ -16,6 +16,7 @@ EMBED_DECL(std_checked_locals_h, "include/cccc/checked/locals.h");
 EMBED_DECL(std_checked_stores_h, "include/cccc/checked/stores.h");
 EMBED_DECL(std_checked_statics_h, "include/cccc/checked/statics.h");
 EMBED_DECL(std_checked_pass_h, "include/cccc/checked/pass.h");
+EMBED_DECL(std_checked_regions_h, "include/cccc/checked/regions.h");
 EMBED_DECL(std_driver_h, "include/cccc/driver.h");
 EMBED_DECL(std_reflection_h, "include/cccc/reflection.h");
 EMBED_DECL(std_testing_h, "include/cccc/testing.h");
@@ -48,6 +49,8 @@ void cccc_register_private_headers(void) {
                                std_checked_stores_h);
     cc_register_library_header("cccc/checked/statics.h",
                                std_checked_statics_h);
+    cc_register_library_header("cccc/checked/regions.h",
+                               std_checked_regions_h);
     cc_register_library_header("cccc/checked/pass.h",
                                std_checked_pass_h);
     cc_register_private_header("cccc/driver.h", std_driver_h);

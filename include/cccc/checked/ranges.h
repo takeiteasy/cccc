@@ -121,7 +121,7 @@
 // none, and is left alone.
 [[cccc::comptime]] bool cc_ranged(struct CcDecl d) {
     int kind = d.type ? cc_kind(d) : CCK_NONE;
-    if (!kind)
+    if (!kind || cc_unknown(d))
         return false;
     if (cc_has(d, "count") || cc_has(d, "byte_count") || cc_has(d, "bounds"))
         return true;

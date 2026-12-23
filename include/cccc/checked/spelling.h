@@ -41,9 +41,17 @@
     return `${brackets} ${attribute}`;
 }
 
+// Before `[` it declares a checked array; anywhere else it opens a region.
 [[cccc::comptime(syntax("_Checked"))]]
 Token *__cccc_spell_checked(TokCursor *c) {
+    if (!TokIs(TokPeek(c), "["))
+        return `[[cccc::checked]]`;
     return cc_checked_suffix(c, `[[cccc::array]]`);
+}
+
+[[cccc::comptime(syntax("_Unchecked"))]]
+Token *__cccc_spell_unchecked(TokCursor *c) {
+    return `[[cccc::unchecked]]`;
 }
 
 [[cccc::comptime(syntax("_Nt_checked"))]]

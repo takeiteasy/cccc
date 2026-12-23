@@ -62,6 +62,7 @@
 #include <cccc/checked/locals.h>
 #include <cccc/checked/stores.h>
 #include <cccc/checked/statics.h>
+#include <cccc/checked/regions.h>
 #include <cccc/checked/pass.h>
 
 #endif // __CCCC_CHECKED_H
