@@ -43,3 +43,12 @@ grep -q "denied" out.txt || { cat out.txt >&2; fail "no pass error"; }
 grep -q "reloaded d.c" out.txt && { cat out.txt >&2; fail "a failed pass was accepted"; }
 
 cp d.orig d.c
+
+# Nor one the last file only declares.
+printf 'int val(void) { return 1; }\n' >a.c
+printf 'int val(void);\nstatic void stop(void) {}\nint main(void) { stop(); return val(); }\n' >v.c
+session "a.c v.c" "fix val
+int val(void) { return 9; }" 1 "fix of a function the last file declares"
+grep -q "not a function defined in this file" out.txt ||
+    { cat out.txt >&2; fail "fix of a declared function was accepted"; }
+

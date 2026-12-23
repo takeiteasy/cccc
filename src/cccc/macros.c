@@ -5940,6 +5940,22 @@ static int obj_input(VirtualMachine *vm, const Obj *obj) {
            1;
 }
 
+bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj) {
+    int last = cc_tooling(vm)->input_scope_count - 1;
+    // An external function declared in the last input has its definition, and
+    // so its input, on another Obj.
+    for (const Obj *o = obj->is_static ? obj : vm->compiler.globals; o;
+         o            = obj->is_static ? NULL : o->next) {
+        if (o != obj && (o->is_static || !o->is_function ||
+                         strcmp(o->name, obj->name) || !obj_fn(o)->body))
+            continue;
+        int input = obj_input(vm, o);
+        if (input >= 0 && input < last)
+            return true;
+    }
+    return false;
+}
+
 // Points name lookup, for one run of pass `i`, at the file scope of the input
 // that registered it, then at that of `target`'s input, if there is a target.
 static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,

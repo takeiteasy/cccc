@@ -92,6 +92,9 @@ extern "C" {
 // its file scope and which globals are its own.
 void cc_pass_input_parsed(VirtualMachine *vm, int input, int count, Obj *prog);
 
+// Whether `obj` is from an input before the last of a build of several.
+bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj);
+
 // Makes `body` (wrapped in a block if it is not one) the body of `fn`: types
 // it and binds spliced label references.
 void cc_install_function_body(VirtualMachine *vm, Obj *fn, Node *body);

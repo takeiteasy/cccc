@@ -1629,7 +1629,9 @@ static Obj *debugger_find_reachable_function(VirtualMachine *vm,
 // printing why not.
 static Obj *debugger_fix_target(VirtualMachine *vm, const char *name) {
     Obj *old = debugger_find_reachable_function(vm, name);
-    if (!old || !old->is_function || !old->is_definition) {
+    // An earlier input's function, declared here, would not be replaced.
+    if (!old || !old->is_function || !old->is_definition ||
+        cc_from_earlier_input(vm, old)) {
         fprintf(stderr,
                 "error: %s is not a function defined in this file (fix "
                 "reaches the last file's functions)\n",
