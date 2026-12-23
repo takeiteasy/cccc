@@ -135,3 +135,44 @@ check_repeat(AttrTarget *target) {
 void test_repeated_attribute(void) {
     AssertEq((int)sizeof(struct Repeated), 4);
 }
+
+// Members of function-local structs take attributes too. Their handlers run
+// once the enclosing function is complete.
+[[cccc::comptime(attribute("publish"))]] void
+publish_member(AttrTarget *target, Node *fname, Node *sibling) {
+    Member *m = AttrTargetMember(target);
+    Obj    *fn =
+        MakeFunction(StringLiteralValue(fname), GetType("int"));
+    WithFn(fn) {
+        FnSetBody(fn, MakeReturn(MakeIntLiteral(
+                          !strcmp(NodeSiblingName(sibling), "len") &&
+                          !strcmp(MemberName(m), "data"))));
+    }
+    PublishNode(fn);
+}
+
+int local_member_seen(void);
+int nested_member_seen(void);
+
+static int use_local_structs(void) {
+    struct Local {
+        char *data @publish("local_member_seen", len);
+        int   len;
+    } l = {"ab", 2};
+    {
+        struct {
+            struct {
+                char *data @publish("nested_member_seen", len);
+                int   len;
+            };
+        } n = {{"c", 1}};
+        return l.len + n.len;
+    }
+}
+
+[[cccc::test]]
+void test_local_struct_members(void) {
+    AssertEq(use_local_structs(), 3);
+    AssertEq(local_member_seen(), 1);
+    AssertEq(nested_member_seen(), 1);
+}

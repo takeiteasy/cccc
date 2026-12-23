@@ -1079,3 +1079,15 @@ void test_multidim_optional_row_argument_oob_rooted(void) {
         p = a;
     (void)row_sink(p[0], 8);
 }
+
+[[cccc::test]]
+void test_local_struct_members(void) {
+    int two[2] = {1, 2};
+    struct {
+        int *d @array @count(n);
+        int  n;
+        int  a _Checked[3];
+    } v = {two, 2, {1, 2, 3}};
+    int i = 1, j = 2;
+    AssertEq(v.d[i] + v.a[j], 5);
+}

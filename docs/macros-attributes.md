@@ -108,7 +108,7 @@ macros. The target helpers are:
 | Function, global, typedef, tag | as named | after the declaration |
 | Local variable | `LOCAL` | after the enclosing function |
 | Return value, after the `*` (`int * @x f(void)`) | `RETURN`; `AttrTargetType` is the pointer | after the declaration |
-| Member, parameter | `MEMBER`, `PARAM` | after the declaration |
+| Member, parameter | `MEMBER`, `PARAM` | after the declaration; after the enclosing function for a local struct |
 | Cast, other type name, statement | none: a compile error | |
 
 On a pointer or array variable, a pointer return value, or a pointer or array typedef, the attribute stays on the type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments. On the pointers of an array of pointers (`int * @attr a[2]`) the handler runs with the element's pointer type as the target type, and on an array behind a pointer (`int (*r)[4] @attr`) with the array type.
@@ -186,8 +186,9 @@ elsewhere. A member attribute needs a registered handler: a use with none is
 not recorded. A member handler that has nothing to do can be an empty
 function.
 
-Member attributes are not allowed on the members of a struct defined inside a
-function body or in comptime code.
+On the members of a struct declared inside a function, handlers run after the
+enclosing function, as they do for its locals. Handlers do not run on
+declarations in comptime code.
 
 ## Parameter attributes
 

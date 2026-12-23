@@ -221,6 +221,9 @@ trap_ to_nt_row_memcpy '' \
 ok to_nt_row_cleared '' \
     'char s[2][4] @ntarray = {0}; char (*r)[4] = s; memset(r[0], 0, sizeof s);'
 
+trap_ local_struct_member 'static int two[2];' \
+    'struct { int *d @array @count(n); int n; } v = {two, 2}; v.d[at(2)] = 1;'
+
 trap_ rows_null '' 'int (* @single p)[3] = 0; (*p)[at(1)] = 1;'
 trap_ rows_null_counted '' 'int (* @array @count(2) p)[3] = 0; p[0][at(1)] = 1;'
 B='int x[2][4] = {0}; int (*lo)[4] = x, (*hi)[4] = x + 2;

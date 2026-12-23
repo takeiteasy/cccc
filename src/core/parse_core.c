@@ -797,25 +797,17 @@ void queue_local_attrs(VirtualMachine *vm, Obj *var, CustomAttrUse *attrs) {
 }
 
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
-    CustomAttrUse *first = has_unhandled_attrs(mem->custom_attrs)
-                               ? mem->custom_attrs
-                               : element_attrs(mem->ty);
-    if (!first)
-        first = pointee_attrs(mem->ty);
-    if (!first)
+    if (!has_unhandled_attrs(mem->custom_attrs) && !element_attrs(mem->ty) &&
+        !pointee_attrs(mem->ty))
         return;
-    if (vm->compiler.current_fn)
-        error_tok(vm, first->tok,
-                  "custom attributes on members are only supported in "
-                  "file-scope structs and unions");
     PendingAttrs *p = queue_attrs(vm);
     p->mem          = mem;
     p->owner        = owner;
 }
 
-// Runs the handlers of every queued member. Called once the enclosing
+// Runs the handlers of every queued local and member. Called once the enclosing
 // file-scope declaration is complete, so layout is final and a handler never
-// runs inside a half-parsed struct.
+// runs inside a half-parsed struct or function.
 void run_pending_attrs(VirtualMachine *vm) {
     // A handler compiles the comptime program, whose own parse reaches this
     // again: only the outermost drain runs handlers.
