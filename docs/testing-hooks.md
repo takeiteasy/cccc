@@ -86,9 +86,25 @@ and opens hooks that newly cover it (outermost-first). A parent suite hook stays
 open across a dip into a child block — it does **not** re-fire when the suite
 re-enters the parent scope after visiting a child.
 
+### Once-hooks
+
+Add `once` to run a hook once instead of around each test:
+
+| Hook names | Setup runs before the first test | Teardown runs |
+|---|---|---|
+| `suite` | in the suite | when the tests leave the suite and its sub-suites |
+| `suite` and `name` | in the suite that matches | as for `suite` |
+| `name` | that matches | at the end of the run |
+| neither | of the run | at the end of the run |
+
+A teardown does not need a setup. It runs only if a test it covers ran, or a
+setup it covers did, so it is skipped when `--test` filters its tests out.
+Teardowns due at the same time run innermost suite first, then name patterns,
+then those that name neither, each in declaration order.
+
 ### Suite once-hooks
 
-Add `once` to run a hook exactly once at the start (or end) of a suite, rather than around each individual test. This is useful for expensive shared fixtures:
+Useful for expensive shared fixtures:
 
 ```c
 [[cccc::test_setup(suite = "db", once)]]
@@ -107,8 +123,8 @@ The global state modified by a `once` setup persists across all tests in the sui
 ### Name-pattern once-hooks
 
 The `once` keyword can also be combined with `name = "glob"` to run a hook
-exactly once before the first test matching the glob, or after all tests
-complete (for teardown):
+once before the first test matching the glob, or after all tests complete (for
+teardown):
 
 ```c
 static int g_initialised = 0;
@@ -148,6 +164,8 @@ Suite `once` hooks run at suite boundaries:
 - `once` setup: before the first test in the suite (before per-test hooks for that test)
 - `once` teardown: after the last test in the suite (after per-test hooks for that test)
 
+`once` setups that name neither a suite nor a pattern run before those.
+
 If a setup hook fails (via `Assert`), the test is skipped and the test is marked as failed. Teardown hooks still run after the failed setup.
 
 If the test itself fails, teardown hooks still run. Teardown is only skipped on timeout, because the VM state is unknown after `SIGALRM`.
@@ -160,7 +178,7 @@ test the hook covers tries the setup again.
 A test whose `flags` differ from those of the test before it recompiles the
 program. `once` hooks that are set up at that point run again:
 
-1. their teardowns, latest set up first
+1. their teardowns, innermost suite first
 2. the recompile
 3. their setups, in the order they first ran
 
@@ -177,6 +195,9 @@ void reads_checked(void) { ... }  // db_down, db_up before it
 [[cccc::test(suite = "db", flags = "-3")]]
 void writes_checked(void) { ... } // same flags: no hooks, then db_down after it
 ```
+
+A `once` teardown with no setup also runs before the recompile, and again later
+if more tests it covers run.
 
 Put tests with the same `flags` next to each other when a fixture is slow to
 set up. Give a hook that allocates or opens something a teardown, or each

@@ -130,3 +130,21 @@ void left_up(void) {
 
 WORKER_TESTS(joined)
 WORKER_TESTS(left)
+
+static int whole_run;
+[[cccc::test_setup(once)]]
+void run_up(void) { whole_run += 42; }
+// Declared before the suite it is nested in.
+[[cccc::test_setup(suite = "tree/leaf", once)]]
+void leaf_up(void) { inner = outer + 2; }
+[[cccc::test_setup(suite = "tree", once, inherit)]]
+void tree_up(void) { outer = 40; }
+
+[[cccc::test(suite = "tree", return = 42)]]
+int run_state_in_suite(void) { return whole_run; }
+[[cccc::test(suite = "tree/leaf", return = 42)]]
+int nested_declared_first(void) { return inner; }
+[[cccc::test(suite = "tree/leaf", return = 42, flags = "-3")]]
+int nested_declared_first_flags(void) { return inner; }
+[[cccc::test(return = 42)]]
+int run_state_again(void) { return whole_run; }
