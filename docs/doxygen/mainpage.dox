@@ -21,6 +21,8 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref building.h "cccc/building.h" | Write `cccc build` scripts: targets, profiles, cross-compilation | [build](https://github.com/takeiteasy/cccc/blob/trunk/docs/build.md) |
 | @ref driver.h "cccc/driver.h" | Compile and run other programs from comptime code | [driver](https://github.com/takeiteasy/cccc/blob/trunk/docs/driver.md) |
 | @ref checked.h "cccc/checked.h" | Check pointers against declared bounds | [checked pointers](https://github.com/takeiteasy/cccc/blob/trunk/docs/checked-pointers.md) |
+| @ref borrow.h "cccc/borrow.h" | Find use after free, double free and leaks when compiling | [borrow checker](https://github.com/takeiteasy/cccc/blob/trunk/docs/borrow.md) |
+| @ref ownership.h "cccc/ownership.h" | Mark who frees a pointer | [borrow checker](https://github.com/takeiteasy/cccc/blob/trunk/docs/borrow.md#saying-who-frees-it) |
 | @ref operators.h "cccc/operators.h" | Use `<=>` and `^^` | [custom operators](https://github.com/takeiteasy/cccc/blob/trunk/docs/macros-operators.md) |
 
 ### Parts of reflection.h

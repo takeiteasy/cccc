@@ -58,7 +58,7 @@ prog.c:3:     return 2;
   note: the first one is at prog.c:2:5
 ```
 
-Every function is analysed before the compile stops, so one run shows all the errors.
+Every function is analysed before the compile stops, so one run shows all the errors. The [borrow checker](borrow.md) is an analysis pass.
 
 ## Function passes
 
@@ -163,7 +163,7 @@ The same holds after a reload or the debugger's `fix`. A REPL session is one nam
 
 `--plugin=NAME` loads a file of passes and attribute handlers into any compile, so a library ships a pass without the program naming it. A path is used as given; a bare name is the first `NAME.c` in the `-I` directories. The file compiles with the inputs, takes no part in naming the output and adds no code to the program.
 
-A library that ships with cccc needs no file: `--plugin=checked` includes [`<cccc/checked.h>`](checked-pointers.md) in every input.
+A library that ships with cccc needs no file: `--plugin=checked` includes [`<cccc/checked.h>`](checked-pointers.md) in every input, and `--plugin=borrow` [`<cccc/borrow.h>`](borrow.md).
 
 ```sh
 cccc run --plugin=answer_pass prog.c

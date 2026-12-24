@@ -1178,6 +1178,8 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "include/cccc/checked/regions.h");
     AddInput(step, "include/cccc/checked/statics.h");
     AddInput(step, "include/cccc/checked/pass.h");
+    AddInput(step, "include/cccc/borrow.h");
+    AddInput(step, "include/cccc/ownership.h");
     AddInput(step, "include/cccc/reflection.h");
     AddInput(step, "include/cccc/testing.h");
     AddInput(step, "include/cccc/comptime/handles.h");

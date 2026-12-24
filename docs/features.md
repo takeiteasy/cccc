@@ -12,6 +12,7 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](checked-pointers.md)) |
+| **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](borrow.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 

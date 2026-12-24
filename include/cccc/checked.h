@@ -85,6 +85,7 @@
     __cccc_cast(p, __cccc_dyn_range((const void *)(p), (const void *)(lo),     \
                                     (const void *)(hi)))
 
+#include <cccc/ownership.h>
 #include <cccc/checked/runtime.h>
 #include <cccc/checked/spelling.h>
 #include <cccc/checked/declare.h>

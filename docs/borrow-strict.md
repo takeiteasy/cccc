@@ -1,0 +1,91 @@
+# Borrowed Code
+
+Mark a function, block or stretch of a file `@borrowed` to refuse everything the [borrow checker](borrow.md) cannot prove.
+
+```c
+#include <cccc/borrow.h>
+#include <stdlib.h>
+
+char *@owned make_name(void);
+
+@borrowed int initial(const char *s) {
+    return s[0];                // a plain pointer is only borrowed
+}
+@borrowed int run(int c) {
+    char *p = make_name();
+    int   r = initial(p);       // fine: 'initial' does not keep it
+    if (c)
+        free(p);
+    return r;                   // error: 'p' may not be freed before this return
+}
+```
+
+## Marking Code
+
+| Form | Covers |
+|---|---|
+| `@borrowed` on a function or `{ }` block | The function or the block |
+| `#pragma cccc borrowed begin` … `end` | What the file writes between them, declarations included |
+| `@unsafe` on a function or block | [Turns the extra rules off](borrow.md#turning-it-off) |
+
+A pragma covers its own file, not the headers it includes.
+
+## What It Means
+
+| | Plain code | `@borrowed` code |
+|---|---|---|
+| A bug on some paths | Not reported | Error, worded "may be" |
+| A plain pointer parameter or result | Says nothing | Only borrowed: not freed, not kept |
+| Passing an owned pointer to a function that says nothing | The pointer becomes unknown | Error |
+| A pointer from `malloc` or marked `@nullable`, used before a null test | Not reported | Error |
+
+A function's declaration counts as `@borrowed` if it is written in a `@borrowed` stretch, so put a header's declarations between the pragmas:
+
+```c
+#pragma cccc borrowed begin
+int  print_name(const char *name);     // only uses it
+void keep_name(char *name @owned);     // takes it
+#pragma cccc borrowed end
+```
+
+## What It Refuses
+
+| Rule | Example |
+|---|---|
+| Freeing or handing on a pointer that is not owned | `void f(char *p) { free(p); }` |
+| Returning an owned pointer from a function whose result is not `@owned` | `char *f(void) { return make_name(); }` |
+| Storing an owned pointer where nothing is `@owned` | `n->name = make_name();` |
+| Using a pointer that may be null, freed or unset | `p = malloc(8); p[0] = 1;` |
+| `p = realloc(p, n)` | If it fails, the old block is lost. Use a second pointer |
+| Giving an owned pointer to a libc function that keeps it | `putenv(p);`, `setvbuf(f, p, _IOFBF, 64);`, `freopen(path, "w", f);` |
+| Taking the address of an owning pointer, or converting it to an integer | `q = &p;` |
+| `asm`, `goto *p` and `setjmp` | The paths cannot be followed |
+
+A loop that grows a buffer passes:
+
+```c
+@borrowed char *@owned @nullable grow(char *p @owned, int n) {
+    char *q = realloc(p, n);
+    if (!q) {
+        free(p);        // realloc failed: p is still owned
+        return NULL;
+    }
+    return q;
+}
+```
+
+## What It Does Not Prove
+
+`@borrowed` code that compiles is not guaranteed free of memory errors. Rust and [safe-c](https://github.com/safe-c-project/safe-c) refuse every construct they have no rule for; this checker does not.
+
+| Gap | Rust | safe-c |
+|---|---|---|
+| Two files that declare one function differently | Caught | Caught when linking |
+| A pointer into an object that a call frees | Caught | Caught |
+| Two arguments that reach the same object | Caught | Caught |
+| A pointer to a local, returned or stored | Caught | Caught |
+| Which element of an array was freed | Caught | Partly |
+| Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
+| Data races | Caught | Caught with its lock annotations |
+
+Indexes and lengths are the job of [checked pointers](checked-pointers.md), and races of [`-fthread-safety`](threading.md#race-and-deadlock-checks).

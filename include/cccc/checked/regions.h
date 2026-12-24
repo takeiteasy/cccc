@@ -70,6 +70,8 @@ Token *__cccc_scope_pop(TokCursor *args) {
 // `message` has one %s, for `name`.
 [[cccc::comptime]] void cc_violation(Node *at, const char *message,
                                      const char *name) {
+    if (NodeRegion(at, "unsafe"))
+        return;
     const char *mode = PluginOption("checked-regions");
     if (mode && !strcmp(mode, "warn"))
         MacroUserWarningAt(at, message, name);

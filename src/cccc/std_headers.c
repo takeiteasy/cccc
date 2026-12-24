@@ -19,6 +19,13 @@ EMBED_DECL(std_checked_scans_h, "include/cccc/checked/scans.h");
 EMBED_DECL(std_checked_statics_h, "include/cccc/checked/statics.h");
 EMBED_DECL(std_checked_pass_h, "include/cccc/checked/pass.h");
 EMBED_DECL(std_checked_regions_h, "include/cccc/checked/regions.h");
+EMBED_DECL(std_ownership_h, "include/cccc/ownership.h");
+EMBED_DECL(std_borrow_h, "include/cccc/borrow.h");
+EMBED_DECL(std_borrow_flow_h, "include/cccc/borrow/flow.h");
+EMBED_DECL(std_borrow_calls_h, "include/cccc/borrow/calls.h");
+EMBED_DECL(std_borrow_build_h, "include/cccc/borrow/build.h");
+EMBED_DECL(std_borrow_solve_h, "include/cccc/borrow/solve.h");
+EMBED_DECL(std_borrow_pass_h, "include/cccc/borrow/pass.h");
 EMBED_DECL(std_driver_h, "include/cccc/driver.h");
 EMBED_DECL(std_operators_h, "include/cccc/operators.h");
 EMBED_DECL(std_reflection_h, "include/cccc/reflection.h");
@@ -33,6 +40,13 @@ EMBED_DECL(std_comptime_macro_h, "include/cccc/comptime/macro.h");
 
 void cccc_register_private_headers(void) {
     cc_register_private_header("cccc/building.h", std_building_h);
+    cc_register_library_header("cccc/ownership.h", std_ownership_h);
+    cc_register_library_header("cccc/borrow.h", std_borrow_h);
+    cc_register_library_header("cccc/borrow/flow.h", std_borrow_flow_h);
+    cc_register_library_header("cccc/borrow/calls.h", std_borrow_calls_h);
+    cc_register_library_header("cccc/borrow/build.h", std_borrow_build_h);
+    cc_register_library_header("cccc/borrow/solve.h", std_borrow_solve_h);
+    cc_register_library_header("cccc/borrow/pass.h", std_borrow_pass_h);
     cc_register_library_header("cccc/checked.h", std_checked_h);
     cc_register_library_header("cccc/checked/runtime.h",
                                std_checked_runtime_h);

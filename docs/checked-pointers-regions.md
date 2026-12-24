@@ -29,6 +29,8 @@ _Checked int sum(int *p @array @count(n), int n) {
 
 `@unchecked`, `_Unchecked` and `#pragma cccc unchecked begin` … `end` turn the rules off again. Regions nest, and the innermost wins. `@checked` also goes on a single declaration: `@checked int *g;`.
 
+`@unsafe` on a function or block lifts the rules as well, for checked regions and the [borrow checker](borrow.md#turning-it-off) alike. Run-time bounds checks stay.
+
 A `push` is an error without a `pop` in the same file, and so is a `pop` without a `push`.
 
 A pragma covers its own file: not the headers it includes, and not the next line typed at the [REPL](repl.md) prompt. A region a header writes applies to that header. A file that uses a checked pragma must include the library itself, or the command fails when another of its files does.

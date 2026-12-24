@@ -805,7 +805,9 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
 
 // A library that ships in the binary: the header that --plugin=<name> includes.
 static const char *bundled_plugin(const char *name) {
-    return strcmp(name, "checked") ? NULL : "cccc/checked.h";
+    return !strcmp(name, "checked")  ? "cccc/checked.h"
+           : !strcmp(name, "borrow") ? "cccc/borrow.h"
+                                     : NULL;
 }
 
 // A path as given, else <name>.c in the -I directories.

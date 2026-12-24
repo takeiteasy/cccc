@@ -1,0 +1,326 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+// The flow graph: what a function does to its pointers, in the order it runs.
+// Part of <cccc/borrow.h>.
+
+#ifndef __CCCC_BORROW_FLOW_H
+#define __CCCC_BORROW_FLOW_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+#include <cccc/reflection.h>
+#include <stdlib.h>
+
+// ---- Steps -----------------------------------------------------------------
+
+// What one step does. `a` is the slot it is about.
+#define CBO_NOP     0
+#define CBO_SET     1  // a = the value `b` (CBV_*)
+#define CBO_COPY    2  // a = slot b
+#define CBO_ALLOC   3  // a = the new block c, null too if b
+#define CBO_REALLOC 4  // a = the new block c, made from slot b
+#define CBO_EXTERN  5  // a = the block c of someone else, null too if b
+#define CBO_RELEASE 6  // frees a, or hands it to the call if b
+#define CBO_DEREF   7  // reads or writes through a
+#define CBO_PASS    8  // gives a to a call: b is CBP_*
+#define CBO_STORE   9  // puts a in memory: in an @owned place if b
+#define CBO_RETURN  10 // returns a: from a function that returns an owner if b
+#define CBO_EXIT    11 // leaves the function
+#define CBO_END     12 // a goes out of scope
+#define CBO_ISNULL  13 // only null gets here
+#define CBO_NOTNULL 14 // only another value gets here
+#define CBO_OWN     15 // a is declared @owned, whoever made it
+#define CBO_LOSE    16 // a may have been changed, or handed on, unseen
+#define CBO_LOSEALL 17 // the same for every place
+#define CBO_FORGET  18 // a held a value only within one expression
+
+// The values that are no block, as bits of a slot.
+#define CBV_NULL  1
+#define CBV_UNSET 2
+#define CBV_OTHER 4
+
+// How a call takes a pointer.
+#define CBP_BORROW 0 // it only uses it
+#define CBP_UNKNOWN 1 // nothing says
+
+// What a new block is. Also how sure an allocator is to make one.
+#define CBA_MADE  0 // made
+#define CBA_MAYBE 1 // null if it failed, which a test of the pointer tells
+#define CBA_TOLD  2 // the function's result tells
+
+struct CbStep {
+    int   op, a, b, c;
+    Node *at;
+};
+
+struct CbBlock {
+    int first, count; // its steps
+    int edge;         // its first edge, or -1
+};
+
+struct CbEdge {
+    int to, next;
+};
+
+// A scope of the source, for the variables a jump leaves behind.
+struct CbScope {
+    int parent;
+    int first, count; // in CbFn.scoped
+};
+
+struct CbSlot {
+    Obj  *var;  // or NULL for a temporary or a place
+    Node *path; // a place: `s->next`
+    int   root; // the slot of the variable the path starts from, or -1
+    int   next; // the next place with the same root, or -1
+    int   places; // the first place that starts from this one, or -1
+    bool  place; // memory others may write to
+    bool  lost;  // its address is taken: cannot be followed
+    bool  declared;
+};
+
+struct CbJump {
+    int         block, scope;
+    Node       *at;
+    const char *label;
+};
+
+// An open-addressed table from a pointer to a non-zero int.
+struct CbMap {
+    const void **key;
+    int         *value;
+    int          mask, count;
+};
+
+struct CbFn {
+    Obj            *fn;
+    struct CbStep  *step;
+    int             nstep, step_cap;
+    struct CbBlock *block;
+    int             nblock, block_cap;
+    struct CbEdge  *edge;
+    int             nedge, edge_cap;
+    struct CbScope *scope;
+    int             nscope, scope_cap;
+    int            *scoped; // slots, by the scope they are declared in
+    int             nscoped, scoped_cap;
+    struct CbSlot  *slot;
+    int             nslot, slot_cap;
+    struct CbJump  *jump, *label;
+    int             njump, jump_cap, nlabel, label_cap;
+    int            *temp; // free temporaries' slots, reused by depth
+    int             ntemp, temp_cap, depth;
+    struct CbMap    vars;
+    int             at;      // the block being filled
+    int             inside;  // the innermost scope
+    int             brk, brk_scope, cont, cont_scope;
+    Node           *choice;  // the switch being walked
+    int             head;    // and the block that chooses
+    bool            defaulted;
+    int             nobject;
+    int            *loose; // hidden variables this expression has set
+    int             nloose, loose_cap;
+    int            *place; // every place's slot
+    int             nplace, place_cap;
+    Obj           **alias; // `T *tmp = &a`, for `a op= b`
+    Node          **target; // what each stands for
+    int             nalias, alias_cap;
+    bool            main, strict, owner;
+    Node           *opaque; // what cannot be followed
+};
+
+#define CB_GROW(f, array, count, cap)                                          \
+    do {                                                                       \
+        if ((f)->count == (f)->cap) {                                          \
+            (f)->cap   = (f)->cap * 2 + 16;                                    \
+            (f)->array = realloc((f)->array, (f)->cap * sizeof *(f)->array);   \
+        }                                                                      \
+    } while (0)
+
+// Declares `count` and `kid`, the children of `n`, on the caller's stack.
+#define CB_CHILDREN(n, count, kid)                                             \
+    int    count = NodeChildCount(n);                                          \
+    Node **kid   = __builtin_alloca((count + 1) * sizeof *kid);                \
+    if (count)                                                                 \
+    NodeChildren(n, kid, count)
+
+// ---- Building it -----------------------------------------------------------
+
+[[cccc::comptime]] int cb_hash(struct CbMap *map, const void *key) {
+    unsigned long bits = (unsigned long)key;
+    return (int)((bits ^ (bits >> 4) ^ (bits >> 13)) & map->mask);
+}
+
+[[cccc::comptime]] int cb_map_get(struct CbMap *map, const void *key) {
+    if (!map->count)
+        return 0;
+    for (int at = cb_hash(map, key); map->key[at]; at = (at + 1) & map->mask)
+        if (map->key[at] == key)
+            return map->value[at];
+    return 0;
+}
+
+[[cccc::comptime]] void cb_map_add(struct CbMap *map, const void *key,
+                                   int value) {
+    if (2 * (map->count + 1) > map->mask) {
+        struct CbMap old = *map;
+        map->mask  = old.key ? 2 * old.mask + 1 : 31;
+        map->key   = calloc(map->mask + 1, sizeof *map->key);
+        map->value = calloc(map->mask + 1, sizeof *map->value);
+        map->count = 0;
+        for (int i = 0; old.key && i <= old.mask; i++)
+            if (old.key[i])
+                cb_map_add(map, old.key[i], old.value[i]);
+        free(old.key);
+        free(old.value);
+    }
+    int at = cb_hash(map, key);
+    while (map->key[at])
+        at = (at + 1) & map->mask;
+    map->key[at]   = key;
+    map->value[at] = value;
+    map->count++;
+}
+
+[[cccc::comptime]] int cb_block(struct CbFn *f) {
+    CB_GROW(f, block, nblock, block_cap);
+    f->block[f->nblock] = (struct CbBlock){-1, 0, -1};
+    return f->nblock++;
+}
+
+[[cccc::comptime]] void cb_edge(struct CbFn *f, int from, int to) {
+    CB_GROW(f, edge, nedge, edge_cap);
+    f->edge[f->nedge]   = (struct CbEdge){to, f->block[from].edge};
+    f->block[from].edge = f->nedge++;
+}
+
+// Fills `block` from here on. Its steps are contiguous, so a block is filled
+// in one go.
+[[cccc::comptime]] void cb_enter(struct CbFn *f, int block) {
+    f->at                 = block;
+    f->block[block].first = f->nstep;
+}
+
+[[cccc::comptime]] struct CbStep *cb_step(struct CbFn *f, int op, int a, int b,
+                                          Node *at) {
+    CB_GROW(f, step, nstep, step_cap);
+    struct CbStep *s = &f->step[f->nstep++];
+    s->op            = op;
+    s->a             = a;
+    s->b             = b;
+    s->c             = 0;
+    s->at            = at;
+    f->block[f->at].count++;
+    return s;
+}
+
+// Continues in a block of its own, which nothing falls into.
+[[cccc::comptime]] void cb_cut(struct CbFn *f) {
+    cb_enter(f, cb_block(f));
+}
+
+[[cccc::comptime]] int cb_slot(struct CbFn *f, Obj *var) {
+    CB_GROW(f, slot, nslot, slot_cap);
+    f->slot[f->nslot] = (struct CbSlot){var, 0, -1, -1, -1};
+    return f->nslot++;
+}
+
+// A temporary, until `f->depth` goes back below it.
+[[cccc::comptime]] int cb_temp(struct CbFn *f) {
+    if (f->depth == f->ntemp) {
+        CB_GROW(f, temp, ntemp, temp_cap);
+        int slot            = cb_slot(f, 0);
+        f->temp[f->ntemp++] = slot;
+    }
+    return f->temp[f->depth++];
+}
+
+// Ends what the expression made since there were `depth` temporaries and
+// `loose` hidden variables.
+[[cccc::comptime]] void cb_settle(struct CbFn *f, int depth, int loose,
+                                  Node *at) {
+    for (int i = loose; i < f->nloose; i++)
+        cb_step(f, CBO_FORGET, f->loose[i], 0, at);
+    for (int i = depth; i < f->depth; i++)
+        cb_step(f, CBO_END, f->temp[i], 0, at);
+}
+
+[[cccc::comptime]] int cb_open_scope(struct CbFn *f) {
+    int outer = f->inside;
+    CB_GROW(f, scope, nscope, scope_cap);
+    f->scope[f->nscope] = (struct CbScope){outer, -1, 0};
+    f->inside           = f->nscope++;
+    return outer;
+}
+
+// The scope's variables are a list threaded through `scoped`: pairs of a slot
+// and the index of the one declared before it.
+[[cccc::comptime]] void cb_declare(struct CbFn *f, int slot) {
+    if (f->nscoped + 2 > f->scoped_cap) {
+        f->scoped_cap = f->scoped_cap * 2 + 16;
+        f->scoped     = realloc(f->scoped, f->scoped_cap * sizeof *f->scoped);
+    }
+    f->scoped[f->nscoped]     = slot;
+    f->scoped[f->nscoped + 1] = f->scope[f->inside].first;
+    f->scope[f->inside].first = f->nscoped;
+    f->nscoped += 2;
+}
+
+// The variables of the scopes from `from` out to `to`, not included, end.
+[[cccc::comptime]] void cb_leave(struct CbFn *f, int from, int to, Node *at) {
+    for (int s = from; s != to && s >= 0; s = f->scope[s].parent)
+        for (int i = f->scope[s].first; i >= 0; i = f->scoped[i + 1]) {
+            int  slot = f->scoped[i];
+            Obj *var  = f->slot[slot].var;
+            if (var && ObjCleanup(var))
+                cb_step(f, CBO_LOSE, slot, 0, at);
+            cb_step(f, CBO_END, slot, 0, at);
+        }
+}
+
+// The innermost scope around both.
+[[cccc::comptime]] int cb_common_scope(struct CbFn *f, int a, int b) {
+    for (int x = a; x >= 0; x = f->scope[x].parent)
+        for (int y = b; y >= 0; y = f->scope[y].parent)
+            if (x == y)
+                return x;
+    return -1;
+}
+
+[[cccc::comptime]] void cb_free(struct CbFn *f) {
+    free(f->step);
+    free(f->block);
+    free(f->edge);
+    free(f->scope);
+    free(f->scoped);
+    free(f->slot);
+    free(f->jump);
+    free(f->label);
+    free(f->temp);
+    free(f->loose);
+    free(f->place);
+    free(f->alias);
+    free(f->target);
+    free(f->vars.key);
+    free(f->vars.value);
+}
+
+#endif // __CCCC_BORROW_FLOW_H

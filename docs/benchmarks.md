@@ -91,6 +91,14 @@ Seconds to run `while (g[i]) i++;` over an `@ntarray` with no bounds, held in a 
 | 32,000 | 0.15 |
 | 320,000 | 0.25 |
 
+With the borrow checker (`--plugin=borrow`), seconds to run a program of one function with 40 allocations and many branches:
+
+| Statements | Without | Borrow checker | Checked pointers |
+|---|---|---|---|
+| 1,000 | 0.02 | 0.11 | 0.44 |
+| 4,000 | 0.07 | 0.25 | 1.44 |
+| 8,000 | 0.13 | 0.45 | 2.83 |
+
 A function with thousands of locals of its own takes longer to build natively without optimisation, in the host compiler: 16,000 take 8 seconds with Apple clang.
 
 ## Memory

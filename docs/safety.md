@@ -8,7 +8,9 @@ Runtime detection of common C bugs in the VM, from no overhead to maximum checki
 ./cccc run --safety=bounds,-leaks program.c   # -name removes one
 ```
 
-The checks run in the VM only. A native build carries none of them; the command prints a warning and drops the options.
+The [borrow checker](borrow.md) finds use after free, double free and leaks when compiling, on paths that never run. [Checked pointers](checked-pointers.md) add bounds checks to native builds too.
+
+The checks on this page run in the VM only. A native build carries none of them; the command prints a warning and drops the options.
 
 ## Levels
 

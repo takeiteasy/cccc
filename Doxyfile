@@ -18,6 +18,8 @@ INPUT                   = include/cccc/building.h \
                            include/cccc/testing.h \
                            include/cccc/driver.h \
                            include/cccc/checked.h \
+                           include/cccc/borrow.h \
+                           include/cccc/ownership.h \
                            include/cccc/operators.h \
                            src/core/cccc.h \
                            include/cccc/comptime/handles.h \

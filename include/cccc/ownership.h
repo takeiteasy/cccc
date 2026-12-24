@@ -1,0 +1,66 @@
+/*
+ CCCC: Comprehensiev C Compensation Compiler
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*!
+ * @file ownership.h
+ * @brief The marks checked pointers and the borrow checker share.
+ *
+ * | Mark | Meaning |
+ * |---|---|
+ * | `@owned` | this pointer has to be freed, or handed on |
+ * | `@nullable` | this pointer may be null |
+ * | `@unsafe` | a function or block whose rules cannot be proven |
+ *
+ * <cccc/checked.h> and <cccc/borrow.h> include it.
+ */
+
+#ifndef __CCCC_OWNERSHIP_H
+#define __CCCC_OWNERSHIP_H
+
+#ifdef __CCCC__
+#pragma cccc comptime
+#endif
+#include <cccc/reflection.h>
+
+[[cccc::comptime]] void __cccc_need_pointer(AttrTarget *target,
+                                            const char *attribute) {
+    if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
+        MacroErrorAt(0, "'%s': write a return value's @%s after the '*'",
+                     AttrTargetName(target), attribute);
+    Type       *type = AttrTargetType(target);
+    const char *name = AttrTargetName(target);
+    if (!type || TypeKind(type) != TK_PTR)
+        MacroErrorAt(0, "'%s': @%s needs a pointer",
+                     name ? name : "(unnamed)", attribute);
+}
+
+[[cccc::comptime(attribute("owned"))]] void __cccc_owned(AttrTarget *target, ...) {
+    __cccc_need_pointer(target, "owned");
+}
+
+[[cccc::comptime(attribute("nullable"))]] void
+__cccc_nullable(AttrTarget *target) {
+    __cccc_need_pointer(target, "nullable");
+}
+
+[[cccc::comptime(region("unsafe", "unsafe"))]] void
+__cccc_unsafe(AttrTarget *target) {
+}
+
+#endif // __CCCC_OWNERSHIP_H

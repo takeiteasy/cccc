@@ -1,0 +1,112 @@
+# Borrow Checker
+
+Find use after free, double free and leaks while compiling, on every path, with nothing added to the program.
+
+```c
+#include <cccc/borrow.h>
+#include <stdlib.h>
+
+int first(int n) {
+    int *p = malloc(n * sizeof *p);
+    if (!p)
+        return -1;
+    if (n > 5)
+        return 0;       // error: 'p' is not freed before this return
+    free(p);
+    return p[0];        // error: 'p' is used after it was freed
+}
+```
+
+Each error says where the memory was allocated or freed. Code with no annotations is checked too, and only certain bugs are reported in it. [`@borrowed` code](borrow-strict.md) has stricter rules: what cannot be proven is an error.
+
+## Turning It On
+
+| Way | Use |
+|---|---|
+| `#include <cccc/borrow.h>` | In the files to check |
+| `--plugin=borrow` | Includes it in every input, without editing them |
+| `--plugin-opt=borrow=warn` | Reports warnings instead of errors |
+
+Once one input includes the header, every input given in the same command is checked. It works alone or with [checked pointers](checked-pointers.md), which cover bounds, and the order of the two includes does not matter. The program is the same with and without it, in the VM and in a native build.
+
+## What It Reports
+
+| Bug | Example |
+|---|---|
+| Use after free, through a copy of the pointer too | `q = p; free(p); q[0];` |
+| Freeing twice | `free(p); free(p);` |
+| A leak at a `return` or at the end of a scope | `if (bad) return 1;` before `free(p)` |
+| Losing the only pointer | `p = malloc(4); p = malloc(8);` |
+| Dropping a result | `strdup("x");` |
+| Use of a pointer that is null | `if (!p) return *p;` |
+| Use of a pointer that was never set | `int *p; return *p;` |
+| Use of the old pointer after a `realloc` that worked | `q = realloc(p, 8); if (q) p[0];` |
+
+A bug is certain when every path that reaches the line has it. Each `return` is judged by itself, so a leak on one early return is reported even if the others are fine.
+
+## Saying Who Frees It
+
+libc functions such as `malloc`, `strdup`, `fopen`, `getline` and `free` are known. For your own, write the marks after the `*`:
+
+```c
+char *@owned           make_name(void);          // the caller has to free it
+char *@owned @nullable find_name(void);          // ... and it may be null
+void                   take(char *p @owned);     // frees p, or keeps it
+int                    fetch(char *@owned *out); // stores a pointer to free
+struct person { char *name @owned; };            // the struct has to free it
+```
+
+| Mark | On | Meaning |
+|---|---|---|
+| `@owned` | A result | The caller owns it |
+| | A parameter | The call takes it: the caller's pointer is not to be used again |
+| | The target of a pointer parameter | The call stores an owned pointer there |
+| | A member or local | What is stored there is owned by it |
+| `@nullable` | Any of these | May be null |
+
+```c
+void rename(struct person *who) {
+    char *name = make_name();
+    take(name);
+    who->name = name;      // error: 'name' is used after it was handed on
+}
+```
+
+## Pointers It Stops Following
+
+In code outside `@borrowed`, these make a pointer unknown, and nothing more is reported about it:
+
+| Case | Example |
+|---|---|
+| It is passed to a function that does not say what it does with it | `store(p);` |
+| It is stored in a global, a member or an array | `list->head = p;` |
+| Its address is taken, or a block or nested function uses it | `&p` |
+| It is converted to an integer | `(uintptr_t)p` |
+
+## Turning It Off
+
+`@unsafe` marks code whose rules cannot be proven, such as an allocator or an intrusive list. [Checked regions](checked-pointers-regions.md) read the same mark.
+
+| Form | Effect |
+|---|---|
+| `@unsafe { ... }` | Errors that need a proof are lifted, in `@borrowed` and `@checked` code. A certain bug is still an error, and run-time bounds checks stay |
+| `@unsafe` on a function | Its body is not checked for ownership. Its callers go by its declaration |
+
+## Limitations
+
+| Not reported | Why |
+|---|---|
+| A leak in `main`, or before `exit` | The program is ending |
+| A leak where the path that allocated has joined one that did not, as after `if (p) puts(p);` | The joined paths are not told apart. `@borrowed` code reports it |
+| Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | What it held is not known |
+| Freeing an array element twice, `free(v[0]); free(v[0]);` | Elements are not followed |
+| Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
+| A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
+| A pointer into a struct whose owner a call frees | The call is not known to free it |
+| Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
+| Anything in a very large function with loops | The function is skipped[^size] |
+| Two files that declare a function with different marks | Each file goes by its own declaration |
+
+See [what `@borrowed` code cannot prove](borrow-strict.md#what-it-does-not-prove) for how this compares with Rust and safe-c. The run-time detectors [`uaf` and `leaks`](safety-memory.md) cover the paths a program takes in the VM.
+
+[^size]: The limit is on the number of places where paths split or join, times the number of pointers: about 16 million. A function without loops has no limit.

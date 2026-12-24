@@ -58,6 +58,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [native.md](native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [inline-asm.md](inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
+| [borrow.md](borrow.md) | Use after free, double free and leaks found when compiling |
+| [borrow-strict.md](borrow-strict.md) | `@borrowed` code, and what it does not prove |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
