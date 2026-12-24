@@ -53,11 +53,12 @@
 }
 
 // A slot seen and refused has an entry with no locals.
-// TODO(#464): a slot behind two checked pointers is not found once they
-// are rewritten; look it up by node, as `CcFn.seen_at` does.
 [[cccc::comptime]] struct CcKept *cc_slot_of(struct CcFn *f, Node *slot) {
     if (!f->held_slot.key)
         return 0;
+    int filed = cc_map_get(&f->slot_at, slot);
+    if (filed)
+        return &f->kept[filed - 1];
     const void *key = cc_key(slot);
     for (int at = cc_map_slot(&f->held_slot, key);
          (at = cc_map_find(&f->held_slot, key, at)) >= 0;
@@ -237,6 +238,23 @@
         cc_find_kept(f, kid[i]);
 }
 
+// Counts the expressions that name a kept pointer, or files them once there is
+// room. They are found again by node, as the checks rewrite what leads to them.
+[[cccc::comptime]] int cc_file_slots(struct CcFn *f, Node *n) {
+    int kind = NodeKind(n), found = 0;
+    if ((kind == NK_VAR || kind == NK_MEMBER) &&
+        TypeKind(NodeType(n)) == TK_PTR) {
+        struct CcKept *kept = cc_slot_of(f, n);
+        if (kept && f->slot_at.key && !cc_map_get(&f->slot_at, n))
+            cc_map_add(&f->slot_at, n, kept - f->kept + 1);
+        found = kept != 0;
+    }
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        found += cc_file_slots(f, kid[i]);
+    return found;
+}
+
 [[cccc::comptime]] const void *cc_name_in(Node *object, const void *name) {
     return (const void *)(((unsigned long)name * 31UL ^ cc_mix(object)) | 1);
 }
@@ -407,7 +425,8 @@
 }
 
 // Clips a range read through `slot` to what it was last given. A shared one
-// must hold the same pointer, with no call since that may have resized it.
+// must be the same slot holding the same pointer, with no call since that may
+// have resized it.
 [[cccc::comptime]] void cc_clip_kept(struct CcFn *f, struct CcKept *kept,
                                      Node *slot, Node **before, Node *lo,
                                      Node **hi, Node **wide) {
@@ -417,10 +436,12 @@
     }
     Node *first = MakeLocalVarUnique(MakePointer(GetType("char")));
     *before     = cc_then(
-        *before, Quote("($1 = $2 == $3 && (const void *)($4) == "
-                           "(const void *)$5 ? $6 : (char *)1)",
+        *before, Quote("($1 = $2 == $3 && (const void *)&($4) == "
+                           "(const void *)$5 && (const void *)($6) == "
+                           "(const void *)$7 ? $8 : (char *)1)",
                            CopyNode(first), CopyNode(kept->when),
                            CopyNode(f->calls), CopyNode(slot),
+                           CopyNode(kept->at), CopyNode(slot),
                            CopyNode(kept->value), CopyNode(kept->lo)));
     const char *none = "($1 == (char *)1 ? (char *)0 : $2)";
     cc_clip(lo, hi, wide, first,

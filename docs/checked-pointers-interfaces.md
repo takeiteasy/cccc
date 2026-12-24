@@ -221,7 +221,6 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 | A [count raised later](#count-raised-later), for a pointer that other code can change: after a call to your own function, a move such as `g.data++`, or from another line of a REPL | not caught |
 | The same for a pointer in an array of pointers | not caught |
 | The same at return, for all but the last struct a loop filled in | not caught |
-| One raised through two checked pointers, as in `p->next->len = 8` ([#464](https://github.com/takeiteasy/cccc/issues/464)) | not caught |
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |

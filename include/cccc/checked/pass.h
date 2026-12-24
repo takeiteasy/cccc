@@ -771,6 +771,10 @@ struct CcTaken {
         f.ntaken = 0;
         cc_find_taken(&f, FnBody(fn), false);
         cc_find_kept(&f, FnBody(fn));
+        if (f.nkept) {
+            CC_MAP(f.slot_at, cc_file_slots(&f, FnBody(fn)));
+            cc_file_slots(&f, FnBody(fn));
+        }
         cc_plan_inits(&f, FnBody(fn));
         if (f.nshared) { // a write seldom joins more than two
             f.joins = 2 * cc_count_assigns(FnBody(fn));

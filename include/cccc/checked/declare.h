@@ -217,6 +217,7 @@ struct CcFn {
     int            *wide, nwide;
     struct CcMap    carried, held_slot, taken_slot, scanned, locals, chosen;
     struct CcMap    seen_at; // strings' scans by the expression naming them
+    struct CcMap    slot_at; // kept pointers by the same, counting from 1
     Obj           **local; // the user's locals, in order
     int             nlocal;
     Node          **step; // what goes ahead of the body

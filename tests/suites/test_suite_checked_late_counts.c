@@ -474,3 +474,152 @@ void test_atomics_and_updates(void) {
         AssertEq(g.len++, i + 2);
     AssertEq(turns + g.data[7], 10);
 }
+
+// ---- Through several pointers ----------------------------------------------
+
+struct node {
+    int *data @array @count(len);
+    int          len;
+    struct node *next @single;
+    struct vec  *vecs @array @count(3);
+};
+static struct node  last, middle = {0, 0, &last}, first = {0, 0, &middle, table};
+static struct node *head @single;
+
+static void raise_next(struct node *n @single) {
+    n->next->data = two;
+    APART;
+    n->next->len = 8;
+}
+static int read_next(struct node *n @single) {
+    n->next->data = two;
+    APART;
+    n->next->len = 8;
+    return n->next->data[2];
+}
+TRAPS void test_two_pointers(void) { read_next(&first); }
+TRAPS void test_two_pointers_at_return(void) { raise_next(&first); }
+TRAPS void test_two_pointers_written(void) {
+    struct node *n @single = &first;
+    n->next->data = two;
+    APART;
+    n->next->len     = 8;
+    n->next->data[2] = 1;
+}
+TRAPS void test_two_pointers_passed(void) {
+    struct node *n @single = &first;
+    n->next->data = two;
+    APART;
+    n->next->len = 8;
+    sink(n->next->data, 8);
+}
+TRAPS void test_three_pointers(void) {
+    struct node *n @single = &first;
+    n->next->next->data = two;
+    APART;
+    n->next->next->len = 8;
+    printf("%d\n", n->next->next->data[2]);
+}
+TRAPS void test_global_base(void) {
+    head             = &first;
+    head->next->data = two;
+    APART;
+    head->next->len = 8;
+    printf("%d\n", head->next->data[2]);
+}
+TRAPS void test_element_behind_a_pointer(void) {
+    struct node *n @single = &first;
+    int          i         = 1;
+    n->vecs[i].data = two;
+    APART;
+    n->vecs[i].len = 8;
+    printf("%d\n", n->vecs[i].data[2]);
+}
+
+static int given_more(struct node *n @single) {
+    n->next->data = two;
+    n->next->len  = 2;
+    APART;
+    n->next->data = many;
+    APART;
+    n->next->len = 8;
+    return n->next->data[7];
+}
+static int walked(struct node *n @single) {
+    n->next->data = two;
+    n->next->len  = 2;
+    APART;
+    n       = n->next;
+    n->next->data = many;
+    APART;
+    n->next->len = 8;
+    return n->next->data[7];
+}
+static int relinked(struct node *n @single) {
+    n->next->data = two;
+    n->next->len  = 2;
+    APART;
+    n->next      = &last;
+    n->next->len = 8;
+    return n->next->data[7];
+}
+static int called_between(struct node *n @single) {
+    n->next->data = two;
+    APART;
+    own_call();
+    n->next->data = many;
+    own_call();
+    n->next->len = 8;
+    return n->next->data[7];
+}
+static int grown(struct node *n @single) {
+    n->next->data = malloc(2 * sizeof(int));
+    n->next->len  = 2;
+    APART;
+    int *more     = realloc(n->next->data, 8 * sizeof(int));
+    n->next->data = more;
+    n->next->len  = 8;
+    n->next->data[7] = 8;
+    int got = n->next->data[7];
+    free(n->next->data);
+    return got;
+}
+
+[[cccc::test]]
+void test_several_pointers_do_not_trap(void) {
+    AssertEq(given_more(&first), 8);
+    AssertEq(walked(&first), 8);
+    first.next = &middle;
+    AssertEq(relinked(&first), 8);
+    first.next = &middle;
+    AssertEq(called_between(&first), 8);
+    AssertEq(grown(&first), 8);
+}
+
+// The same address in another struct is that struct's own claim.
+static int same_address(struct node *n @single, struct node *other @single,
+                        int *few @array @count(2)) {
+    n->data = few;
+    APART;
+    n->len = 2;
+    n      = other;
+    n->len = 8;
+    return n->data[7];
+}
+static int same_address_behind(struct node *n @single,
+                               struct node *other @single,
+                               int *few @array @count(2)) {
+    n->next->data = few;
+    APART;
+    n->next->len = 2;
+    n->next      = other;
+    n->next->len = 8;
+    return n->next->data[7];
+}
+[[cccc::test]]
+void test_same_address_in_another_struct(void) {
+    struct node other = {many, 8}, one = {0}, two_deep = {0, 0, &one};
+    AssertEq(same_address(&one, &other, (int *)assume_count(many, 2)), 8);
+    AssertEq(same_address_behind(&two_deep, &other,
+                                 (int *)assume_count(many, 2)), 8);
+}
