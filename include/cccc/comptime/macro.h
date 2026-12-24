@@ -148,7 +148,12 @@ Node *__builtin_node_list(Node **nodes, int count);
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
 
 /*! @brief The kinds of pass RegisterPass takes. */
-typedef enum PassKind { PASS_FUNCTION, PASS_UNIT, PASS_VARIABLE } PassKind;
+typedef enum PassKind {
+    PASS_FUNCTION,
+    PASS_UNIT,
+    PASS_VARIABLE,
+    PASS_ANALYSIS
+} PassKind;
 
 /*! @brief Register a pass that runs after the unit is parsed and expanded.
  * @details `PASS_FUNCTION` takes a `[[cccc::comptime]]` function `Node
@@ -157,8 +162,10 @@ typedef enum PassKind { PASS_FUNCTION, PASS_UNIT, PASS_VARIABLE } PassKind;
  *          takes `void pass(void)`, which runs once after the other passes
  *          and can walk `GlobalAt` or generate functions. `PASS_VARIABLE`
  *          takes `void pass(Obj *var)`, which runs on every variable of static
- *          storage that has an initializer. Passes run in registration
- *          order.
+ *          storage that has an initializer. `PASS_ANALYSIS` takes `void
+ *          pass(Obj *fn)`, which runs on every function with a body before
+ *          any function pass and may not change it. Passes of one kind run in
+ *          registration order.
  */
 void __builtin_register_pass(int kind, Obj *pass);
 
@@ -247,7 +254,7 @@ void __builtin_emit_directive(const char *line);
 
 /*! @def RegisterPass
  * @brief Register a comptime function as a pass.
- * @param kind PASS_FUNCTION, PASS_UNIT or PASS_VARIABLE.
+ * @param kind PASS_FUNCTION, PASS_UNIT, PASS_VARIABLE or PASS_ANALYSIS.
  * @param pass The comptime function, as `__cccc_reflect(fn)`. */
 #define RegisterPass(kind, pass) __builtin_register_pass(kind, pass)
 

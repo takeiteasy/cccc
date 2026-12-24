@@ -369,6 +369,9 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
         case EXPANSION_DEFINITION:
             return arena_format(vm, "'%s' is defined at %s:%d:%d", name, fname,
                                 line_no, col_no);
+        case EXPANSION_NOTE:
+            return arena_format(vm, "%s at %s:%d:%d", name, fname, line_no,
+                                col_no);
         case EXPANSION_MACRO_BODY:
             return arena_format(vm, "expanded from macro '%s' at %s:%d:%d",
                                 name, fname, line_no, col_no);
@@ -837,6 +840,14 @@ bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...) {
     if (vm && vm->error_jmp_buf) {
         jump_to_error_handler(vm);
     }
+    exit(1);
+}
+
+void cc_stop_after_errors(VirtualMachine *vm, int before) {
+    if (vm->error_count == before)
+        return;
+    if (vm->error_jmp_buf)
+        jump_to_error_handler(vm);
     exit(1);
 }
 

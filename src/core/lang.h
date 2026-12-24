@@ -21,6 +21,8 @@ noreturn void error_vm(VirtualMachine *vm, char *fmt, ...)
     __attribute__((cold, format(printf, 2, 3)));
 bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...)
     __attribute__((cold, format(printf, 3, 4)));
+// Gives up if errors were collected since there were `before` of them.
+void cc_stop_after_errors(VirtualMachine *vm, int before);
 void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,
              ...) __attribute__((cold, format(printf, 4, 5)));
 void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,

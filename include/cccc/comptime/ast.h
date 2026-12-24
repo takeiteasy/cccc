@@ -255,6 +255,34 @@ const char *__builtin_ast_node_sibling_name(Node *node);
  */
 int __builtin_ast_node_is_rmw_address(Node *node);
 
+/*! @brief Whether an NK_BLOCK holds one declaration rather than a `{ }`.
+ * @param node The node to inspect.
+ * @details Its variables belong to the scope around it. Convenience wrapper:
+ *             NodeIsDeclGroup(node).
+ */
+bool __builtin_ast_node_is_decl_group(Node *node);
+
+/*! @brief Return how many objects a declaration declares.
+ * @param node The node to inspect.
+ * @return The count, 0 when NodeIsDeclGroup is false.
+ * @details Convenience wrapper: NodeDeclCount(node).
+ */
+int __builtin_ast_node_decl_count(Node *node);
+
+/*! @brief Return an object a declaration declares, `static` ones included.
+ * @param node The node to inspect.
+ * @param index Zero-based index.
+ * @return The object, or NULL when out of range.
+ * @details Convenience wrapper: NodeDeclAt(node, index).
+ */
+Obj *__builtin_ast_node_decl_at(Node *node, int index);
+
+/*! @brief Whether a call is to a noreturn function.
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
+ * @details Convenience wrapper: CallIsNoreturn(call).
+ */
+bool __builtin_ast_call_is_noreturn(Node *call);
+
 /*! @brief Return the number of case labels of a switch (excluding default).
  * @param sw An NK_SWITCH node.
  * @return The case count, 0 for other kinds.
@@ -1205,6 +1233,22 @@ int __builtin_ast_obj_is_compound_literal(Obj *obj);
 /*! @def NodeIsRmwAddress
  * @brief Test for the hidden address of a compound assignment. */
 #define NodeIsRmwAddress(node) __builtin_ast_node_is_rmw_address(node)
+
+/*! @def NodeIsDeclGroup
+ * @brief Whether an NK_BLOCK holds one declaration rather than a `{ }`. */
+#define NodeIsDeclGroup(node) __builtin_ast_node_is_decl_group(node)
+
+/*! @def NodeDeclCount
+ * @brief Return how many objects a declaration declares. */
+#define NodeDeclCount(node) __builtin_ast_node_decl_count(node)
+
+/*! @def NodeDeclAt
+ * @brief Return an object a declaration declares. */
+#define NodeDeclAt(node, index) __builtin_ast_node_decl_at(node, index)
+
+/*! @def CallIsNoreturn
+ * @brief Whether a call is to a noreturn function. */
+#define CallIsNoreturn(call) __builtin_ast_call_is_noreturn(call)
 
 /*! @def SwitchCaseCount
  * @brief Return the number of case labels of a switch (excluding default).

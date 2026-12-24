@@ -1258,6 +1258,46 @@ bool __builtin_ast_obj_is_captured(Obj *obj) {
     return obj ? obj->is_captured : false;
 }
 
+CC_BUILTIN(__builtin_ast_obj_is_local, 1);
+bool __builtin_ast_obj_is_local(Obj *obj) {
+    return obj ? obj->is_local : false;
+}
+
+CC_BUILTIN(__builtin_ast_obj_cleanup, 1);
+Obj *__builtin_ast_obj_cleanup(Obj *obj) {
+    return obj ? obj_attr(obj)->cleanup_fn : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_node_decl_count, 1);
+int __builtin_ast_node_decl_count(Node *node) {
+    return node && node->is_decl_group ? node_ctl(node)->decl_var_count : 0;
+}
+
+CC_BUILTIN(__builtin_ast_node_decl_at, 2);
+Obj *__builtin_ast_node_decl_at(Node *node, int index) {
+    return index >= 0 && index < __builtin_ast_node_decl_count(node)
+               ? node_ctl(node)->decl_vars[index]
+               : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_node_is_decl_group, 1);
+bool __builtin_ast_node_is_decl_group(Node *node) {
+    return node && node->is_decl_group;
+}
+
+CC_BUILTIN(__builtin_ast_call_is_noreturn, 1);
+bool __builtin_ast_call_is_noreturn(Node *call) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!call || (call->kind != ND_FUNCALL && call->kind != ND_BLOCK_CALL))
+        return false;
+    if (call->func_ty && call->func_ty->is_noreturn)
+        return true;
+    Node *callee = __builtin_ast_call_callee(call);
+    Obj  *fn     = callee && callee->kind == ND_VAR ? callee->var : NULL;
+    return fn && (fn->is_noreturn || fn == vm->compiler.builtin_longjmp ||
+                  fn == vm->compiler.builtin__longjmp);
+}
+
 CC_BUILTIN(__builtin_ast_function_parent, 1);
 Obj *__builtin_ast_function_parent(Obj *fn) {
     return fn && fn->is_function && fn->is_nested ? obj_fn(fn)->parent_fn
@@ -2521,6 +2561,63 @@ Node *__builtin_ast_expr_stmt(Node *expr) {
 // Macro Diagnostics
 // ============================================================================
 
+// `tok` carrying the notes MacroNoteAt left, for the report made at it.
+static Token *take_notes(VirtualMachine *vm, Token *tok) {
+    ExpansionFrame *notes = vm ? cc_tooling(vm)->notes : NULL;
+    if (!notes)
+        return tok;
+    cc_tooling(vm)->notes = NULL;
+    ExpansionFrame *last  = notes;
+    while (last->parent)
+        last = last->parent;
+    last->parent = tok_rare(tok)->expansion
+                       ? tok_rare(tok)->expansion
+                       : vm->compiler.comptime.expansion_stack;
+    Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+    token_assign(vm, copy, tok);
+    copy->next                        = NULL;
+    tok_rare_mut(vm, copy)->expansion = notes;
+    return copy;
+}
+
+CC_BUILTIN_VARIADIC(__builtin_macro_note_at, 2);
+void __builtin_macro_note_at(Node *node, const char *fmt, ...) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !node || !node->tok)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    char buf[4096];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    ExpansionFrame *note =
+        arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
+    memset(note, 0, sizeof *note);
+    note->kind            = EXPANSION_NOTE;
+    note->name            = arena_strdup(vm, buf);
+    note->call_tok        = node->tok;
+    ExpansionFrame **last = &cc_tooling(vm)->notes;
+    while (*last)
+        last = &(*last)->parent;
+    *last = note;
+}
+
+CC_BUILTIN_VARIADIC(__builtin_macro_report_at, 2);
+void __builtin_macro_report_at(Node *node, const char *fmt, ...) {
+    VirtualMachine *vm = __builtin_current_vm;
+    va_list         ap;
+    va_start(ap, fmt);
+    char buf[4096];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+
+    if (node && node->tok)
+        error_tok_recover(vm, take_notes(vm, node->tok), "%s", buf);
+    else
+        builtin_error(vm, "%s", buf);
+}
+
 CC_BUILTIN_VARIADIC(__builtin_macro_error_at, 2);
 void __builtin_macro_error_at(Node *node, const char *fmt, ...) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -2531,7 +2628,7 @@ void __builtin_macro_error_at(Node *node, const char *fmt, ...) {
     va_end(ap);
 
     if (node && node->tok)
-        error_tok(vm, node->tok, "%s", buf);
+        error_tok(vm, take_notes(vm, node->tok), "%s", buf);
     else
         builtin_error(vm, "%s", buf);
 }
@@ -2546,7 +2643,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
     va_end(ap);
 
     if (node && node->tok) {
-        warn_tok(vm, node->tok, CCCC_WARN_CCCC_MACRO, "%s", buf);
+        warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_CCCC_MACRO, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_CCCC_MACRO)) {
         bool as_error =
             (vm->warnings_as_errors &&
@@ -2569,7 +2666,7 @@ void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...) {
     va_end(ap);
 
     if (node && node->tok) {
-        warn_tok(vm, node->tok, CCCC_WARN_ATTRIBUTES, "%s", buf);
+        warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_ATTRIBUTES, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_ATTRIBUTES)) {
         bool as_error =
             (vm->warnings_as_errors &&

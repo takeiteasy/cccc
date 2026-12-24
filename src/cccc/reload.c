@@ -527,8 +527,8 @@ static int reload_locked(VirtualMachine *vm, const char *path,
     CcSyntaxReplaced old_syntax;
     cc_syntax_replace_begin(vm, input, root ? NULL : resolved, &old_syntax);
     CcSyntaxMark syntax     = cc_syntax_mark(vm);
-    int          old_passes = cc_tooling(vm)->num_passes[CC_PASS_FUNCTION];
-    int old_var_passes = cc_tooling(vm)->num_passes[CC_PASS_VARIABLE];
+    int old_passes[CC_PASS_KINDS];
+    memcpy(old_passes, cc_tooling(vm)->num_passes, sizeof old_passes);
     // What the file's #defines become once the reload is kept.
     HashMap *volatile reread          = NULL;
     volatile bool     replaces_macros = false;
@@ -680,8 +680,7 @@ refused:
     if (swapped)
         *swapped = kept;
     cc_input_scopes_restore(vm, &scopes);
-    cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
-    cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] = old_var_passes;
+    memcpy(cc_tooling(vm)->num_passes, old_passes, sizeof old_passes);
     cc_syntax_replace_rollback(vm, &old_syntax, &syntax);
     rollback_promoted(&promoted);
     cc_session_comptime_end(vm);

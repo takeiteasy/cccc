@@ -1,6 +1,6 @@
 # Typed passes
 
-A pass is a comptime function that runs after the whole unit is parsed and its comptime calls are expanded. A function pass rewrites the checked body of each function, a variable pass sees each initialized variable of static storage, and a unit pass sees the whole program and can add functions.
+A pass is a comptime function that runs after the whole unit is parsed and its comptime calls are expanded. An analysis pass reads the body of each function, a function pass rewrites it, a variable pass sees each initialized variable of static storage, and a unit pass sees the whole program and can add functions.
 
 ```c
 [[cccc::comptime]] Node *trace_pass(Obj *fn) {
@@ -18,17 +18,47 @@ int work(void) { return 42; }
 
 ## Registering
 
-`RegisterPass(kind, pass)` takes `PASS_FUNCTION`, `PASS_VARIABLE` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
+`RegisterPass(kind, pass)` takes `PASS_ANALYSIS`, `PASS_FUNCTION`, `PASS_VARIABLE` or `PASS_UNIT` and a comptime function. Call it from a file-scope comptime call, as above, or from an attribute handler. Registering a function that is not comptime, an unknown kind or the same function twice for one kind is an error.
 
 ## Live sessions
 
 | Where | Passes |
 |---|---|
-| REPL lines and `:load` | Function passes run on each function defined and each expression typed, variable passes on each variable initialized, from the line that registers them on |
-| `:reload`, `--watch`, the debugger's `fix` | Function passes run on the functions that changed, variable passes on every variable of the file |
+| REPL lines and `:load` | Analysis and function passes run on each function defined and each expression typed, variable passes on each variable initialized, from the line that registers them on |
+| `:reload`, `--watch`, the debugger's `fix` | Analysis and function passes run on the functions that changed, variable passes on every variable of the file |
 | `:type`, debugger `print` and conditions | None run |
 
 Registering a unit pass in the REPL is an error: it reads a whole program, and a session never has one. A line that fails takes back the passes it registered. A reload that registers a pass again replaces it.
+
+## Analysis passes
+
+`void pass(Obj *fn)` runs once for every function that has a body, before any function pass, whatever order they were registered in. It sees the code as written and may not change it: a pass that does is an error.
+
+Report problems with `MacroReportAt`, which goes on after the error, unlike `MacroErrorAt`. `MacroNoteAt` adds a note to the next report:
+
+```c
+[[cccc::comptime]] void one_return(Obj *fn) {
+    Node *body = FnBody(fn), *first = NULL;
+    for (int i = 0; i < BlockCount(body); i++) {
+        Node *n = BlockAt(body, i);
+        if (NodeKind(n) != NK_RETURN)
+            continue;
+        if (first) {
+            MacroNoteAt(first, "the first one is");
+            MacroReportAt(n, "'%s' returns twice", ObjName(fn));
+        }
+        first = n;
+    }
+}
+```
+
+```
+prog.c:3:     return 2;
+              ^ error: 'f' returns twice
+  note: the first one is at prog.c:2:5
+```
+
+Every function is analysed before the compile stops, so one run shows all the errors.
 
 ## Function passes
 
@@ -110,7 +140,7 @@ After the pass the body is typed, its labels are bound and its address-taken loc
 
 | Case | Result |
 |---|---|
-| Functions a pass generates | Join the program; function passes do not run on them |
+| Functions a pass generates | Join the program; analysis and function passes do not run on them |
 | `--emit=expanded`, `--emit=lowered`, a native build | The rewritten bodies are what is lowered |
 | Comptime functions | Not part of the program, so passes do not see them |
 | `GlobalCount()`, `GlobalAt(i)` | List the program's globals, not the compiler's string-literal globals (`.L..N`) |

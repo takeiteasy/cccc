@@ -27,7 +27,7 @@ The core reaches comptime only through parse-site hooks and a "run this bytecode
 | SIMD vectors | `vector_size` gives a layout and no operations; `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the bundled headers and C23 need |
 | Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`, `weak`, `alias`, `mode`, `transparent_union`, `may_alias`); the rest are recognized, kept in lowered C and ignored by the VM |
-| Templates, methods, `T.f()`, overloading, derive, checked arrays and `_Array_ptr<T>` spellings, kernels, OpenCL, OpenMP | Not supported |
+| Templates, methods, `T.f()`, overloading, derive, `_Array_ptr<T>` spellings, kernels, OpenCL, OpenMP | Not supported |
 
 ## Numeric types
 

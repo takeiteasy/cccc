@@ -48,13 +48,13 @@ extern void free_sized(void *ptr, size_t size);
 extern void free_aligned_sized(void *ptr, size_t alignment, size_t size);
 extern void *malloc(size_t size) __attribute__((alloc_size(1), malloc));
 extern void *realloc(void *ptr, size_t size) __attribute__((alloc_size(2)));
-extern void abort(void);
+extern void abort(void) __attribute__((noreturn));
 extern int atexit(void (*func)(void));
 extern int at_quick_exit(void (*func)(void));
-extern void exit(int status);
-extern void _Exit(int status);
+extern void exit(int status) __attribute__((noreturn));
+extern void _Exit(int status) __attribute__((noreturn));
 extern char *getenv(const char *name);
-extern void quick_exit(int status);
+extern void quick_exit(int status) __attribute__((noreturn));
 extern int system(const char *string);
 extern void *bsearch(const void *key, void *base, size_t nmemb, size_t size,
                      int (*compar)(const void *, const void *));

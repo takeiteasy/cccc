@@ -7,6 +7,16 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Added
+
+- Analysis passes (`PASS_ANALYSIS`) read every function as written, before any function pass changes it. See [docs/macros-passes.md](docs/macros-passes.md).
+- Comptime helpers: `MacroReportAt` reports an error and goes on, `MacroNoteAt` adds a note to the next report, and `ObjIsLocal`, `ObjCleanup`, `NodeIsDeclGroup`, `NodeDeclCount`, `NodeDeclAt` and `CallIsNoreturn` read declarations and calls.
+
+### Changed
+
+- `abort`, `exit`, `_Exit`, `quick_exit`, `thrd_exit` and `_exit` are declared `noreturn`, as in the C standard.
+- Function passes visit functions in the order the source defines them.
+
 ## [0.39.0] - 2026-12-24
 
 Checked C returns as a library: include `<cccc/checked.h>` and annotated pointers and arrays are bounds-checked in the VM and in native builds. The release also adds POSIX headers, a race checker that follows real thread ordering, and many fixes to reload, the REPL and comptime code.

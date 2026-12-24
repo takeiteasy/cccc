@@ -15,7 +15,7 @@ Node *answer(void) { return MakeIntLiteral(42); }
 |---|---|
 | `<cccc/comptime/handles.h>` | `Node`, `Type`, `Obj`, `Token` and the other handle types, and the kind enums |
 | `<cccc/comptime/tokens.h>` | `Tokenize`, `Tok*`, cursors and readers |
-| `<cccc/comptime/diag.h>` | Source locations, `MacroErrorAt`, `MacroWarningAt`, `MacroUserWarningAt`[^warn] |
+| `<cccc/comptime/diag.h>` | Source locations, `MacroErrorAt`, `MacroReportAt`, `MacroNoteAt`, `MacroWarningAt`, `MacroUserWarningAt`[^warn] |
 | `<cccc/comptime/types.h>` | Type, enum, member and global lookups (includes `ast.h`) |
 | `<cccc/comptime/ast.h>` | Node builders, walkers, dumps and initializers |
 | `<cccc/comptime/gen.h>` | Function, global, loop and type generation, attributes |

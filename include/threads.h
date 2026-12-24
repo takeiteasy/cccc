@@ -61,7 +61,7 @@ void __cccc_call_once(once_flag *flag, void (*func)(void));
 /* ---- Thread lifecycle ---- */
 int thrd_create(thrd_t *thr, thrd_start_t func, void *arg);
 int thrd_join(thrd_t thr, int *res);
-void thrd_exit(int res);
+void thrd_exit(int res) __attribute__((noreturn));
 int thrd_detach(thrd_t thr);
 void thrd_yield(void);
 int thrd_sleep(const struct timespec *duration, struct timespec *remaining);

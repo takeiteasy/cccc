@@ -276,6 +276,9 @@ static const struct {
     {"__builtin_ast_node_children", "- w@2*=8? -"},
     {"__builtin_ast_var_init_exprs", "- w@2*=8? -"},
     {"__builtin_macro_error_at", "- f"},
+    {"__builtin_macro_note_at", "- f"},
+    {"__builtin_macro_report_at", "- f"},
+    {"__builtin_macro_user_warning_at", "- f"},
     {"__builtin_macro_warning_at", "- f"},
     {"__builtin_quote", "s?"},
     // The standard streams are host handles the guest never dereferences.

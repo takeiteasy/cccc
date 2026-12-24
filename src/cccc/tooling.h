@@ -21,7 +21,7 @@ typedef struct DbgCond {
 
 // Index of the function passes in `passes`: PassKind's PASS_FUNCTION, whose
 // header only comptime-facing code includes.
-enum { CC_PASS_FUNCTION = 0, CC_PASS_VARIABLE = 2 };
+enum { CC_PASS_FUNCTION = 0, CC_PASS_VARIABLE = 2, CC_PASS_KINDS = 4 };
 
 // What a `:load` carries from unit to unit: the regions its line pragmas left
 // on, and the values they pushed.
@@ -79,16 +79,17 @@ typedef struct CcTooling {
                                   // output
     bool    allow_url;     // --allow-url: URL includes may hit the network
     bool    url_denied;    // last fetch refused for want of --allow-url
-    Obj       **passes[3];     // registered passes, by PassKind
-    int         num_passes[3]; // in use
+    Obj       **passes[CC_PASS_KINDS];     // registered passes, by PassKind
+    int         num_passes[CC_PASS_KINDS]; // in use
     bool        repl;          // the session is a REPL's
-    int         passes_cap[3]; // allocated
+    int         passes_cap[CC_PASS_KINDS]; // allocated
     // A pass resolves names in the file scope of the input that registered it,
     // then in that of the input it is rewriting.
-    int       *pass_inputs[3]; // by pass, the registering input
+    int       *pass_inputs[CC_PASS_KINDS]; // by pass, the registering input
     Scope    **input_scopes;   // by input, its finished file scope
     int        input_scope_count;
     HashMap    obj_inputs;     // Obj to its input + 1
+    ExpansionFrame *notes;     // MacroNoteAt's, for the next report
     // The scope a running pass chained onto its own, and what followed it.
     Scope     *pass_link, *pass_linked;
     int macro_gensym_counter; // Counter for __cccc_gensym()

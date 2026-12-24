@@ -377,6 +377,7 @@ typedef enum {
     EXPANSION_READER,       // run or output of a reader; target_tok defines it
     EXPANSION_PRAGMA,       // run or output of a pragma handler
     EXPANSION_DEFINITION,   // a function an error names; call_tok is its definition
+    EXPANSION_NOTE,         // text a comptime function gave; call_tok is where
 } ExpansionKind;
 
 /*!

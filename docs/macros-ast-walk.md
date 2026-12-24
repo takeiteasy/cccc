@@ -24,6 +24,8 @@ the tree.
 | Body block (`NULL` for a declaration) | `FnBody(fn)` |
 | The function a block or nested function is written in (`NULL` otherwise) | `FnParent(fn)` |
 | Whether a block or nested function uses a local | `ObjIsCaptured(var)` |
+| Whether a variable is a local or a parameter | `ObjIsLocal(var)` |
+| The function a `cleanup` attribute names (`NULL` if none) | `ObjCleanup(var)` |
 | Parameters, in declaration order | `FnParamCount(fn)`, `FnParamAt(fn, i)` |
 | Locals, in declaration order | `FnLocalCount(fn)`, `FnLocalAt(fn, i)` |
 | Step through a list of `Obj` | `ObjNext(obj)` |
@@ -39,7 +41,8 @@ block; parameters and compiler temporaries are left out.
 | Kind and type | `NodeKind(n)` returns an `NK_*` value; `NodeType(n)` returns the resolved `Type *` |
 | Statements of a block | `BlockCount(n)`, `BlockAt(n, i)`, or `NodeBody(n)` then `NodeNext` |
 | Operands | `NodeLhs`, `NodeRhs`, `NodeCond`, `NodeThen`, `NodeElse`, `NodeInit`, `NodeInc` |
-| Calls, block calls included | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)` |
+| Calls, block calls included | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)`, `CallIsNoreturn(n)` |
+| What a declaration declares, `static` variables included | `NodeIsDeclGroup(n)`, `NodeDeclCount(n)`, `NodeDeclAt(n, i)` |
 | Literals | `NodeIntValue(n)`, `NodeFloatValue(n)` |
 | Variables and members | `NodeVarObj(n)`, `NodeMember(n)` |
 | Switch | `SwitchCaseCount(n)`, `SwitchCaseAt(n, i)`, `SwitchDefault(n)`, `CaseBegin(c)`, `CaseEnd(c)`, `CaseBody(c)` |

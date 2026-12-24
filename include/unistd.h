@@ -121,7 +121,7 @@ extern unsigned int sleep(unsigned int seconds);
 extern int          usleep(useconds_t useconds);
 extern unsigned int alarm(unsigned int seconds);
 extern int          pause(void);
-extern void         _exit(int status);
+extern void         _exit(int status) __attribute__((noreturn));
 
 extern int execv(const char *path, char *const argv[]);
 extern int execve(const char *path, char *const argv[], char *const envp[]);

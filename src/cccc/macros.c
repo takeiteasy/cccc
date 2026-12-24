@@ -3610,6 +3610,7 @@ void cc_session_comptime_end(VirtualMachine *vm) {
 
 static void pass_scope_unlink(VirtualMachine *vm);
 static void run_function_passes(VirtualMachine *vm, Obj *fn);
+static void run_analysis_passes(VirtualMachine *vm, Obj **fns, int count);
 static bool variable_to_pass(const Obj *var);
 static void run_variable_passes(VirtualMachine *vm, Obj *var);
 static void capture_added_reads(VirtualMachine *vm, Obj *fn);
@@ -3669,7 +3670,8 @@ static Obj **session_new_variables(VirtualMachine *vm, Obj *old_head,
 static bool session_needs_expansion(VirtualMachine *vm, Obj *old_head) {
     int   n;
     Obj **fns = session_new_bodies(vm, old_head, &n);
-    if (n && cc_tooling(vm)->num_passes[PASS_FUNCTION])
+    if (n && (cc_tooling(vm)->num_passes[PASS_FUNCTION] ||
+              cc_tooling(vm)->num_passes[PASS_ANALYSIS]))
         return true;
     if (cc_tooling(vm)->num_passes[PASS_VARIABLE]) {
         int num_vars;
@@ -3738,6 +3740,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
         }
         cc_finalize_macro_gvar_inits(vm, new_head);
 
+        run_analysis_passes(vm, fns, num_fns);
         if (cc_tooling(vm)->num_passes[PASS_FUNCTION]) {
             for (int i = 0; i < num_fns; i++)
                 run_function_passes(vm, fns[i]);
@@ -4445,6 +4448,8 @@ static Node *execute_macro_fn_ex(VirtualMachine *vm, MacroFn *pm,
     // inherits an origin that survives past this function's return. Never
     // mutate the real call_tok -- it is shared with the un-expanded source.
     ExpansionFrame *saved_expansion_stack = vm->compiler.comptime.expansion_stack;
+    if (!saved_expansion_stack)
+        cc_tooling(vm)->notes = NULL; // left by a call that reported nothing
     ExpansionFrame *frame =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
     frame->kind = hint ? hint->kind : EXPANSION_MACRO_CALL;
@@ -6322,7 +6327,8 @@ void __builtin_register_pass(int kind, Obj *pass) {
     if (!vm)
         return;
     Token *tok = cc_comptime_site_tok(vm);
-    if (kind != PASS_FUNCTION && kind != PASS_UNIT && kind != PASS_VARIABLE)
+    if (kind != PASS_FUNCTION && kind != PASS_UNIT && kind != PASS_VARIABLE &&
+        kind != PASS_ANALYSIS)
         error_tok(vm, tok, "pass: unknown kind %d", kind);
     if (!pass || !find_macro_fn_by_name(vm, pass->name))
         error_tok(vm, tok, "pass '%s' is not a comptime function",
@@ -6501,6 +6507,36 @@ static void pass_scope_leave(VirtualMachine *vm, PassScope saved) {
     vm->compiler.comptime.cur_input = saved.input;
 }
 
+// Runs the analysis passes over each function, and gives up after the last if
+// one reported an error.
+static void run_analysis_passes(VirtualMachine *vm, Obj **fns, int count) {
+    int errors = vm->error_count;
+    for (int i = 0; i < cc_tooling(vm)->num_passes[PASS_ANALYSIS]; i++) {
+        Obj     *pass = cc_tooling(vm)->passes[PASS_ANALYSIS][i];
+        MacroFn *pm   = pass_fn(vm, pass);
+        for (int k = 0; k < count; k++) {
+            Obj      *fn            = fns[k];
+            long long arg           = (long long)fn;
+            vm->compiler.current_fn = fn;
+            vm->compiler.locals     = obj_fn(fn)->locals;
+            cccc_comptime_handle_add(vm, fn, CC_H_OBJ);
+            vm->compiler.body_edited = false;
+            Node     *body  = obj_fn(fn)->body;
+            PassScope scope = pass_scope_enter(vm, PASS_ANALYSIS, i, fn);
+            execute_macro_fn(vm, pm, fn->tok, NULL, 0, &arg, 1);
+            pass_scope_leave(vm, scope);
+            fn->passes_ran = true;
+            if (vm->compiler.body_edited || obj_fn(fn)->body != body)
+                error_tok(vm, fn->tok,
+                          "analysis pass '%s' changed the body of '%s'",
+                          pass->name, fn->name);
+        }
+    }
+    vm->compiler.current_fn = NULL;
+    vm->compiler.locals     = NULL;
+    cc_stop_after_errors(vm, errors);
+}
+
 // Runs the function passes over `fn`; a pass that returns a body replaces the
 // old one, so the next pass sees it.
 static void run_function_passes(VirtualMachine *vm, Obj *fn) {
@@ -6623,9 +6659,24 @@ static void capture_added_reads(VirtualMachine *vm, Obj *fn) {
 // passed over.
 static void run_passes(VirtualMachine *vm, Obj *prog) {
     if (!cc_tooling(vm)->num_passes[PASS_FUNCTION] &&
+        !cc_tooling(vm)->num_passes[PASS_ANALYSIS] &&
         !cc_tooling(vm)->num_passes[PASS_VARIABLE] &&
         !cc_tooling(vm)->num_passes[PASS_UNIT])
         return;
+    // Before any function pass, so none sees what another rewrote.
+    if (cc_tooling(vm)->num_passes[PASS_ANALYSIS]) {
+        int count = 0;
+        for (Obj *fn = prog; fn; fn = fn->next)
+            count += fn->is_function && obj_fn(fn)->body;
+        Obj **fns = arena_alloc(&vm->compiler.parser_arena,
+                                (size_t)(count + 1) * sizeof *fns);
+        // The list is newest first; reports read better in source order.
+        int at = count;
+        for (Obj *fn = prog; fn; fn = fn->next)
+            if (fn->is_function && obj_fn(fn)->body)
+                fns[--at] = fn;
+        run_analysis_passes(vm, fns, count);
+    }
     Obj *last = prog;
     while (last->next)
         last = last->next;

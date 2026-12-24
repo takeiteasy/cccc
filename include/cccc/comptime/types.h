@@ -456,6 +456,15 @@ Obj *__builtin_ast_function_parent(Obj *fn);
  * @param obj Variable, or NULL. */
 bool __builtin_ast_obj_is_captured(Obj *obj);
 
+/*! @brief Whether an object is a local variable or a parameter.
+ * @param obj Variable, or NULL. A `static` local is not one. */
+bool __builtin_ast_obj_is_local(Obj *obj);
+
+/*! @brief The function `__attribute__((cleanup(f)))` names for a local.
+ * @param obj Variable, or NULL.
+ * @return The function, or NULL. */
+Obj *__builtin_ast_obj_cleanup(Obj *obj);
+
 /*! @brief Return a parameter of a function definition, in declaration order.
  * @param fn A function Obj.
  * @param index Zero-based parameter index.
@@ -541,6 +550,12 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 /*! @def ObjIsCaptured
  * @brief Whether a block or nested function reads or writes a local. */
 #define ObjIsCaptured(obj) __builtin_ast_obj_is_captured(obj)
+/*! @def ObjIsLocal
+ * @brief Whether an object is a local variable or a parameter. */
+#define ObjIsLocal(obj) __builtin_ast_obj_is_local(obj)
+/*! @def ObjCleanup
+ * @brief The function a local's cleanup attribute names, or NULL. */
+#define ObjCleanup(obj) __builtin_ast_obj_cleanup(obj)
 
 /*! @def TypeBase
  * @brief Return the element type of a pointer or array.

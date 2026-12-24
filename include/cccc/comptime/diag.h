@@ -98,6 +98,36 @@ void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...)
 #define MacroUserWarningAt(node, ...)                                         \
     __builtin_macro_user_warning_at(node, __VA_ARGS__)
 
+/*! @brief Emit a compiler error and go on.
+ * @param node A node whose tok field provides file/line/col. May be NULL.
+ * @param fmt printf-style format string, followed by format arguments.
+ * @details For a pass that reports several problems. The compile still fails.
+ *             Convenience wrapper: MacroReportAt(node, ...).
+ */
+void __builtin_macro_report_at(Node *node, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/*! @brief Add a note to the next error or warning.
+ * @param node A node whose tok field provides file/line/col.
+ * @param fmt printf-style format string, followed by format arguments.
+ * @details Prints as "note: <text> at <file>:<line>:<col>" below the report.
+ *             Convenience wrapper: MacroNoteAt(node, ...).
+ */
+void __builtin_macro_note_at(Node *node, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/*! @def MacroReportAt
+ * @brief Emit a compiler error without ending the comptime function.
+ * @param node A node whose tok field provides file/line/col, or NULL.
+ * @param ... printf-style format string, followed by format arguments. */
+#define MacroReportAt(node, ...) __builtin_macro_report_at(node, __VA_ARGS__)
+
+/*! @def MacroNoteAt
+ * @brief Add a note to the next MacroErrorAt, MacroReportAt or warning.
+ * @param node A node whose tok field provides file/line/col.
+ * @param ... printf-style format string, followed by format arguments. */
+#define MacroNoteAt(node, ...) __builtin_macro_note_at(node, __VA_ARGS__)
+
 // Diagnostic helpers — note: variadic macros require C99+
 /*! @def MacroErrorAt
  * @brief Emit a compiler error pointing at @a node's source location.
