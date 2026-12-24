@@ -2,7 +2,7 @@
 
 `cccc build` runs a `build.c` script that describes targets, tests and installs.
 
-A Zig/Rust-style build system embedded in C. The build script is a normal `.c`
+The build script is a normal `.c`
 source file that CCCC compiles and runs at build time; the script declares
 targets (executables, static libraries, dynamic libraries) and the CCCC build
 runner compiles and links them with the system toolchain (`cc` / `ar` / `ld`).
@@ -107,7 +107,7 @@ there is no default name.
 | `-v`, `--verbose` | off | Print a per-target header (`>> target 'name' [kind, N source(s)]`) before each target and show all command lines. Overrides `--quiet`. |
 | `--list` | off | Print the names of all `@build` factory functions (one per line) and exit without running the build entry. |
 | `--profile=NAME` | (none) | Set a global build profile for all targets: `debug`, `release`, `relwithdebinfo`, or `minsizerel`. Individual targets can override with `SetProfile`. |
-| `--cache[=PATH]` | (off) | Enable incremental builds. Two-level strategy: (1) mtime fast path — skips recompile when the existing output is newer than all sources *and* every header prerequisite recorded by `-MMD`, gated by a per-target host-architecture-and-compiler stamp (see below); (2) content-hash CAS — on a mtime miss, looks up `hash(host-arch + source_content + header_content + compile_flags)` in a content-addressable store and restores the cached output without recompiling (the resolved compiler's own path is part of `compile_flags` here, via `argv[0]`, so the CAS already discriminates by compiler). Native `Executable`/`StaticLib`/`DynamicLib` targets cache at per-source (`.o`) granularity, plus a separate link/archive-step check. A `CcccExecutable` target is whole-program — no per-source `.o` — so it caches **per target**: a single key over the host-arch tag, the running `cccc`'s own content hash (a rebuilt `cccc` invalidates every `CcccExecutable` output), the invocation, the content of every source, every path declared with `AddInput`, *and* every header prerequisite `a bare cccc` reported through a `--deps-file` depfile (the front end's own record of the files it opened — the equivalent of `-MMD` for this mode). It never touches the shared CAS. Outputs compiled fresh are stored in the CAS for future reuse. Default cache directory: `<out-dir>/.cccc-cache`. Pass `=PATH` to use a shared or cross-build cache directory — for genuine cross-compiles the target triple set via `--cc`/`--triple` is folded into the compile flags and thus the key; for two *native* builds sharing an out-dir but differing in host architecture (e.g. arm64 and Rosetta x86_64 macOS binaries) or resolved compiler (e.g. clang then `--cc=`/`CCCC_BUILD_CC=` a different gcc), a per-target toolchain stamp (`<out-dir>/obj/<target>/.cccc-toolchain`, arch tag + compiler path) additionally invalidates the mtime fast path on either changing, so a build dir reused across architectures or compilers always recompiles instead of linking mismatched objects. |
+| `--cache[=PATH]` | (off) | Enable incremental builds. Two-level strategy: (1) mtime fast path — skips recompile when the existing output is newer than all sources *and* every header prerequisite recorded by `-MMD`, gated by a per-target host-architecture-and-compiler stamp (see below); (2) content-hash CAS — on a mtime miss, looks up `hash(host-arch + source_content + header_content + compile_flags)` in a content-addressable store and restores the cached output without recompiling (the resolved compiler's own path is part of `compile_flags` here, via `argv[0]`, so the CAS already discriminates by compiler). Native `Executable`/`StaticLib`/`DynamicLib` targets cache at per-source (`.o`) granularity, plus a separate link/archive-step check. A `CcccExecutable` target is whole-program — no per-source `.o` — so it caches **per target**: a single key over the host-arch tag, the running `cccc`'s own content hash (a rebuilt `cccc` invalidates every `CcccExecutable` output), the invocation, the content of every source, every path declared with `AddInput`, *and* every header prerequisite a bare `cccc` reported through a `--deps-file` depfile (the front end's own record of the files it opened — the equivalent of `-MMD` for this mode). It never touches the shared CAS. Outputs compiled fresh are stored in the CAS for future reuse. Default cache directory: `<out-dir>/.cccc-cache`. Pass `=PATH` to use a shared or cross-build cache directory — for genuine cross-compiles the target triple set via `--cc`/`--triple` is folded into the compile flags and thus the key; for two *native* builds sharing an out-dir but differing in host architecture (e.g. arm64 and Rosetta x86_64 macOS binaries) or resolved compiler (e.g. clang then `--cc=`/`CCCC_BUILD_CC=` a different gcc), a per-target toolchain stamp (`<out-dir>/obj/<target>/.cccc-toolchain`, arch tag + compiler path) additionally invalidates the mtime fast path on either changing, so a build dir reused across architectures or compilers always recompiles instead of linking mismatched objects. |
 | `--opt=KEY=VALUE` | (none) | Pass a typed build option to the build script. Queried via `GetBuildOption(ctx, key)` / `HaveBuildOption(ctx, key)`. Repeated flags accumulate. |
 | `--install` | off | After a successful build, copy artifacts registered with `InstallArtifact` to the install prefix. Default prefix: `PREFIX` env var or `/usr/local`. |
 | `-- [args...]` | (none) | Positional arguments forwarded to the build entry. Accessible via `BuildArgc(ctx)` / `BuildArgv(ctx, i)`. |
@@ -132,7 +132,7 @@ wrote*, not serializer output — there is no fixed dialect floor to protect, so
 a bare `cccc`, which applies its own C11 floor to the C it emits):
 
 - Each target's own resolved compiler (`SetToolchain`, `--cc=`/
-  `CCCC_BUILD_CC`, or the system default — see "Cross-compilation" below) is
+  `CCCC_BUILD_CC`, or the system default — see [cross-compilation](build-cross.md)) is
   probed independently for a `-std=` spelling of the *named* standard: the
   standard you passed is tried first (`c23`), then its other spellings
   (`c2x`), stopping there — it never falls back to the `gnu<NN>` prefix and
@@ -154,7 +154,7 @@ a bare `cccc`, which applies its own C11 floor to the C it emits):
 | Page | Covers |
 |---|---|
 | [build-recipes.md](build-recipes.md) | The build entry, recipes in a program file, build-mode directives |
-| [build-targets.md](build-targets.md) | Factory functions, target kinds and the start of the builder API |
+| [build-targets.md](build-targets.md) | Factory functions, target kinds and the builder API |
 | [build-sources.md](build-sources.md) | Target outputs and source-set helpers |
 | [build-incremental.md](build-incremental.md) | Parallel and incremental builds, header dependencies |
 | [build-env.md](build-env.md) | Environment, files, toolchain probing, options and arguments |

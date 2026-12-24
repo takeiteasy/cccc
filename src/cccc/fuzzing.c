@@ -1,13 +1,10 @@
 // CCCC libFuzzer harness
 // Compiles C source from memory to catch frontend crashes.
-// Build: clang -g -O1 -fsanitize=fuzzer,address -o fuzz_harness \
-//           src/cccc/fuzzing.c src/*.c src/stdlib/*.c -I./include
-// Run:   ./fuzz_harness tests/fuzz/corpus/
+// Build: ./cccc build build.c fuzz_harness   (docs/fuzzing.md)
 
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"
-#include "tooling.h"
 #include "tooling.h"
 
 #include <string.h>

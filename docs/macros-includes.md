@@ -15,7 +15,7 @@ A plain `#include`'s types, tags, prototypes and enum constants already reach co
 
 Nothing inside a `comptime` block reaches the runtime unit: not its includes, types, prototypes, `static_assert`s or `#define`s. A type both sides need goes in a `shared` block. A `#define` in a block is seen by the block's own `#if`s and by comptime code, and ends with the block.
 
-a native build re-emits a plain `#include` line for the downstream compiler; a file that includes headers in a `comptime` or `shared` block is never re-emitted that way.
+A native build re-emits a plain `#include` line for the downstream compiler; a file that includes headers in a `comptime` or `shared` block is never re-emitted that way.
 
 ### `comptime` block
 
@@ -28,8 +28,8 @@ The header and its types exist only in the comptime unit:
 #pragma cccc comptime end
 
 [[cccc::comptime]]
-int lconv_nonempty(void) {
-    return (int)sizeof(struct lconv) > 0;   // struct lconv is available here
+Node *lconv_nonempty(void) {
+    return MakeIntLiteral(sizeof(struct lconv) > 0);   // struct lconv is available here
 }
 
 int main(void) {                      // struct lconv is NOT defined here
@@ -50,7 +50,7 @@ The header is in both:
 #pragma cccc shared end
 
 [[cccc::comptime]]
-int lconv_nonempty(void) { return (int)sizeof(struct lconv) > 0; }
+Node *lconv_nonempty(void) { return MakeIntLiteral(sizeof(struct lconv) > 0); }
 
 int main(void) {
     struct lconv l;      // also available at runtime

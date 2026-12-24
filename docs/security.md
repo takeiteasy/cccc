@@ -56,7 +56,6 @@ cccc run --sandbox --sandbox-read=/data prog.c     # also let the run read /data
 - `--sandbox-read=<path>` (repeatable) adds a readable file or directory. It is a trust option, so a project `.cccc.toml` needs approval to use it.
 - A `cccc build` run probes `--cc=` (else `CCCC_BUILD_CC`, else `cc`). A compiler a build script sets per target with `SetToolchain` is only known after the sandbox closes, so name it with `--sandbox-exec=<cc>` and its install directory with `--sandbox-read=<dir>`.
 - `--sandbox-exec=<path>` (repeatable) adds a program, or a directory of programs, the run may start. It is a trust option too. Use it for a toolchain the automatic grants miss.
-
 - The program a sandboxed `cccc run prog.c` runs is confined too. Use a native build and run the result outside the sandbox when it needs the network or other files.
 - Child cccc processes started by `cccc build` and `--watch` inherit the sandbox.
 - A `cccc build` script under `--sandbox` can only write its output directory, so steps that write elsewhere or run other commands fail.

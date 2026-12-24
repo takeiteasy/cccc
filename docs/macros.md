@@ -22,9 +22,7 @@ __comptime                int helper(int n) { return n * 2; }
 [[cccc::comptime]]  Node *make_val(void) { return MakeIntLiteral(42); }
 ```
 
-The old `[[cccc::macro]]` / `__attribute__((macro))` aliases are no longer accepted — using any of them is a compile error
-directing you to `[[cccc::comptime]]`. See the [Attribute Syntax](macros-api.md#attribute-syntax) note below.
-
+`[[cccc::macro]]` and `__attribute__((macro))` are errors that name `[[cccc::comptime]]` ([attribute syntax](macros-api.md#attribute-syntax)).
 
 ## Return-Value Model
 
@@ -52,8 +50,7 @@ void emit_helpers(void) {
 emit_helpers();
 ```
 
-`Node *` macros may still return NULL in declaration position without error. The
-old `return MakeIntLiteral(0)` idiom still works but is no longer needed.
+A `Node *` macro may also return NULL in declaration position.
 
 ### The type of a call
 

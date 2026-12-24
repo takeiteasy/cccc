@@ -183,10 +183,6 @@ int *find(void) { static int x; return &x; }
 
 `!=` after a field name works on any scalar field (`.val != 2`), not on a nested literal.
 
-**Scope limitations** — the following are not supported and are deferred to follow-up tickets:
-
-- *Bitfields* — a bitfield member is compared as its whole storage unit, not its individual bit-width.
-
 **Comparison operators** (`=`, `!=`, `<`, `<=`, `>`, `>=`): use a comparison operator instead of equality. The default (no operator) is `=`.
 
 ```c

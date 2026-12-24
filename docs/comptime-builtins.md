@@ -8,8 +8,8 @@ a plain `#include` outside comptime is an error.
 
 `include/cccc/reflection.h` is an umbrella over the parts in `include/cccc/comptime/`,
 which are the single source of truth for every comptime builtin's C signature. `src/cccc/reflection.c`, `macros.c` and `syntax.c` include its
-prototypes (`CCCC_REFLECTION_PROTOTYPES_ONLY` hides the macro-program-only
-parts), so a definition that drifts from its prototype is a compile error.
+prototypes (`CCCC_REFLECTION_PROTOTYPES_ONLY` hides the parts only comptime code
+uses), so a definition that drifts from its prototype is a compile error.
 
 A builtin is registered by one line above its definition:
 

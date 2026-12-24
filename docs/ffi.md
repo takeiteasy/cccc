@@ -174,74 +174,26 @@ $ ./cccc run --ffi-deny=printf0 --ffi-errors-fatal test.c
 <FFI error printed, program aborts as a runtime error>
 ```
 
-## `--ffi-type-checking` — Runtime type validation on FFI calls
+## `--ffi-type-checking` — Check argument counts on FFI calls
 
-- Validates argument counts for registered FFI function signatures
-- Requires exact arity for non-variadic functions
-- Requires at least the fixed argument count for variadic functions
-- Runtime `dlsym` calls are policy-checked but do not have registered
-  signatures for arity checking yet
-
-
-### Examples
+The compiler checks a call against the declaration it sees. This option also
+checks it, at run time, against the signature the function is registered with,
+which catches a wrong declaration or a cast function pointer:
 
 ```c
-// test_ffi_arg_count.c - Wrong number of arguments
-int strcmp(const char *s1, const char *s2);
+int strcmp(const char *a);   // declared with one parameter by mistake
 
-int main() {
-    // strcmp expects 2 arguments, but only 1 provided
-    int result = strcmp("hello");
-    return result;
-}
+int main(void) { return strcmp("hello"); }
 ```
 
 ```bash
-$ ./cccc run --ffi-type-checking test_ffi_arg_count.c
-
+$ ./cccc run --ffi-type-checking arity.c
 error: FFI function 'strcmp': argument count mismatch (requires 2, called with 1)
 ```
 
-```c
-// test_ffi_type_mismatch.c - Wrong argument type
-unsigned long strlen(const char *s);
-
-int main() {
-    int not_a_string = 42;
-    // strlen expects char*, but we're passing int
-    unsigned long len = strlen(not_a_string);
-    return len;
-}
-```
-
-```bash
-$ ./cccc run --ffi-type-checking test_ffi_type_mismatch.c
-
-test_ffi_type_mismatch.c:7: FFI function 'strlen': argument 1 type mismatch
-  Expected: char*
-  Actual:   int
-    unsigned long len = strlen(not_a_string);
-                               ^
-```
-
-```c
-// test_ffi_valid.c - All types match correctly
-void *malloc(unsigned long size);
-void free(void *ptr);
-int strcmp(const char *s1, const char *s2);
-
-int main() {
-    void *ptr = malloc(100);  // OK: unsigned long argument
-    int cmp = strcmp("a", "b");  // OK: two char* arguments
-    free(ptr);  // OK: void* argument
-    return 0;
-}
-```
-
-```bash
-$ ./cccc run --ffi-type-checking test_ffi_valid.c
-<Program compiles and runs successfully>
-```
+The program ends with status 255. A variadic function needs at least its fixed
+arguments. Functions found with `dlsym` have no registered signature and are not
+checked.
 
 [^int128]: `_BitInt(65..128)` crosses as `__int128`. On Linux aarch64 an
     `__int128` argument starts on an even register, which libffi does not do,

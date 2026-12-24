@@ -134,10 +134,7 @@ semantics.
 
 **`__has_attribute`:** returns `1` for `constructor` and `destructor`.
 
-**a native build:** the attribute is lowered verbatim (as a prefix on the
-declarator, both on the forward declaration and the definition) — the real
-host `cc`'s own libc startup/exit machinery drives it there, not CCCC's own
-`cc_run_at` ordering code. The VM's documented ordering above was checked
-directly against real GNU/clang semantics and already matches.
+**Native build:** the attribute is printed on the function, and the host's own
+startup and exit code runs it, in the same order.
 
 ---

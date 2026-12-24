@@ -76,16 +76,5 @@ Use `#ifdef` / `#ifndef` to branch on these at compile time:
 #endif
 ```
 
-## Conditional directives
-
-`__CCCC_BUILD_MODE__` is defined under `cccc build`. Guard any directive on it:
-
-```c
-#ifdef __CCCC_BUILD_MODE__
-#  include "build/extra_targets.h"
-#  define BUILD_JOBS 8
-#endif
-```
-
-Use it to split large build scripts across multiple files without polluting
-normal compilation, and to define build-only constants cleanly.
+This splits a large build script over several files, and keeps build-only
+constants out of a normal compile.

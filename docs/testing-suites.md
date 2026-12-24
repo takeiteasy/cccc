@@ -82,12 +82,12 @@ Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:
 
 - **Exact match:** `--test-suite=math` runs tests with suite exactly `math`.
 - **Prefix/sub-suite match:** `--test-suite=math` also runs `math/trig`, `math/algebra`, and any deeper nesting — anything whose suite path starts with `math/`.
-- **Glob:** If `NAME` contains glob metacharacters (`*`, `?`, `[`), it is matched with `fnmatch` against the full suite path. For example, `--test-suite='math/*'` selects all direct children of `math`.
+- **Glob:** If `NAME` contains glob metacharacters (`*`, `?`, `[`), it is matched with `fnmatch` against the full suite path. For example, `--test-suite='math/*'` selects every sub-suite of `math`, at any depth, but not `math` itself.
 
 ```bash
 ./cccc --testing --test-suite=math       myfile.c  # math + all sub-suites
 ./cccc --testing --test-suite=math/trig  myfile.c  # only math/trig (and deeper)
-./cccc --testing --test-suite='math/*'   myfile.c  # glob: direct children only
+./cccc --testing --test-suite='math/*'   myfile.c  # glob: sub-suites only, not math
 ```
 
 > **Note:** Setup/teardown hooks are matched against suites by exact name by default.

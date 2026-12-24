@@ -9,7 +9,7 @@ macros for assertions. This is a guide to writing and running them.
 ## Writing Tests
 
 Mark a function as a test with `[[cccc::test]]`, `__attribute__((test))`,
-`[[cccc::test]]`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
+`@test`, `__test`, or `__test__`. Test functions must take no arguments; they may return `void`, `int`,
 `double`, `float`, or `char *`:
 
 ```c
@@ -22,7 +22,7 @@ void test_addition(void) {
 __attribute__((test))
 void test_with_gnu_attr(void) { AssertEq(2 * 3, 6); }
 
-[[cccc::test]]
+@test
 void test_with_at_prefix(void) { AssertEq(10 - 8, 2); }
 ```
 
@@ -82,14 +82,8 @@ What each invocation does with that file:
 | `cccc -o demo demo.c` | Native binary of `main()`. `it_works` is left out of the output — see [native.md](native.md). |
 | `cccc --testing demo.c` | Discovers and runs `it_works`, exactly as if it were the whole file. |
 
-This is demand-driven, not unconditional: a file with no `[[cccc::test]]`/
-`[[cccc::test...]]` attribute anywhere sees none of `testing.h`'s `Assert*`
-macros, so an ordinary program is free to define its own function named
-`Assert` (or any other assertion-macro name) without a collision. The scan
-only looks at the file's own text, so an attribute produced by macro
-expansion, or written only in an `#include`d header, is not enough by
-itself — run it under `cccc --testing` in that case, or
-`#include <cccc/testing.h>` directly.
+`<cccc/testing.h>` is never included for you, so a program without it can define
+a function named `Assert` of its own.
 
 ### Programmatic test generation via emit blocks
 
@@ -160,7 +154,7 @@ void test_add_commutative(void) {
 
 - Test functions must take no arguments and return `void`, `int`, `double`, `float`, `char *`, or a flat struct/union. Use `return = value` to assert on the return value.
 - `return =` assertions support string literals, compound struct/union literals (`(struct T){.f = v, ...}`) and any integer or floating constant expression: literals, enum names, `#define` names, casts, `sizeof` and arithmetic. An operand that is undeclared or not a constant is a compile error.
-- Struct `return =` supports nested struct/union/array fields and anonymous struct/union members (recursing to a maximum of 8 levels), in addition to scalar and `char *` fields. Pointer fields can be asserted null or non-null. Bitfield members are not supported.
+- Struct `return =` supports nested struct/union/array fields and anonymous struct/union members (recursing to a maximum of 8 levels), in addition to scalar and `char *` fields. Pointer fields can be asserted null or non-null.
 - Setup and teardown hook functions must also have signature `void name(void)`.
 - Teardown hooks are skipped on test timeout (VM state is unknown after `SIGALRM`). They run in all other cases, including after test or setup failure.
 - Calling `exit()` directly in a normal test terminates the entire process rather than failing just that test. Use `Assert*` macros instead, or use `exit_code =` if testing that the function exits with a specific code.

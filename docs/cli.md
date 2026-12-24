@@ -12,7 +12,7 @@ The first word may name one. It owns the rest of the command line.
 | `cccc compile file.c...` | The same as a bare `cccc`, named; a [config](config.md#default-command) can change what the bare form means |
 | `cccc run file.c... [-- args]` | Run `main()` on the VM; the words after `--` are the program's arguments |
 | `cccc debug file.c... [-- args]` | Run under the interactive debugger ([debugger.md](debugger.md)) |
-| `cccc build file.c` | Run a build script ([build.md](build.md)); `cccc build` is a synonym |
+| `cccc build file.c` | Run a build script ([build.md](build.md)) |
 | `cccc repl` | Interactive prompt, no input file ([repl.md](repl.md)) |
 
 `cccc -` compiles standard input; `cccc run -` runs it. `cccc --testing file.c...` runs the `[[cccc::test]]` functions ([testing.md](testing.md)); next to a subcommand it gates that command.

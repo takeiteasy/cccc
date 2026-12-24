@@ -9,7 +9,7 @@ Contributor notes: the test layout, suites, loose tests and harnesses.
 
 ## Gist
 
-The 72 `[[cccc::test]]` suites in `tests/suites/` are the main framework.
+The `[[cccc::test]]` suites in `tests/suites/` are the main framework.
 `./cccc build build.c --target=test` runs each suite once in VM mode
 and once in native mode, one build target per suite. Loose single-file
 tests run by area target and are secondary. Everything is driven by
@@ -117,7 +117,7 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_build_mode` | `test_build_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
-| `test_native_loose` | every loose test again, built with a native build |
+| `test_native_loose` | every loose test again, built natively |
 | `test_smoke` | `tests/smoke/*.sh` multi-step checks |
 | `test_extra` | all of the above plus `test_smoke` |
 
@@ -132,7 +132,7 @@ test's patterns. It skips (prints `SKIP`, passes) a test that:
 - carries `// CCCC_NATIVE_SKIP: <reason>` — VM-only semantics, or a native bug
   with its open ticket;
 - expects a compile error (the front end is shared, so it adds nothing);
-- picks its own output mode: `-c`, `--emit=expanded`/`--emit=expanded`, `-o`, `--emit=preprocessed`,
+- picks its own output mode: `-c`, `--emit=expanded`, `--emit=lowered`, `-o`, `--emit=preprocessed`,
   `cccc build*`, `--watch`.
 
 ### Leak pass
@@ -153,8 +153,7 @@ macOS and the 600s default under valgrind, which is legitimately slower. The
 report is read with NUL bytes blanked, and a
 valgrind error that is not a leak (an uninitialised read) is labelled
 `valgrind error (not a leak)`. Tests expecting a compile error are left out of
-the pass because `error()` exits without teardown. cccc frees its own
-exit-time state through `free_compiler_exit_state` in `src/cccc/main.c`.
+the pass because `error()` exits without teardown.
 
 Guest `malloc` is made visible to the tool with `-fno-vm-heap`, except for tests that
 use `--testing`, `-fno-vm-heap`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.

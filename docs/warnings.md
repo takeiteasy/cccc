@@ -146,7 +146,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `designated-init` | D | Positional initializer for a `designated_init` struct ([attributes-gnu.md](attributes-gnu.md#designated_init)) |
 | `native-name-collision` | A | `--emit=expanded`/a native build/`--emit=lowered`: a header-exposed enumerator collides with a file-scope identifier in a unit that does not include that header. Points at the declaration and the header, since the host compiler's own message names a deleted temp file |
 
-Registered but emitting no compile-time diagnostic (a later release adds passes for them): `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
+Accepted, but nothing reports them: `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
 [^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under a native build it is always a hard error, because the guessed signature is never emitted into the generated C.
 

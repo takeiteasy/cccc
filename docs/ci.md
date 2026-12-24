@@ -27,13 +27,13 @@ Ubuntu's plain `cc` is gcc, which rejects `-std=c23`, and `ubuntu-24.04-arm` pre
 | `CCCC_BUILD_CC` | What `./cccc build build.c` compiles and links with, including cccc's own release build (`cccc_find_build_cc()`, `src/core/vm.c`) | `cc`, `clang`, `gcc` in that order |
 | `CCCC_NATIVE_CC` | What a native build hands its generated C to (`cccc_find_native_cc()`), used by the native pass of the suites | Same |
 
-The last two ignore `CC` and each other. They were once one variable, so pointing `CCCC_NATIVE_CC` at another compiler family silently retargeted the compiler that builds cccc itself. A a native build compile on a gcc host no longer fails outright, because the `-std` ladder now probes the implicit-default and explicit `--std=` cases ([native-std.md](native-std.md)).
+The last two ignore `CC` and each other. The `-std` a native build passes is probed per compiler ([native-std.md](native-std.md)).
 
 ## Container workflows
 
 ### Linux amd64 (VZ/Rosetta)
 
-The root Dockerfile builds Ubuntu 24.04 with Clang, libffi and `file` for arm64 and amd64, running `make` in the image. On Apple Silicon, VZ/Rosetta is the supported amd64 path. Create the profile once:
+The root Dockerfile builds Ubuntu 24.04 with Clang and `file` for arm64 and amd64, running `make` in the image. On Apple Silicon, VZ/Rosetta is the supported amd64 path. Create the profile once:
 
 ```sh
 colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
@@ -52,7 +52,7 @@ colima start cccc-linux-amd64 --runtime containerd --arch aarch64 \
 | `linux_amd64_smoke` | Requires `uname -m` = `x86_64` and `file ./cccc` to show an x86-64 ELF (`tools/linux_container_smoke.sh`, shared with aarch64) |
 | `linux_amd64_test` | Depends on smoke, then runs `host_tests`, `test_vm` and `test_native` inside one container, each under its own `timeout` (1200 s for `host_tests`, 600 s for the others; `tools/linux_amd64_test.sh`) |
 
-All three take optional positional arguments (profile, image, jobs) to override the `cccc-linux-amd64` and `8` defaults; see each script's header in `tools/`.
+The profile, image and job count are fixed in `build.c`.
 
 | Gotcha | Detail |
 |---|---|

@@ -6,6 +6,7 @@ scripts for your *own* projects, see [build.md](build.md).
 ## Prerequisites
 
 - A host C compiler (`cc` / `clang` / `gcc`) and `make`. gcc 13 or newer, or a clang that accepts `-std=c2x`; the build uses `-std=c23` where the compiler knows it and `-std=c2x` otherwise.
+
 libffi (native FFI calls) and the REPL line editor (linenoise) are vendored and
 built by `make`; there is nothing to install for them.
 
@@ -65,7 +66,7 @@ CCCC_HAS_CURL=1 make
 
 ## Build targets
 
-`build.c` covers what used to be Makefile targets. A few common ones:
+A few common `build.c` targets:
 
 | Target | What it does |
 |---|---|

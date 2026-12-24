@@ -11,7 +11,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | `aligned(N)`, `packed` | GNU | yes | Layout ([attributes-layout.md](attributes-layout.md)) |
 | `unused`, `maybe_unused` | GNU, C23 | yes | Suppress `-Wunused` |
 | `deprecated`, `deprecated("msg")` | GNU, C23 | yes | `-Wdeprecated`, with the message |
-| `comptime`, `macro` | CCCC | yes | Compile-time execution ([attributes-cccc.md](attributes-cccc.md), [macros.md](macros.md)) |
+| `comptime` | CCCC | yes | Compile-time execution ([attributes-cccc.md](attributes-cccc.md), [macros.md](macros.md)) |
 | `format(printf\|scanf, ...)` | GNU | yes | Format-string checks ([attributes-format.md](attributes-format.md)) |
 | `nodiscard`, `warn_unused_result` | C23, GNU | yes | `-Wnodiscard` (in `-Wall`) |
 | `fallthrough` | C23 | yes | Suppresses `-Wfallthrough` (in `-Wextra`) |
@@ -36,7 +36,7 @@ Status: **yes** has full semantics, **~** is parsed and mostly informational.
 | [attributes-feature-tests.md](attributes-feature-tests.md) | `__has_attribute`, `__has_feature` and the other `__has_*` operators |
 | [attributes-layout.md](attributes-layout.md) | `aligned`, `packed`, `mode`, `vector_size`, `may_alias`, `transparent_union`, `unused`, `deprecated` |
 | [attributes-format.md](attributes-format.md) | `format` |
-| [attributes-cccc.md](attributes-cccc.md) | CCCC-specific `comptime`, `emit` and include forms |
+| [attributes-cccc.md](attributes-cccc.md) | The CCCC-specific `comptime` attribute |
 | [attributes-gnu.md](attributes-gnu.md) | `pure`, `const`, `unsequenced`, `reproducible`, `optimize`, `sentinel`, `alloc_size`, `malloc`, `designated_init`, `unavailable` |
 | [attributes-cleanup.md](attributes-cleanup.md) | `cleanup`, `constructor`, `destructor` |
 | [attributes-nonnull.md](attributes-nonnull.md) | `nonnull`, `returns_nonnull` |

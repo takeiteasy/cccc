@@ -10,7 +10,7 @@ W = ["all", "error=format"]
 comptime-allow = ["fs"]
 ```
 
-Every top-level key is one option. `cccc run prog.c` with the file above runs as `cccc run --std=c17 -DDEBUG -DVERSION=3 -Wall -Werror=format --comptime-allow=fs prog.c`. The subcommand (`run`, `test`, `debug`, `build`, `repl`) stays first; the config options follow it.
+Every top-level key is one option. `cccc run prog.c` with the file above runs as `cccc run --std=c17 -DDEBUG -DVERSION=3 -Wall -Werror=format --comptime-allow=fs prog.c`. The subcommand stays first; the config options follow it.
 
 ## Where cccc looks
 
@@ -174,6 +174,6 @@ cccc run prog.c         # comptime fopen/glob now work
 
 See [comptime-policy.md](comptime-policy.md) for the capability classes.
 
-[^1]: TOML escapes such as `"\u001b"` are decoded before the control-character check, which also rejects DEL, NUL and the C1 range (`U+0080`–`U+009F`). A key or value that could rewrite the trust prompt or an error message never reaches the terminal. The parser is the vendored [tomlc17](https://github.com/cktan/tomlc17) in `src/cccc/tomlc17.c`.
+[^1]: TOML escapes such as `"\u001b"` are decoded before the control-character check, which also rejects DEL, NUL and the C1 range (`U+0080`–`U+009F`). A key or value that could rewrite the trust prompt or an error message never reaches the terminal. The parser is the vendored [tomlc17](https://github.com/cktan/tomlc17) in `vendor/tomlc17.c`.
 
 [^2]: A pin is one more line in the trusted list, `<path>` then a tab then `@sha256=<digest>`. The digest is taken from the same bytes cccc parses, so the file cannot change between the check and its use.

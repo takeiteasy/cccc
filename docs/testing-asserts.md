@@ -74,7 +74,7 @@ All assertion macros come from `#include <cccc/testing.h>` — see [Tests alongs
 
 ### Message-appending variants
 
-Append `_msg` to any assertion to add a custom message string to the failure diagnostics:
+Append `Msg` to an assertion to add a custom message string to the failure diagnostics:
 
 | Macro | Description |
 |-------|-------------|

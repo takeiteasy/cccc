@@ -12,7 +12,7 @@ The heap is the 64 MB the VM reserves. A `malloc` returns `NULL` when no free ru
 
 | Option | Effect |
 |---|---|
-| `-fno-vm-heap`, `-fno-vm-heap` | Route `malloc`/`free` through the host allocator instead. Affects the compiled program only; `[[cccc::comptime]]` code always allocates from the VM heap |
+| `-fno-vm-heap` | Route `malloc`/`free` through the host allocator instead. Affects the compiled program only; `[[cccc::comptime]]` code always allocates from the VM heap |
 
 The allocator keeps its records outside the heap, so a program that writes through a freed or overrun pointer corrupts only its own data.
 

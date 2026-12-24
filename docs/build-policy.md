@@ -45,8 +45,7 @@ use `--tool-allow` (see above).
 
 Everything the builder API declares is implemented for all target kinds. A
 `CcccExecutable` target compiles guest programs with `cccc`, but `cccc`'s own
-`build.c` does not yet build `cccc` that way — full self-hosting is still
-future work. There is no on-disk bytecode-target output, and idle `-j` slots
+`build.c` does not build `cccc` that way. There is no on-disk bytecode-target output, and idle `-j` slots
 are not redistributed between a parallel target build and its children (see
 [Parallel builds](build-incremental.md#parallel-builds)).
 
@@ -57,5 +56,5 @@ are not redistributed between a parallel target build and its children (see
 - [testing.md](testing.md) — `cccc --testing`, the working analog this mode mirrors.
 - [macros.md](macros.md) — the `[[cccc::comptime]]` system reused for interception.
 - [coverage.md](coverage.md) — the C surface a build script can use.
-- [native.md](native.md) — a native build lowering scope and limitations; the
+- [native.md](native.md) — what a native build lowers, and its limits; the
   backend a `CcccExecutable` target uses.

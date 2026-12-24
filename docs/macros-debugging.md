@@ -55,7 +55,7 @@ The builder calls compile as written. For the node of `1 + 2`:
 MakeBinary(NK_ADD, MakeIntLiteral(1), MakeIntLiteral(2))
 ```
 
-The interactive VM debugger (`cccc debug`) does not currently stop inside macro
+The interactive VM debugger (`cccc debug`) does not stop inside macro
 execution. Macro bytecode runs during compilation, before the final program is
 started under the debugger, and CCCC suppresses VM debug tracing while invoking
 macro functions. Use the `DumpTree` / `DumpAstGen` helpers and source-located diagnostics for macro
@@ -138,7 +138,7 @@ Underlying functions: `__builtin_macroexpand_1(Node *node)` and
 ### Profiling comptime code
 
 `--vm-profile` counts the VM opcodes that comptime code executes and prints
-them as a separate section before the program's own profile. It is a VM option, so it belongs to `cccc run`, `debug` and `test`:
+them as a separate section before the program's own profile. It is a VM option, so it belongs to `cccc run`, `cccc debug` and `cccc --testing`:
 
 ```sh
 cccc run --vm-profile app.c

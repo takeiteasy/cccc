@@ -1,14 +1,8 @@
 # Macro Standard Library
 
-Ready-made macros bundled in `reflection.h`.
+Ready-made helpers that come with `#include <cccc/reflection.h>`.
 
-## Macro Standard Library
-
-`include/cccc/reflection.h` ships a bundled set of helpers for common
-macro-author tasks. A comptime file includes it with
-`#include <cccc/reflection.h>`. The
-
-### String and Memory Wrappers
+## String and Memory Wrappers
 
 Thin AST wrappers over `memcpy`, `strlen`, and `strcmp`:
 
@@ -24,7 +18,7 @@ Strcmp(a, b);             // strcmp(a, b)
 `<string.h>` is always declared in the comptime TU so these work without
 additional includes.
 
-### `ForeachMember(type, varname, body)`
+## `ForeachMember(type, varname, body)`
 
 Host-side loop over every struct/union member:
 
@@ -42,7 +36,7 @@ void print_offsets(void) {
 Each iteration executes `body` at compile time with `varname` bound to the
 current `Member *`.
 
-### `OffsetofChain(type, ...)`
+## `OffsetofChain(type, ...)`
 
 Sum offsets through a chain of nested struct fields:
 
@@ -54,7 +48,7 @@ int off = OffsetofChain(ty, "inner", "x");
 
 Returns `-1` if any field name in the chain is not found.
 
-### FP-Style Array Generators
+## FP-Style Array Generators
 
 `GenerateSum`, `GenerateMap`, `GenerateReduce`, and `GenerateFilter`
 publish typed array helpers for a given element type. Call from a comptime
@@ -89,11 +83,3 @@ or another comptime function or input file, does nothing.
 The function name suffix is derived from the element type's canonical C name
 (`int`, `ulong`, `double`, etc.) or its user-defined type name for struct/enum
 types.
-
-### Reflection helpers
-
-| Task | API |
-|------|-----|
-| Iterate all struct/union members | `ForeachMember(ty, var, body)` |
-| Nested-field byte offset | `OffsetofChain(ty, "field", ...)` |
-| Generate typed sum/map/reduce/filter | `GenerateSum(T)`, `GenerateMap(T)`, `GenerateReduce(T)`, `GenerateFilter(T)` |

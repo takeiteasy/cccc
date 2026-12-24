@@ -9,7 +9,7 @@ The front end (preprocessor, parser, comptime) is the same as a VM build; only w
 | Flag | Does | Use |
 |---|---|---|
 | `cccc run` | Compile to bytecode, run in the VM | Debugger, safety checks, no system compiler needed |
-| `--emit=expanded` / `--emit=expanded` | Print the serialized C to stdout | See what the host compiler would get |
+| `--emit=expanded` | Print the serialized C to stdout | See what the host compiler would get |
 | `--emit=lowered` | Write C to `-o` (default `./a.gen.c`) | Build systems that run their own `cc` |
 | *(none)* | Compile and link (`-o`, default `./a.out`) | The production path |
 | `-c` | Compile to an object (`-o`, default `<input>.o`) | Libraries, custom linking |

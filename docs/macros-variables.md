@@ -85,7 +85,7 @@ compile.
   marked `[[cccc::comptime]]` (or written inside a `#pragma cccc comptime
   begin/end` region) declares no object at all, including a function-pointer
   typedef, and is unaffected — see
-  [Pre-parse macro declaration context](macros-execution.md#what-comptime-code-can-see).
+  [What comptime code can see](macros-execution.md#what-comptime-code-can-see).
 
 ### constexpr variables
 
@@ -112,6 +112,6 @@ Node *make_buf_size(void) {
 a visible global `constexpr` variable.
 
 **`constexpr` vs `comptime`** — these are distinct qualifiers. A `constexpr`
-variable is not accessible via `$get_comptime_*` and vice versa. Use
+variable is not accessible via the `GetComptime*` calls, and vice versa. Use
 `constexpr` for standard C23 constants; use `comptime` for CCCC-extension values
 that can reference comptime functions.

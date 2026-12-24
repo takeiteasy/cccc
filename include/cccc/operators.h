@@ -1,13 +1,15 @@
-/*
- The operators `<=>` and `^^`, for ordinary and comptime code:
-
-   a <=> b    -1, 0 or 1 as `a` is below, equal to or above `b`
-   ^^Name     the Type * or Obj * that `Name` stands for
-
- __cccc_compare(a, b) and __cccc_reflect(Name) are the same without this
- header, and `[[cccc::operator(...)]] __cccc_compare;` gives either a spelling
- of your own.
-*/
+/*!
+ * @file operators.h
+ * @brief The operators `<=>` and `^^`, for ordinary and comptime code.
+ *
+ * | Operator | Same as | Meaning |
+ * |---|---|---|
+ * | `a <=> b` | `__cccc_compare(a, b)` | -1, 0 or 1 as `a` is below, equal to or above `b` |
+ * | `^^Name` | `__cccc_reflect(Name)` | the `Type *` or `Obj *` that `Name` stands for |
+ *
+ * The two builtins work without this header. An operator attribute on the
+ * builtin's name alone gives it another spelling.
+ */
 
 #ifndef __CCCC_OPERATORS_H
 #define __CCCC_OPERATORS_H

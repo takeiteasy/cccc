@@ -41,7 +41,7 @@ The test passes if at least one compile error is produced. It fails if the code 
 
 This is more explicit than `error = ""` (empty string, which matches any message). When both `expect_compile_error = true` and `error = "pattern"` are set, `expect_compile_error` is redundant and a `-Wattributes` warning is emitted.
 
-**Limitation:** only parse-time errors are catchable this way. Errors that fire during code generation — such as comptime macro expansion errors, unresolved external symbols, and global-initialiser type checks — occur after the function body is parsed and cannot be asserted with this mechanism. Use a legacy `// EXPECT_COMPILE_ERROR` test file for those cases.
+**Limitation:** only parse-time errors are catchable this way. Errors that fire during code generation — such as comptime macro expansion errors, unresolved external symbols, and global-initialiser type checks — occur after the function body is parsed and cannot be asserted with this mechanism. Use a loose `// EXPECT_COMPILE_ERROR` test file for those cases.
 
 ### Expected error count
 

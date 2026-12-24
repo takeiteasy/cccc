@@ -199,7 +199,7 @@ Notes on the formatting rules:
   rather than a single register) and variably-modified (VLA) results are not
   formatted; both print a placeholder. In practice a VLA-typed result cannot
   occur at the REPL's top level, since a variably modified type at file
-  scope is a compile error (see below).
+  scope is a compile error.
 
 ## Defining a variable later
 

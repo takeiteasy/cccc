@@ -69,7 +69,7 @@ sum(two, 3);                   // traps
 
 An `@ntarray` without bounds gives [its string](#strings-without-bounds).
 
-Anything else is trusted: a plain global, a plain parameter that was not assigned. So are an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+Anything else is trusted: a plain global, or a plain parameter that was not assigned. So are an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
 
 A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
 

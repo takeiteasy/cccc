@@ -100,7 +100,7 @@ Node *two_increments(Node *a, Node *b) {
 
 You can mix a scalar `$N` and a list `$@N` in the same template when both are
 positional. `NodeList(arr, count)` builds the `->next` chain from an array.
-An existing `->next` chain (e.g. `MakeBlock(...)->body`) can also be passed
+An existing `->next` chain (e.g. `NodeBody(MakeBlock(...))`) can also be passed
 directly as the splice argument.
 
 ### Call-argument splicing

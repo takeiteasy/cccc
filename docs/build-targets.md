@@ -73,7 +73,7 @@ A **`CcccExecutable`** target is compiled by the running `cccc` itself, not a
 system `cc`: one whole-program bare `cccc <sources...> -o
 bin/<name>` invocation, so its sources may contain `[[cccc::comptime]]`. It has
 no per-source object files — it caches per target, not per source (see
-[Incremental builds](build-incremental.md#ccccexecutable-and-ccccobject) below) — and
+[Incremental builds](build-incremental.md#ccccexecutable-and-ccccobject)) — and
 accepts only the flags a bare `cccc` understands:
 `-I`/`-D`/`-U`/`-L`/`-l`/`--std=`. `AddLdFlag` and
 `AddFramework` are sent to the host link line (as words after `--`); add an object
@@ -88,7 +88,6 @@ invocation and does not link, so the sources need no `main`. Other targets take
 the object with `LinkWith`:
 
 ```c
-#include <cccc/reflection.h>
 BuildTarget *core = CcccObject(ctx, "core");
 AddSource(core, "src/core.c");              // may use [[cccc::comptime]]
 
@@ -110,7 +109,6 @@ All of the following are declared in `<cccc/building.h>`, which a build file inc
 
 ```c
 // Build context accessors
-#include <cccc/building.h>
 const char *BuildRoot(Builder *ctx);      // launch directory
 const char *BuildOutDir(Builder *ctx);    // output directory
 const char *BuildHost(Builder *ctx);      // "darwin" | "linux" | ...
@@ -145,7 +143,7 @@ void AddDefine(BuildTarget *t, const char *name, const char *value);
 void AddUndef(BuildTarget *t, const char *name);
 void AddCFlag(BuildTarget *t, const char *flag);
 void AddLdFlag(BuildTarget *t, const char *flag);
-void SetTargetEnv(BuildTarget *t, const char *name, const char *value); //
+void SetTargetEnv(BuildTarget *t, const char *name, const char *value); // one compiler or linker process
 
 // Dependencies
 void LinkWith(BuildTarget *t, BuildTarget *dep); // build before + -l<dep>
@@ -207,9 +205,9 @@ const char *BuildTargetName(Builder *ctx, int i); // name of factory i (0-based)
 // Run (synchronous; returns 0 on success)
 int Build(Builder *ctx, BuildTarget *t);  // t + its deps
 int BuildAll(Builder *ctx);               // every target
-int BuildDefault(Builder *ctx);           // run_all + summary
+int BuildDefault(Builder *ctx);           // every target + summary
 ```
 
-`Build*` compiles and links synchronously inside the call, so the
+`Build`, `BuildAll` and `BuildDefault` compile and link before they return, so the
 entry's return value reflects the real build status (this is why
-`return BuildDefault();` is the idiomatic last line).
+`return BuildDefault(ctx);` is the idiomatic last line).

@@ -25,7 +25,7 @@ struct Header {
 | Addresses | Honoured for globals, thread-locals, stack locals (including a by-value argument copy) and functions. The VM places up to a 4096-byte page alignment; larger values are placed at the page |
 | `[[gnu::aligned(N)]]`, `[[gnu::packed]]` after a struct's closing `}` | Ignored, with a `-Wattributes` warning; the `__attribute__` spelling there is honoured |
 | `[[...]]` after a bit-field width | Accepted (GCC and clang reject it) |
-| a native build, `--emit=expanded`, `--emit=lowered` | A type-level or member `aligned`/`_Alignas` is re-emitted when it widens the layout, a typedef's `aligned` always, and a variable's `aligned` when it lowers (on every declaration of it); a bit-field's alignment is emitted as a trailing GNU attribute, never an `_Alignas` prefix |
+| A native build, `--emit=expanded`, `--emit=lowered` | A type-level or member `aligned`/`_Alignas` is re-emitted when it widens the layout, a typedef's `aligned` always, and a variable's `aligned` when it lowers (on every declaration of it); a bit-field's alignment is emitted as a trailing GNU attribute, never an `_Alignas` prefix |
 
 `__alignof__(v)` and `_Alignof(v)` on a variable or member give its declared alignment; on any other expression, its type's alignment (including a typedef's `aligned(N)`). A result of a different type reports that type: `__alignof__(g + 1) == 4`, `__alignof__(g + g) == 64`.
 
@@ -96,7 +96,7 @@ b = a;
 | Errors | `N` not a multiple of the element size; a vector of another type or a scalar assigned or used as an initializer (`xi` into `xmm`, `xmm b = {a}`, `xmm b = 1.0f`); a vector operand of an arithmetic or comparison operator, a cast, a call argument, a parameter or a return type; a vector converted to a pointer, dereferenced or used as an index (`float *p = a`, `*a`, `2[a]`) |
 | Elements | `a[i]` and `&a[i]` work; the address of an element is a `float *` |
 | `__has_attribute(vector_size)` | 0, so code that tests first takes its scalar path |
-| a native build, `--emit=expanded`, `--emit=lowered` | Spelled `elem __attribute__((vector_size(N)))`, or by its typedef, which keeps a lowered `aligned(M)` |
+| A native build, `--emit=expanded`, `--emit=lowered` | Spelled `elem __attribute__((vector_size(N)))`, or by its typedef, which keeps a lowered `aligned(M)` |
 
 ## `may_alias`
 

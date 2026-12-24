@@ -4,7 +4,7 @@ Install `cccc`, build a C file, and pick a command.
 
 ## Install
 
-Download a release build from [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases), or build from source (needs a C compiler, `make` and libffi):
+Download a release build from [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases), or build from source (needs a C compiler and `make`):
 
 ```sh
 git clone --recurse-submodules https://github.com/takeiteasy/cccc

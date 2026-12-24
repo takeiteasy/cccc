@@ -76,7 +76,7 @@ int main(void) {
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
 | **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](docs/macros-syntax.md), [macros-readers.md](docs/macros-readers.md)) |
-| **Operator definitions** | New operator spellings, such as `**.`, bound to your functions, with `<=>` and `^^` built in. C's own operators cannot be overloaded ([macros-operators.md](docs/macros-operators.md)) |
+| **Custom operator spellings** | New spellings such as `**.` for your functions. `<=>` and `^^` come from `<cccc/operators.h>`. C's own operators cannot be overloaded ([macros-operators.md](docs/macros-operators.md)) |
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
@@ -119,7 +119,7 @@ Install `cccc`, build a C file, and pick a command.
 
 ### Install
 
-Download a release build from [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases), or build from source (needs a C compiler, `make` and libffi):
+Download a release build from [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases), or build from source (needs a C compiler and `make`):
 
 ```sh
 git clone --recurse-submodules https://github.com/takeiteasy/cccc
@@ -200,7 +200,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-regions.md](docs/macros-regions.md) | Named regions of source |
-| [macros-operators.md](docs/macros-operators.md) | Defining new operators, `<=>` and `^^` |
+| [macros-operators.md](docs/macros-operators.md) | Custom operator spellings, `<=>` and `^^` |
 | [driver.md](docs/driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |

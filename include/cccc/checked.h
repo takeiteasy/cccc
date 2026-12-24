@@ -17,8 +17,33 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Checked pointers: bounds attributes and the runtime checks they add.
-// See docs/checked-pointers.md.
+/*!
+ * @file checked.h
+ * @brief Checked pointers: bounds attributes, and the checks they add.
+ *
+ * @code
+ * #include <cccc/checked.h>
+ *
+ * int get(int *p @array @count(n), int n, int i) {
+ *     return p[i];    // traps unless 0 <= i < n
+ * }
+ * @endcode
+ *
+ * | Attribute | Meaning |
+ * |---|---|
+ * | `@single` | points at one object |
+ * | `@array` | points into an array |
+ * | `@ntarray` | points into an array that ends in a null element |
+ * | `@count(n)` | `n` elements from the pointer |
+ * | `@byte_count(n)` | `n` bytes from the pointer |
+ * | `@bounds(lo, hi)` | from `lo` up to, not including, `hi` |
+ * | `@checked`, `@unchecked` | refuse unchecked pointers in a function or block, or allow them again |
+ * | `@trusted` | vouches for a function in the `checked-calls` report |
+ *
+ * An `assume_` cast gives a pointer bounds that are believed. A `dynamic_`
+ * cast compares them with what is known of the pointer, and traps when they
+ * reach outside it.
+ */
 
 #ifndef __CCCC_CHECKED_H
 #define __CCCC_CHECKED_H
@@ -40,15 +65,22 @@
                  }) +                                                          \
                  sizeof *(p)))
 
+/*! @brief `p` with a trusted range of `n` bytes. */
 #define assume_byte_count(p, n)                                                \
     __cccc_cast(p, __cccc_assume_bytes((const void *)(p), (long long)(n)))
+/*! @brief `p` with a trusted range of `n` elements. */
 #define assume_count(p, n) assume_byte_count(p, __cccc_elements(p, n))
+/*! @brief `p` with a trusted range from `lo` up to `hi`. */
 #define assume_bounds(p, lo, hi)                                               \
     __cccc_cast(p, __cccc_assume_range((const void *)(p), (const void *)(lo),  \
                                        (const void *)(hi)))
+/*! @brief `p` with a range of `n` bytes; traps unless `p` has that many. */
 #define dynamic_byte_count(p, n)                                               \
     __cccc_cast(p, __cccc_dyn_bytes((const void *)(p), (long long)(n)))
+/*! @brief `p` with a range of `n` elements; traps unless `p` has that many. */
 #define dynamic_count(p, n) dynamic_byte_count(p, __cccc_elements(p, n))
+/*! @brief `p` with a range from `lo` up to `hi`; traps unless `p`'s own range
+ *  covers it. */
 #define dynamic_bounds(p, lo, hi)                                              \
     __cccc_cast(p, __cccc_dyn_range((const void *)(p), (const void *)(lo),     \
                                     (const void *)(hi)))

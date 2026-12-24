@@ -23,7 +23,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 |---|---|
 | Unused result | The VM skips the call, direct, through an attributed function pointer or into the host. Arguments are still evaluated |
 | `void` return | Ignored with `-Wattributes` |
-| Native output | a native build, `--emit=lowered` and `--emit=expanded` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
+| Native output | A native build, `--emit=lowered` and `--emit=expanded` put `__pure__`/`__const__` on function declarations, not on function-pointer types or nested functions |
 
 | Spellings |
 |---|
@@ -32,7 +32,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 
 ## `unsequenced` and `reproducible`
 
-The C23 function-type attributes. cccc recognises them and changes nothing: every call runs. A native build output does not carry them.
+The C23 function-type attributes. cccc recognises them and changes nothing: every call runs, and native output does not carry them.
 
 ```c
 int square(int n) [[unsequenced]];
@@ -85,6 +85,8 @@ void run2(const char *path, ...) __attribute__((sentinel(1)));
 Marks a function as returning an allocation whose byte size is argument `n` (1-based), or the product of `n` and `m` (a `calloc`-style `nmemb * size`). It is how `__builtin_object_size` and `__builtin_dynamic_object_size` recognise heap allocators, so any function, including your own arena allocator, takes part once annotated; a same-named function with no attribute stays untracked. libc's `malloc`, `calloc`, `realloc` and `aligned_alloc` carry it.
 
 ```c
+#include <stdlib.h>
+
 void *arena_alloc(size_t n) __attribute__((alloc_size(1)));
 void *arena_alloc(size_t n) { return malloc(n); }
 

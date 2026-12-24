@@ -8,7 +8,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 
 | Mode | Includes replayed from |
 |---|---|
-| a native build, `--emit=expanded` | Every input file |
+| A native build, `--emit=expanded` | Every input file |
 | `--emit=lowered` | The primary input only[^generated] |
 
 | Situation | Result |
@@ -21,7 +21,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
 | Header that includes a CCCC-only header or uses a comptime block | Not replayed; its types and functions come from the generated C |
 
-A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--emit=lowered` reports an error rather than write C nothing declares the type in. See [macros-global.md](macros-emit.md#what---emitlowered-captures).
+A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--emit=lowered` reports an error rather than write C nothing declares the type in. See [macros-emit.md](macros-emit.md#what---emitlowered-captures).
 
 ### Single-header libraries
 
@@ -61,7 +61,7 @@ A URL `#include`/`#embed` needs a curl build ([install.md](install.md)) and `--a
 
 | Mode | What happens |
 |---|---|
-| a native build | The cache directory is passed to the host compiler (`-idirafter`); a top-level URL include is rewritten to the cached absolute path |
+| A native build | The cache directory is passed to the host compiler (`-idirafter`); a top-level URL include is rewritten to the cached absolute path |
 | `--emit=expanded`, `--emit=lowered` | The output starts with a comment naming the `-idirafter <cache-dir>` flag to add |
 | `#embed` | Bytes are spliced in at parse time; the directive is dropped |
 
@@ -79,6 +79,8 @@ cccc's own headers sit under `cccc/` and are included like any other header; a f
 | `<cccc/testing.h>` | `Assert*` macros | `#include <cccc/testing.h>` |
 | `<cccc/building.h>` | `Builder` and the build API | `#include <cccc/building.h>` |
 | `<cccc/driver.h>` | the driver API | `#include <cccc/driver.h>` |
+| `<cccc/checked.h>` | [checked pointers](checked-pointers.md) | `#include <cccc/checked.h>` |
+| `<cccc/operators.h>` | [`<=>` and `^^`](macros-operators.md) | `#include <cccc/operators.h>` |
 
 A header is read from disk (`-I`, then `./include`) and otherwise from the binary itself, so a copied `cccc` works anywhere. Editing a header on disk takes effect without a rebuild. A plain `#include <cccc/reflection.h>` outside comptime is an error, because its builtins only run at compile time. Macros from a source file never expand inside these headers.
 

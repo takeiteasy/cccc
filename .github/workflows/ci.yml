@@ -1,8 +1,8 @@
 name: Docs
 
 # The Doxygen docs build is not run on ordinary pushes (see CLAUDE.md's
-# Branching notes): it builds the HTML for the public headers under
-# include/cccc/, checks the doc links and publishes to GitHub Pages
+# Branching notes): it builds the HTML for the public headers
+# (Doxyfile's INPUT), checks the doc links and publishes to GitHub Pages
 # (https://takeiteasy.github.io/cccc/) on a `v*` tag push (a release) or by
 # hand (Actions > Docs > Run workflow).
 # This workflow needs no `cccc` binary, since Doxyfile's INPUT is just the public headers and `doxygen

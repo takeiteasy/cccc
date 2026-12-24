@@ -12,13 +12,34 @@ This site documents the public headers. The user guides live in
 
 ## Headers
 
+A file includes the headers it uses, such as `#include <cccc/testing.h>`.
+
 | Header | Use it to | Guide |
 |---|---|---|
-| @ref building.h "cccc/building.h" | Write `cccc build` scripts: targets, profiles, cross-compilation | [build](https://github.com/takeiteasy/cccc/blob/trunk/docs/build.md) |
 | @ref reflection.h "cccc/reflection.h" | Write comptime macros: inspect, build and quote AST nodes | [macros](https://github.com/takeiteasy/cccc/blob/trunk/docs/macros.md) |
 | @ref testing.h "cccc/testing.h" | Write `[[cccc::test]]` tests with the `Assert*` macros | [testing](https://github.com/takeiteasy/cccc/blob/trunk/docs/testing.md) |
+| @ref building.h "cccc/building.h" | Write `cccc build` scripts: targets, profiles, cross-compilation | [build](https://github.com/takeiteasy/cccc/blob/trunk/docs/build.md) |
+| @ref driver.h "cccc/driver.h" | Compile and run other programs from comptime code | [driver](https://github.com/takeiteasy/cccc/blob/trunk/docs/driver.md) |
+| @ref checked.h "cccc/checked.h" | Check pointers against declared bounds | [checked pointers](https://github.com/takeiteasy/cccc/blob/trunk/docs/checked-pointers.md) |
+| @ref operators.h "cccc/operators.h" | Use `<=>` and `^^` | [custom operators](https://github.com/takeiteasy/cccc/blob/trunk/docs/macros-operators.md) |
 
-A file includes the header it uses: `#include <cccc/testing.h>`, `#include <cccc/building.h>`, or `#include <cccc/reflection.h>`.
+### Parts of reflection.h
+
+`cccc/reflection.h` includes all of these.
+
+| Header | Holds |
+|---|---|
+| @ref handles.h "cccc/comptime/handles.h" | Opaque handle types and enums shared by the parts |
+| @ref tokens.h "cccc/comptime/tokens.h" | Token lists and cursors |
+| @ref diag.h "cccc/comptime/diag.h" | Source locations and macro diagnostics |
+| @ref types.h "cccc/comptime/types.h" | Type, enum, member and global introspection |
+| @ref ast.h "cccc/comptime/ast.h" | AST construction, walking, dumping and initializers |
+| @ref gen.h "cccc/comptime/gen.h" | Function, global, loop, type and attribute generation |
+| @ref macro.h "cccc/comptime/macro.h" | Quoting, macro expansion, varargs, passes and comptime variables |
+
+### Embedding
+
+@ref cccc.h "cccc.h" is the C API for compiling and running code from a host program ([embedding](https://github.com/takeiteasy/cccc/blob/trunk/docs/embedding.md)).
 
 ## Build scripts
 
@@ -36,7 +57,7 @@ int main(void) { return square(6); }   // 36, folded at compile time
 ```
 
 ```sh
-cccc demo.c                    # run in the VM
-cccc demo.c -o demo  # lower to C and build with the host compiler
+cccc run demo.c       # run in the VM
+cccc demo.c -o demo   # lower to C and build with the host compiler
 ```
 */

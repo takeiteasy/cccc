@@ -84,7 +84,7 @@ so re-stating it as a pragma in the temporary source would be redundant.
 |--------|-------------|
 | `RETBUF` | Return the next buffer from the rotating pool (for non-scalar returns) |
 
-The pool itself (`alloc_return_buffer_pool`, `src/core/codegen_func.c`) is allocated in the data segment at `CCCC_RETURN_BUFFER_ALIGN` (64-byte) alignment. Host functions that return a struct by value write into the same pool.
+The pool itself (`cc_alloc_return_buffer_pool`, `src/core/codegen_func.c`) is allocated in the data segment at `CCCC_RETURN_BUFFER_ALIGN` (64-byte) alignment. Host functions that return a struct by value write into the same pool.
 
 A registered FFI cfunc (`cc_register_cfunc`) must honor this convention on
 both ends, not just the host C ABI's own: a struct/union argument arrives as
@@ -96,9 +96,8 @@ host symbol whose own C ABI takes or returns an aggregate by value (rather
 than a small `wrap_*` marshalling function) silently breaks this — a guest
 argument's address gets read as if it were the struct's own first word, or
 REG_A0 gets treated as a struct pointer when it's actually raw return-register
-bytes. Found in an audit: `div`/`ldiv`/`lldiv` (by-value return) were registered
-raw; fixed with wrapper functions (`wrap_div`/`wrap_ldiv`/`wrap_lldiv`)
-that marshal explicitly, `src/stdlib/stdlib.c`.
+bytes. `wrap_div`, `wrap_ldiv` and `wrap_lldiv`
+(`src/stdlib/stdlib.c`) are examples of such wrappers.
 
 ## Trap / Debugger
 
@@ -106,7 +105,7 @@ that marshal explicitly, `src/stdlib/stdlib.c`.
 |--------|-------------|
 | `BTRAP` | Unreachable / builtin trap.  Breaks into the debugger REPL under `cccc debug`; otherwise prints a message and aborts.  Emitted for `__builtin_unreachable()` and `__builtin_trap()`. |
 | `VSIGNAL` | VM-managed `signal(sig, handler)`. Stores the per-signal action (DFL / IGN / VM function pointer) in `vm_sigslots`. Native dispositions are coordinated with the host-fault dispatcher so guest handlers and `SIG_IGN` take precedence without removing an active default crash trap. Returns the previous handler. |
-| `VRAISE` | VM-managed `raise(sig)`. Delivers the signal synchronously from VM context: IGN is a no-op; DFL delegates to the host OS (and may enter the host-fault debugger); a VM handler is invoked by pushing the return address and jumping to the handler. `SIGTRAP` with `-g` enters the debugger REPL instead. |
+| `VRAISE` | VM-managed `raise(sig)`. Delivers the signal synchronously from VM context: IGN is a no-op; DFL delegates to the host OS (and may enter the host-fault debugger); a VM handler is invoked by pushing the return address and jumping to the handler. `SIGTRAP` under `cccc debug` enters the debugger REPL instead. |
 
 ## Fused Local Load / Store
 

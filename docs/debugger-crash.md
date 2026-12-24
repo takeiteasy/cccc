@@ -49,11 +49,11 @@ If CCCC itself crashes in any phase (parsing, codegen, VM dispatch) it prints a 
 Host C crash (SIGSEGV):
   #0   <0x191c256a3>
   #1   op_LDR_W_fn (src/core/ops.c:1130)
-  #2   cccc_vm_eval_dispatch (/src/core/vm.c:617)
-  #3   vm_eval (/src/host_signal.c:183)
-  #4   cc_run_at (/src/core/vm.c:1873)
-  #5   cc_run (/src/core/vm.c:1881)
-  #6   main (/src/main.c:2215)
+  #2   cccc_vm_eval_dispatch (src/core/vm.c:617)
+  #3   vm_eval (src/core/host_signal.c:183)
+  #4   cc_run_at (src/core/vm.c:1873)
+  #5   cc_run (src/core/vm.c:1881)
+  #6   main (src/cccc/main.c:2215)
 ```
 
 The handler covers `SIGSEGV`, `SIGBUS`, `SIGFPE` and `SIGILL`, uses [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) and is on by default. In an interactive debug session the trace is also printed before the native frame is unwound, so you see both the host call chain and the guest VM state.
@@ -61,6 +61,6 @@ The handler covers `SIGSEGV`, `SIGBUS`, `SIGFPE` and `SIGILL`, uses [libbacktrac
 | Platform | `file:line` |
 |---|---|
 | Linux | Works: the `-g` build embeds DWARF |
-| macOS | Function names only, because the binary carries a debug map rather than DWARF. Run `make dsym` (produces the gitignored `cccc.dSYM`) for full `file:line` |
+| macOS | Function names only, because the binary carries a debug map rather than DWARF. Run `./cccc build build.c dsym` (produces the gitignored `cccc.dSYM`) for full `file:line` |
 
 Build without it using `make CCCC_HAS_BACKTRACE=0`.

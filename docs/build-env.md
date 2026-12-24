@@ -175,6 +175,7 @@ cccc build build.c --opt=sanitize=asan --opt=lto=1
 
 ```c
 #include <cccc/building.h>
+#include <string.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "myapp");
@@ -210,6 +211,7 @@ Inside the build script, read them with `BuildArgc` and `BuildArgv`:
 
 ```c
 #include <cccc/building.h>
+#include <string.h>
 int main(int argc, char **argv) {
     Builder *ctx = BuildNew(argc, argv);
     BuildTarget *app = Executable(ctx, "myapp");

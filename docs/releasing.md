@@ -45,7 +45,7 @@ binary a user hands back a crash report from is still debuggable locally.
 
 ## Audit gate
 
-Before tagging, run the full matrix that the earlier work established:
+Before tagging, run the full matrix:
 
 ```
 ./cccc build build.c --target=test         # baseline
@@ -105,7 +105,7 @@ they are only exercised at release time.
 (linux-amd64, linux-aarch64, macos-arm64) each bootstrap,
 build the `release` target, run the full test suite against that exact
 release binary, then package `cccc-<version>-<os>-<arch>.tar.gz` (binary +
-`LICENSE` + `README.md`), emit `SHA256SUMS`, and publish everything to the
+`LICENSE` + `THIRD_PARTY_NOTICES.md` + `README.md`), emit `SHA256SUMS`, and publish everything to the
 GitHub release for that tag. This is the only place the compiler is built and
 tested in CI — `ci.yml` only builds and publishes the Doxygen docs, so there is
 no per-push coverage between releases.
@@ -114,6 +114,6 @@ Testing the release binary itself (not just the debug build) before
 publishing is deliberate — an artifact that skipped the audit gate on its
 own platform defeats the point of gating on it in the first place.
 
-Each tarball carries `LICENSE`, `THIRD_PARTY_NOTICES.md` and `README.md`. Adding a vendored
+Adding a vendored
 component that ends up in the binary means adding its license text to
 `THIRD_PARTY_NOTICES.md`.

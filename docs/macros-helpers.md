@@ -17,7 +17,7 @@ Every `[[cccc::comptime]]` function is callable from user code; a plain helper u
 int main(void) { return make_value(); }
 ```
 
-The old `[[cccc::macro]]` and `__attribute__((macro))` are errors that point to `comptime`.
+`[[cccc::macro]]` and `__attribute__((macro))` are errors that point to `comptime`.
 
 ## Comptime blocks
 

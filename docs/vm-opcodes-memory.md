@@ -11,7 +11,7 @@ These implement the C heap ([vm-heap.md](vm-heap.md)).
 | `MALC` | `REG_A0` = size | Allocate; pointer in `REG_A0` |
 | `ALCA` | `REG_A0` = size | Storage for a bare `__builtin_alloca`: frame-scoped, kind `ALLOC_KIND_ALLOCA`, freed only at frame exit |
 | `ALCAA` | size, alignment in bits | `ALCA` with a caller-chosen alignment, for `__builtin_alloca_with_align` |
-| `ALCV` | `REG_A0` = size | A VLA's storage: block-scoped (C11 6.8.3), kind `ALLOC_KIND_FRAME`. Separate from `ALCA` because a block-exit reclaim must not sweep a live `alloca` from the same block. `Node.is_vla_alloca_call` (set by `new_alloca()` in `src/parse_init.c`) tells codegen which to emit |
+| `ALCV` | `REG_A0` = size | A VLA's storage: block-scoped (C11 6.8.3), kind `ALLOC_KIND_FRAME`. Separate from `ALCA` because a block-exit reclaim must not sweep a live `alloca` from the same block. `Node.is_vla_alloca_call` (set by `new_alloca()` in `src/core/parse_init.c`) tells codegen which to emit |
 | `ALCB` | `REG_A0` = size | A `__block` variable's heap box, kind `ALLOC_KIND_BLOCK_BOX`. Separate so a frame or block exit never frees a box that `Block_copy` lets outlive its frame |
 | `HMRK` | `depth` (i32) | Before each VLA allocation: release as `HREL` does, then push the mark `{bp, depth, live alloca/VLA count}`. `depth` counts the VLAs in scope |
 | `HREL` | `depth` (i32) | At the end of a block that declares a VLA: drop the frame's marks at `depth` or deeper and free the VLA blocks allocated since the oldest, only `ALLOC_KIND_FRAME`. A jump out of the block skips it; the next VLA declaration or the return frees the storage |

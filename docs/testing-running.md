@@ -37,7 +37,7 @@ not ok 5 - test_empty
 
 ### Plain format
 
-Human-readable output that mimics the Python test runner's style, with check/cross prefixes and a summary block:
+Human-readable output with check/cross prefixes and a summary block:
 
 ```
 Running 5 tests...

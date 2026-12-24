@@ -60,7 +60,7 @@ gen_windows_helpers();
 #endif
 #pragma cccc emit end
 ```
- Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
+Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
 `--emit=lowered` replays the lines as written.
 
