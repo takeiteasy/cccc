@@ -89,6 +89,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Changed: reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it, as `--watch` does. A header of only comptime code, macros or types was refused, and one with a function left its includers with the old macros and comptime code.
+- Fixed: `:reload` refused a `:load`-ed file that defines no function, and `cccc repl --watch` did not notice a saved header until the file including it was reloaded.
 - Fixed: `_Pragma("cccc comptime begin")` and the `emit`, `shared` and `suite` forms are errors that ask for the directive. The first two closed the block at once, and a REPL split all four.
 - Fixed: a declaration starting with `@name` or a `__comptime`-style keyword closed the `#pragma cccc comptime begin` block it was in.
 - Fixed: a `struct` with an attribute, defined in a comptime block, printed `comptime var ... not found in macro program`.

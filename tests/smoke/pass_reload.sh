@@ -218,7 +218,7 @@ int main(void) {
 }
 END
 session "pass.c inc.c" "reload h.h" 30 "reload of a header"
-grep -q "reloaded h.h: 1 changed" out.txt ||
+grep -q "reloaded inc.c: 1 changed" out.txt ||
     { cat out.txt >&2; fail "the header was not reloaded"; }
 
 # Nor one the last file only declares.

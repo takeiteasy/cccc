@@ -144,9 +144,9 @@ grep -q "uses macro 'CFG', defined differently" err.txt || fail "twice: wrong er
 { echo "$R"; fn hf 'CFG + 1'; echo 'static int from_h(void) { return 0; }'; } >h.h
 { echo '#define CFG 20'; echo '#include "h.h"'; echo 'int system(const char *c);'; echo 'static void stop(void) {}'; echo 'int value(void) { return hf() + from_h(); }'; echo 'int main(void) { system("cp h.new h.h"); stop(); return value(); }'; } >a.c
 sed 's/CFG + 1/CFG * 2 + 2/' h.h >h.new
-printf 'break stop\ncontinue\nreload h.h\nreload a.c\ncontinue\nquit\n' | "$CCCC" debug a.c >out.txt 2>&1
+printf 'break stop\ncontinue\nreload h.h\ncontinue\nquit\n' | "$CCCC" debug a.c >out.txt 2>&1
 got=$?
-grep -q "reloaded h.h" out.txt || { cat out.txt >&2; fail "header reload refused"; }
+grep -q "reloaded a.c: 1 changed" out.txt || { cat out.txt >&2; fail "header reload refused"; }
 [ $got -eq 42 ] || { cat out.txt >&2; fail "header reload: exit $got"; }
 
 # Reloading one of two sharing files: a different CFG is refused, and a later

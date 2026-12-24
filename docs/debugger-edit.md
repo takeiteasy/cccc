@@ -51,6 +51,8 @@ reloaded prog.c: 2 changed, 1 unchanged, 0 new
 | Global declared `extern`, now defined | The definition's initializer is stored in the declaration's storage, which unchanged functions already use |
 | Definition removed | Stays, with a note |
 
+`reload h.h` on a header reloads every file of the program that includes it, directly or through another header, and prints a line for each. One file may be refused while the others are reloaded.
+
 A function counts as changed when its expanded tokens differ, so editing a macro or header it uses changes it too. Macros and include guards are read afresh from the file; the session's macros are unaffected.
 
 The reload is refused, with nothing changed, if the file:

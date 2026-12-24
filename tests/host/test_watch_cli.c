@@ -524,6 +524,25 @@ static void test_repl_watch(const char *dir, bool pty) {
     reap(&c);
 }
 
+// A header that a `:load`-ed file includes is watched from the start.
+static void test_repl_watch_header(const char *dir) {
+    const char *what = "repl watch (header)";
+    write_file(dir, "rh.h", "#define RH 41\n");
+    write_file(dir, "rh.c", "#include \"rh.h\"\nint f(void) { return RH; }\n");
+    char *argv[] = {cccc, "repl", "--watch", NULL};
+    Child c;
+    spawn_repl(&c, dir, argv, false);
+    send_line(&c, ":load rh.c\n");
+    send_line(&c, "f()\n");
+    long at = EXPECT(&c, "(int) 41", 0, what);
+    write_file(dir, "rh.h", "#define RH 42\n");
+    at = EXPECT(&c, "reloaded rh.c: 1 changed", (size_t)at, what);
+    send_line(&c, "f()\n");
+    EXPECT(&c, "(int) 42", (size_t)at, what);
+    close(c.in);
+    reap(&c);
+}
+
 static void test_restart(const char *dir) {
     write_file(dir, "s.c",
                "#include <stdio.h>\n#include <threads.h>\n#include <time.h>\n"
@@ -727,6 +746,7 @@ int main(void) {
     test_header_reload(root);
     test_repl_watch(root, false);
     test_repl_watch(root, true);
+    test_repl_watch_header(root);
     test_restart(root);
     test_exit_waits(root);
     test_gated_reload(root);

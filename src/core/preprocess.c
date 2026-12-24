@@ -3739,6 +3739,9 @@ void cc_deps_add_comptime(VirtualMachine *vm, HashMap *outer) {
     vm->compiler.deps.dep_set = outer;
     if (d.read)
         hashmap_foreach(&vm->compiler.deps.tu_inputs, add_root_deps_iter, &d);
+    // A file the REPL is loading.
+    if (d.read && outer)
+        hashmap_foreach(d.read, add_dep_iter, outer);
     dep_free(d.read);
 }
 
@@ -3754,6 +3757,11 @@ void cc_deps_install(VirtualMachine *vm, const char *root, HashMap *outer) {
     cc_deps_commit(vm);
     vm->compiler.deps.dep_replaced = hashmap_get(&vm->compiler.deps.tu_deps, key);
     hashmap_put(&vm->compiler.deps.tu_deps, key, set);
+    StringArray *roots = &vm->compiler.deps.tu_roots;
+    for (int i = 0; i < roots->len; i++)
+        if (!strcmp(roots->data[i], key))
+            return;
+    arena_strarray_push(vm, roots, arena_strdup(vm, key));
 }
 
 static Token *include_file(VirtualMachine *vm, Token *tok, char *path,

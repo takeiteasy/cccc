@@ -728,44 +728,72 @@ static int reload_file(VirtualMachine *vm, const char *path, bool quiet_noop) {
     return rc;
 }
 
-int cc_debug_reload(VirtualMachine *vm, const char *path) {
-    return reload_file(vm, path, false);
-}
-
 void cc_watch_notify(void) {
     cc_request_safe_point();
 }
 
+// The files a reload of some changed paths reads again.
 typedef struct {
-    char **changed;
-    bool  *covered;
-    int    n;
     char **roots;
     int    count, cap;
-} ApplyPlan;
+} ReloadPlan;
 
-static void plan_add(ApplyPlan *p, const char *path) {
+static void plan_add(ReloadPlan *p, const char *path) {
     for (int i = 0; i < p->count; i++)
         if (!strcmp(p->roots[i], path))
             return;
     if (p->count == p->cap) {
         p->cap   = p->cap ? p->cap * 2 : 8;
         p->roots = realloc(p->roots, (size_t)p->cap * sizeof *p->roots);
+        if (!p->roots)
+            error("out of memory for a reload");
     }
     p->roots[p->count++] = strdup(path);
 }
 
-// A root is reloaded when it, or a file it read, changed.
-static int plan_root_iter(char *key, int keylen, void *val, void *user_data) {
-    ApplyPlan *p   = user_data;
-    char      *root = strndup(key, (size_t)keylen);
-    for (int i = 0; i < p->n; i++)
-        if (hashmap_get((HashMap *)val, p->changed[i])) {
-            p->covered[i] = true;
-            plan_add(p, root);
+// Every root that is `path` or read it. Without one, as for an `#include` typed
+// at the REPL, a file that defines functions is read on its own.
+static void plan_changed(VirtualMachine *vm, ReloadPlan *p, const char *path) {
+    CompilerDeps *deps  = &vm->compiler.deps;
+    bool          found = false;
+    for (int i = 0; i < deps->tu_roots.len; i++) {
+        HashMap *read = hashmap_get(&deps->tu_deps, deps->tu_roots.data[i]);
+        if (read && hashmap_get(read, path)) {
+            found = true;
+            plan_add(p, deps->tu_roots.data[i]);
         }
-    free(root);
-    return 0;
+    }
+    if (!found && access(path, R_OK) == 0 &&
+        has_old_definition_in(vm->compiler.globals, path))
+        plan_add(p, path);
+}
+
+// `path` from the current directory when it is below it.
+static const char *shown_path(const char *path) {
+    char cwd[PATH_MAX], raw[PATH_MAX];
+    if (!getcwd(raw, sizeof raw) || !realpath(raw, cwd))
+        return path;
+    size_t len = strlen(cwd);
+    return !strncmp(path, cwd, len) && path[len] == '/' ? path + len + 1 : path;
+}
+
+int cc_debug_reload(VirtualMachine *vm, const char *path) {
+    char       resolved[PATH_MAX];
+    ReloadPlan plan = {0};
+    if (realpath(path, resolved))
+        plan_changed(vm, &plan, resolved);
+    if (!plan.count)
+        return reload_file(vm, path, false); // reports why not
+    int rc = 0;
+    for (int i = 0; i < plan.count; i++) {
+        const char *root = plan.roots[i];
+        if (reload_file(vm, strcmp(root, resolved) ? shown_path(root) : path,
+                        false) != 0)
+            rc = -1;
+        free(plan.roots[i]);
+    }
+    free(plan.roots);
+    return rc;
 }
 
 static int watch_dep_iter(char *key, int keylen, void *val, void *user_data) {
@@ -777,8 +805,16 @@ static int watch_dep_iter(char *key, int keylen, void *val, void *user_data) {
     return 0;
 }
 
-// Reloads the files that read a changed path. A changed file that no root
-// read (one the REPL loaded) is reloaded on its own when it defines functions.
+void cc_watch_file(VirtualMachine *vm, const char *path) {
+    char     real[PATH_MAX];
+    HashMap *read = realpath(path, real)
+                        ? hashmap_get(&vm->compiler.deps.tu_deps, real)
+                        : NULL;
+    if (read)
+        hashmap_foreach(read, watch_dep_iter, NULL);
+}
+
+// Reloads the files that read a changed path.
 void cc_watch_apply(VirtualMachine *vm) {
     // A reload can run guest code (a new global's initializer), which reaches
     // the safe point again; the nested save waits for the outer reload.
@@ -789,35 +825,21 @@ void cc_watch_apply(VirtualMachine *vm) {
     }
     applying = true;
 
-    ApplyPlan plan = {0};
-    plan.changed   = cc_watch_take(&plan.n);
-    plan.covered   = calloc((size_t)plan.n + 1, sizeof(bool));
-    hashmap_foreach(&vm->compiler.deps.tu_deps, plan_root_iter, &plan);
-    for (int i = 0; i < plan.n; i++)
-        if (!plan.covered[i] && access(plan.changed[i], R_OK) == 0 &&
-            has_old_definition_in(vm->compiler.globals, plan.changed[i]))
-            plan_add(&plan, plan.changed[i]);
-    for (int i = 0; i < plan.n; i++)
-        free(plan.changed[i]);
-    free(plan.changed);
-    free(plan.covered);
+    ReloadPlan plan = {0};
+    int        changed;
+    char     **paths = cc_watch_take(&changed);
+    for (int i = 0; i < changed; i++) {
+        plan_changed(vm, &plan, paths[i]);
+        free(paths[i]);
+    }
+    free(paths);
 
     char **owners = plan.roots;
     int    count  = plan.count;
-
-    char cwd[PATH_MAX], raw_cwd[PATH_MAX];
-    if (!getcwd(raw_cwd, sizeof raw_cwd) || !realpath(raw_cwd, cwd))
-        cwd[0] = 0;
-    size_t cwd_len = strlen(cwd);
     for (int i = 0; i < count; i++) {
-        const char *shown = owners[i];
-        if (cwd_len && !strncmp(shown, cwd, cwd_len) && shown[cwd_len] == '/')
-            shown += cwd_len + 1;
-        if (reload_file(vm, shown, true) == 0 && cc_watch_active()) {
-            HashMap *deps = hashmap_get(&vm->compiler.deps.tu_deps, owners[i]);
-            if (deps)
-                hashmap_foreach(deps, watch_dep_iter, NULL);
-        }
+        const char *shown = shown_path(owners[i]);
+        if (reload_file(vm, shown, true) == 0 && cc_watch_active())
+            cc_watch_file(vm, owners[i]);
         free(owners[i]);
     }
     free(owners);

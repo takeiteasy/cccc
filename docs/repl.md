@@ -54,7 +54,8 @@ of its entry only.
 
 `:reload` reads a file on its own, so the file must include and define what it
 uses rather than rely on lines typed at the prompt. Its new `#define`s replace
-the ones it made before, and a macro it no longer defines is gone.
+the ones it made before, and a macro it no longer defines is gone. Given a
+header, `:reload` re-reads every loaded file that includes it.
 
 The standard library's functions are registered at startup, so a prototype
 typed by hand works too.
@@ -153,7 +154,7 @@ session:
 | `:help` | Show session commands. |
 | `:type <expr>` | Print the type of `<expr>` without evaluating it. |
 | `:load <file>` | Read declarations/expressions from `<file>`, one logical unit at a time. |
-| `:reload <file>` | Re-read a file loaded with `:load` after editing it, redefining the functions that changed. Rules as in [Reloading a file](debugger-edit.md#reloading-a-file). |
+| `:reload <file>` | Re-read a file loaded with `:load`, or a header it includes, after editing it, redefining the functions that changed. Rules as in [Reloading a file](debugger-edit.md#reloading-a-file). |
 | `:quit` | Exit the REPL. With `--watch`, files read by `:load` reload when saved; see [watch.md](watch.md#in-the-repl). |
 
 ## Result formatting

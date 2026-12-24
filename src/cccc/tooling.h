@@ -640,6 +640,8 @@ void cccc_register_private_headers(void);
 void cc_request_safe_point(void);
 void cc_watch_notify(void);
 void cc_watch_apply(VirtualMachine *vm);
+/* Watches a file of the program and what it included. */
+void cc_watch_file(VirtualMachine *vm, const char *path);
 
 #define CC_BUILTIN_MAX_PARAMS 24
 #define CC_BUILTIN_SPEC_MAX   (CC_BUILTIN_MAX_PARAMS * 6 + 1)

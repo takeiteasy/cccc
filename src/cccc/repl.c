@@ -896,6 +896,7 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
     repl_unit_name = arena_strdup(vm, path);
     CcRegionCarry regions  = cc_tooling(vm)->regions;
     cc_tooling(vm)->regions = (CcRegionCarry){.on = true};
+    HashMap *outer_deps     = cc_deps_begin(vm, path);
     for (;;) {
         char *unit = repl_read_unit(&src, /*interactive=*/false,
                                     /*allow_commands=*/false);
@@ -905,6 +906,8 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         repl_process_unit(vm, unit);
         free(unit);
     }
+    cc_deps_install(vm, path, outer_deps);
+    cc_deps_commit(vm);
     jmp_buf  jb;
     jmp_buf *saved_jmp_buf = vm->error_jmp_buf;
     vm->error_jmp_buf      = &jb;
@@ -918,7 +921,7 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
     repl_unit_line = 1;
     fclose(f);
     if (cc_watch_active()) {
-        cc_watch_add(path);
+        cc_watch_file(vm, path);
         cc_watch_arm();
     }
     return 0;
@@ -988,6 +991,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     CcComptimeReload ctr               = {0};
     CcSyntaxMark     syntax            = cc_syntax_mark(vm);
     CcRegionCarry    regions           = cc_tooling(vm)->regions;
+    HashMap         *deps              = vm->compiler.deps.dep_set;
     // `fix` text is the program's, and uses its last file's syntax macros.
     int input = expand_macros && old_input >= 0 ? old_input : CC_SESSION_INPUT;
     vm->compiler.comptime.cur_input = input;
@@ -1143,6 +1147,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     vm->compiler.current_fn        = saved_fn;
     vm->compiler.pp_records_syntax = false;
     cc_syntax_rollback(vm, &syntax);
+    cc_deps_abort(vm, deps);
     cc_tooling(vm)->regions = regions;
     cc_tooling(vm)->num_passes[CC_PASS_FUNCTION] = old_passes;
     cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] = old_var_passes;

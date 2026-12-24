@@ -75,8 +75,8 @@ The suite sees the same options as the command, minus `--watch` and the program'
 ## In the REPL
 
 `cccc repl --watch` reloads each file `:load` read when it is saved, as
-`:reload` would. The message appears at the prompt without pressing Enter, and a
-half-typed line is redrawn below it.
+`:reload` would, and when a header it includes is saved. The message appears at
+the prompt without pressing Enter, and a half-typed line is redrawn below it.
 
 ```
 $ cccc repl --watch

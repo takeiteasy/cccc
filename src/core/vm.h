@@ -346,6 +346,7 @@ typedef struct {
         // Include graph (--watch): root file realpath -> HashMap* (a set) of the
         // realpaths of the non-system files its preprocessing read.
         HashMap  tu_deps;
+        StringArray tu_roots;  // the keys of tu_deps, in the order first read
         HashMap  tu_inputs;    // command-line input realpath -> its input + 1
         HashMap *dep_set;      // set being filled by the running preprocess
         HashMap *dep_replaced; // set the latest install replaced, for rollback
