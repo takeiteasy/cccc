@@ -773,8 +773,7 @@ declspec_done:
 // func-params = ("void" | param ("," param)* ("," "...")?)? ")"
 // param       = declspec declarator
 
-static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type *ty) {
+Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
     if (ty->is_vector && !vm->compiler.in_type_lookahead)
         error_tok(vm, tok, "a function cannot return a vector");
     if (equal(tok, "void") && equal(tok->next, ")")) {
@@ -802,8 +801,11 @@ static Type *func_params(VirtualMachine *vm, Token **rest, Token *tok,
     int param_index              = 0;
 
     while (!equal(tok, ")")) {
-        if (cur != &head)
+        if (cur != &head) {
             tok = skip(vm, tok, ",");
+            if (equal(tok, ")"))
+                error_tok(vm, tok, "expected a parameter");
+        }
 
         if (equal(tok, "...")) {
             if (cur == &head && vm->compiler.c_std < CCCC_STD_C23 &&

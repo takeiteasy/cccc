@@ -86,6 +86,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Changed: a comptime library call or struct copy that runs past a `malloc`, `alloca` or VLA block, or uses a freed one, is a compile error.
 - Added: with checked pointers, a count raised after its pointer was stored is checked for globals, `static`s, members reached through a pointer and locals whose address is taken, where the pointer is used and when the function returns.
 - Added: with checked pointers, the result of `malloc`, `calloc`, `realloc` or `aligned_alloc` called through a pointer has a known size.
+- Changed: converting between incompatible block types, or between a block and an object pointer, function pointer or integer, is an error, as with other pointers. `-Wno-error=incompatible-pointer-types` and `-Wno-error=int-conversion` make it a warning.
+- Fixed: a block literal's parameters follow the rules for a function's: `^(int n, int p[][n])` compiles, a repeated name is an error, and an unnamed parameter no longer shifts the ones after it.
+- Fixed: a block that returns an array without a written return type returns a pointer.
+- Fixed: a comma before the closing `)` of a parameter list is an error.
 
 ### Fixed
 

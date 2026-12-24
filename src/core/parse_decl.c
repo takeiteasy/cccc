@@ -220,7 +220,7 @@ static Type *rebind_param_vla(VirtualMachine *vm, Type *ty) {
 // Evaluates each parameter's pointee lengths once, on entry. The size
 // temporaries are allocated now (the body's subscripts read them) and the
 // statements that fill them are returned for prepending to the body.
-static Node *param_vla_init_stmts(VirtualMachine *vm, Obj *params) {
+Node *param_vla_init_stmts(VirtualMachine *vm, Obj *params) {
     Node  head = {};
     Node *cur  = &head;
     for (Obj *p = params; p; p = p->next) {
@@ -236,7 +236,7 @@ static Node *param_vla_init_stmts(VirtualMachine *vm, Obj *params) {
     return head.next;
 }
 
-static void prepend_stmts(Node *body, Node *stmts) {
+void prepend_stmts(Node *body, Node *stmts) {
     Node *last = stmts;
     if (!last)
         return;
@@ -246,9 +246,14 @@ static void prepend_stmts(Node *body, Node *stmts) {
     body->body = stmts;
 }
 
-static void create_param_lvars(VirtualMachine *vm, Type *param) {
+// Only a block literal may leave a parameter unnamed.
+void create_param_lvars(VirtualMachine *vm, Type *param, bool unnamed) {
     if (param) {
-        create_param_lvars(vm, param->next);
+        create_param_lvars(vm, param->next, unnamed);
+        if (!param->param_name && unnamed) {
+            new_lvar(vm, "", 0, param)->is_param = true;
+            return;
+        }
         if (!param->param_name)
             error_tok(vm, param->param_name_pos, "parameter name omitted");
         drop_cleanup_attr(vm, param, NULL, param->param_name);
@@ -1303,7 +1308,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         if (type_is_incomplete(p))
             error_tok(vm, p->param_name ? p->param_name : fn->tok,
                       "parameter has incomplete type");
-    create_param_lvars(vm, ty->params);
+    create_param_lvars(vm, ty->params, false);
 
     // For nested functions, create a hidden __static_link parameter
     // This holds a pointer to the parent function's stack frame (bp)

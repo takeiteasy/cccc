@@ -1302,11 +1302,26 @@ static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
 
 // is_compatible() does not know that `()` matches a prototype.
 static bool pointees_compatible(Type *a, Type *b) {
+    if (a->kind == TY_BLOCK && b->kind == TY_BLOCK &&
+        (a->is_unprototyped || b->is_unprototyped))
+        return is_compatible_qualified(a->return_ty, b->return_ty);
     if (a->kind == TY_FUNC && b->kind == TY_FUNC &&
         (a->is_unprototyped || b->is_unprototyped || a->is_knr_def ||
          b->is_knr_def))
         return is_compatible_fn_redecl(a, false, b, false);
     return is_compatible_qualified(a, b);
+}
+
+// An inferred return type may be an enum where the block type says `int`.
+static bool blocks_compatible(Type *a, Type *b) {
+    Type *x = a->return_ty, *y = b->return_ty;
+    if ((x->kind == TY_ENUM) == (y->kind == TY_ENUM) || !is_integer(x) ||
+        !is_integer(y) || x->size != y->size)
+        return pointees_compatible(a, b);
+    Type same      = *a;
+    same.origin    = NULL;
+    same.return_ty = y;
+    return pointees_compatible(&same, b);
 }
 
 // gcc and clang reject other pointer mismatches but only warn about this one.
@@ -1504,8 +1519,22 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         from = pointer_to(vm, literal ? unqualified(vm, from->base)
                                       : from->base);
     }
-    else if (to->kind == TY_PTR && from->kind == TY_FUNC)
+    else if ((to->kind == TY_PTR || to->kind == TY_BLOCK) &&
+             from->kind == TY_FUNC)
         from = pointer_to(vm, from);
+
+    // A block converts to a compatible block type and to and from `void *`.
+    bool from_addr = from->kind == TY_PTR || from->kind == TY_BLOCK;
+    bool to_addr   = to->kind == TY_PTR || to->kind == TY_BLOCK;
+    if (from_addr && to_addr &&
+        (from->kind == TY_BLOCK || to->kind == TY_BLOCK)) {
+        Type *other = from->kind == TY_BLOCK ? to : from;
+        if (other->kind == TY_PTR ? other->base->kind != TY_VOID
+                                  : !blocks_compatible(from, to))
+            warn_tok(vm, tok, CCCC_WARN_INCOMPATIBLE_POINTER_TYPES,
+                     "incompatible block types");
+        return;
+    }
 
     // Check for discarded qualifiers in pointer assignments (e.g. const char*
     // -> char*). This must come before the early return for same-kind types
@@ -1563,11 +1592,11 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     // (e.g. `const char *p = 'a';` or `int n = some_ptr;`). A null pointer
     // constant and a conversion to bool are not among them.
     if ((vm->compiler.warnings & CCCC_WARN_INT_CONVERSION) &&
-        ((to->kind == TY_PTR && is_integer(from)) ||
-         (from->kind == TY_PTR && is_integer(to) && to->kind != TY_BOOL))) {
-        if (!(to->kind == TY_PTR && is_null_ptr_const(vm, expr)))
+        ((to_addr && is_integer(from)) ||
+         (from_addr && is_integer(to) && to->kind != TY_BOOL))) {
+        if (!(to_addr && is_null_ptr_const(vm, expr)))
             warn_tok(vm, tok, CCCC_WARN_INT_CONVERSION,
-                     to->kind == TY_PTR
+                     to_addr
                          ? "incompatible integer to pointer conversion"
                          : "incompatible pointer to integer conversion");
         return;

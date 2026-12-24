@@ -233,12 +233,8 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
     tok          = tok->next; // Skip ^
 
-    // Determine return type and parameters
     Type *return_ty          = ty_void;
-    Type *params             = NULL;
-    bool  is_variadic        = false;
     bool  return_ty_explicit = false;
-    // bool has_params = false;
 
     // Check for explicit return type (anything before '(' that's a type)
     if (!equal(tok, "{") && !equal(tok, "(") && is_typename(vm, tok)) {
@@ -246,55 +242,22 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
         return_ty_explicit = true;
     }
 
-    // Check for parameter list
-    if (equal(tok, "(")) {
-        tok = tok->next;
-        // has_params = true;
-
-        if (!equal(tok, ")")) {
-            // Parse parameters using declspec + declarator (like func_params)
-            Type  head = {};
-            Type *cur  = &head;
-            while (!equal(tok, ")")) {
-                if (cur != &head)
-                    tok = skip(vm, tok, ",");
-
-                if (equal(tok, "...")) {
-                    if (cur == &head)
-                        error_tok(vm, tok,
-                                  "a named parameter is required before '...'");
-                    is_variadic = true;
-                    tok         = tok->next;
-                    break;
-                }
-
-                VarAttr  attr     = {};
-                Type    *param_ty = declspec(vm, &tok, tok, &attr);
-                DeclName dn;
-                // Queued unparsed: they are refused below.
-                vm->compiler.defer_attr_args++;
-                param_ty = declarator(vm, &tok, tok, param_ty, &dn);
-                vm->compiler.defer_attr_args--;
-                param_ty = apply_var_attrs_to_type(vm, param_ty, &attr);
-                if (has_custom_attrs(param_ty, &attr))
-                    error_tok(vm, dn.tok ? dn.tok : tok,
-                              "custom attributes on the parameters of a block "
-                              "are not supported");
-
-                // Convert array and function parameters to pointers
-                if (param_ty->kind == TY_ARRAY)
-                    param_ty = pointer_to(vm, param_ty->base);
-                else if (param_ty->kind == TY_FUNC)
-                    param_ty = pointer_to(vm, param_ty);
-
-                cur = cur->next     = copy_type(vm, param_ty);
-                cur->param_name     = dn.tok;
-                cur->param_name_pos = dn.pos;
-            }
-            params = head.next;
-        }
-        tok = skip(vm, tok, ")");
-    }
+    Type *block_func_ty = equal(tok, "(")
+                              ? func_params(vm, &tok, tok->next, return_ty)
+                              : func_type(vm, return_ty);
+    if (block_func_ty->has_ident_list)
+        error_tok(vm, start, "a block's parameters need types");
+    // `^() {}` takes no arguments under any standard.
+    if (block_func_ty->is_unprototyped)
+        block_func_ty->is_unprototyped = block_func_ty->is_variadic = false;
+    if (block_func_ty->is_variadic && !block_func_ty->params)
+        error_tok(vm, start, "a named parameter is required before '...'");
+    Type *params = block_func_ty->params;
+    reject_block_param_attrs(vm, params);
+    for (Type *p = params; p; p = p->next)
+        if (type_is_incomplete(p))
+            error_tok(vm, p->param_name ? p->param_name : start,
+                      "parameter has incomplete type");
 
     // Now we must have a compound statement
     if (!equal(tok, "{"))
@@ -305,10 +268,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     Obj *saved_locals = vm->compiler.locals;
 
     // Create a synthetic function for this block
-    char *block_name           = new_unique_name(vm);
-    Type *block_func_ty        = func_type(vm, return_ty);
-    block_func_ty->params      = params;
-    block_func_ty->is_variadic = is_variadic;
+    char *block_name = new_unique_name(vm);
 
     Obj *block_fn = new_gvar(vm, block_name, strlen(block_name), block_func_ty);
     block_fn->is_function               = true;
@@ -341,36 +301,8 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     enter_scope(vm);
     vm->compiler.scope->holds_params = true;
 
-    // Create params in correct order for calling convention:
-    // A0 = __static_link (descriptor), A1 = first user param, A2 = second, etc.
-    // Since new_lvar prepends, we need to add in REVERSE order:
-    // add last user param, then prev, ..., then first user param, then
-    // __static_link
-
-    // Count user params and store in array for reverse iteration
-    int param_count = 0;
-    for (Type *p = params; p; p = p->next)
-        param_count++;
-
-    Type **param_array = NULL;
-    if (param_count > 0) {
-        param_array = arena_alloc(&vm->compiler.parser_arena,
-                                  sizeof(Type *) * param_count);
-        int idx     = 0;
-        for (Type *p = params; p; p = p->next) {
-            param_array[idx++] = p;
-        }
-    }
-
-    // Add user params in reverse order (last first)
-    for (int i = param_count - 1; i >= 0; i--) {
-        Type *p = param_array[i];
-        if (p->param_name) {
-            drop_cleanup_attr(vm, p, NULL, p->param_name);
-            Obj *param      = new_lvar_at(vm, p->param_name, p);
-            param->is_param = true;
-        }
-    }
+    // new_lvar prepends, so the last parameter is added first.
+    create_param_lvars(vm, params, true);
 
     // Add __static_link LAST so it ends up FIRST in the list (receives A0)
     new_lvar(vm, "__static_link", 13, pointer_to(vm, ty_void));
@@ -378,10 +310,12 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     obj_fn_mut(vm, block_fn)->params = vm->compiler.locals;
     obj_fn_mut(vm, block_fn)->alloca_bottom =
         new_lvar(vm, "__alloca_size__", 15, pointer_to(vm, ty_char));
+    Node *vla_inits = param_vla_init_stmts(vm, obj_fn(block_fn)->params);
 
     // Now parse the block body - params are visible in scope
     tok                              = skip(vm, tok, "{");
     obj_fn_mut(vm, block_fn)->body   = compound_stmt(vm, &tok, tok, NULL);
+    prepend_stmts(obj_fn(block_fn)->body, vla_inits);
     obj_fn_mut(vm, block_fn)->locals = vm->compiler.locals;
 
     leave_scope(vm);
@@ -408,6 +342,11 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
             if (rets[i]->lhs) {
                 cc_reject_dependent(vm, rets[i]->lhs);
                 inferred = rets[i]->lhs->ty;
+                if (inferred->kind == TY_ARRAY || inferred->kind == TY_VLA)
+                    inferred = pointer_to(vm, rets[i]->lhs->kind == ND_VAR &&
+                                                  rets[i]->lhs->var->is_string_literal
+                                                  ? unqualified(vm, inferred->base)
+                                                  : inferred->base);
                 break;
             }
         }
@@ -490,7 +429,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // Block type: pointer to function type (blocks are first-class callable
     // values)
     node->ty              = block_type(vm, return_ty, params);
-    node->ty->is_variadic = is_variadic;
+    node->ty->is_variadic = block_func_ty->is_variadic;
 
     *rest                 = tok;
     return node;
