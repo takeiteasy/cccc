@@ -74,6 +74,8 @@ Every `#pragma cccc suite begin` must have a matching `#pragma cccc suite end`. 
 
 Tests outside any block or attribute have no suite.
 
+Tests run in the order they are written, not grouped by suite. See [once hooks](testing-hooks.md#suite-once-hooks) for what that means for a fixture.
+
 ### Filtering by suite
 
 Use `--test-suite=NAME` to run only tests whose suite matches `NAME`:

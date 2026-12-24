@@ -92,8 +92,8 @@ Add `once` to run a hook once instead of around each test:
 
 | Hook names | Setup runs before the first test | Teardown runs |
 |---|---|---|
-| `suite` | in the suite | when the tests leave the suite and its sub-suites |
-| `suite` and `name` | in the suite that matches | as for `suite` |
+| `suite` | of each group in the suite | when the tests leave the suite and its sub-suites |
+| `suite` and `name` | of each group that matches | as for `suite` |
 | `name` | that matches | at the end of the run |
 | neither | of the run | at the end of the run |
 
@@ -109,16 +109,26 @@ Useful for expensive shared fixtures:
 ```c
 [[cccc::test_setup(suite = "db", once)]]
 void open_db(void) {
-    // runs once before the first test in the "db" suite
+    // runs before the first test in the "db" suite
 }
 
 [[cccc::test_teardown(suite = "db", once)]]
 void close_db(void) {
-    // runs once after the last test in the "db" suite
+    // runs after the last test in the "db" suite
 }
 ```
 
 The global state modified by a `once` setup persists across all tests in the suite — each test restores the post-once-setup snapshot rather than the initial compiled state.
+
+Tests run in the order they are written. When other tests come between two groups of a suite, the hooks run around each group:
+
+```c
+[[cccc::test(suite = "db")]] void reads(void) { ... }   // open_db before it, close_db after it
+[[cccc::test]] void unrelated(void) { ... }
+[[cccc::test(suite = "db")]] void writes(void) { ... }  // open_db before it, close_db after it
+```
+
+Keep the tests of a suite together when its fixture is slow to set up. Tests of a sub-suite, such as `db/index`, do not split `db`.
 
 ### Name-pattern once-hooks
 
@@ -161,8 +171,8 @@ For each positive test, hooks run in this order:
 
 Suite `once` hooks run at suite boundaries:
 
-- `once` setup: before the first test in the suite (before per-test hooks for that test)
-- `once` teardown: after the last test in the suite (after per-test hooks for that test)
+- `once` setup: before the first test of each group in the suite (before per-test hooks for that test)
+- `once` teardown: after the last test of the group (after per-test hooks for that test)
 
 `once` setups that name neither a suite nor a pattern run before those.
 

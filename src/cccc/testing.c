@@ -797,7 +797,8 @@ static bool run_hooks_guarded(VirtualMachine *vm, Obj *prog,
 }
 
 // A once-setup hook. It stays open until the tests leave its suite, or to the
-// end of the run when it names none.
+// end of the run when it names none. Tests that enter the suite again open it
+// again.
 typedef struct {
     TestSetupRecord *hook; // points into the local setups copy
     bool             open;
@@ -805,15 +806,9 @@ typedef struct {
     char            *snap;  // data segment after a suite hook's setup
 } OnceHook;
 
-typedef enum {
-    TEARDOWN_IDLE,
-    TEARDOWN_ARMED, // something it covers ran
-    TEARDOWN_DONE,
-} OnceTeardownState;
-
 typedef struct {
-    TestSetupRecord  *hook;
-    OnceTeardownState state;
+    TestSetupRecord *hook;
+    bool             armed; // something it covers ran since it last did
 } OnceTeardown;
 
 typedef struct {
@@ -868,13 +863,11 @@ static bool once_open(OnceHooks *o, OnceHook *h, char fail_msg[512]) {
     if (!*snap || *snap == o->base_snap)
         *snap = malloc(o->snap_size);
     memcpy(*snap, o->vm->data_seg, o->snap_size);
-    h->open             = true;
-    h->order            = o->next_order++;
-    h->hook->once_fired = true;
-    // Even one that already ran: there is something new to tear down.
+    h->open  = true;
+    h->order = o->next_order++;
     for (int i = 0; i < o->n_teardowns; i++)
         if (once_teardown_covers(o->teardowns[i].hook, h->hook))
-            o->teardowns[i].state = TEARDOWN_ARMED;
+            o->teardowns[i].armed = true;
     return true;
 }
 
@@ -886,14 +879,13 @@ static bool once_open_for(OnceHooks *o, const char *suite, const char *disp,
         for (int i = 0; i < o->n; i++) {
             TestSetupRecord *s = o->hooks[i].hook;
             if (pass == (s->suite ? 1 : s->name_pat ? 2 : 0) &&
-                !s->once_fired && hook_covers(s, suite, disp) &&
+                !o->hooks[i].open && hook_covers(s, suite, disp) &&
                 !once_open(o, &o->hooks[i], fail_msg))
                 return false;
         }
     for (int i = 0; i < o->n_teardowns; i++)
-        if (o->teardowns[i].state == TEARDOWN_IDLE &&
-            hook_covers(o->teardowns[i].hook, suite, disp))
-            o->teardowns[i].state = TEARDOWN_ARMED;
+        if (hook_covers(o->teardowns[i].hook, suite, disp))
+            o->teardowns[i].armed = true;
     return true;
 }
 
@@ -923,7 +915,7 @@ static void once_leave(OnceHooks *o, const char *suite, bool all) {
         OnceTeardown *next = NULL;
         for (int i = 0; i < o->n_teardowns; i++) {
             OnceTeardown *t = &o->teardowns[i];
-            if (t->state == TEARDOWN_ARMED &&
+            if (t->armed &&
                 (all || (t->hook->suite &&
                          !suite_matches(suite, t->hook->suite))) &&
                 (!next || teardown_rank(t->hook) > teardown_rank(next->hook)))
@@ -931,7 +923,7 @@ static void once_leave(OnceHooks *o, const char *suite, bool all) {
         }
         if (!next)
             break;
-        next->state = TEARDOWN_DONE;
+        next->armed = false;
         run_once_teardown(o, next->hook);
     }
     for (int i = 0; i < o->n; i++) {
@@ -1599,7 +1591,6 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
     bool     stop_early           = false;
     OnceHook *reopen = calloc(n_once > 0 ? n_once : 1, sizeof(OnceHook));
-    bool     *rearm  = calloc(n_setups + 1, sizeof(bool));
     for (TestListNode *n2 = filtered; n2 && !stop_early; n2 = n2->next) {
         TestFnRecord *r = n2->rec;
         test_num++;
@@ -1713,18 +1704,9 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 // they run again around the recompile.
                 n_reopen = 0;
                 for (int i = 0; i < n_once; i++)
-                    if (once_hooks[i].open) {
+                    if (once_hooks[i].open)
                         reopen[n_reopen++] = once_hooks[i];
-                        // One not reached below waits for the next test it
-                        // covers.
-                        once_hooks[i].hook->once_fired = false;
-                    }
-                for (int i = 0; i < once.n_teardowns; i++)
-                    rearm[i] = once_teardowns[i].state == TEARDOWN_ARMED;
                 once_leave(&once, NULL, true);
-                for (int i = 0; i < once.n_teardowns; i++)
-                    if (rearm[i])
-                        once_teardowns[i].state = TEARDOWN_IDLE;
                 end_hook_threads(vm);
                 hook_epoch = vm->thread_epoch;
                 if (once.cur_snap != base_snap) {
@@ -2303,7 +2285,6 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     free(base_snap);
     free(once_hooks);
     free(reopen);
-    free(rearm);
     free(once_teardowns);
     vm->thread_epoch = 0;
 
