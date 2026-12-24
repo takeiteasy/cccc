@@ -321,6 +321,9 @@ struct CcTaken {
             callee[ncallee++] = callee[i];
     }
     Node *forget = cc_forget_passed(f, call); // before the arguments move
+    Node *called = cc_forget_called(f, call);
+    if (called)
+        forget = cc_then(forget, called);
     if (!ncallee) {
         if (forget)
             ReplaceNode(call, MakeComma(forget, cc_move(call)));
@@ -612,6 +615,8 @@ struct CcTaken {
         inner = NodeIsRmwAddress(n) ? CCU_UPDATE : CCU_ADDRESS;
     else if (kind == NK_MEMBER)
         inner = use;
+    bool pure = f->calls && kind == NK_ASSIGN &&
+                !cc_has_effects(NodeLhs(n));
     CC_CHILDREN(n, count, kid);
     Node *under = f->under;
     if (kind == NK_DEREF && use != CCU_ADDRESS)
@@ -628,6 +633,13 @@ struct CcTaken {
     struct CcCarry *carry = cc_assigns(f, n);
     struct CcRun   *run   = kind == NK_ASSIGN ? cc_run_of(f, n) : 0;
     bool            moved = kind == NK_ASSIGN && !cc_steps(n);
+    Node           *ahead = 0; // what it does to the ranges others can change
+    if (kind == NK_ASSIGN)
+        ahead = cc_forget_aliases(f, n, pure);
+    else if (f->calls &&
+             (kind == NK_BLOCK_CALL || kind == NK_CAS || kind == NK_EXCH ||
+              kind == NK_ASTORE || kind == NK_ALOAD || kind == NK_FENCE))
+        ahead = cc_forget_all(f);
     if (kind == NK_ASSIGN && !run && !carry && !cc_steps(n))
         cc_drop_kept(f, n);
     else if (carry && (carry->lo || carry->alo || carry->selem))
@@ -638,8 +650,17 @@ struct CcTaken {
         cc_check_call(f, n);
     else if (kind == NK_RETURN && f->checks)
         cc_check_return(f, n);
+    if (kind == NK_RETURN)
+        cc_settle_return(f, n);
     if (moved && !run) // a checked store forgets its own
         cc_forget_seen(f, n);
+    if (kind == NK_ASSIGN) {
+        Node *late = cc_mark_late(f, n);
+        if (late)
+            ahead = cc_then(ahead, late);
+    }
+    if (ahead)
+        ReplaceNode(n, MakeComma(ahead, cc_move(n)));
     cc_finish_runs(f, n);
 }
 
@@ -692,11 +713,6 @@ struct CcTaken {
         CC_MAP(f.byanchor, runs);
         CC_MAP(f.watch, CC_KEYS * runs);
         f.wide = __builtin_alloca(runs * sizeof *f.wide);
-        cc_plan_inits(&f, FnBody(fn));
-        cc_plan_statements(&f, FnBody(fn), false);
-        cc_plan_rest(&f, FnBody(fn));
-        cc_plan_declarations(&f, FnBody(fn));
-        cc_index_anchors(&f);
         f.kept = __builtin_alloca(runs * sizeof *f.kept);
         CC_MAP(f.held_slot, runs);
         cc_find_taken(&f, FnBody(fn), false);
@@ -705,6 +721,25 @@ struct CcTaken {
         f.ntaken = 0;
         cc_find_taken(&f, FnBody(fn), false);
         cc_find_kept(&f, FnBody(fn));
+        cc_plan_inits(&f, FnBody(fn));
+        if (f.nshared) { // a write seldom joins more than two
+            f.joins = 2 * cc_count_assigns(FnBody(fn));
+            CC_MAP(f.joined, f.joins);
+        }
+        cc_plan_statements(&f, FnBody(fn), false);
+        cc_plan_rest(&f, FnBody(fn));
+        cc_plan_declarations(&f, FnBody(fn));
+        cc_index_anchors(&f);
+        if (f.nshared) {
+            CC_MAP(f.named, 2 * CC_KEYS * f.nshared);
+            cc_file_shared(&f);
+            cc_find_late(&f, FnBody(fn));
+            CC_MAP(f.late, f.nlate);
+            f.nlate = 0;
+            cc_find_late(&f, FnBody(fn));
+            cc_want_allocated(&f);
+            cc_hold_late(&f);
+        }
         f.seen = __builtin_alloca(values * sizeof *f.seen);
         CC_MAP(f.scanned, values);
         cc_find_seen(&f, FnBody(fn));
@@ -713,9 +748,9 @@ struct CcTaken {
                 cc_add_seen(&f, f.carry[i].var);
     }
     // A carried local starts in five steps at most; a kept slot, a scan and a
-    // saved parameter in one.
+    // saved parameter in one, as does the count of calls.
     f.step = __builtin_alloca((5 * f.ncarry + f.nkept + f.nseen +
-                               FnParamCount(fn)) *
+                               FnParamCount(fn) + 1) *
                               sizeof *f.step);
     cc_start_returns(&f);
     // The parameters they do not name keep their own.
@@ -723,6 +758,7 @@ struct CcTaken {
         if (!f.saved[i])
             f.saved[i] = MakeParamRef(fn, ObjName(FnParamAt(fn, i)));
     cc_walk(&f, FnBody(fn), CCU_ACCESS);
+    cc_settle_end(&f);
     cc_start_carries(&f);
     cc_start_kept(&f);
     cc_start_seen(&f);

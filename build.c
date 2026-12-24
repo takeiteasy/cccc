@@ -1175,6 +1175,8 @@ BuildTarget *docs(Builder *ctx) {
     AddInput(step, "include/cccc/checked/ranges.h");
     AddInput(step, "include/cccc/checked/locals.h");
     AddInput(step, "include/cccc/checked/stores.h");
+    AddInput(step, "include/cccc/checked/kept.h");
+    AddInput(step, "include/cccc/checked/regions.h");
     AddInput(step, "include/cccc/checked/statics.h");
     AddInput(step, "include/cccc/checked/pass.h");
     AddInput(step, "include/cccc/reflection.h");

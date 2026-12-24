@@ -383,6 +383,12 @@
     cc_hoist(before, NodeKind(at) == NK_DEREF ? NodeLhs(at) : at);
 }
 
+// A pointer as it was before its access was checked, or as it is.
+[[cccc::comptime]] Node *cc_bare(Node *pointer) {
+    Node *n = cc_wrapped(pointer);
+    return n ? n : pointer;
+}
+
 // Whether two expressions are spelled the same and name the same things.
 [[cccc::comptime]] bool cc_same(Node *a, Node *b) {
     int kind  = NodeKind(a);
@@ -397,6 +403,10 @@
     if (kind == NK_NUM && NodeIntValue(a) != NodeIntValue(b))
         return false;
     CC_CHILDREN(b, same, right);
+    if (kind == NK_DEREF) {
+        left[0]  = cc_bare(left[0]);
+        right[0] = cc_bare(right[0]);
+    }
     for (int i = 0; i < same; i++)
         if (!cc_same(left[i], right[i]))
             return false;
@@ -508,10 +518,14 @@
     return root;
 }
 
+[[cccc::comptime]] struct CcKept *cc_kept_of(struct CcFn *f, Node *slot);
+[[cccc::comptime]] void cc_clip_kept(struct CcFn *f, struct CcKept *kept,
+                                     Node *slot, Node **before, Node *lo,
+                                     Node **hi, Node **wide);
+
 // The bounds of one access: `*lo` and `*hi` are pointer expressions, evaluated
 // after `*before` and ahead of the address, so `*p++` is measured from the old
 // `p`. `*wide` is where a read may reach: past an ntarray's terminator.
-[[cccc::comptime]] struct CcKept *cc_kept_of(struct CcFn *f, Node *slot);
 
 [[cccc::comptime]] void cc_bounds(struct CcFn *f, Node *address,
                                   struct CcDecl d,
@@ -523,6 +537,7 @@
     Node   *self  = 0;
     Node   *first = 0, *last = 0, *end = 0; // the array a row is in
     Node   *args[127]; // C's minimum limit on arguments
+    struct CcKept *kept = cc_kept_of(f, root); // before it is rearranged
 
     if (NodeKind(root) == NK_FUNCALL) {
         int n = CallArgCount(root);
@@ -576,9 +591,8 @@
                             CopyNode(*hi),
                             cc_sizeof(TypeBase(own), &scope))
                     : CopyNode(*hi);
-    struct CcKept *kept = cc_kept_of(f, root);
     if (kept)
-        cc_clip(*lo, hi, wide, kept->lo, kept->hi, kept->end);
+        cc_clip_kept(f, kept, self, before, *lo, hi, wide);
     if (first)
     {
         const char *valid = "__cccc_copy_hi((const void *)($1), "

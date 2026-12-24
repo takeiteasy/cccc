@@ -111,7 +111,9 @@ if (!v.data) return false;
 v.len = n;                     // checked here
 ```
 
-A count raised after that is checked where the pointer is used, for a local pointer or a member of a local struct whose address is never taken. The pointer keeps the range it was stored from, so growing the count first is fine:
+## Count Raised Later
+
+A count raised after that is checked where the pointer is used. The pointer keeps the range it was stored from, so growing the count first is fine:
 
 ```c
 v.data = small;                // two elements
@@ -122,6 +124,37 @@ v.data[5] = 0;                 // traps
 v.cap *= 2;                    // fine: v.data is replaced next
 v.data = realloc(v.data, v.cap * sizeof(int));
 ```
+
+| Pointer | Keeps its range |
+|---|---|
+| A local, or a member of a local struct, whose address is never taken | until it is given another value |
+| A global, a `static`, a member reached through a pointer, or one whose address is taken | until it is given another value, or a call may have resized what it points at |
+
+Any call may have, except to common C library functions such as `printf`, `strlen`, `memcpy`, `malloc` and `free`.[^forget]
+
+```c
+g.data = small;
+puts("ready");
+g.len = 8;
+g.data[5] = 0;                 // traps
+
+g.data = small;
+my_log();                      // may have reallocated g.data
+g.len = 8;
+g.data[5] = 0;                 // not caught
+```
+
+A global, a `static` or a member reached through a pointer is also compared when the function returns, if its count was written later than the pointer:
+
+```c
+int init(struct vec *v) {
+    if (!(v->data = malloc(8))) return 1;
+    v->len = 100;
+    return 0;                  // traps
+}
+```
+
+A count that the function does not write is left to the caller.
 
 ## Static Initializers
 
@@ -185,10 +218,14 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 
 | Case | |
 |---|---|
-| A count raised later, for a global or a pointer reached through a pointer or whose address is taken | not caught ([#447](https://github.com/takeiteasy/cccc/issues/447)) |
+| A [count raised later](#count-raised-later), for a pointer that other code can change: after a call to your own function, a move such as `g.data++`, or from another line of a REPL | not caught |
+| The same for a pointer in an array of pointers | not caught |
+| The same at return, for all but the last struct a loop filled in | not caught |
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
 | Block calls, and the parameters of nested functions | not checked, and refused attributes ([#446](https://github.com/takeiteasy/cccc/issues/446)) |
 | `-2` | reports leaks ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
 | `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |
+
+[^forget]: So may a call through a pointer, a block call and an atomic operation. In a function with `asm`, only the first kind of pointer keeps its range.

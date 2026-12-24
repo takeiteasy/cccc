@@ -264,18 +264,24 @@
 }
 
 // What the write of `lvalue` does to an open run.
-[[cccc::comptime]] void cc_meet(struct CcRun *run, struct CcRun *own,
-                                Node *assign, Node *lvalue, Node *object) {
+[[cccc::comptime]] void cc_meet(struct CcFn *f, struct CcRun *run,
+                                struct CcRun *own, Node *assign, Node *lvalue,
+                                Node *object) {
     if (!run->open || run == own)
         return;
-    if (cc_same(lvalue, NodeLhs(run->store)))
+    if (cc_same(lvalue, NodeLhs(run->store))) {
         run->open = false;
-    else if (cc_names_write(run, lvalue, object) ||
-             (own && cc_shares(run, own)))
+    } else if (cc_names_write(run, lvalue, object) ||
+             (own && cc_shares(run, own))) {
+        if (f->joins && run->anchor != assign) {
+            cc_map_add(&f->joined, assign, (int)(run - f->run) + 1);
+            f->joins--;
+        }
         run->anchor = assign;
-    else if (cc_store_object(run) &&
-             cc_mentions(cc_store_object(run), lvalue))
+    } else if (cc_store_object(run) &&
+             cc_mentions(cc_store_object(run), lvalue)) {
         run->open = false;
+    }
 }
 
 // Meets the runs filed under `key`, dropping the ones since closed.
@@ -286,7 +292,7 @@
     for (int *link = at < 0 ? 0 : &f->watch.value[at]; link && *link;) {
         int           entry = *link - 1;
         struct CcRun *run   = &f->run[entry / CC_KEYS];
-        cc_meet(run, own, assign, lvalue, object);
+        cc_meet(f, run, own, assign, lvalue, object);
         if (run->open || run == own)
             link = &run->link[entry % CC_KEYS];
         else
@@ -312,7 +318,7 @@
         }
         if (own && own->wide) {
             for (int i = 0; i < f->nlive; i++)
-                cc_meet(&f->run[f->live[i]], own, assign, lvalue, object);
+                cc_meet(f, &f->run[f->live[i]], own, assign, lvalue, object);
         } else {
             cc_meet_keyed(f, cc_key(lvalue), own, assign, lvalue, object);
             if (NodeKind(lvalue) == NK_VAR)
@@ -325,7 +331,7 @@
             for (int i = 0; own && i < own->named; i++)
                 cc_meet_keyed(f, own->key[i], own, assign, lvalue, object);
             for (int i = 0; i < f->nwide; i++)
-                cc_meet(&f->run[f->wide[i]], own, assign, lvalue, object);
+                cc_meet(f, &f->run[f->wide[i]], own, assign, lvalue, object);
         }
     }
     // No later write can add to a check whose bounds name nothing.
@@ -561,6 +567,7 @@
     Node *lvalue = NodeLhs(assign);
     Node *value  = NodeRhs(assign);
     Node *ahead  = 0, *before = 0, *lo = 0, *hi = 0, *end = 0;
+    struct CcKept *kept  = cc_kept_of(f, lvalue); // before it is rearranged
     struct CcScope scope = {f->fn, 0, 0};
     int            position;
     if (NodeKind(lvalue) == NK_MEMBER) {
@@ -615,12 +622,8 @@
                                              Quote("(char *)-1"),
                                              TypeIsConst(TypeBase(run->d.type))));
     }
-    struct CcKept *kept = cc_kept_of(f, lvalue);
     if (kept)
-        before = cc_then(before, Quote("($1 = $2, $3 = $4, $5 = $6)",
-                                       CopyNode(kept->lo), CopyNode(lo),
-                                       CopyNode(kept->hi), CopyNode(hi),
-                                       CopyNode(kept->end), CopyNode(end)));
+        before = cc_then(before, cc_keep(f, kept, lvalue, held, lo, hi, end));
     NodeSetRhs(assign, MakeCast(MakeComma(before, CopyNode(held)),
                                 NodeType(value)));
     cc_forget_seen(f, assign); // before it is moved
@@ -637,185 +640,6 @@
         next = MakeComma(ahead, next ? next : cc_move(assign));
     if (next)
         ReplaceNode(assign, next);
-}
-
-// ---- Kept ranges -----------------------------------------------------------
-
-// The same for expressions cc_same holds to be one.
-[[cccc::comptime]] unsigned long cc_mix(Node *n) {
-    int           kind = NodeKind(n);
-    unsigned long hash = kind * 31UL;
-    if (kind == NK_VAR)
-        hash += (unsigned long)NodeVarObj(n);
-    if (kind == NK_MEMBER)
-        hash += (unsigned long)NodeMember(n);
-    if (kind == NK_NUM)
-        hash += NodeIntValue(n);
-    CC_CHILDREN(n, count, kid);
-    for (int i = 0; i < count; i++)
-        hash = hash * 1000003UL ^ cc_mix(kid[i]);
-    return hash;
-}
-
-[[cccc::comptime]] const void *cc_key(Node *n) {
-    return (const void *)(cc_mix(n) | 1);
-}
-
-// A slot seen and refused has an entry with no locals.
-[[cccc::comptime]] struct CcKept *cc_slot_of(struct CcFn *f, Node *slot) {
-    if (!f->held_slot.key)
-        return 0;
-    const void *key = cc_key(slot);
-    for (int at = cc_map_slot(&f->held_slot, key);
-         (at = cc_map_find(&f->held_slot, key, at)) >= 0;
-         at = (at + 1) & f->held_slot.mask) {
-        struct CcKept *kept = &f->kept[f->held_slot.value[at] - 1];
-        if (cc_same(kept->slot, slot))
-            return kept;
-    }
-    return 0;
-}
-
-[[cccc::comptime]] struct CcKept *cc_kept_of(struct CcFn *f, Node *slot) {
-    struct CcKept *kept = cc_slot_of(f, slot);
-    return kept && kept->lo ? kept : 0;
-}
-
-// Whether `outer` is `slot`, or a struct it is a member of.
-[[cccc::comptime]] bool cc_holds(Node *outer, Node *slot) {
-    for (;;) {
-        if (cc_same(outer, slot))
-            return true;
-        if (NodeKind(slot) != NK_MEMBER)
-            return false;
-        slot = NodeLhs(slot);
-    }
-}
-
-[[cccc::comptime]] bool cc_taken_itself(struct CcFn *f, Node *slot) {
-    const void *key = cc_key(slot);
-    for (int at = cc_map_slot(&f->taken_slot, key);
-         (at = cc_map_find(&f->taken_slot, key, at)) >= 0;
-         at = (at + 1) & f->taken_slot.mask)
-        if (cc_same(f->taken[f->taken_slot.value[at] - 1], slot))
-            return true;
-    return false;
-}
-
-// Collects what may change unseen: whose address is taken, or `asm` names.
-[[cccc::comptime]] void cc_find_taken(struct CcFn *f, Node *n, bool in_asm) {
-    int  kind  = NodeKind(n);
-    bool taken = kind == NK_ADDR && !NodeIsRmwAddress(n);
-    if (taken || (in_asm && kind == NK_VAR)) {
-        if (f->taken) {
-            Node *slot = taken ? NodeLhs(n) : n;
-            if (!cc_taken_itself(f, slot)) {
-                f->taken[f->ntaken++] = slot;
-                cc_map_add(&f->taken_slot, cc_key(slot), f->ntaken);
-            }
-        } else {
-            f->ntaken++;
-        }
-    }
-    CC_CHILDREN(n, count, kid);
-    for (int i = 0; i < count; i++)
-        cc_find_taken(f, kid[i], in_asm || kind == NK_ASM);
-}
-
-[[cccc::comptime]] bool cc_taken(struct CcFn *f, Node *slot) {
-    for (;;) {
-        if (cc_taken_itself(f, slot))
-            return true;
-        if (NodeKind(slot) != NK_MEMBER)
-            return false;
-        slot = NodeLhs(slot);
-    }
-}
-
-// Whether `slot` is a local or parameter, or a member of a local struct, that
-// only this function changes.
-[[cccc::comptime]] bool cc_private(struct CcFn *f, Node *slot) {
-    Node *at = slot;
-    while (NodeKind(at) == NK_MEMBER) {
-        at = NodeLhs(at);
-        if (TypeKind(NodeType(at)) != TK_STRUCT)
-            return false;
-    }
-    if (NodeKind(at) != NK_VAR)
-        return false;
-    Obj *var = NodeVarObj(at);
-    int  unused;
-    return (cc_is_local(f, var) ||
-            cc_param_owner(f->fn, var, &unused)) &&
-           !ObjIsStatic(var) && !ObjIsCaptured(var) &&
-           !TypeIsVolatile(ObjType(var)) && !TypeIsVolatile(NodeType(slot)) &&
-           !TypeIsAtomic(NodeType(slot)) && !cc_taken(f, slot);
-}
-
-// The private pointers that are stored into and whose bounds name something.
-[[cccc::comptime]] void cc_find_kept(struct CcFn *f, Node *n) {
-    Node *lvalue = NodeKind(n) == NK_ASSIGN && !cc_steps(n) ? NodeLhs(n) : 0;
-    if (lvalue && (NodeKind(lvalue) == NK_VAR ||
-                   NodeKind(lvalue) == NK_MEMBER) &&
-        !cc_slot_of(f, lvalue)) {
-        struct CcRun run = {n};
-        int          unused;
-        run.d = cc_stored(f, lvalue);
-        if (NodeKind(lvalue) == NK_VAR)
-            run.owner = cc_param_owner(f->fn, NodeVarObj(lvalue), &unused);
-        if (run.d.type && cc_run_names(&run, 0, 0)) {
-            struct CcKept kept = {CopyNode(lvalue)};
-            if (cc_private(f, lvalue)) {
-                Type *type = MakePointer(GetType("char"));
-                kept.lo    = MakeLocalVarUnique(type);
-                kept.hi    = MakeLocalVarUnique(type);
-                kept.end   = MakeLocalVarUnique(type);
-            }
-            f->kept[f->nkept++] = kept;
-            cc_map_add(&f->held_slot, cc_key(lvalue), f->nkept);
-        }
-    }
-    CC_CHILDREN(n, count, kid);
-    for (int i = 0; i < count; i++)
-        cc_find_kept(f, kid[i]);
-}
-
-// Every kept range starts out as no range.
-[[cccc::comptime]] void cc_start_kept(struct CcFn *f) {
-    for (int i = 0; i < f->nkept; i++)
-        if (f->kept[i].lo)
-            cc_prepend(f, Quote("$1 = (char *)1, $2 = 0, $3 = 0;",
-                            CopyNode(f->kept[i].lo), CopyNode(f->kept[i].hi),
-                            CopyNode(f->kept[i].end)));
-}
-
-// A write the runs do not cover: a pointer given something of unknown range,
-// or a whole struct replaced, leaves no range.
-[[cccc::comptime]] void cc_drop_kept(struct CcFn *f, Node *assign) {
-    Node *lvalue = NodeLhs(assign), *drops = 0;
-    bool  whole  = TypeKind(NodeType(lvalue)) == TK_STRUCT;
-    struct CcKept *one = whole ? 0 : cc_kept_of(f, lvalue);
-    for (int i = 0; i < (whole ? f->nkept : one != 0); i++) {
-        struct CcKept *kept = whole ? &f->kept[i] : one;
-        if (kept->lo && (!whole || cc_holds(lvalue, kept->slot)))
-            drops = cc_then(drops, Quote("($1 = (char *)1, $2 = 0, $3 = 0)",
-                                         CopyNode(kept->lo),
-                                         CopyNode(kept->hi),
-                                         CopyNode(kept->end)));
-    }
-    if (!drops)
-        return;
-    if (whole) {
-        ReplaceNode(assign, MakeComma(drops, cc_move(assign)));
-        return;
-    }
-    // After the value, which may read the pointer under its old range.
-    Node *value = NodeRhs(assign);
-    Node *held  = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
-    Node *next  = MakeAssign(held, cc_move(value));
-    NodeSetRhs(assign, MakeCast(MakeComma(MakeComma(next, drops),
-                                          CopyNode(held)),
-                                NodeType(value)));
 }
 
 // ---- Scanned strings -------------------------------------------------------

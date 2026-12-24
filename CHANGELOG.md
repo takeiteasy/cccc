@@ -84,6 +84,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Added: a host call that blocks no longer holds up the program's other threads.
 - Added: `-ffreestanding`: the program gets no library functions unless it defines them or links them with `-l`. It replaces `-fno-stdlib`, which only skipped functions reached without an `#include`.
 - Changed: a comptime library call or struct copy that runs past a `malloc`, `alloca` or VLA block, or uses a freed one, is a compile error.
+- Added: with checked pointers, a count raised after its pointer was stored is checked for globals, `static`s, members reached through a pointer and locals whose address is taken, where the pointer is used and when the function returns.
 
 ### Fixed
 

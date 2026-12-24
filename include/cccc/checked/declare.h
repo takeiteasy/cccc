@@ -92,12 +92,21 @@ struct CcString {
     Node *lo, *hi, *end; // the range to fill in
 };
 
-// A checked pointer that only this function can change, a local or a member of
-// a local struct. [lo, hi), readable to `end`, is the range of what it was last
-// given; accesses stay inside it when its bounds grow afterwards.
+// A checked pointer and, in locals, the range [lo, hi), readable to `end`, of
+// what it was last given. Accesses stay inside it when its bounds grow
+// afterwards. One that only this function can change always has that range. A
+// shared one has it while it holds `value` and `calls` is still `when`.
 struct CcKept {
     Node *slot; // the pointer
     Node *lo, *hi, *end;
+    Node *value, *when;
+    Node *at;     // its address
+    Node *object; // that of the struct whose members its bounds name, or NULL
+    Node *due;    // whether to compare at return, or NULL for never
+    struct CcDecl d;
+    bool  shared;
+    bool  wanted;   // something can use the range
+    bool  outlives; // is there after the function returns
 };
 
 // How many things that can affect a run it is filed under.
@@ -209,7 +218,14 @@ struct CcFn {
     Node          **step; // what goes ahead of the body
     int             nstep;
     struct CcKept  *kept;
-    int             nkept;
+    int             nkept, nshared;
+    struct CcMap    named;  // shared pointers by the names in their bounds
+    struct CcMap    joined; // the runs whose check waits for a write
+    int             joins;  // how many more it has room for
+    struct CcMap    late;   // the shared pointers another write may outgrow
+    int             nlate;
+    Node           *calls;  // counts the calls that may resize what is kept
+    bool            has_asm;
     Node          **taken; // whose address is taken, or that `asm` names
     int             ntaken;
     struct CcSeen  *seen;

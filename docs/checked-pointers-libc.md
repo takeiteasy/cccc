@@ -124,6 +124,8 @@ v->len = n;                      // compared here
 | `p = malloc(4);` with `@count(n)`, `n` not written after | no |
 | `v->data = malloc(4); if (!v->data) return 0; v->len = 8;` | yes |
 
+A later access through the pointer is held to the allocation either way ([details](checked-pointers-interfaces.md#count-raised-later)).
+
 ## Calls Through Pointers
 
 A call through a function pointer is checked as the libc function it points to. The pointer is compared with the functions of the same shape as the program runs.
