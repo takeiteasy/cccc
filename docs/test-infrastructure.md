@@ -115,7 +115,6 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_warnings` | `test_warning_*` |
 | `test_serialize` | `test_serialize_*`, `test_native_*` |
 | `test_build_mode` | `test_build_*` |
-| `test_parallel` | `test_kernel_*`, `test_opencl_*`, `test_openmp_*` |
 | `test_macros` | `tests/macros/` |
 | `test_misc` | everything else |
 | `test_native_loose` | every loose test again, built with a native build |

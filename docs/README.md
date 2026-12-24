@@ -23,7 +23,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-readers.md](macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-regions.md](macros-regions.md) | Named regions of source |
-| [macros-operators.md](macros-operators.md) | Operator definitions, `<=>` and `^^` |
+| [macros-operators.md](macros-operators.md) | Defining new operators, `<=>` and `^^` |
 | [driver.md](driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](comptime-limits.md) | Memory confinement and node-list checks for comptime code |

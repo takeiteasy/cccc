@@ -8,9 +8,10 @@ CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers th
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
 | **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](macros-syntax.md), [macros-readers.md](macros-readers.md)) |
-| **Operator definitions** | Infix, prefix and postfix operators bound to your functions, with `<=>` and `^^` built in ([macros-operators.md](macros-operators.md)) |
+| **Operator definitions** | New operator spellings, such as `**.`, bound to your functions, with `<=>` and `^^` built in. C's own operators cannot be overloaded ([macros-operators.md](macros-operators.md)) |
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
+| **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](checked-pointers.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 

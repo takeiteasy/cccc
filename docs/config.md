@@ -157,7 +157,7 @@ warning: /work/proj/.cccc.toml: ignoring comptime-allow=fs (changed since truste
 | `CCCC_NO_CONFIG=1` | same as `--no-config` for every invocation |
 | `CCCC_CONFIG_NO_PROMPT=1` | never ask; unapproved grants are skipped |
 
-`--no-config` is also the way to drop an option a config sets, since the command line can add to a list or override a single value but cannot turn off a flag such as `openmp = true`.
+`--no-config` is also the way to drop an option a config sets, since the command line can add to a list or override a single value but cannot turn off a flag such as `thread-safety = true`.
 
 ## Example: a project that reads files at comptime
 

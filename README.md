@@ -76,9 +76,10 @@ int main(void) {
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
 | **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](docs/macros-syntax.md), [macros-readers.md](docs/macros-readers.md)) |
-| **Operator definitions** | Infix, prefix and postfix operators bound to your functions, with `<=>` and `^^` built in ([macros-operators.md](docs/macros-operators.md)) |
+| **Operator definitions** | New operator spellings, such as `**.`, bound to your functions, with `<=>` and `^^` built in. C's own operators cannot be overloaded ([macros-operators.md](docs/macros-operators.md)) |
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
+| **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
 | **C23 and extensions** | C89 through C23, GNU and MS extensions ([coverage.md](docs/coverage.md)) |
 | **Decimal floating point** | `_Decimal32/64/128` parse, type-check and lower to a native build/`--emit=expanded` output; the VM does not run them |
 
@@ -199,7 +200,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-regions.md](docs/macros-regions.md) | Named regions of source |
-| [macros-operators.md](docs/macros-operators.md) | Operator definitions, `<=>` and `^^` |
+| [macros-operators.md](docs/macros-operators.md) | Defining new operators, `<=>` and `^^` |
 | [driver.md](docs/driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |

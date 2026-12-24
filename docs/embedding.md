@@ -46,7 +46,7 @@ For a host that only needs to compile and run C (a game, say), `make lib MINIMAL
 
 | Left out | Effect in the host |
 |---|---|
-| Serializer and native backend | No lowered C, `-c=native` or `-fasm-passthru`; the last reports an error |
+| Serializer and native backend | No lowered C, native builds or `-fasm-passthru`; the last reports an error |
 | VM safety detectors | `cc_new` returns NULL for a safety flag (`CCCC_BOUNDS_CHECKS`, ...) and prints why; `#pragma cccc config(bounds)` is an error |
 | Debugger engine | `cc_new(CCCC_ENABLE_DEBUGGER)` returns NULL and prints why |
 | libbacktrace | Host crashes print no symbolised trace |
