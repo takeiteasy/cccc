@@ -585,6 +585,16 @@ void emit_mem_shadow(VirtualMachine *vm, int mode) {
         emit_rri(vm, CHKT3, REG_ZERO, mode, 0);
 }
 
+// Under -fthread-safety, makes the next access to the `ty` at r_addr an atomic
+// one.
+void emit_race_atomic(VirtualMachine *vm, Type *ty, int r_addr,
+                      RaceAtomicOp op, int order) {
+    int accesses = is_complex(ty) ? 2 : 1;
+    if (vm->flags & CCCC_THREAD_SAFETY)
+        emit_rri(vm, RACEATOM, r_addr, op,
+                 RACEATOM_IMM(ty->size, order, accesses));
+}
+
 // The fused indexed form of a plain load/store opcode.
 static int indexed_form(int op) {
     switch (op) {
@@ -719,6 +729,8 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
         if (!is_wide_bitint(ty))
             emit_bitint_trunc(vm, ty, rd);
     } else if (is_flonum(ty)) {
+        if (atomic)
+            emit_race_atomic(vm, ty, rs_addr, RACE_LOAD, 0);
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FLDR_F32 : FLDR, rd, rs_addr,
                     ix, atomic);
     } else {
@@ -871,6 +883,8 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
             emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix, atomic);
         }
     } else if (is_flonum(ty)) {
+        if (atomic)
+            emit_race_atomic(vm, ty, rs_addr, RACE_STORE, 0);
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FSTR_F32 : FSTR, rd_val, rs_addr,
                     ix, atomic);
     } else {

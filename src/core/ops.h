@@ -375,6 +375,7 @@
     XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */ \
     /* Race checks, emitted under -fthread-safety (race.h). */                    \
     XS(RACECHK, 3)   /* Check part of regs[rs]'s object: [rs|kind] bytes */        \
+    XS(RACEATOM, 3)  /* Atomic access with no opcode of its own: [rs|op] size */   \
     XS(RACEFENCE, 2) /* atomic_thread_fence: order */
 
 typedef uint32_t InstrWord;

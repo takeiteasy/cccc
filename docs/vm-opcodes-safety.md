@@ -25,6 +25,7 @@ Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_s
 | Opcode | Description | Flag |
 |---|---|---|
 | `RACECHK` | Check a byte range of the object at `regs[rs]`, and skip the next accesses it stands for | `thread-safety` |
+| `RACEATOM` | Check an atomic access that has no atomic opcode (`float`, `double`, struct), and skip the plain ones that carry it out | `thread-safety` |
 | `RACEFENCE` | `atomic_thread_fence`, with its order | `thread-safety` |
 
 `-fthread-safety` checks ordinary and atomic loads and stores in their own handlers (`src/core/race.c`), once the program has started a second thread. Each thread has a vector clock, and each 8 bytes of memory keep the last four accesses. `RACECHK` narrows a bit-field access, which loads and stores the whole container, to the bytes its run of bit-fields covers.

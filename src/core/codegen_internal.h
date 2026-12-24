@@ -345,6 +345,8 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
                       int imag_reg);
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg);
+void emit_race_atomic(VirtualMachine *vm, Type *ty, int r_addr,
+                      RaceAtomicOp op, int order);
 void gen_stmt(VirtualMachine *vm, Node *node);
 void epoch_scan_begin(VirtualMachine *vm, Node *body);
 void epoch_scan_end(VirtualMachine *vm);

@@ -191,7 +191,7 @@ static void pass_first_union_members(VirtualMachine *vm, Node *call) {
     }
 }
 
-void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
+static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
     if (!node) {
         error("codegen: null expression node");
     }
@@ -1123,6 +1123,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     }
                 }
 
+                if (is_tagged_atomic(vm, node->lhs->ty))
+                    emit_race_atomic(vm, node->ty, r_dest, RACE_STORE, 0);
                 // MCPY: REG_A0=dest, REG_A1=src, REG_A2=size
                 emit_mov3(vm, REG_A0, r_dest);
                 emit_mov3(vm, REG_A1, r_src);
@@ -2773,7 +2775,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                 emit_rri(vm, ALDR, dest_reg, r_addr, width_enc);
             } else {
-                emit_load(vm, base_ty, dest_reg, r_addr);
+                emit_race_atomic(vm, base_ty, r_addr, RACE_LOAD, node->atomic_mo);
+                emit_load(vm, unqualified(vm, base_ty), dest_reg, r_addr);
             }
             free_temp_reg(r_addr);
             return;
@@ -2805,7 +2808,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                 emit_rri(vm, ASTR, r_val, r_addr, width_enc);
             } else {
-                emit_store(vm, base_ty, r_val, r_addr);
+                emit_race_atomic(vm, base_ty, r_addr, RACE_STORE, node->atomic_mo);
+                emit_store(vm, unqualified(vm, base_ty), r_val, r_addr);
             }
             if (dest_reg != r_val)
                 emit_mov3(vm, dest_reg, r_val);
@@ -3258,4 +3262,30 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                       "codegen: unsupported expression node kind %d",
                       node->kind);
     }
+}
+
+// An aggregate's value is its address, which its user copies from or, for a
+// wide _BitInt, passes to a helper the race checker does not see into.
+static void emit_aggregate_race_check(VirtualMachine *vm, Node *node,
+                                      int r_addr) {
+    Type *ty = node->ty;
+    if (!ty || r_addr == REG_ZERO ||
+        (node->kind != ND_VAR && node->kind != ND_DEREF &&
+         node->kind != ND_MEMBER))
+        return;
+    if (node->kind == ND_MEMBER && node->member->is_bitfield)
+        return;
+    bool wide = is_wide_bitint(ty);
+    if (!wide && ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        return;
+    if (ty->is_atomic)
+        emit_race_atomic(vm, ty, r_addr, RACE_LOAD, 0);
+    else if (wide)
+        emit_rri(vm, RACECHK, r_addr, RACE_READ, RACECHK_IMM(0, ty->size, 0));
+}
+
+void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
+    gen_expr_value(vm, node, dest_reg);
+    if (vm->flags & CCCC_THREAD_SAFETY)
+        emit_aggregate_race_check(vm, node, dest_reg);
 }

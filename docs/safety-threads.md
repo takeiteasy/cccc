@@ -65,8 +65,8 @@ An order that is not a constant expression counts as `memory_order_seq_cst`.
 
 ### Atomic objects
 
-Naming an `_Atomic` object is an atomic access, so `n = 1`, `n++` and `if (n)`
-are never reported. Reaching it through a pointer cast to a plain type is not:
+Naming an `_Atomic` object of any type, structs included, is an atomic access,
+so `n = 1`, `n++` and `if (n)` are never reported. Reaching it through a pointer cast to a plain type is not:
 
 ```c
 _Atomic int n;
@@ -75,10 +75,17 @@ int *p = (int *)&n;    // warning: cast discards '_Atomic'
 *p = 2;                // MIXED ATOMIC/NON-ATOMIC, if another thread uses n
 ```
 
+### What is checked
+
+Loads and stores of every type, whole-struct copies, and what these library
+calls read and write: `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`,
+`strcpy`, `strncpy`, `strcat`, `strncat`, `strcmp`, `strncmp`, `strchr` and
+`strrchr`.
+
 ### Limitations
 
-- `float` and `double` accesses and whole-struct copies are not checked
-  ([#461](https://github.com/takeiteasy/cccc/issues/461)).
+- Memory that other library calls touch, such as `snprintf`, `fread` or
+  `qsort`, is not checked.
 - Only accesses that ran are seen. A race on a path the program did not take is
   not reported.
 - The last four different accesses to each 8 bytes are kept, so a race with an

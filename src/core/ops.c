@@ -1642,6 +1642,7 @@ static inline int op_FLDR_fn(VirtualMachine *vm) {
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 8, false);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 8, WATCH_READ);
+    race_access(vm, (void *)vm->regs[rs], 8, RACE_READ);
     cccc_freg_set_f64(vm, rd, ld_f64((void *)vm->regs[rs]));
     return 0;
 }
@@ -1654,6 +1655,7 @@ static inline int op_FSTR_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 8, true);
+    race_access(vm, (void *)vm->regs[rs], 8, RACE_WRITE);
     st_f64((void *)vm->regs[rs], cccc_freg_get_f64(vm, rd));
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 8, WATCH_WRITE);
     return 0;
@@ -1668,6 +1670,7 @@ static inline int op_FLDR_F32_fn(VirtualMachine *vm) {
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 4, false);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 4, WATCH_READ);
+    race_access(vm, (void *)vm->regs[rs], 4, RACE_READ);
     cccc_freg_set_f32(vm, rd, ld_f32((void *)vm->regs[rs]));
     return 0;
 }
@@ -1680,6 +1683,7 @@ static inline int op_FSTR_F32_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 4, true);
+    race_access(vm, (void *)vm->regs[rs], 4, RACE_WRITE);
     st_f32((void *)vm->regs[rs], cccc_freg_get_f32(vm, rd));
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 4, WATCH_WRITE);
     return 0;
@@ -2661,6 +2665,8 @@ static inline int op_MCPY_fn(VirtualMachine *vm) {
     size_t count = (size_t)vm->regs[REG_A2];
     COMPTIME_CONTAIN_BLOCK(vm, src, count, false);
     COMPTIME_CONTAIN_BLOCK(vm, dest, count, true);
+    race_access(vm, src, count, RACE_READ);
+    race_access(vm, dest, count, RACE_WRITE);
     memmove(dest, src, count); // self-assignment passes dest == src
     return 0;
 }
@@ -2672,6 +2678,7 @@ static inline int op_MSET_fn(VirtualMachine *vm) {
     void  *dest  = (void *)vm->regs[REG_A0];
     size_t count = (size_t)vm->regs[REG_A2];
     COMPTIME_CONTAIN_BLOCK(vm, dest, count, true);
+    race_access(vm, dest, count, RACE_WRITE);
     memset(dest, 0, count);
     return 0;
 }
@@ -3561,6 +3568,7 @@ static inline int op_FLDR_INDEX_fn(VirtualMachine *vm) {
     char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));
     COMPTIME_CONTAIN(vm, addr, 8, false);
     WATCHPOINT_CHECK(vm, addr, 8, WATCH_READ);
+    race_access(vm, addr, 8, RACE_READ);
     cccc_freg_set_f64(vm, rd, ld_f64(addr));
     return 0;
 }
@@ -3571,6 +3579,7 @@ static inline int op_FSTR_INDEX_fn(VirtualMachine *vm) {
     DECODE_RRRS(operands, rd, base, index, scale);
     char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));
     COMPTIME_CONTAIN(vm, addr, 8, true);
+    race_access(vm, addr, 8, RACE_WRITE);
     st_f64(addr, cccc_freg_get_f64(vm, rd));
     WATCHPOINT_CHECK(vm, addr, 8, WATCH_WRITE);
     return 0;
@@ -3583,6 +3592,7 @@ static inline int op_FLDR_INDEX_F32_fn(VirtualMachine *vm) {
     char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));
     COMPTIME_CONTAIN(vm, addr, 4, false);
     WATCHPOINT_CHECK(vm, addr, 4, WATCH_READ);
+    race_access(vm, addr, 4, RACE_READ);
     cccc_freg_set_f32(vm, rd, ld_f32(addr));
     return 0;
 }
@@ -3593,6 +3603,7 @@ static inline int op_FSTR_INDEX_F32_fn(VirtualMachine *vm) {
     DECODE_RRRS(operands, rd, base, index, scale);
     char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));
     COMPTIME_CONTAIN(vm, addr, 4, true);
+    race_access(vm, addr, 4, RACE_WRITE);
     st_f32(addr, cccc_freg_get_f32(vm, rd));
     WATCHPOINT_CHECK(vm, addr, 4, WATCH_WRITE);
     return 0;
@@ -3906,6 +3917,8 @@ static void *next_return_buffer(VirtualMachine *vm) {
         return NULL;
     }
     vm->runtime_return_buffer_index = (idx + 1) % count;
+    if (vm->race_on)
+        cc_race_forget(vm, buf, (size_t)vm->compiler.return_buffer_size);
     return buf;
 }
 
@@ -4104,6 +4117,9 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 
     if (__builtin_expect(vm->flags & CCCC_TYPE_CHECKS, 0))
         cc_safety_clear_host_args(vm, args, actual_nargs);
+
+    if (__builtin_expect(vm->race_on, 0) && name)
+        cc_race_library_call(vm, name, args, actual_nargs);
 
     if (__builtin_expect(vm->flags & CCCC_FORMAT_STR_CHECKS, 0) && name &&
         ffi_format_check(vm, name, args, actual_nargs, double_arg_mask,
@@ -5129,6 +5145,7 @@ static inline int op_FLDR_LOCAL_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
+    race_access(vm, vm->bp + offset, 8, RACE_READ);
     cccc_freg_set_f64(vm, rd, *(double *)(vm->bp + offset));
     return 0;
 }
@@ -5137,7 +5154,8 @@ static inline int op_FSTR_LOCAL_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd;
     DECODE_R(operands, rd);
-    long long offset             = cc_read_i64(vm);
+    long long offset = cc_read_i64(vm);
+    race_access(vm, vm->bp + offset, 8, RACE_WRITE);
     *(double *)(vm->bp + offset) = cccc_freg_get_f64(vm, rd);
     return 0;
 }
@@ -5147,6 +5165,7 @@ static inline int op_FLDR_LOCAL_F32_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
+    race_access(vm, vm->bp + offset, 4, RACE_READ);
     cccc_freg_set_f32(vm, rd, *(float *)(vm->bp + offset));
     return 0;
 }
@@ -5155,7 +5174,8 @@ static inline int op_FSTR_LOCAL_F32_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd;
     DECODE_R(operands, rd);
-    long long offset            = cc_read_i64(vm);
+    long long offset = cc_read_i64(vm);
+    race_access(vm, vm->bp + offset, 4, RACE_WRITE);
     *(float *)(vm->bp + offset) = cccc_freg_get_f32(vm, rd);
     return 0;
 }
@@ -5168,6 +5188,17 @@ static int op_RACECHK_fn(VirtualMachine *vm) {
     long long imm = cc_read_i64(vm);
     if (vm->race_on)
         cc_race_check_as(vm, (void *)vm->regs[rs], imm, kind);
+    return 0;
+}
+
+// [RACEATOM] [rs:8|RaceAtomicOp:8] [RACEATOM_IMM]
+static int op_RACEATOM_fn(VirtualMachine *vm) {
+    long long operands = cc_read_word(vm);
+    int       rs, op;
+    DECODE_RR(operands, rs, op);
+    long long imm = cc_read_i64(vm);
+    if (vm->race_on)
+        cc_race_atomic_as(vm, (void *)vm->regs[rs], imm, op);
     return 0;
 }
 
@@ -5196,6 +5227,7 @@ int cc_safety_exec_ops(VirtualMachine *vm, int op) {
         case CHKPA: return op_CHKPA_fn(vm);
         case MARKP: return op_MARKP_fn(vm);
         case RACECHK: return op_RACECHK_fn(vm);
+        case RACEATOM: return op_RACEATOM_fn(vm);
         case RACEFENCE: return op_RACEFENCE_fn(vm);
     }
     return cc_safety_exec(vm, op);

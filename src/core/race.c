@@ -23,6 +23,7 @@ enum {
     PAGE_GRANULES   = 64,
     PAGE_BYTES      = GRANULE * PAGE_GRANULES,
     CELL_ACCESSES   = 4,
+    COVERS          = 8,
     // Slots of ended threads are reused only past this many, since an access
     // by the old owner counts as the new one's.
     SLOTS_BEFORE_REUSE = 64,
@@ -54,7 +55,18 @@ typedef struct {
     Access      cells[PAGE_GRANULES][CELL_ACCESSES];
 } Page;
 
+// Accesses to come that RACECHK or RACEATOM has already checked.
 typedef struct {
+    const char *addr;
+    size_t      size;
+    int         left;
+} Covered;
+
+typedef struct {
+    // Each _Atomic struct argument is copied only once the call runs.
+    Covered  covered[COVERS];
+    unsigned next_covered;
+    int      covers; // in all of them
     Clock    clock;
     Clock    pending;  // from relaxed loads, for a later acquire fence
     Clock    released; // at the last release fence, for later relaxed stores
@@ -79,9 +91,6 @@ typedef struct RaceState {
     Page    *last_page;
     HashMap  reported; // "kind|place|place"
     unsigned evict;
-    // Set by RACECHK: the next accesses at this address are already checked.
-    const void *covered;
-    int         covers;
     // By threads without the GIL, for the next one to start with it.
     pthread_mutex_t given_up_lock;
     GivenUp        *given_up;
@@ -414,24 +423,116 @@ static void access_range(VirtualMachine *vm, uintptr_t addr, size_t size,
     }
 }
 
+static bool is_covered(Slot *s, const void *addr) {
+    for (int i = 0; i < COVERS; i++) {
+        Covered *c  = &s->covered[i];
+        size_t   at = (size_t)((const char *)addr - c->addr);
+        if (c->left && at < c->size) {
+            c->left--;
+            s->covers--;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void cover(Slot *s, const void *addr, size_t size, int accesses) {
+    Covered *c  = &s->covered[s->next_covered++ % COVERS];
+    s->covers  += accesses - c->left;
+    *c          = (Covered){addr, size, accesses};
+}
+
 void cc_race_access(VirtualMachine *vm, const void *addr, size_t size,
                     int kind) {
-    RaceState *r = vm->race;
-    if (r->covers) {
-        r->covers--;
-        if (addr == r->covered)
-            return;
-        r->covers = 0;
-    }
+    Slot *s = running(vm);
+    if (s->covers && is_covered(s, addr))
+        return;
     access_range(vm, (uintptr_t)addr, size, kind);
 }
 
 void cc_race_check_as(VirtualMachine *vm, const void *addr, long long imm,
                       int kind) {
-    vm->race->covered = addr;
-    vm->race->covers  = (int)(imm >> 48);
+    cover(running(vm), addr, 1, (int)(imm >> 48));
     access_range(vm, (uintptr_t)addr + (imm & 0xffff),
                  (size_t)(imm >> 16 & 0xffffffff), kind);
+}
+
+// ---- Library calls ----
+
+static size_t bounded_strlen(const char *s, size_t max) {
+    const char *end = memchr(s, 0, max);
+    return end ? (size_t)(end - s) : max;
+}
+
+// The bytes strncmp compares, terminator included.
+static size_t compared(const char *a, const char *b, size_t max) {
+    size_t n = 0;
+    while (n < max && a[n] && a[n] == b[n])
+        n++;
+    return n < max ? n + 1 : max;
+}
+
+enum {
+    CALL_MEMCPY, CALL_MEMMOVE, CALL_MEMSET, CALL_MEMCMP,
+    CALL_STRLEN, CALL_STRCPY, CALL_STRNCPY, CALL_STRCAT, CALL_STRNCAT,
+    CALL_STRCMP, CALL_STRNCMP, CALL_STRCHR, CALL_STRRCHR,
+    LIBRARY_CALLS,
+};
+
+static const struct {
+    const char *name;
+    int         nargs;
+} library_calls[LIBRARY_CALLS] = {
+    [CALL_MEMCPY] = {"memcpy", 3},   [CALL_MEMMOVE] = {"memmove", 3},
+    [CALL_MEMSET] = {"memset", 3},   [CALL_MEMCMP] = {"memcmp", 3},
+    [CALL_STRLEN] = {"strlen", 1},   [CALL_STRCPY] = {"strcpy", 2},
+    [CALL_STRNCPY] = {"strncpy", 3}, [CALL_STRCAT] = {"strcat", 2},
+    [CALL_STRNCAT] = {"strncat", 3}, [CALL_STRCMP] = {"strcmp", 2},
+    [CALL_STRNCMP] = {"strncmp", 3}, [CALL_STRCHR] = {"strchr", 2},
+    [CALL_STRRCHR] = {"strrchr", 2},
+};
+
+void cc_race_library_call(VirtualMachine *vm, const char *name,
+                          const long long *args, int nargs) {
+    int call = 0;
+    while (call < LIBRARY_CALLS && strcmp(library_calls[call].name, name))
+        call++;
+    if (call == LIBRARY_CALLS || nargs != library_calls[call].nargs)
+        return;
+    char       *a = (char *)args[0];
+    const char *b = nargs > 1 ? (const char *)args[1] : NULL;
+    size_t      n = nargs > 2 ? (size_t)args[2] : 0;
+    size_t      read_a = 0, read_b = 0, write_at = 0, written = 0;
+    switch (call) {
+        case CALL_MEMCPY:
+        case CALL_MEMMOVE: read_b = written = n; break;
+        case CALL_MEMSET: written = n; break;
+        case CALL_MEMCMP: read_a = read_b = n; break;
+        case CALL_STRLEN:
+        case CALL_STRRCHR: read_a = strlen(a) + 1; break;
+        case CALL_STRCPY: read_b = written = strlen(b) + 1; break;
+        case CALL_STRNCPY:
+            read_b  = compared(b, b, n);
+            written = n;
+            break;
+        case CALL_STRCAT:
+        case CALL_STRNCAT:
+            write_at = strlen(a);
+            read_a   = write_at + 1;
+            read_b = call == CALL_STRCAT ? strlen(b) + 1 : compared(b, b, n);
+            written = (call == CALL_STRCAT ? strlen(b) : bounded_strlen(b, n)) + 1;
+            break;
+        case CALL_STRCMP: read_a = read_b = compared(a, b, SIZE_MAX); break;
+        case CALL_STRNCMP: read_a = read_b = compared(a, b, n); break;
+        case CALL_STRCHR: {
+            const char *found = strchr(a, (int)args[1]);
+            read_a = found ? (size_t)(found - a) + 1 : strlen(a) + 1;
+            break;
+        }
+    }
+    access_range(vm, (uintptr_t)a, read_a, RACE_READ);
+    access_range(vm, (uintptr_t)b, read_b, RACE_READ);
+    access_range(vm, (uintptr_t)a + write_at, written, RACE_WRITE);
 }
 
 // ---- Ordering ----
@@ -503,6 +604,13 @@ void cc_race_atomic(VirtualMachine *vm, const void *addr, size_t size,
     clock_join(c, releases ? &s->clock : &s->released);
     if (releases)
         tick(r, s);
+}
+
+void cc_race_atomic_as(VirtualMachine *vm, const void *addr, long long imm,
+                       RaceAtomicOp op) {
+    size_t size = (size_t)(imm & 0xffffffff);
+    cc_race_atomic(vm, addr, size, op, (int)(imm >> 32 & 0xff));
+    cover(running(vm), addr, size, (int)(imm >> 48));
 }
 
 void cc_race_fence(VirtualMachine *vm, int order_bits) {
@@ -587,7 +695,6 @@ static void forget_all(RaceState *r) {
     r->pages     = (HashMap){0};
     r->reported  = (HashMap){0};
     r->last_page = NULL;
-    r->covers    = 0;
 }
 
 void cc_race_recompiled(VirtualMachine *vm) {

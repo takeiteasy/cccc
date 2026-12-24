@@ -22,13 +22,25 @@ typedef enum { RACE_LOAD, RACE_STORE, RACE_RMW } RaceAtomicOp;
 #define RACECHK_IMM(offset, len, covers)                                       \
     ((long long)(offset) | (long long)(len) << 16 | (long long)(covers) << 48)
 
+// RACEATOM's operand: [size:32][order bits:8], and how many of the following
+// accesses to the object it stands for.
+#define RACEATOM_IMM(size, order, covers)                                      \
+    ((long long)(size) | (long long)(order) << 32 | (long long)(covers) << 48)
+
 void cc_race_access(VirtualMachine *vm, const void *addr, size_t size,
                     int kind);
 void cc_race_check_as(VirtualMachine *vm, const void *addr, long long imm,
                       int kind);
 void cc_race_atomic(VirtualMachine *vm, const void *addr, size_t size,
                     RaceAtomicOp op, int order_bits);
+void cc_race_atomic_as(VirtualMachine *vm, const void *addr, long long imm,
+                       RaceAtomicOp op);
 void cc_race_fence(VirtualMachine *vm, int order_bits);
+
+// Checks what a memory or string function is about to access; other names do
+// nothing.
+void cc_race_library_call(VirtualMachine *vm, const char *name,
+                          const long long *args, int nargs);
 
 // Threads. A slot numbers a running thread; 0 is main.
 // Created by the running thread, or by a library.

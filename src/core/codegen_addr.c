@@ -1165,6 +1165,8 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
         case ND_MEMBER: {
             int r_addr = alloc_temp_reg();
             gen_addr(vm, node, r_addr);
+            if (is_tagged_atomic(vm, node->ty))
+                emit_race_atomic(vm, node->ty, r_addr, RACE_LOAD, 0);
             emit_complex_load(vm, node->ty, real_reg, imag_reg, r_addr);
             free_temp_reg(r_addr);
             return;
@@ -1173,6 +1175,8 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
             int r_addr = alloc_temp_reg();
             gen_addr(vm, node->lhs, r_addr);
+            if (is_tagged_atomic(vm, node->lhs->ty))
+                emit_race_atomic(vm, node->ty, r_addr, RACE_STORE, 0);
             emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
             free_temp_reg(r_addr);
             return;
