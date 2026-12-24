@@ -117,7 +117,19 @@ s[3] = '!';                // CHECKED TERMINATOR VIOLATION
 
 A plain local assigned from one follows the same rules from where the string pointer was, so `q--` may go back to there.
 
-Either one [passed or stored where bounds are declared](checked-pointers-interfaces.md#strings-without-bounds) is compared up to its null. What was read is remembered until the string pointer is passed to a parameter that is not `const`; a null written there by any other route is not noticed.[^scan]
+Either one [passed or stored where bounds are declared](checked-pointers-interfaces.md#strings-without-bounds) is compared up to its null.
+
+How far a string was read is remembered, so a loop over a long one is cheap. These end that, and the next access looks for the null again:
+
+| What happens | Remembered strings |
+|---|---|
+| A null is stored in the string, through any pointer or array | known up to that null |
+| A libc call such as `memset` or `sprintf` writes to it | known up to where the call wrote |
+| `free` or `malloc` is called | globals and members are forgotten |
+| `strtok` or `strerror` is called | all forgotten |
+| Your own function, or an unknown one, is called | globals, members and any string passed as non-`const` are forgotten |
+
+A loop over a global or member that calls your own function for each character is therefore slow on a long string: copy the pointer to a local first.[^scan]
 
 ## Plain Locals and Parameters
 
@@ -157,4 +169,4 @@ A local or parameter is left unchecked if it is `static`, `volatile` or `_Atomic
 
 `&p[i]` and `&p->x` compute an address without accessing it, so they are not checked.
 
-[^scan]: A local or parameter remembers how far it has been read. A member or global is read from the pointer each time, so a loop over a long one is slow ([#449](https://github.com/takeiteasy/cccc/issues/449)).
+[^scan]: Not noticed: a null written by another thread, by `asm`, by a `cleanup` handler, or by a store of another size (`*(int *)s = 0`), and one your own function writes into a local's string without being passed it.

@@ -84,6 +84,14 @@ Seconds to run (`cccc run`) a function that stores a pointer and its count `n` t
 | 1,000 | 0.87 |
 | 4,000 | 5.57 |
 
+Seconds to run `while (g[i]) i++;` over an `@ntarray` with no bounds, held in a global:
+
+| Characters | Seconds |
+|---|---|
+| 2,000 | 0.15 |
+| 32,000 | 0.15 |
+| 320,000 | 0.25 |
+
 A native build of thousands of checked accesses or stores in one function takes far longer, mostly in the host compiler.
 
 ## Memory

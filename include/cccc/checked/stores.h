@@ -642,45 +642,6 @@
         ReplaceNode(assign, next);
 }
 
-// ---- Scanned strings -------------------------------------------------------
-
-[[cccc::comptime]] void cc_add_seen(struct CcFn *f, Obj *var) {
-    Type *type = MakePointer(GetType("char"));
-    f->seen[f->nseen++] = (struct CcSeen){var, MakeLocalVarUnique(type),
-                                          MakeLocalVarUnique(type)};
-    cc_map_add(&f->scanned, var, f->nseen);
-}
-
-// The locals and parameters whose scans are remembered: each private one that
-// is an unbounded string, or may be given one.
-[[cccc::comptime]] void cc_find_seen(struct CcFn *f, Node *n) {
-    if (NodeKind(n) == NK_VAR && cc_open_string(cc_decl_of(f->fn, n)) &&
-        !cc_seen_of(f, n) && cc_private(f, n))
-        cc_add_seen(f, NodeVarObj(n));
-    CC_CHILDREN(n, count, kid);
-    for (int i = 0; i < count; i++)
-        cc_find_seen(f, kid[i]);
-}
-
-[[cccc::comptime]] void cc_start_seen(struct CcFn *f) {
-    for (int i = 0; i < f->nseen; i++)
-        cc_prepend(f, Quote("$1 = 0, $2 = 0;", CopyNode(f->seen[i].from),
-                            CopyNode(f->seen[i].to)));
-}
-
-// A pointer given a new value is scanned afresh.
-[[cccc::comptime]] void cc_forget_seen(struct CcFn *f, Node *assign) {
-    struct CcSeen *seen = cc_seen_of(f, NodeLhs(assign));
-    if (!seen)
-        return;
-    Node *value = NodeRhs(assign);
-    Node *held  = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
-    Node *next  = MakeAssign(held, cc_move(value));
-    next = MakeComma(next, Quote("($1 = 0)", CopyNode(seen->from)));
-    NodeSetRhs(assign, MakeCast(MakeComma(next, CopyNode(held)),
-                                NodeType(value)));
-}
-
 // Runs the checks that were waiting for `n`.
 [[cccc::comptime]] void cc_finish_runs(struct CcFn *f, Node *n) {
     Node *checks = 0;

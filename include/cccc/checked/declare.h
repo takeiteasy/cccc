@@ -79,17 +79,18 @@ struct CcRange {
     Node *lo, *hi, *end, *alo, *ahi, *wlo, *whi;
 };
 
-// How far a local unbounded string has been scanned: [from, to) has no null.
+// An unbounded string whose scan is remembered, in `CcFn.scans[index]`.
 struct CcSeen {
-    Obj  *var;
-    Node *from, *to;
+    Node *slot;   // the pointer to it
+    int   index;  // the shared ones come last
+    bool  shared; // other functions can change the pointer or reach the string
 };
 
 // An unbounded string as the source of a comparison.
 struct CcString {
     Node *start;       // where it starts, or NULL for the value itself
     Node *size;        // its element size, 0 if the value is in none
-    Node *from, *to;   // where its scan is kept
+    Node *scan;        // where its scan is kept, as a helper takes it
     Node *lo, *hi, *end; // the range to fill in
 };
 
@@ -215,6 +216,7 @@ struct CcFn {
     struct CcMap    watch;             // open runs by key
     int            *wide, nwide;
     struct CcMap    carried, held_slot, taken_slot, scanned, locals, chosen;
+    struct CcMap    seen_at; // strings' scans by the expression naming them
     Obj           **local; // the user's locals, in order
     int             nlocal;
     Node          **step; // what goes ahead of the body
@@ -231,7 +233,10 @@ struct CcFn {
     Node          **taken; // whose address is taken, or that `asm` names
     int             ntaken;
     struct CcSeen  *seen;
-    int             nseen;
+    int             nseen, nseen_shared;
+    Node           *scans;     // an array of struct __cccc_scan, or NULL
+    int             elems;     // the sizes its strings' elements have, as bits
+    bool            making;    // an initialiser is being walked
     Node          **saved;     // parameters as at entry, for return bounds
     // The conditions already given a local, and those locals, which FnLocalAt
     // does not list.

@@ -276,21 +276,30 @@ struct CcTaken {
     f->narrow     = false;
 }
 
-// A callee may shorten a string it can write to, so its scan is not kept.
-[[cccc::comptime]] Node *cc_forget_passed(struct CcFn *f, Node *call) {
-    if (!f->nseen || cc_helper_call(call))
-        return 0;
-    Type *callee = cc_callee(f->fn, call);
-    Node *forget = 0;
-    for (int i = 0; i < CallArgCount(call) && i < TypeParamCount(callee);
-         i++) {
-        Type          *type = TypeParamAt(callee, i);
-        struct CcSeen *seen = cc_seen_of(f, cc_root(CallArgAt(call, i)));
-        if (seen && TypeKind(type) == TK_PTR && !TypeIsConst(TypeBase(type)))
-            forget = cc_then(forget,
-                             Quote("($1 = 0)", CopyNode(seen->from)));
+// The libc table's prototype for the function `call` names, or NULL.
+[[cccc::comptime]] Obj *cc_callee_row(Node *call, Type *type) {
+    Obj *named = cc_named_callee(call);
+    return named ? cc_libc_row(named, type) : 0;
+}
+
+// Works out what may touch a scan ahead of a call that ends some.
+[[cccc::comptime]] Node *cc_settle_arguments(Node *call, Type *type) {
+    Node *before = 0;
+    for (int i = 0; i < CallArgCount(call); i++) {
+        Node *arg = CallArgAt(call, i);
+        if (!cc_has_effects(arg))
+            continue;
+        Node *held = MakeLocalVarUnique(cc_value_type(arg));
+        before     = cc_then(before, MakeAssign(held, cc_move(arg)));
+        CallSetArg(call, i, CopyNode(held));
     }
-    return forget;
+    if (cc_has_effects(NodeLhs(call))) {
+        Node *target  = NodeLhs(call);
+        Node *through = MakeLocalVarUnique(MakePointer(type));
+        before        = cc_then(before, MakeAssign(through, cc_move(target)));
+        ReplaceNode(target, CopyNode(through));
+    }
+    return before;
 }
 
 // Arguments go into temporaries, left to right, each with its range; then the
@@ -320,23 +329,33 @@ struct CcTaken {
         if (used)
             callee[ncallee++] = callee[i];
     }
-    Node *forget = cc_forget_passed(f, call); // before the arguments move
-    Node *called = cc_forget_called(f, call);
-    if (called)
-        forget = cc_then(forget, called);
-    if (!ncallee) {
+    Obj  *row = f->nseen ? cc_callee_row(call, type) : 0;
+    bool  fills = false;
+    for (int i = 0; row && i < n; i++)
+        if (i < TypeParamCount(ObjType(row)) && cc_fills(row, i))
+            fills = true;
+    bool prints = f->nseen && !row && n &&
+                  cc_libc_effect(cc_named_callee(call)) == CCL_PRINTS;
+    Node *reached = cc_forget_reached(f, call, type, row); // args yet unmoved
+    Node *forget  = cc_forget_called(f, call);
+    if (reached)
+        forget = cc_then(forget, reached);
+    if (!ncallee && !fills && !prints) {
+        Node *settled = reached ? cc_settle_arguments(call, type) : 0;
+        if (settled)
+            forget = MakeComma(settled, forget);
         if (forget)
             ReplaceNode(call, MakeComma(forget, cc_move(call)));
         return;
     }
-    if (n > 127)
+    if (ncallee && n > 127)
         MacroErrorAt(call, "too many arguments for parameter bounds");
-    Node           *args[127];
+    Node          **args   = __builtin_alloca(n * sizeof *args);
     Node           *before = 0, *checks = 0, *through = 0;
     struct CcTaken *taken  = __builtin_alloca(n * CC_TAKES * sizeof *taken);
     for (int i = 0; i < n * CC_TAKES; i++)
         taken[i] = (struct CcTaken){0};
-    if (callee[ncallee - 1].fn) {
+    if (ncallee && callee[ncallee - 1].fn) {
         Node *target = NodeLhs(call);
         through      = MakeLocalVarUnique(MakePointer(type));
         before       = MakeAssign(through, cc_move(target));
@@ -390,7 +409,12 @@ struct CcTaken {
     }
     if (matched)
         checks = cc_then(checks, matched);
-    Node *next = cc_move(call);
+    Node *next   = cc_move(call);
+    Node *writes = fills ? cc_write_scans(f, row, &scope) : 0;
+    if (writes)
+        next = MakeComma(writes, next);
+    if (prints)
+        next = cc_print_scans(f, next, args[0]);
     if (forget)
         next = MakeComma(forget, next);
     if (checks)
@@ -601,10 +625,21 @@ struct CcTaken {
             (cc_may_be_open(f, cc_root(address)) ||
              !cc_constant_inside(f, address,
                                  TypeSize(NodeType(NodeLhs(n)))))) {
-            f->under = cc_row_under(address);
+            Node *at = 0, *value = 0;
+            int   ends   = cc_ends_scans(f, n);
+            bool  making = f->making;
+            Type *type   = NodeType(NodeLhs(n));
+            f->under     = cc_row_under(address);
+            f->making    = false; // its value may store elsewhere
             cc_walk(f, address, CCU_ACCESS);
             cc_walk(f, NodeRhs(n), CCU_ACCESS);
-            cc_store(f, n);
+            f->making = making;
+            cc_store(f, n, &at, &value);
+            if (ends == CCS_CUT)
+                cc_step_after(n, cc_cut_scans(f, CopyNode(at), CopyNode(value),
+                                              TypeSize(type)));
+            else if (ends)
+                cc_forget_after(f, n);
             cc_finish_runs(f, n);
             return;
         }
@@ -617,13 +652,22 @@ struct CcTaken {
         inner = use;
     bool pure = f->calls && kind == NK_ASSIGN &&
                 !cc_has_effects(NodeLhs(n));
+    bool  making = f->making;
+    int   ends   = kind == NK_ASSIGN ? cc_ends_scans(f, n) : CCS_NOTHING;
+    Node *lvalue = kind == NK_ASSIGN ? NodeLhs(n) : 0;
+    if (kind == NK_ASSIGN)
+        f->making = false; // its value may store elsewhere
+    else if (f->nseen && cc_is_init(n))
+        f->making = true;
+    Node *through = cc_forget_through(f, n);
     CC_CHILDREN(n, count, kid);
     Node *under = f->under;
     if (kind == NK_DEREF && use != CCU_ADDRESS)
         f->under = cc_row_under(NodeLhs(n));
     for (int i = 0; i < count; i++)
         cc_walk(f, kid[i], inner);
-    f->under = under;
+    f->under  = under;
+    f->making = making;
 
     // An update stores through a temporary, so its address cannot reach an
     // ntarray's terminator.
@@ -661,6 +705,12 @@ struct CcTaken {
     }
     if (ahead)
         ReplaceNode(n, MakeComma(ahead, cc_move(n)));
+    if (ends == CCS_CUT)
+        cc_cut_after(f, n, lvalue);
+    else if (ends == CCS_FORGET)
+        cc_forget_after(f, n);
+    else if (through)
+        cc_step_after(n, through);
     cc_finish_runs(f, n);
 }
 
@@ -740,18 +790,19 @@ struct CcTaken {
             cc_want_allocated(&f);
             cc_hold_late(&f);
         }
-        f.seen = __builtin_alloca(values * sizeof *f.seen);
-        CC_MAP(f.scanned, values);
-        cc_find_seen(&f, FnBody(fn));
-        for (int i = 0; i < f.ncarry; i++)
-            if (f.carry[i].selem)
-                cc_add_seen(&f, f.carry[i].var);
+        int strings = cc_find_seen(&f, FnBody(fn));
+        f.seen      = __builtin_alloca(strings * sizeof *f.seen);
+        CC_MAP(f.scanned, strings);
+        CC_MAP(f.seen_at, strings);
+        if (strings)
+            cc_find_seen(&f, FnBody(fn));
     }
-    // A carried local starts in five steps at most; a kept slot, a scan and a
-    // saved parameter in one, as does the count of calls.
-    f.step = __builtin_alloca((5 * f.ncarry + f.nkept + f.nseen +
-                               FnParamCount(fn) + 1) *
+    // A carried local starts in five steps at most; a kept slot and a saved
+    // parameter in one, as do the count of calls and the scans.
+    f.step = __builtin_alloca((5 * f.ncarry + f.nkept +
+                               FnParamCount(fn) + 2) *
                               sizeof *f.step);
+    cc_start_seen(&f);
     cc_start_returns(&f);
     // The parameters they do not name keep their own.
     for (int i = 0; cc_returns(&f).type && i < FnParamCount(fn); i++)
@@ -761,7 +812,6 @@ struct CcTaken {
     cc_settle_end(&f);
     cc_start_carries(&f);
     cc_start_kept(&f);
-    cc_start_seen(&f);
     cc_place_steps(&f);
     return 0;
 }

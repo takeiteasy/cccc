@@ -691,54 +691,38 @@
            !cc_param_bound(d);
 }
 
-[[cccc::comptime]] struct CcSeen *cc_seen_of(struct CcFn *f, Node *root) {
-    int i = NodeKind(root) == NK_VAR
-                ? cc_map_get(&f->scanned, NodeVarObj(root))
-                : 0;
-    return i ? &f->seen[i - 1] : 0;
-}
+// The remembered scan of the string `root` points to, or NULL.
+[[cccc::comptime]] struct CcSeen *cc_seen_of(struct CcFn *f, Node *root);
 
-// Where the scan of `root` is kept, as the two arguments a helper takes.
-[[cccc::comptime]] void cc_scanned(struct CcFn *f, Node *root, Node **from,
-                                   Node **to) {
-    struct CcSeen *seen = cc_seen_of(f, root);
-    // TODO(#449): a member or global is scanned from its pointer every time.
-    *from = seen ? Quote("(const char **)&$1", CopyNode(seen->from))
-                 : Quote("(const char **)0");
-    *to   = seen ? Quote("(const char **)&$1", CopyNode(seen->to))
-                 : Quote("(const char **)0");
-}
+// Where a scan is kept, as the argument a helper takes.
+[[cccc::comptime]] Node *cc_scan_of(struct CcFn *f, struct CcSeen *seen);
 
 // The check of `size` bytes at `at` in the string that starts at `base`.
-[[cccc::comptime]] Node *cc_string_check(struct CcFn *f, Node *root, Node *at,
+[[cccc::comptime]] Node *cc_string_check(struct CcFn *f,
+                                         struct CcSeen *seen, Node *at,
                                          Node *base, Node *size, Node *elem,
                                          bool own) {
-    Node *from = 0, *to = 0;
-    cc_scanned(f, root, &from, &to);
     return Quote("__cccc_check_string((const void *)($1), "
-                 "(const void *)($2), $3, $4, $5, $6, $7)",
-                 CopyNode(at), CopyNode(base), size, elem, from, to,
+                 "(const void *)($2), $3, $4, $5, $6)",
+                 CopyNode(at), CopyNode(base), size, elem, cc_scan_of(f, seen),
                  MakeIntLiteral(own));
 }
 
 // `*at = value` in the string that starts at `base`: only a null may replace
 // its terminator.
-[[cccc::comptime]] Node *cc_string_store(struct CcFn *f, Node *root, Node *at,
+[[cccc::comptime]] Node *cc_string_store(struct CcFn *f,
+                                         struct CcSeen *seen, Node *at,
                                          Node *value, Node *base, int size,
                                          Node *elem) {
-    Node *check = cc_string_check(f, root, at, base, MakeIntLiteral(size),
+    Node *check = cc_string_check(f, seen, at, base, MakeIntLiteral(size),
                                   CopyNode(elem), false);
-    Node *from = 0, *to = 0;
-    cc_scanned(f, root, &from, &to);
     return Quote("({ $1 = $2; "
                  "__cccc_check_terminator((const void *)$1, $3, "
                  "__cccc_string_end((const void *)$1, (const void *)($4), $3, "
                  "$5), $6 != 0); "
-                 "*$1 = $6; "
-                 "__cccc_string_cut((const void *)$1, $5, $7, $8); "
-                 "$6; })",
+                 "*$1 = $6; })",
                  CopyNode(at), check, MakeIntLiteral(size), CopyNode(base),
-                 elem, CopyNode(value), from, to);
+                 elem, CopyNode(value));
 }
 
 [[cccc::comptime]] bool cc_scalar(Type *ty) {
@@ -757,6 +741,7 @@
     if (carry && !(carry->from & (CCR_ACCESS | CCR_STRING)))
         carry = 0;
     bool open = cc_open_string(d), held = carry && carry->selem;
+    struct CcSeen *seen = open || held ? cc_seen_of(f, root) : 0;
     // Rows reached through a plain pointer stay inside what it was given.
     struct CcCarry *rows = cc_row_carry(f, root);
     if (!cc_ranged(d) && !carry && !rows)
@@ -803,7 +788,7 @@
         Node *next = MakeAssign(base, Quote("$1", lo));
         next       = MakeComma(next, MakeAssign(at, address));
         next       = MakeComma(
-            next, cc_string_check(f, root, at, base,
+            next, cc_string_check(f, seen, at, base,
                                   MakeIntLiteral(size > 0 ? size : 1),
                                   MakeIntLiteral(TypeSize(TypeBase(d.type))),
                                   own));
@@ -834,7 +819,7 @@
             ? cc_sizeof(NodeType(deref), &(struct CcScope){f->fn, 0, 0})
             : MakeIntLiteral(size > 0 || row ? size : 1));
     if (held) {
-        Node *string = cc_string_check(f, root, at, carry->sbase,
+        Node *string = cc_string_check(f, seen, at, carry->sbase,
                                        MakeIntLiteral(size > 0 ? size : 1),
                                        CopyNode(carry->selem), own);
         check = Quote("($1 ? (const void *)($2) : (const void *)($3))",
@@ -869,7 +854,9 @@
 }
 
 // `p[i] = v` through an ntarray: only a null may land on the terminator.
-[[cccc::comptime]] void cc_store(struct CcFn *f, Node *assign) {
+// Gives back the locals that then hold the address and the value.
+[[cccc::comptime]] void cc_store(struct CcFn *f, Node *assign, Node **where,
+                                 Node **what) {
     Node           *deref   = NodeLhs(assign);
     Node           *address = NodeLhs(deref);
     Node           *root    = cc_root(address);
@@ -878,6 +865,7 @@
     if (carry && !(carry->from & (CCR_ACCESS | CCR_STRING)))
         carry = 0;
     bool  open = cc_open_string(d), held = carry && carry->selem;
+    struct CcSeen *seen = open || held ? cc_seen_of(f, root) : 0;
     int   size = TypeSize(NodeType(deref));
     Node *before = 0, *lo = 0, *hi = 0, *end = 0;
     cc_lift_commas(&before, address);
@@ -888,9 +876,11 @@
         Node *wide = 0;
         cc_bounds(f, address, d, false, &before, &lo, &hi, &wide);
     }
+    at     = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
+    value  = MakeLocalVarUnique(TypeUnqualified(NodeType(deref)));
+    *where = at;
+    *what  = value;
     if (open || held) {
-        at      = MakeLocalVarUnique(TypeUnqualified(NodeType(address)));
-        value   = MakeLocalVarUnique(TypeUnqualified(NodeType(deref)));
         first   = MakeAssign(at, address);
         address = CopyNode(at);
     }
@@ -900,7 +890,7 @@
         next       = MakeComma(next, first);
         next       = MakeComma(next, MakeAssign(value, NodeRhs(assign)));
         next       = MakeComma(
-            next, cc_string_store(f, root, at, value, base, size,
+            next, cc_string_store(f, seen, at, value, base, size,
                                   MakeIntLiteral(TypeSize(TypeBase(d.type)))));
         ReplaceNode(assign, before ? MakeComma(before, next) : next);
         return;
@@ -945,11 +935,10 @@
                 "__cccc_check_terminator((const void *)$3, $6, __cccc_hi, "
                 "$7 != 0); "
                 "*$3 = $7; })",
-        lo, hi, MakeLocalVarUnique(TypeUnqualified(NodeType(address))), address,
-        end, MakeIntLiteral(size),
-        MakeLocalVarUnique(TypeUnqualified(NodeType(deref))), stored);
+        lo, hi, CopyNode(at), address, end, MakeIntLiteral(size),
+        CopyNode(value), stored);
     if (held) {
-        Node *string = cc_string_store(f, root, at, value, carry->sbase, size,
+        Node *string = cc_string_store(f, seen, at, value, carry->sbase, size,
                                        CopyNode(carry->selem));
         store = MakeCond(CopyNode(carry->selem), string, store);
         store = MakeComma(MakeAssign(value, NodeRhs(assign)), store);
@@ -1434,10 +1423,11 @@ struct CcAllocator {
                                   struct CcString *string) {
     if (!cc_open_source(f, value))
         return false;
+    struct CcSeen *seen = cc_seen_of(f, cc_root(value));
     cc_lift_commas(before, value);
     Node *base = 0, *elem = 0;
     cc_string_source(f, value, &base, &elem);
-    cc_scanned(f, cc_root(value), &string->from, &string->to);
+    string->scan  = cc_scan_of(f, seen);
     string->start = 0;
     if (base) {
         string->start = MakeLocalVarUnique(MakePointer(GetType("char")));
@@ -1452,11 +1442,11 @@ struct CcAllocator {
 [[cccc::comptime]] Node *cc_string_range(struct CcString *string, Node *held,
                                          Node *need, bool ends) {
     return Quote("__cccc_string_range((const char *)($1), $2, "
-                 "(const char *)($3), $4, $5, (const char **)&$6, "
-                 "(const char **)&$7, (const char **)&$8, $9)",
+                 "(const char *)($3), $4, (const char **)&$5, "
+                 "(const char **)&$6, (const char **)&$7, $8)",
                  CopyNode(string->start ? string->start : held),
-                 CopyNode(string->size), need, CopyNode(string->from),
-                 CopyNode(string->to), CopyNode(string->lo),
+                 CopyNode(string->size), need, CopyNode(string->scan),
+                 CopyNode(string->lo),
                  CopyNode(string->hi), CopyNode(string->end),
                  MakeIntLiteral(ends));
 }

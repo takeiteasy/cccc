@@ -192,22 +192,29 @@ int __cccc_is_null(const char *element, unsigned long size) {
     return 1;
 }
 
+// How far an unbounded string has been read: [from, to) holds no null element.
+// None if `from` is NULL.
+struct __cccc_scan {
+    const char   *from, *to;
+    unsigned long elem;
+};
+
 // An ntarray with no bounds is readable up to its first null element. Scans
-// from `p` to the element the access at `at` ends in; [*from, *to) is what an
-// earlier scan found no null in. `own` asks that element not to be null either,
-// as an update in place needs.
+// from `p`, or from where `scan` left off, to the element the access at `at`
+// ends in. `own` asks that element not to be null either, as an update in place
+// needs.
 [[gnu::weak]]
 void *__cccc_check_string(const void *at, const void *p, unsigned long size,
-                          unsigned long elem, const char **from,
-                          const char **to, int own) {
+                          unsigned long elem, struct __cccc_scan *scan,
+                          int own) {
     const char *first = (const char *)p, *a = (const char *)at;
     if (!first || a < first)
         __cccc_bounds_fail("Checked-pointer access out of declared bounds", at,
                            size, p, p);
     const char *base = first, *seen = first;
-    if (from && *from && *from <= first && first <= *to) {
-        base = *from;
-        seen = *to;
+    if (scan && scan->from && scan->from <= first && first <= scan->to) {
+        base = scan->from;
+        seen = scan->to;
     }
     const char *stop = own ? a + size : a + size - elem + 1;
     while (seen < stop) {
@@ -223,10 +230,8 @@ void *__cccc_check_string(const void *at, const void *p, unsigned long size,
     if (own && __cccc_is_null(first + (a - first) / elem * elem, elem))
         __cccc_bounds_fail("Checked-pointer access out of declared bounds", at,
                            size, p, a);
-    if (from) {
-        *from = base;
-        *to   = seen;
-    }
+    if (scan)
+        *scan = (struct __cccc_scan){base, seen, elem};
     return (void *)at;
 }
 
@@ -236,14 +241,14 @@ void *__cccc_check_string(const void *at, const void *p, unsigned long size,
 // which leaves the range as it was.
 [[gnu::weak]]
 void __cccc_string_range(const char *s, long elem, const char *need,
-                         const char **from, const char **to, const char **lo,
+                         struct __cccc_scan *scan, const char **lo,
                          const char **hi, const char **end, int ends) {
     if (!elem || !s)
         return;
     const char *base = s, *at = s;
-    if (from && *from && *from <= s && s <= *to) {
-        base = *from;
-        at   = *to;
+    if (scan && scan->from && scan->from <= s && s <= scan->to) {
+        base = scan->from;
+        at   = scan->to;
     }
     const char *past = at;
     while (at < need) {
@@ -257,10 +262,8 @@ void __cccc_string_range(const char *s, long elem, const char *need,
     *lo  = s;
     *hi  = ends ? past : at;
     *end = past;
-    if (from) {
-        *from = base;
-        *to   = at;
-    }
+    if (scan)
+        *scan = (struct __cccc_scan){base, at, elem};
 }
 
 // Where a store through such a pointer may reach: not into its terminator.
@@ -272,13 +275,44 @@ const void *__cccc_string_end(const void *at, const void *p,
     return __cccc_is_null(last, elem) ? a : a + size;
 }
 
-// A null stored into a scanned string ends what was found.
+// A null among the `size` bytes just stored at `at` ends the scans it is in.
 [[gnu::weak]]
-void __cccc_string_cut(const void *at, unsigned long elem, const char **from,
-                       const char **to) {
+void __cccc_scans_cut(struct __cccc_scan *scan, int count, const void *at,
+                      unsigned long size) {
     const char *a = (const char *)at;
-    if (from && *from && a >= *from && a < *to && __cccc_is_null(a, elem))
-        *to = a;
+    for (int i = 0; i < count; i++, scan++) {
+        if (!scan->from || a >= scan->to || a + size <= scan->from)
+            continue;
+        const char *next = scan->from;
+        if (a > next)
+            next += (a - next) / scan->elem * scan->elem;
+        for (; next < scan->to && next < a + size; next += scan->elem)
+            if (__cccc_is_null(next, scan->elem)) {
+                scan->to = next;
+                break;
+            }
+    }
+}
+
+// [lo, hi) is about to be written, so nothing is known from there on.
+[[gnu::weak]]
+void __cccc_scans_write(struct __cccc_scan *scan, int count, const void *lo,
+                        const void *hi) {
+    const char *a = (const char *)lo;
+    for (int i = 0; i < count; i++, scan++) {
+        if (!scan->from || a >= scan->to || (const char *)hi <= scan->from)
+            continue;
+        if (a <= scan->from)
+            scan->from = 0;
+        else
+            scan->to = scan->from + (a - scan->from) / scan->elem * scan->elem;
+    }
+}
+
+[[gnu::weak]]
+void __cccc_scans_forget(struct __cccc_scan *scan, int count) {
+    for (int i = 0; i < count; i++)
+        scan[i].from = 0;
 }
 
 [[gnu::weak]]

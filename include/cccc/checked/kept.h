@@ -53,6 +53,8 @@
 }
 
 // A slot seen and refused has an entry with no locals.
+// TODO(#464): a slot behind two checked pointers is not found once they
+// are rewritten; look it up by node, as `CcFn.seen_at` does.
 [[cccc::comptime]] struct CcKept *cc_slot_of(struct CcFn *f, Node *slot) {
     if (!f->held_slot.key)
         return 0;
@@ -286,19 +288,25 @@
     }
 }
 
+// Notes the temporary an update is about to write through, if `assign` sets it.
+[[cccc::comptime]] bool cc_note_alias(struct CcFn *f, Node *assign) {
+    Node *value = cc_uncast(NodeRhs(assign)), *lvalue = NodeLhs(assign);
+    if (NodeKind(value) != NK_ADDR || !NodeIsRmwAddress(value) ||
+        NodeKind(lvalue) != NK_VAR)
+        return false;
+    f->alias    = NodeVarObj(lvalue);
+    f->alias_of = NodeLhs(value);
+    return true;
+}
+
 // The writes to a name in the bounds of a shared pointer that no store's check
 // waits for.
 [[cccc::comptime]] void cc_find_late(struct CcFn *f, Node *n) {
     if (cc_is_init(n))
         return;
     if (NodeKind(n) == NK_ASSIGN) {
-        Node *value = cc_uncast(NodeRhs(n)), *lvalue = NodeLhs(n);
-        if (NodeKind(value) == NK_ADDR && NodeIsRmwAddress(value) &&
-            NodeKind(lvalue) == NK_VAR) {
-            f->alias    = NodeVarObj(lvalue);
-            f->alias_of = NodeLhs(value);
-        } else {
-            lvalue = cc_unalias(f, lvalue);
+        if (!cc_note_alias(f, n)) {
+            Node *lvalue = cc_unalias(f, NodeLhs(n));
             if (NodeKind(lvalue) == NK_VAR)
                 cc_late_keyed(f, NodeVarObj(lvalue), n);
             if (NodeKind(lvalue) == NK_MEMBER)
