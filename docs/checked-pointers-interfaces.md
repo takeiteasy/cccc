@@ -48,11 +48,42 @@ A function or function pointer cannot move into a type that declares other bound
 | `malloc`, `calloc`, `realloc`, `aligned_alloc` | the size asked for ([when stored](checked-pointers-libc.md#allocators)) |
 | A plain local assigned from any of the five above | that object, only for this comparison |
 
-Anything else is trusted: a plain global, a plain parameter that was not assigned, an `@ntarray` without bounds. So are an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
+An `@ntarray` without bounds gives [its string](#strings-without-bounds).
+
+Anything else is trusted: a plain global, a plain parameter that was not assigned. So are an array or union member that may be longer than declared (the last member of a struct, reached through a pointer), and `&x` of a struct ending in a flexible array.
 
 A null pointer passes, whatever bounds it is given. So does an empty range (`count(0)`).
 
 An `@ntarray` target also needs room for its terminator, so `char t[3] = "ab"` cannot be passed as `@ntarray @count(3)`. An `@ntarray @count(3)` cannot be passed as `@array @count(4)`: the terminator could then be overwritten.
+
+## Strings Without Bounds
+
+An [`@ntarray` without bounds](checked-pointers.md#strings-without-bounds) is as long as its null says. It is read up to the null, and only as far as the target asks.
+
+```c
+void chars(char *p @array @count(n), int n);
+void view(const char *p @array @count(n), int n);
+
+void f(char *s @ntarray) {        // s is "hello"
+    chars(s, 5);                  // ok
+    chars(s, 6);                  // traps: 5 characters before the null
+    view(s, strlen(s) + 1);       // ok: a const target may read the null
+    char *t @array @count(9) = s; // traps
+}
+```
+
+| Where it goes | Compared |
+|---|---|
+| A parameter, return value or `dynamic_` cast | what the target's bounds ask for |
+| A checked variable or member | the whole string is read, and that is its range |
+| Another `@ntarray` without bounds | nothing |
+
+A writable target cannot take the null unless it is an `@ntarray`. So a function that fills or appends to a buffer needs a count, not a string:
+
+```c
+void greet(char *s @ntarray) { strcat(s, ", world"); }                    // traps
+void greet_in(char *s @ntarray @count(n), int n) { strcat(s, ", world"); } // checked against n
+```
 
 ## Count Written After the Pointer
 
@@ -154,7 +185,6 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 
 | Case | |
 |---|---|
-| An `@ntarray` without bounds passed where bounds are declared | trusted ([#448](https://github.com/takeiteasy/cccc/issues/448)) |
 | A count raised later, for a global or a pointer reached through a pointer or whose address is taken | not caught ([#447](https://github.com/takeiteasy/cccc/issues/447)) |
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |

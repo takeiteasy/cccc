@@ -84,3 +84,21 @@ for order in "calls.c over.c" "over.c calls.c"; do
     expect_exit 0 "$CCCC" $order -o over
     expect_exit 255 ./over
 done
+
+# With the checks off, a string passed where it does not fit is not compared.
+cat >strings.c <<'EOF2'
+#include <cccc/checked.h>
+void sink(char *p @array @count(n), int n) {}
+void f(char *s @ntarray) {
+    sink(s, 50);
+    char *t = dynamic_count(s, 50);
+    (void)t;
+}
+int main(void) {
+    char b[60] = "hello";
+    f(b);
+    return 42;
+}
+EOF2
+expect_exit 255 "$CCCC" run strings.c
+expect_exit 42 "$CCCC" run --plugin-opt=checked=off strings.c

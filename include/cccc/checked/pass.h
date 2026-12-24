@@ -108,6 +108,7 @@ struct CcParam {
     struct CcDecl d;    // no type: nothing
     bool          raw;  // may use the whole of the object it is part of
     bool          ends; // may reach an ntarray's terminator
+    bool          string; // may be given an unbounded string
 };
 
 // The bounds of parameter `i`, the program's own or else libc's, if the
@@ -115,7 +116,7 @@ struct CcParam {
 [[cccc::comptime]] struct CcParam cc_parameter(struct CcFn *f, Node *call,
                                                int i) {
     Type          *callee = cc_callee(f->fn, call);
-    struct CcParam p      = {{0, 0}, false, false};
+    struct CcParam p      = {{0, 0}, false, false, false};
     bool           nt     = false;
     if (i < TypeParamCount(callee))
         p.d.type = TypeParamAt(callee, i);
@@ -131,9 +132,28 @@ struct CcParam {
         p.ends = !p.raw || TypeIsConst(TypeBase(p.d.type));
     }
     Node *arg = CallArgAt(call, i);
-    if (p.raw ? !cc_raw_roots(f, arg) : !cc_roots(f, arg, &nt))
+    p.string  = !cc_open_string(p.d) && cc_open_source(f, arg);
+    if (!p.string &&
+        (p.raw ? !cc_raw_roots(f, arg) : !cc_roots(f, arg, &nt)))
         p.d.type = 0;
     return p;
+}
+
+// A callee may shorten a string it can write to, so its scan is not kept.
+[[cccc::comptime]] Node *cc_forget_passed(struct CcFn *f, Node *call) {
+    if (!f->nseen || cc_helper_call(call))
+        return 0;
+    Type *callee = cc_callee(f->fn, call);
+    Node *forget = 0;
+    for (int i = 0; i < CallArgCount(call) && i < TypeParamCount(callee);
+         i++) {
+        Type          *type = TypeParamAt(callee, i);
+        struct CcSeen *seen = cc_seen_of(f, cc_root(CallArgAt(call, i)));
+        if (seen && TypeKind(type) == TK_PTR && !TypeIsConst(TypeBase(type)))
+            forget = cc_then(forget,
+                             Quote("($1 = 0)", CopyNode(seen->from)));
+    }
+    return forget;
 }
 
 // Arguments go into temporaries, left to right, each with its range; then the
@@ -141,18 +161,27 @@ struct CcParam {
 [[cccc::comptime]] void cc_check_call(struct CcFn *f, Node *call) {
     int  n       = CallArgCount(call);
     bool dynamic = cc_is_dynamic(call), nt = false, checked = dynamic;
-    if (dynamic && !cc_roots(f, CallArgAt(call, 0), &nt))
+    if (dynamic && !cc_roots(f, CallArgAt(call, 0), &nt) &&
+        !cc_open_source(f, CallArgAt(call, 0)))
         MacroErrorAt(call, "the pointer given to a dynamic_ cast has no known "
                            "bounds; use assume_");
     for (int i = 0; i < n; i++)
         if (cc_parameter(f, call, i).d.type)
             checked = true;
-    if (!checked || !f->checks)
+    if (!f->checks)
         return;
+    Node *forget = cc_forget_passed(f, call); // before the arguments move
+    if (!checked) {
+        if (forget)
+            ReplaceNode(call, MakeComma(forget, cc_move(call)));
+        return;
+    }
     if (n > 127)
         MacroErrorAt(call, "too many arguments for parameter bounds");
     Node          *args[127], *lo[127], *hi[127], *end[127];
-    struct CcParam param[127];
+    struct CcParam  param[127];
+    struct CcString string[127];
+    bool            chars[127];
     Node          *before = 0, *checks = 0;
     for (int i = 0; i < n; i++) {
         Node *arg = CallArgAt(call, i);
@@ -162,8 +191,15 @@ struct CcParam {
         if (!i && param[i].raw && cc_zeroes(call))
             param[i].ends = true;
         f->narrow = param[i].raw && !param[i].ends;
-        if (param[i].d.type || (dynamic && !i))
+        chars[i]  = false;
+        if (param[i].d.type || (dynamic && !i)) {
+            if (param[i].string || (dynamic && !i))
+                chars[i] = cc_string(f, arg, &before, &string[i]);
             cc_capture(f, arg, &before, &lo[i], &hi[i], &end[i], param[i].raw);
+            string[i].lo  = lo[i];
+            string[i].hi  = hi[i];
+            string[i].end = end[i];
+        }
         arg     = CallArgAt(call, i);
         // A struct variable stays where it is, as no bounds name it: a va_list
         // cannot be assigned on every host.
@@ -183,12 +219,15 @@ struct CcParam {
         if (dynamic && !i)
             d.type = TypeReturnType(cc_callee(f->fn, call));
         if (lo[i] && cc_ranged(d))
-            checks = cc_then(checks,
-                             cc_covers(d, &scope, value, lo[i],
-                                       param[i].ends ? end[i] : hi[i], end[i],
-                                       dynamic && !i));
+            checks = cc_then(
+                checks,
+                cc_covers(d, &scope, value, lo[i],
+                          param[i].ends ? end[i] : hi[i], end[i],
+                          dynamic && !i, chars[i] ? &string[i] : 0));
     }
     Node *next = cc_move(call);
+    if (forget)
+        next = MakeComma(forget, next);
     if (checks)
         next = MakeComma(checks, next);
     ReplaceNode(call, before ? MakeComma(before, next) : next);
@@ -225,15 +264,25 @@ struct CcParam {
     struct CcDecl d     = cc_returns(f);
     Node         *value = NodeLhs(ret);
     bool          nt    = false;
-    if (!d.type || !value || !cc_roots(f, value, &nt))
+    if (!d.type || !value)
+        return;
+    bool chars = !cc_open_string(d) && cc_open_source(f, value);
+    if (!chars && !cc_roots(f, value, &nt))
         return;
     Node *before = 0, *lo = 0, *hi = 0, *end = 0;
+    struct CcString string;
+    if (chars)
+        cc_string(f, value, &before, &string);
     cc_capture(f, value, &before, &lo, &hi, &end, false);
     value      = NodeLhs(ret);
     Node *held = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
     before     = cc_then(before, MakeAssign(held, cc_move(value)));
     struct CcScope scope = {f->fn, 0, f->saved};
-    Node *check = cc_covers(d, &scope, held, lo, hi, end, false);
+    string.lo   = lo;
+    string.hi   = hi;
+    string.end  = end;
+    Node *check = cc_covers(d, &scope, held, lo, hi, end, false,
+                            chars ? &string : 0);
     NodeSetLhs(ret, MakeCast(MakeComma(MakeComma(before, check),
                                        CopyNode(held)),
                              NodeType(value)));

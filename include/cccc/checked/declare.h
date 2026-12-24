@@ -84,6 +84,14 @@ struct CcSeen {
     Node *from, *to;
 };
 
+// An unbounded string as the source of a comparison.
+struct CcString {
+    Node *start;       // where it starts, or NULL for the value itself
+    Node *size;        // its element size, 0 if the value is in none
+    Node *from, *to;   // where its scan is kept
+    Node *lo, *hi, *end; // the range to fill in
+};
+
 // A checked pointer that only this function can change, a local or a member of
 // a local struct. [lo, hi), readable to `end`, is the range of what it was last
 // given; accesses stay inside it when its bounds grow afterwards.

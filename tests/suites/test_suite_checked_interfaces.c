@@ -6,6 +6,7 @@
 #include <cccc/testing.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #define TRAPS [[cccc::test(exit_code = 255)]]
 
@@ -779,4 +780,118 @@ void test_rows_past_an_array_that_may_be_longer(void) {
     struct table *t = malloc(sizeof *t + 4 * sizeof(struct block));
     sink(t->items[2].d, 4);
     free(t);
+}
+
+// ---- Unbounded strings passed on -------------------------------------------
+
+static void chars(char *p @array @count(n), int n) {}
+static void seen(const char *p @array @count(n), int n) {}
+static void text_of(char *p @ntarray @count(n), int n) {}
+static void cut(char *p @ntarray) { p[1] = 0; }
+
+static char * @array @count(n) first(char *s @ntarray, int n) { return s; }
+
+static void use(char *s @ntarray) {
+    char two[2] = {1, 2}, copy[8];
+    char *o @array @count(2) = two;
+    char *q = s;
+    chars(s, 5);
+    chars(q, 5);
+    q = o;
+    chars(q, 2);
+    chars(s + 2, 3);
+    chars(s + 5, 0);
+    seen(s, strlen(s) + 1);
+    text_of(s, 5);
+    memcpy(copy, s, strlen(s) + 1);
+    memcpy(s, "HEL", 3);
+    strcpy(s, "hello");
+    strcat(s, "");
+    AssertEq(snprintf(s, strlen(s) + 1, "hello"), 5);
+    for (int i = 0; s[i]; i++)
+        seen(s + i, 1);
+
+    char *t @array @count(5) = s, *u @array @count(5);
+    u = t = s;
+    AssertEq(t[4] + u[4], 2 * 'o');
+    const char *c @array @count(6) = s;
+    AssertEq(c[5], 0);
+    int   n = 2;
+    char *g @array @count(n) = s;
+    n = 5;
+    AssertEq(g[4], 'o');
+    char *d = dynamic_count(s, 5);
+    AssertEq(d[4], 'o');
+    AssertEq(first(s, 5)[4], 'o');
+    AssertEq(*first(s++, 1), 'h');
+    AssertEq(*s, 'e');
+}
+
+[[cccc::test]]
+void test_unbounded_string_passed_on(void) {
+    char text[16] = "hello";
+    use(text);
+}
+
+#define STRING_TRAPS(name, ...)                                                \
+    static void name##_on(char *s @ntarray) { __VA_ARGS__; }                   \
+    TRAPS void name(void) {                                                    \
+        char text[64] = "hello";                                               \
+        name##_on(text);                                                       \
+    }
+
+STRING_TRAPS(test_string_past_its_null, chars(s, 6))
+STRING_TRAPS(test_string_past_its_null_from_inside, chars(s + 2, 4))
+STRING_TRAPS(test_string_start_past_its_null, chars(s + 6, 1))
+STRING_TRAPS(test_string_const_target, seen(s, 7))
+STRING_TRAPS(test_string_ntarray_target, text_of(s, 6))
+STRING_TRAPS(test_string_copy_passed, char *q = s; chars(q, 6))
+STRING_TRAPS(test_string_copy_assigned_in_the_call, char *q; chars(q = s, 6))
+STRING_TRAPS(test_string_memset, memset(s, 0, 50))
+STRING_TRAPS(test_string_memcpy_source, char d[64]; memcpy(d, s, 50))
+STRING_TRAPS(test_string_strcpy, strcpy(s, "longer than hello"))
+STRING_TRAPS(test_string_strcat, strcat(s, " world"))
+STRING_TRAPS(test_string_snprintf, snprintf(s, 60, "x"))
+STRING_TRAPS(test_string_stored, char *t @array @count(6) = s)
+STRING_TRAPS(test_string_late_count, int n = 2;
+             char *t @array @count(n) = s; n = 40; t[9] = 1)
+STRING_TRAPS(test_string_dynamic_cast, char *t = dynamic_count(s, 6))
+STRING_TRAPS(test_string_returned, first(s, 6))
+STRING_TRAPS(test_string_shortened_by_callee, chars(s, 5); cut(s); chars(s, 3))
+
+static void wides(int *p @array @count(n), int n) {}
+static void bytes(void *p @array @byte_count(n), int n) {}
+
+static void wide_on(int *s @ntarray, int count, int size) {
+    wides(s, count);
+    bytes(s, size);
+}
+
+[[cccc::test]]
+void test_wide_string_passed_on(void) {
+    int wide[9] = {1, 2, 3};
+    wide_on(wide, 3, 12);
+}
+TRAPS void test_wide_string_past_its_null(void) {
+    int wide[9] = {1, 2, 3};
+    wide_on(wide, 4, 12);
+}
+TRAPS void test_wide_string_bytes_past_its_null(void) {
+    int wide[9] = {1, 2, 3};
+    wide_on(wide, 3, 13);
+}
+
+static char other[4];
+static char *other_text(void) { return other; }
+
+// A local no longer holding a string is not compared, nor are its bounds read.
+static void replaced_on(char *s @ntarray) {
+    char *q = s;
+    q       = other_text();
+    chars(q, -1);
+}
+[[cccc::test]]
+void test_string_local_replaced(void) {
+    char text[8] = "hello";
+    replaced_on(text);
 }

@@ -1127,8 +1127,10 @@
 // Whether `value` points into an unbounded string.
 [[cccc::comptime]] bool cc_open_source(struct CcFn *f, Node *value) {
     Node *inner = cc_chained(f, value);
+    // A store into a bounded pointer gives that pointer's range.
     if (inner)
-        return cc_open_source(f, NodeRhs(inner));
+        return cc_open_string(cc_decl_of(f->fn, NodeLhs(inner))) &&
+               cc_open_source(f, NodeRhs(inner));
     Node         *root = cc_root(value);
     struct CcDecl d    = cc_decl_of(f->fn, root);
     if (cc_ranged(d))
@@ -1144,7 +1146,11 @@
         struct CcRun *run = cc_run_of(f, inner);
         if (run)
             return CCR_ACCESS;
-        return cc_roots(f, NodeRhs(inner), nt) ? CCR_ACCESS : 0;
+        return cc_roots(f, NodeRhs(inner), nt) ||
+                       (!cc_open_string(cc_decl_of(f->fn, NodeLhs(inner))) &&
+                        cc_open_source(f, NodeRhs(inner)))
+                   ? CCR_ACCESS
+                   : 0;
     }
     Node         *root = cc_root(value);
     struct CcDecl d    = cc_decl_of(f->fn, root);
@@ -1308,6 +1314,42 @@
     }
 }
 
+[[cccc::comptime]] void cc_string_source(struct CcFn *f, Node *value,
+                                         Node **base, Node **elem);
+
+// Readies the unbounded string `value` may point into, to be read as the source
+// of a comparison. What names it is read before `value` is evaluated.
+[[cccc::comptime]] bool cc_string(struct CcFn *f, Node *value, Node **before,
+                                  struct CcString *string) {
+    if (!cc_open_source(f, value))
+        return false;
+    cc_lift_commas(before, value);
+    Node *base = 0, *elem = 0;
+    cc_string_source(f, value, &base, &elem);
+    cc_scanned(f, cc_root(value), &string->from, &string->to);
+    string->start = 0;
+    if (base) {
+        string->start = MakeLocalVarUnique(MakePointer(GetType("char")));
+        *before       = cc_then(*before, MakeAssign(string->start, base));
+    }
+    string->size = MakeLocalVarUnique(GetType("long"));
+    *before      = cc_then(*before, MakeAssign(string->size, elem));
+    return true;
+}
+
+// Fills in the range of `string`, whose value is `held`, as far as `need`.
+[[cccc::comptime]] Node *cc_string_range(struct CcString *string, Node *held,
+                                         Node *need, bool ends) {
+    return Quote("__cccc_string_range((const char *)($1), $2, "
+                 "(const char *)($3), $4, $5, (const char **)&$6, "
+                 "(const char **)&$7, (const char **)&$8, $9)",
+                 CopyNode(string->start ? string->start : held),
+                 CopyNode(string->size), need, CopyNode(string->from),
+                 CopyNode(string->to), CopyNode(string->lo),
+                 CopyNode(string->hi), CopyNode(string->end),
+                 MakeIntLiteral(ends));
+}
+
 // Puts a range into three temporaries for a check: the carried one, or the
 // object's where that is none.
 [[cccc::comptime]] void cc_capture_range(struct CcRange *range, Node **before,
@@ -1318,7 +1360,10 @@
     *hi        = MakeLocalVarUnique(type);
     *end       = MakeLocalVarUnique(type);
     Node *set;
-    if (r.lo && r.alo) {
+    if (!r.lo && !r.alo) { // none, until a string's is filled in
+        set = Quote("($1 = (char *)1, $2 = 0, $3 = 0)", CopyNode(*lo),
+                    CopyNode(*hi), CopyNode(*end));
+    } else if (r.lo && r.alo) {
         set = Quote("((char *)($1) <= (char *)($2) "
                     "? ($3 = (char *)($1), $4 = (char *)($2), "
                     "$5 = (char *)($6)) "
@@ -1362,7 +1407,8 @@
 // The check that what `d` declares for `value` lies inside [slo, shi).
 [[cccc::comptime]] Node *cc_covers(struct CcDecl d, struct CcScope *scope,
                                    Node *value, Node *slo, Node *shi,
-                                   Node *send, bool required) {
+                                   Node *send, bool required,
+                                   struct CcString *string) {
     Node *lo = 0, *hi = 0;
     cc_range(d, value, scope, false, &lo, &hi);
     Type *own = scope->args || !d.sized ? d.type : d.sized;
@@ -1374,6 +1420,12 @@
     hi        = Quote("__cccc_copy_hi((const void *)($1), "
                       "(const void *)($2), 0)",
                       CopyNode(lo), hi);
+    Node *scan = 0;
+    if (string) // a `const` target may take the null
+        scan = Quote("(($1) && ($2)) ? $3 : (void)0", CopyNode(value),
+                     CopyNode(string->size),
+                     cc_string_range(string, value, CopyNode(end),
+                                     TypeIsConst(TypeBase(d.type))));
     // The bounds are read only when there is something to compare them with.
     Node *wanted =
         Quote("__cccc_check_wanted((const void *)($1), (const void *)($2), "
@@ -1388,7 +1440,8 @@
               "(const void *)($3), (const void *)($4), "
               "(const void *)($5), (const void *)($6))",
               CopyNode(slo), CopyNode(shi), CopyNode(send), lo, hi, end);
-    return MakeCond(wanted, check, Quote("(void)0"));
+    check = MakeCond(wanted, check, Quote("(void)0"));
+    return scan ? MakeComma(scan, check) : check;
 }
 
 #endif // __CCCC_CHECKED_RANGES_H

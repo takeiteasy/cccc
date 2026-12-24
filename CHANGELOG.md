@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a reload in which a comptime pass reports an error is refused instead of running the half-rewritten function.
 - Fixed: the debugger's `fix` on an external function of an earlier file is refused instead of reporting success and leaving the old body running.
 - Fixed: the compile time of the checked pointer checks no longer grows with the square of the number of pointer stores or locals in a function.
+- Changed: with checked pointers, an `@ntarray` without bounds is compared up to its null when it is passed, stored or returned where bounds are declared, or given to a `dynamic_` cast. A write past the null there traps, `strcat` and `snprintf` included.
 - Fixed: a function pointer to `signal`, `raise`, `longjmp` or a `<dlfcn.h>` function calls the VM's own, not the host's, when libc is linked, in comptime code too. Signal handling and `longjmp` through such pointers no longer crash or hang.
 - Fixed: `longjmp` can be assigned to a `void (*)(jmp_buf, int)` without an incompatible pointer error.
 - Fixed: a reload applies edits to the declarations, `#define`s and headers that comptime code reads, instead of ignoring them and then refusing later comptime edits.

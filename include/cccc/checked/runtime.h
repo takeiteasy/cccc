@@ -230,6 +230,39 @@ void *__cccc_check_string(const void *at, const void *p, unsigned long size,
     return (void *)at;
 }
 
+// The range of such a string as the source of a comparison: up to its null,
+// which `end` is past, as is `hi` where the target may take it. Scans no
+// further than `need`, where the comparison stops. An `elem` of 0 is no string,
+// which leaves the range as it was.
+[[gnu::weak]]
+void __cccc_string_range(const char *s, long elem, const char *need,
+                         const char **from, const char **to, const char **lo,
+                         const char **hi, const char **end, int ends) {
+    if (!elem || !s)
+        return;
+    const char *base = s, *at = s;
+    if (from && *from && *from <= s && s <= *to) {
+        base = *from;
+        at   = *to;
+    }
+    const char *past = at;
+    while (at < need) {
+        if (__cccc_is_null(at, elem)) {
+            past = at + elem;
+            break;
+        }
+        at += elem;
+        past = at;
+    }
+    *lo  = s;
+    *hi  = ends ? past : at;
+    *end = past;
+    if (from) {
+        *from = base;
+        *to   = at;
+    }
+}
+
 // Where a store through such a pointer may reach: not into its terminator.
 [[gnu::weak]]
 const void *__cccc_string_end(const void *at, const void *p,

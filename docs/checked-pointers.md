@@ -115,7 +115,9 @@ s[3] = '!';                // CHECKED TERMINATOR VIOLATION
 | Write over the terminator | only a null |
 | `s[i]++`, `s[i] += c` | not of the terminator |
 
-A plain local assigned from one follows the same rules from where the string pointer was, so `q--` may go back to there. Passing either on is not checked, nor is a null written by a callee or through another pointer into what was already read.[^scan]
+A plain local assigned from one follows the same rules from where the string pointer was, so `q--` may go back to there.
+
+Either one [passed or stored where bounds are declared](checked-pointers-interfaces.md#strings-without-bounds) is compared up to its null. What was read is remembered until the string pointer is passed to a parameter that is not `const`; a null written there by any other route is not noticed.[^scan]
 
 ## Plain Locals and Parameters
 

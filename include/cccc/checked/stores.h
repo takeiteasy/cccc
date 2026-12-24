@@ -44,8 +44,11 @@
 
 [[cccc::comptime]] bool cc_is_store(struct CcFn *f, Node *n) {
     bool nt = false;
-    return NodeKind(n) == NK_ASSIGN && !cc_steps(n) &&
-           cc_stored(f, NodeLhs(n)).type && cc_roots(f, NodeRhs(n), &nt);
+    if (NodeKind(n) != NK_ASSIGN || cc_steps(n))
+        return false;
+    struct CcDecl d = cc_stored(f, NodeLhs(n));
+    return d.type && (cc_roots(f, NodeRhs(n), &nt) ||
+                      (!cc_open_string(d) && cc_open_source(f, NodeRhs(n))));
 }
 
 // Whether `n`, part of the bounds `run` checks, names `var`, or with `var`
@@ -584,6 +587,9 @@
                                 ? 0
                                 : cc_carry_of(f, cc_root(value));
     struct CcRange  range;
+    struct CcString string;
+    bool            chars = !cc_open_string(run->d) &&
+                 cc_string(f, value, &before, &string);
     cc_source(f, value, &before, &range, false);
     // A local may also hold a checked pointer's range, which is compared here
     // all the same.
@@ -598,6 +604,16 @@
     run->end   = end;
     Node *held = MakeLocalVarUnique(TypeUnqualified(NodeType(value)));
     before     = cc_then(before, MakeAssign(held, cc_move(value)));
+    // The whole string, so that what follows has a range to go by.
+    if (chars) {
+        string.lo  = lo;
+        string.hi  = hi;
+        string.end = end;
+        before     = cc_then(before,
+                             cc_string_range(&string, held,
+                                             Quote("(char *)-1"),
+                                             TypeIsConst(TypeBase(run->d.type))));
+    }
     struct CcKept *kept = cc_kept_of(f, lvalue);
     if (kept)
         before = cc_then(before, Quote("($1 = $2, $3 = $4, $5 = $6)",
@@ -609,7 +625,7 @@
     cc_forget_seen(f, assign); // before it is moved
     run->check = early ? 0
                        : cc_covers(run->d, &scope, held, lo, hi,
-                                   end, false);
+                                   end, false, 0);
     Node *next = 0;
     if (run->anchor == assign && run->check) {
         next       = MakeComma(MakeComma(cc_move(assign), run->check),

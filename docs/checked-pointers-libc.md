@@ -81,6 +81,18 @@ With `s` as `@ntarray @count(n)`, the terminator is one element past the count.
 | `memset(s, 'x', n + 1)` | traps |
 | `memcpy(s, text, strlen(text) + 1)` when that is `n + 1` | traps, though the last byte is a zero: use `strcpy` |
 
+## Strings Without Bounds
+
+An [`@ntarray` without bounds](checked-pointers-interfaces.md#strings-without-bounds) has the room its string takes, the null included for a string function or a read.
+
+| With `s` an `@ntarray` holding `"hello"` | |
+|---|---|
+| `memcpy(d, s, strlen(s) + 1)`, `strcpy(s, "HELLO")` | ok |
+| `strcpy(s, "a longer one")`, `strcat(s, "!")` | traps |
+| `snprintf(s, 60, "x")`, `read(fd, s, 60)` | traps, however big the buffer is |
+
+Declare a count for a buffer that is written to.
+
 ## Allocators
 
 The result of `malloc`, `calloc`, `realloc` and `aligned_alloc` has a known size.
