@@ -5057,6 +5057,12 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
         transform_node(vm, node_ctl(node)->then, depth, false);
     node_ctl_mut(vm, node)->els =
         transform_node(vm, node_ctl(node)->els, depth, false);
+    if (node->kind == ND_CAS) {
+        NodeAtom *a = node_atom_mut(vm, node);
+        a->cas_addr = transform_node(vm, a->cas_addr, depth, false);
+        a->cas_old  = transform_node(vm, a->cas_old, depth, false);
+        a->cas_new  = transform_node(vm, a->cas_new, depth, false);
+    }
     node_ctl_mut(vm, node)->init =
         transform_node(vm, node_ctl(node)->init, depth, false);
     node_ctl_mut(vm, node)->inc =

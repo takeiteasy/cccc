@@ -337,6 +337,9 @@ typedef struct {
 // src/serialize.c).
 
 bool atomic_serializable_pointee(Node *addr);
+void note_wide_atomic(VirtualMachine *vm, Type *ty);
+void serialize_atomic_object(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                             Node *addr);
 
 // The __ATOMIC_* name for a node's atomic_mo, weakened or raised to an order
 // the builtin accepts (kind: 0 load, 1 store, 2 read-modify-write).

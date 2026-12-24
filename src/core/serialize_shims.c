@@ -934,6 +934,9 @@ static void wide_bitint_scan_node(Node *node, WideBitintNeed *need,
     wide_bitint_scan_node(node_ctl(node)->cond, need, seen);
     wide_bitint_scan_node(node_ctl(node)->then, need, seen);
     wide_bitint_scan_node(node_ctl(node)->els, need, seen);
+    wide_bitint_scan_node(node_atom(node)->cas_addr, need, seen);
+    wide_bitint_scan_node(node_atom(node)->cas_old, need, seen);
+    wide_bitint_scan_node(node_atom(node)->cas_new, need, seen);
     wide_bitint_scan_node(node_ctl(node)->init, need, seen);
     wide_bitint_scan_node(node_ctl(node)->inc, need, seen);
     wide_bitint_scan_node(node->body, need, seen);

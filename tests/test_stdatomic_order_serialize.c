@@ -9,8 +9,8 @@
 // CCCC_EXPECT_STDOUT: __atomic_fetch_sub\(.*&x, .*2.*, __ATOMIC_ACQ_REL\)
 // CCCC_EXPECT_STDOUT: __atomic_fetch_xor\(.*&x, 3, __ATOMIC_SEQ_CST\)
 // CCCC_EXPECT_STDOUT: __atomic_fetch_add\(.*&p, .* 4LL.*, __ATOMIC_SEQ_CST\)
-// CCCC_EXPECT_STDOUT: __atomic_exchange_n\(.*&flag, 1, __ATOMIC_ACQUIRE\)
-// CCCC_EXPECT_STDOUT: __atomic_store_n\(.*&flag, 0, __ATOMIC_RELEASE\)
+// CCCC_EXPECT_STDOUT: __atomic_exchange_n\(.*&flag, \(_Bool\)1, __ATOMIC_ACQUIRE\)
+// CCCC_EXPECT_STDOUT: __atomic_store_n\(.*&flag, \(_Bool\)0, __ATOMIC_RELEASE\)
 // CCCC_REJECT_STDOUT: __atomic_fetch_(and|or)
 //
 // The stdatomic.h _explicit forms reach the host builtins with their constant

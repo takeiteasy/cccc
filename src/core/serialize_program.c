@@ -1851,6 +1851,9 @@ static bool node_calls_obj(Node *node, Obj *target) {
            node_calls_obj(node_ctl(node)->cond, target) ||
            node_calls_obj(node_ctl(node)->then, target) ||
            node_calls_obj(node_ctl(node)->els, target) ||
+           node_calls_obj(node_atom(node)->cas_addr, target) ||
+           node_calls_obj(node_atom(node)->cas_old, target) ||
+           node_calls_obj(node_atom(node)->cas_new, target) ||
            node_calls_obj(node_ctl(node)->init, target) ||
            node_calls_obj(node_ctl(node)->inc, target) ||
            node_calls_obj(node->body, target) ||
@@ -1984,6 +1987,9 @@ static bool node_calls_named_builtin(Node *node, const char *name) {
            node_calls_named_builtin(node_ctl(node)->cond, name) ||
            node_calls_named_builtin(node_ctl(node)->then, name) ||
            node_calls_named_builtin(node_ctl(node)->els, name) ||
+           node_calls_named_builtin(node_atom(node)->cas_addr, name) ||
+           node_calls_named_builtin(node_atom(node)->cas_old, name) ||
+           node_calls_named_builtin(node_atom(node)->cas_new, name) ||
            node_calls_named_builtin(node_ctl(node)->init, name) ||
            node_calls_named_builtin(node_ctl(node)->inc, name) ||
            node_calls_named_builtin(node->body, name) ||
@@ -2145,6 +2151,9 @@ static void node_scan_f2i_native(Node *node, F2ISynthNeed *need) {
     node_scan_f2i_native(node_ctl(node)->cond, need);
     node_scan_f2i_native(node_ctl(node)->then, need);
     node_scan_f2i_native(node_ctl(node)->els, need);
+    node_scan_f2i_native(node_atom(node)->cas_addr, need);
+    node_scan_f2i_native(node_atom(node)->cas_old, need);
+    node_scan_f2i_native(node_atom(node)->cas_new, need);
     node_scan_f2i_native(node_ctl(node)->init, need);
     node_scan_f2i_native(node_ctl(node)->inc, need);
     node_scan_f2i_native(node->body, need);
@@ -2325,6 +2334,9 @@ static void node_scan_complex_native(Node *node, bool *want,
     node_scan_complex_native(node_ctl(node)->cond, want, seen);
     node_scan_complex_native(node_ctl(node)->then, want, seen);
     node_scan_complex_native(node_ctl(node)->els, want, seen);
+    node_scan_complex_native(node_atom(node)->cas_addr, want, seen);
+    node_scan_complex_native(node_atom(node)->cas_old, want, seen);
+    node_scan_complex_native(node_atom(node)->cas_new, want, seen);
     node_scan_complex_native(node_ctl(node)->init, want, seen);
     node_scan_complex_native(node_ctl(node)->inc, want, seen);
     node_scan_complex_native(node->body, want, seen);
@@ -2513,6 +2525,9 @@ static void note_synth_node(SerializeContext *ctx, Node *node,
         note_synth_node(ctx, node_ctl(node)->cond, found);
         note_synth_node(ctx, node_ctl(node)->then, found);
         note_synth_node(ctx, node_ctl(node)->els, found);
+        note_synth_node(ctx, node_atom(node)->cas_addr, found);
+        note_synth_node(ctx, node_atom(node)->cas_old, found);
+        note_synth_node(ctx, node_atom(node)->cas_new, found);
         note_synth_node(ctx, node_ctl(node)->init, found);
         note_synth_node(ctx, node_ctl(node)->inc, found);
         note_synth_node(ctx, node->body, found);
@@ -2600,6 +2615,9 @@ static bool node_mentions_block(Node *node) {
            node_mentions_block(node_ctl(node)->cond) ||
            node_mentions_block(node_ctl(node)->then) ||
            node_mentions_block(node_ctl(node)->els) ||
+           node_mentions_block(node_atom(node)->cas_addr) ||
+           node_mentions_block(node_atom(node)->cas_old) ||
+           node_mentions_block(node_atom(node)->cas_new) ||
            node_mentions_block(node_ctl(node)->init) ||
            node_mentions_block(node_ctl(node)->inc) ||
            node_mentions_block(node->body) || node_mentions_block(node->args) ||

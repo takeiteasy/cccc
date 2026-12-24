@@ -259,6 +259,10 @@ int attr_output_home(const char *name, size_t len);
 //
 
 bool is_flonum(Type *ty);
+bool is_struct_or_union(Type *ty);
+// Whether an atomic access to `ty` is one integer load, store, exchange or
+// compare-exchange.
+bool atomic_in_register(Type *ty);
 
 // The VM lowers these to opcodes: none is bound to a native unless an embedder
 // registers one. A pointer to one holds a stub running the opcode, emitted at

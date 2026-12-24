@@ -1698,6 +1698,9 @@ static void collect_node_types(SerializeContext *ctx, Node *node) {
     collect_node_types(ctx, node_ctl(node)->cond);
     collect_node_types(ctx, node_ctl(node)->then);
     collect_node_types(ctx, node_ctl(node)->els);
+    collect_node_types(ctx, node_atom(node)->cas_addr);
+    collect_node_types(ctx, node_atom(node)->cas_old);
+    collect_node_types(ctx, node_atom(node)->cas_new);
     collect_node_types(ctx, node_ctl(node)->init);
     collect_node_types(ctx, node_ctl(node)->inc);
     collect_node_types(ctx, node->body);
@@ -2062,6 +2065,9 @@ void collect_generated_call_targets(Node *node, ObjVec *out) {
     collect_generated_call_targets(node_ctl(node)->cond, out);
     collect_generated_call_targets(node_ctl(node)->then, out);
     collect_generated_call_targets(node_ctl(node)->els, out);
+    collect_generated_call_targets(node_atom(node)->cas_addr, out);
+    collect_generated_call_targets(node_atom(node)->cas_old, out);
+    collect_generated_call_targets(node_atom(node)->cas_new, out);
     collect_generated_call_targets(node_ctl(node)->init, out);
     collect_generated_call_targets(node_ctl(node)->inc, out);
     collect_generated_call_targets(node->body, out);
@@ -2964,8 +2970,10 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
     // Suppressed on a bare pointer for the same reason is_const/is_volatile
     // are above: an atomic *pointer* (`int *_Atomic p`) is spelled in
     // declarator position by serialize_type_decl()'s TY_PTR branch instead.
-    if (ty->is_atomic && !suppress_ptr_qual && !printed_atomic_via_alias)
+    if (ty->is_atomic && !suppress_ptr_qual && !printed_atomic_via_alias) {
         fprintf(f, "_Atomic ");
+        note_wide_atomic(ctx->vm, ty);
+    }
 
     switch (ty->kind) {
         case TY_VOID:

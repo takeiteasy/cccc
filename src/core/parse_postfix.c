@@ -122,6 +122,21 @@ static Node *compare_call(VirtualMachine *vm, Token **rest, Token *tok) {
     return cc_operator_use(vm, &compare, lhs, rhs, tok);
 }
 
+// A struct or union load as a value of its own: codegen gives an aggregate's
+// address, which would read the object again.
+static Node *atomic_load_value(VirtualMachine *vm, Node *load) {
+    add_type(vm, load);
+    if (!is_struct_or_union(load->ty))
+        return load;
+    if (!vm->compiler.current_fn)
+        error_tok(vm, load->tok, "atomic load outside a function");
+    Obj  *copy = new_lvar(vm, "", 0, unqualified(vm, load->ty));
+    Node *set  = new_binary(vm, ND_ASSIGN, new_var_node(vm, copy, load->tok),
+                            load, load->tok);
+    return new_binary(vm, ND_COMMA, set, new_var_node(vm, copy, load->tok),
+                      load->tok);
+}
+
 static Node *static_objsize(VirtualMachine *vm, Node *ptr, long long type_arg,
                             Token *start) {
     add_type(vm, ptr);
@@ -2508,7 +2523,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok->next, "(");
         node->lhs  = assign(vm, &tok, tok);
         *rest      = skip(vm, tok, ")");
-        return node;
+        return atomic_load_value(vm, node);
     }
 
     // __builtin_atomic_store(addr, val) — atomic tagged store; emits ASTR
@@ -2554,7 +2569,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok, ",");
         node->atomic_mo = atomic_order_arg(vm, &tok, tok);
         *rest = skip(vm, tok, ")");
-        return node;
+        return atomic_load_value(vm, node);
     }
 
     if (equal(tok, "__atomic_store_n")) {

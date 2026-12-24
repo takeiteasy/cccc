@@ -696,18 +696,10 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
 }
 
 // True when an ND_ALOAD/ND_ASTORE address expression has a pointee the
-// __atomic_* builtins accept. Mirrors codegen's ALDR/ASTR guard (1/2/4/8-byte
-// non-float pointee); anything else takes codegen's plain load/store fallback,
-// so serializing it as a plain dereference matches the VM -- and
-// __atomic_load_n would not compile on a float or aggregate pointee anyway.
+// __atomic_*_n builtins accept.
 bool atomic_serializable_pointee(Node *addr) {
-    if (!addr || !addr->ty || !addr->ty->base)
-        return false;
-    Type *base = addr->ty->base;
-    if (is_flonum(base))
-        return false;
-    return base->size == 1 || base->size == 2 || base->size == 4 ||
-           base->size == 8;
+    return addr && addr->ty && addr->ty->base &&
+           atomic_in_register(addr->ty->base);
 }
 
 // The host builtin a fetch-and-op node lowers to, or NULL when its operand is
@@ -851,6 +843,33 @@ static Node *peel_atomic_respell_cast(Node *addr) {
         addr = addr->lhs;
     }
     return addr;
+}
+
+// Host compilers call libatomic for an atomic object of any other size.
+void note_wide_atomic(VirtualMachine *vm, Type *ty) {
+    if (ty->size != 1 && ty->size != 2 && ty->size != 4 && ty->size != 8)
+        vm->compiler.wide_atomics = true;
+}
+
+// The object at `addr` as an _Atomic lvalue, for the types the host's
+// __atomic_*_n builtins do not take. A plain access to it is seq_cst.
+void serialize_atomic_object(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                             Node *addr) {
+    Type *base     = addr->ty->base;
+    Node *declared = peel_atomic_respell_cast(addr);
+    if (declared->ty->base->is_atomic &&
+        is_compatible(unqualified(vm, declared->ty->base),
+                      unqualified(vm, base))) {
+        fprintf(f, "(*(");
+        serialize_expr(f, vm, ctx, declared, 0);
+    } else {
+        fprintf(f, "(*(_Atomic __typeof__(*(");
+        serialize_expr(f, vm, ctx, addr, 0);
+        fprintf(f, ")) *)(");
+        serialize_expr(f, vm, ctx, addr, 0);
+    }
+    fprintf(f, "))");
+    note_wide_atomic(vm, base);
 }
 
 void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
@@ -3000,19 +3019,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         }
 
         case ND_ALOAD:
-            // codegen only takes the atomic path for 1/2/4/8-byte non-float
-            // pointees and falls back to a plain load otherwise; mirror that,
-            // since __atomic_load_n does not accept a float or aggregate
-            // pointee and the VM is not being atomic there either.
             if (atomic_serializable_pointee(node->lhs)) {
                 fprintf(f, "__atomic_load_n(");
                 // strip _Atomic from the operand's static type.
                 serialize_atomic_addr(f, vm, ctx, node->lhs);
                 fprintf(f, ", %s)", atomic_mo_name(node->atomic_mo, 0));
             } else {
-                fprintf(f, "(*(");
-                serialize_expr(f, vm, ctx, node->lhs, 0);
-                fprintf(f, "))");
+                serialize_atomic_object(f, vm, ctx, node->lhs);
             }
             break;
 
@@ -3034,9 +3047,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ", __cccc_astore_v, %s); __cccc_astore_v; })",
                         atomic_mo_name(node->atomic_mo, 1));
             } else {
-                fprintf(f, "(*(");
-                serialize_expr(f, vm, ctx, node->lhs, 0);
-                fprintf(f, ") = ");
+                fprintf(f, "(");
+                serialize_atomic_object(f, vm, ctx, node->lhs);
+                fprintf(f, " = ");
                 //(b): rhs sits after `=` inside one shared enclosing
                 // paren, not its own -- an unparenthesized top-level ND_COMMA
                 // here would bind looser than `=` and change which value the

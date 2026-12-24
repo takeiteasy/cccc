@@ -115,6 +115,12 @@ static bool contains_funcall_walk(Node *node) {
         return true;
     if (is_wide_bitint_helper_op(node))
         return true;
+    // These take their operands in the argument registers.
+    if (node->kind == ND_EXCH || node->kind == ND_CAS)
+        return true;
+    if ((node->kind == ND_ASSIGN || node->kind == ND_ASTORE) &&
+        (is_struct_or_union(node->ty) || (node->ty && node->ty->is_vector)))
+        return true;
     // ND_MEMZERO lowers to the MSET opcode, which clobbers REG_A0/REG_A2 (the
     // ABI argument registers) just like a function call.  When a partial
     // aggregate initialiser (`T x[N] = {0}`, struct `{...}`) appears as a call

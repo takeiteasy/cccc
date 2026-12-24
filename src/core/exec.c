@@ -452,3 +452,24 @@ bool cccc_host_default_has_c11(const char *cc) {
     has_result = true;
     return result;
 }
+
+bool cccc_host_has_library(const char *cc, const char *lib) {
+    char *src = make_tmp_path(".c"), *out = make_tmp_path(".out");
+    FILE *f   = src && out ? fopen(src, "w") : NULL;
+    bool  ok  = false;
+    if (f) {
+        fputs("int main(void) { return 0; }\n", f);
+        fclose(f);
+        char flag[64];
+        snprintf(flag, sizeof(flag), "-l%s", lib);
+        char *argv[] = {(char *)cc, src, "-o", out, flag, NULL};
+        ok           = run_argv_quiet(argv) == 0;
+    }
+    if (src)
+        unlink(src);
+    if (out)
+        unlink(out);
+    free(src);
+    free(out);
+    return ok;
+}

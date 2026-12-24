@@ -3550,6 +3550,9 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
     relink_orphan_block_parents(vm, node_ctl(node)->cond, fn);
     relink_orphan_block_parents(vm, node_ctl(node)->then, fn);
     relink_orphan_block_parents(vm, node_ctl(node)->els, fn);
+    relink_orphan_block_parents(vm, node_atom(node)->cas_addr, fn);
+    relink_orphan_block_parents(vm, node_atom(node)->cas_old, fn);
+    relink_orphan_block_parents(vm, node_atom(node)->cas_new, fn);
     relink_orphan_block_parents(vm, node_ctl(node)->init, fn);
     relink_orphan_block_parents(vm, node_ctl(node)->inc, fn);
     relink_orphan_block_parents(vm, node->body, fn);
@@ -4984,6 +4987,12 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     node_ctl_mut(s->vm, node)->then = quote_substitute(s, node_ctl(node)->then);
     node_ctl_mut(s->vm, node)->els  = quote_substitute(s, node_ctl(node)->els);
     node_ctl_mut(s->vm, node)->init = quote_substitute(s, node_ctl(node)->init);
+    if (node->kind == ND_CAS) {
+        NodeAtom *a = node_atom_mut(s->vm, node);
+        a->cas_addr = quote_substitute(s, a->cas_addr);
+        a->cas_old  = quote_substitute(s, a->cas_old);
+        a->cas_new  = quote_substitute(s, a->cas_new);
+    }
     node_ctl_mut(s->vm, node)->inc  = quote_substitute(s, node_ctl(node)->inc);
     // va_ap/va_last/va_src are the parsed __builtin_va_* annotation
     // trees (Node.va_form, src/cccc.h) -- independently-parsed subtrees, not
@@ -5109,6 +5118,9 @@ static void quote_rebind_macro_scope(VirtualMachine *vm, Node *node,
     quote_rebind_macro_scope(vm, node_ctl(node)->cond, old_scope, new_scope);
     quote_rebind_macro_scope(vm, node_ctl(node)->then, old_scope, new_scope);
     quote_rebind_macro_scope(vm, node_ctl(node)->els, old_scope, new_scope);
+    quote_rebind_macro_scope(vm, node_atom(node)->cas_addr, old_scope, new_scope);
+    quote_rebind_macro_scope(vm, node_atom(node)->cas_old, old_scope, new_scope);
+    quote_rebind_macro_scope(vm, node_atom(node)->cas_new, old_scope, new_scope);
     quote_rebind_macro_scope(vm, node_ctl(node)->init, old_scope, new_scope);
     quote_rebind_macro_scope(vm, node_ctl(node)->inc, old_scope, new_scope);
 
@@ -5194,6 +5206,9 @@ static void recheck_spliced_funcalls(VirtualMachine *vm, Node *node) {
     recheck_spliced_funcalls(vm, node_ctl(node)->cond);
     recheck_spliced_funcalls(vm, node_ctl(node)->then);
     recheck_spliced_funcalls(vm, node_ctl(node)->els);
+    recheck_spliced_funcalls(vm, node_atom(node)->cas_addr);
+    recheck_spliced_funcalls(vm, node_atom(node)->cas_old);
+    recheck_spliced_funcalls(vm, node_atom(node)->cas_new);
     recheck_spliced_funcalls(vm, node_ctl(node)->init);
     recheck_spliced_funcalls(vm, node_ctl(node)->inc);
     for (Node *n = node->body; n; n = n->next)

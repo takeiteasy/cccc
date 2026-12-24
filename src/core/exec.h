@@ -19,6 +19,8 @@ int run_argv_env(char *const argv[], char *const envp[]);
 extern pid_t (*cc_run_fork)(void);
 extern void (*cc_run_reap)(pid_t);
 int run_argv_quiet(char *const argv[]);
+// Whether `cc` links with `-l<lib>`.
+bool cccc_host_has_library(const char *cc, const char *lib);
 
 // Host `-std=` ladder: shared by
 // a native build (src/cccc/main.c) and cccc build native targets (src/cccc/build.c). See the

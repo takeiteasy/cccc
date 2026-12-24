@@ -29,6 +29,9 @@ bool cc_expr_contains_macro_call(Node *node) {
            cc_expr_contains_macro_call(node_ctl(node)->cond) ||
            cc_expr_contains_macro_call(node_ctl(node)->then) ||
            cc_expr_contains_macro_call(node_ctl(node)->els) ||
+           cc_expr_contains_macro_call(node_atom(node)->cas_addr) ||
+           cc_expr_contains_macro_call(node_atom(node)->cas_old) ||
+           cc_expr_contains_macro_call(node_atom(node)->cas_new) ||
            args_contain_macro_call(node->args);
 }
 

@@ -141,6 +141,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Changed: a checked pointer access takes one helper call instead of two, which makes loops of them 15 to 35% faster.
 - Changed: with checked pointers, a count raised after its pointer was stored is also caught where both are reached through several checked pointers or an element, as in `p->next->len = 8` or `p->rows[i].len = 8`.
 - Fixed: with checked pointers, moving from one struct to another that holds the same address with a larger count no longer traps.
+- Atomic stores, exchanges and compare-exchanges convert their value to the object's type, as an assignment does. `atomic_store(&d, 7)` on an `_Atomic double` stored 0. An incompatible value is an error.
+- `atomic_load` and `atomic_store` work on structs, unions and `_Float16`, and a native build makes them, and those on floating types, truly atomic.
+- An atomic exchange or compare-exchange, or a struct assignment, inside a call argument no longer overwrites the other arguments.
+- Comptime calls and block captures work inside the operands of an atomic compare-exchange.
 
 ## [0.38.2] - 2026-12-19
 

@@ -1430,6 +1430,9 @@ void mark_addr_escapes(Node *node, Obj *fn) {
         mark_addr_escapes(node_ctl(node)->cond, fn);
         mark_addr_escapes(node_ctl(node)->then, fn);
         mark_addr_escapes(node_ctl(node)->els, fn);
+        mark_addr_escapes(node_atom(node)->cas_addr, fn);
+        mark_addr_escapes(node_atom(node)->cas_old, fn);
+        mark_addr_escapes(node_atom(node)->cas_new, fn);
         mark_addr_escapes(node_ctl(node)->init, fn);
         mark_addr_escapes(node_ctl(node)->inc, fn);
         mark_addr_escapes(node->body, fn);
@@ -1562,6 +1565,9 @@ static void collect_body_labels(Node *node, HashMap *map) {
         collect_body_labels(node_ctl(node)->cond, map);
         collect_body_labels(node_ctl(node)->then, map);
         collect_body_labels(node_ctl(node)->els, map);
+        collect_body_labels(node_atom(node)->cas_addr, map);
+        collect_body_labels(node_atom(node)->cas_old, map);
+        collect_body_labels(node_atom(node)->cas_new, map);
         collect_body_labels(node_ctl(node)->init, map);
         collect_body_labels(node_ctl(node)->inc, map);
         collect_body_labels(node->body, map);
@@ -1613,6 +1619,9 @@ static void bind_free_label_refs(VirtualMachine *vm, Node *node, HashMap *map) {
         bind_free_label_refs(vm, node_ctl(node)->cond, map);
         bind_free_label_refs(vm, node_ctl(node)->then, map);
         bind_free_label_refs(vm, node_ctl(node)->els, map);
+        bind_free_label_refs(vm, node_atom(node)->cas_addr, map);
+        bind_free_label_refs(vm, node_atom(node)->cas_old, map);
+        bind_free_label_refs(vm, node_atom(node)->cas_new, map);
         bind_free_label_refs(vm, node_ctl(node)->init, map);
         bind_free_label_refs(vm, node_ctl(node)->inc, map);
         bind_free_label_refs(vm, node->body, map);

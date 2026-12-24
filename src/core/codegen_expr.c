@@ -2757,14 +2757,12 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_ALOAD: {
-            // Atomic load via ALDR: rd = *(T*)addr.
-            // Falls back to plain emit_load for floats or exotic sizes.
+            // rd = *(T*)addr.
             int r_addr = alloc_temp_reg();
             gen_expr(vm, node->lhs, r_addr);
             Type *base_ty = node->lhs->ty->base;
             int   sz      = base_ty->size;
-            if ((sz == 1 || sz == 2 || sz == 4 || sz == 8) &&
-                !is_flonum(base_ty)) {
+            if (atomic_in_register(base_ty)) {
                 long long width_enc =
                     ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
                     order_bits(vm, node);
@@ -2776,16 +2774,18 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_rri(vm, ALDR, dest_reg, r_addr, width_enc);
             } else {
                 emit_race_atomic(vm, base_ty, r_addr, RACE_LOAD, node->atomic_mo);
-                emit_load(vm, unqualified(vm, base_ty), dest_reg, r_addr);
+                // An aggregate's value is its address.
+                if (is_struct_or_union(base_ty))
+                    emit_mov3(vm, dest_reg, r_addr);
+                else
+                    emit_load(vm, unqualified(vm, base_ty), dest_reg, r_addr);
             }
             free_temp_reg(r_addr);
             return;
         }
 
         case ND_ASTORE: {
-            // Atomic store via ASTR: *(T*)addr = val. Falls back to plain emit_store for floats or
-            // exotic sizes. Result is the stored value (C assignment
-            // semantics).
+            // *(T*)addr = val. The result is the stored value.
             int r_val = alloc_temp_reg();
             gen_expr(vm, node->rhs, r_val);
             mark_temp_reg_used(r_val);
@@ -2799,8 +2799,23 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_pop3(vm, r_val);
             Type *base_ty = node->lhs->ty->base;
             int   sz      = base_ty->size;
-            if ((sz == 1 || sz == 2 || sz == 4 || sz == 8) &&
-                !is_flonum(base_ty)) {
+            if (is_struct_or_union(base_ty)) {
+                if (vm->flags & CCCC_POINTER_CHECKS) {
+                    emit_rr(vm, CHKP3, r_addr, 0);
+                    emit_rr(vm, CHKP3, r_val, 0);
+                }
+                if (vm->flags & CCCC_BOUNDS_CHECKS) {
+                    emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
+                    emit_rri(vm, CHKD, r_val, 0, (long long)sz);
+                }
+                emit_race_atomic(vm, base_ty, r_addr, RACE_STORE,
+                                 node->atomic_mo);
+                emit_mov3(vm, REG_A0, r_addr);
+                emit_mov3(vm, REG_A1, r_val);
+                emit_li3(vm, REG_A2, sz);
+                emit(vm, MCPY);
+                emit_mem_shadow(vm, CHKT3_MODE_MCPY);
+            } else if (atomic_in_register(base_ty)) {
                 long long width_enc =
                     ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
                     order_bits(vm, node);
@@ -2844,8 +2859,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             // Operands in REG_A0 (addr), REG_A1 (new value); result in REG_A0.
             Type *base_ty = node->lhs->ty->base;
             int   sz      = base_ty->size;
-            if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) ||
-                is_flonum(base_ty))
+            if (!atomic_in_register(base_ty))
                 error_tok(vm, node->tok,
                           "atomic_exchange: unsupported type (must be "
                           "1/2/4/8-byte integer or pointer)");
@@ -2870,8 +2884,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             //           REG_A2 = desired (T); result bool in REG_A0.
             Type *base_ty = node_atom(node)->cas_addr->ty->base;
             int   sz      = base_ty->size;
-            if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) ||
-                is_flonum(base_ty))
+            if (!atomic_in_register(base_ty))
                 error_tok(vm, node->tok,
                           "compare_and_swap: unsupported type (must be "
                           "1/2/4/8-byte integer or pointer)");

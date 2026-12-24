@@ -210,6 +210,17 @@ bool is_flonum(Type *ty) {
 // the FReg/fregs[] file, so callers that gate on is_flonum() must not treat
 // decimal as flonum, or they'd force a 4/8/16-byte decimal value through a
 // flat 64-bit double register -- lossy for d32/d64, impossible for d128.
+bool is_struct_or_union(Type *ty) {
+    return ty && (ty->kind == TY_STRUCT || ty->kind == TY_UNION);
+}
+
+bool atomic_in_register(Type *ty) {
+    if (is_flonum(ty) || is_float16(ty) || is_complex(ty) || ty->is_vector ||
+        is_struct_or_union(ty))
+        return false;
+    return ty->size == 1 || ty->size == 2 || ty->size == 4 || ty->size == 8;
+}
+
 bool is_float16(Type *ty) {
     return ty && ty->kind == TY_FLOAT16;
 }
@@ -1818,6 +1829,8 @@ static bool lower_float16_operands(VirtualMachine *vm, Node *node) {
         case ND_CAST:
         case ND_EXPR_STMT:
         case ND_ADDR:
+        case ND_ASTORE:
+        case ND_EXCH:
             return false;
         default:
             error_tok(vm, node->tok, "invalid operand of type _Float16");
@@ -1949,6 +1962,34 @@ bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
         !error_tok_recover(vm, tok, (char *)formats[conv], a, b))
         error_tok(vm, tok, (char *)formats[conv], a, b);
     return false;
+}
+
+// The type of a value read from or written to an atomic object of type `obj`.
+static Type *atomic_value_type(VirtualMachine *vm, Type *obj) {
+    Type *ty = unqualified(vm, obj);
+    // A typedef such as atomic_int would spell the value as atomic.
+    for (Type *o = ty->origin; o; o = o->origin)
+        if (o->is_atomic && !is_struct_or_union(ty)) {
+            ty         = copy_type(vm, ty);
+            ty->origin = NULL;
+            break;
+        }
+    return ty;
+}
+
+// `value` converted as if assigned to the object an atomic builtin writes.
+static Node *atomic_operand(VirtualMachine *vm, Node *value, Type *obj,
+                            Token *tok) {
+    obj = atomic_value_type(vm, obj);
+    if (is_dependent(value->ty))
+        return cc_defer_conversion(vm, value, obj, AGGR_ASSIGN, 0);
+    require_complete_value(vm, value);
+    if (obj->kind == TY_VOID ||
+        !check_aggregate_conversion(vm, value, obj, tok, AGGR_ASSIGN) ||
+        is_aggregate(obj))
+        return value;
+    warn_implicit_conversion(vm, value, obj, value->tok);
+    return new_cast(vm, value, obj);
 }
 
 // Whether the type of `node` is unknown until a comptime call below it expands.
@@ -2340,18 +2381,23 @@ void add_type(VirtualMachine *vm, Node *node) {
             if (node_atom(node)->cas_old->ty->kind != TY_PTR)
                 error_tok(vm, node_atom(node)->cas_old->tok,
                           "pointer expected");
+            node_atom_mut(vm, node)->cas_new =
+                atomic_operand(vm, node_atom(node)->cas_new,
+                               node_atom(node)->cas_addr->ty->base, node->tok);
             return;
         case ND_EXCH:
             if (node->lhs->ty->kind != TY_PTR)
                 error_tok(vm, node->lhs->tok, "pointer expected");
-            node->ty = node->lhs->ty->base;
+            node->rhs =
+                atomic_operand(vm, node->rhs, node->lhs->ty->base, node->tok);
+            node->ty = atomic_value_type(vm, node->lhs->ty->base);
             return;
         case ND_ALOAD:
             add_type(vm, node->lhs);
             if (node->lhs->ty->kind != TY_PTR)
                 error_tok(vm, node->lhs->tok,
                           "__builtin_atomic_load: pointer expected");
-            node->ty = node->lhs->ty->base;
+            node->ty = atomic_value_type(vm, node->lhs->ty->base);
             return;
         case ND_ASTORE:
             add_type(vm, node->lhs);
@@ -2359,7 +2405,9 @@ void add_type(VirtualMachine *vm, Node *node) {
             if (node->lhs->ty->kind != TY_PTR)
                 error_tok(vm, node->lhs->tok,
                           "__builtin_atomic_store: pointer expected");
-            node->ty = node->lhs->ty->base;
+            node->rhs =
+                atomic_operand(vm, node->rhs, node->lhs->ty->base, node->tok);
+            node->ty = atomic_value_type(vm, node->lhs->ty->base);
             return;
         case ND_FENCE:
             add_type(vm, node->lhs);

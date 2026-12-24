@@ -201,6 +201,8 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
         // archives named before them.
         argv_push(&cc_args, "-lm");
         argv_push(&cc_args, "-pthread");
+        if (vm->compiler.wide_atomics && cccc_host_has_library(cc, "atomic"))
+            argv_push(&cc_args, "-latomic");
     }
     // The VM's semantics: signed plain char, no FMA contraction, wrapping
     // signed overflow, no strict aliasing.

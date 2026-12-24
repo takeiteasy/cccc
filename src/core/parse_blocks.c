@@ -83,6 +83,12 @@ static void collect_captures_in_node(VirtualMachine *vm, Node *node,
                              num_captures, cap_capacity);
     collect_captures_in_node(vm, node_ctl(node)->els, outer_locals, captures,
                              num_captures, cap_capacity);
+    collect_captures_in_node(vm, node_atom(node)->cas_addr, outer_locals, captures,
+                             num_captures, cap_capacity);
+    collect_captures_in_node(vm, node_atom(node)->cas_old, outer_locals, captures,
+                             num_captures, cap_capacity);
+    collect_captures_in_node(vm, node_atom(node)->cas_new, outer_locals, captures,
+                             num_captures, cap_capacity);
     collect_captures_in_node(vm, node_ctl(node)->init, outer_locals, captures,
                              num_captures, cap_capacity);
     collect_captures_in_node(vm, node_ctl(node)->inc, outer_locals, captures,
@@ -155,6 +161,9 @@ static void collect_block_returns(VirtualMachine *vm, Node *node, Node ***out,
     collect_block_returns(vm, node_ctl(node)->cond, out, count, cap);
     collect_block_returns(vm, node_ctl(node)->then, out, count, cap);
     collect_block_returns(vm, node_ctl(node)->els, out, count, cap);
+    collect_block_returns(vm, node_atom(node)->cas_addr, out, count, cap);
+    collect_block_returns(vm, node_atom(node)->cas_old, out, count, cap);
+    collect_block_returns(vm, node_atom(node)->cas_new, out, count, cap);
     collect_block_returns(vm, node_ctl(node)->init, out, count, cap);
     collect_block_returns(vm, node_ctl(node)->inc, out, count, cap);
 
