@@ -729,27 +729,53 @@ static void declare_member_names(VirtualMachine *vm, Member *m) {
     }
 }
 
-// Parses the member attribute arguments queued in a struct or union body, where
-// every member of it can be named.
-void resolve_member_attr_args(VirtualMachine *vm, Member *members) {
-    bool pending = false;
-    for (Member *m = members; m && !pending; m = m->next) {
-        for (CustomAttrUse *u = m->custom_attrs; u; u = u->next)
-            pending |= u->args_tok != NULL;
+static Type *anonymous_member(Member *m) {
+    return !m->name && (m->ty->kind == TY_STRUCT || m->ty->kind == TY_UNION)
+               ? m->ty
+               : NULL;
+}
+
+static bool has_queued_args(CustomAttrUse *use) {
+    for (; use; use = use->next)
+        if (use->args_tok)
+            return true;
+    return false;
+}
+
+static bool members_have_queued_args(Member *members) {
+    for (Member *m = members; m; m = m->next) {
+        if (has_queued_args(m->custom_attrs))
+            return true;
         for (Type *t = m->ty; t; t = t->base)
-            for (CustomAttrUse *u = type_attrs(t)->custom_attrs; u; u = u->next)
-                pending |= u->args_tok != NULL;
+            if (has_queued_args(type_attrs(t)->custom_attrs))
+                return true;
+        Type *inner = anonymous_member(m);
+        if (inner && members_have_queued_args(type_agg(inner)->members))
+            return true;
     }
-    if (!pending)
+    return false;
+}
+
+static void resolve_queued_args(VirtualMachine *vm, Member *members) {
+    for (Member *m = members; m; m = m->next) {
+        resolve_attr_args(vm, m->custom_attrs);
+        resolve_type_attr_args(vm, m->ty);
+        Type *inner = anonymous_member(m);
+        if (inner)
+            resolve_queued_args(vm, type_agg(inner)->members);
+    }
+}
+
+// Parses the member attribute arguments queued in a struct or union body and
+// its anonymous members, where every member of it can be named.
+void resolve_member_attr_args(VirtualMachine *vm, Member *members) {
+    if (!members_have_queued_args(members))
         return;
     enter_scope(vm);
     declare_member_names(vm, members);
     int saved                    = vm->compiler.defer_attr_args;
     vm->compiler.defer_attr_args = 0;
-    for (Member *m = members; m; m = m->next) {
-        resolve_attr_args(vm, m->custom_attrs);
-        resolve_type_attr_args(vm, m->ty);
-    }
+    resolve_queued_args(vm, members);
     vm->compiler.defer_attr_args = saved;
     leave_scope(vm);
 }

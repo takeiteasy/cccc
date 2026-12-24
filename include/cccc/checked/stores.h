@@ -102,7 +102,7 @@
     if (NodeKind(lvalue) == NK_DEREF) {
         Node *base = cc_root(NodeLhs(lvalue));
         if (NodeKind(base) == NK_MEMBER)
-            run->object = NodeLhs(base);
+            run->object = cc_enclosing(NodeLhs(base));
     }
     return run;
 }
@@ -120,7 +120,8 @@
 // The struct the stored pointer is in, or in an array of.
 [[cccc::comptime]] Node *cc_store_object(struct CcRun *run) {
     Node *stored = NodeLhs(run->store);
-    return NodeKind(stored) == NK_MEMBER ? NodeLhs(stored) : run->object;
+    return NodeKind(stored) == NK_MEMBER ? cc_enclosing(NodeLhs(stored))
+                                         : run->object;
 }
 
 // Whether the run's check reads `lvalue`, as `store` would be rewritten by it.
@@ -298,7 +299,7 @@
 [[cccc::comptime]] void cc_write(struct CcFn *f, Node *assign) {
     Node *lvalue = cc_unalias(f, NodeLhs(assign));
     Node *object = NodeKind(lvalue) == NK_MEMBER
-                       ? cc_unalias(f, NodeLhs(lvalue))
+                       ? cc_enclosing(cc_unalias(f, NodeLhs(lvalue)))
                        : 0;
     struct CcRun *own = 0;
     if (!cc_run_of(f, assign) && cc_is_store(f, assign))
@@ -564,7 +565,7 @@
     int            position;
     if (NodeKind(lvalue) == NK_MEMBER) {
         cc_once(&ahead, NodeLhs(lvalue));
-        scope.object = NodeLhs(lvalue);
+        scope.object = cc_enclosing(NodeLhs(lvalue));
     } else if (NodeKind(lvalue) == NK_DEREF) {
         // The slot's address is worked out once, for the store and the check.
         if (run->object) {

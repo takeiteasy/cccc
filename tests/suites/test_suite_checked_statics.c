@@ -114,3 +114,16 @@ void test_left_alone(void) {
     AssertEq(odd.dims[0], 8);
     AssertEq(sized.data[1], 22);
 }
+
+struct around {
+    int count;
+    struct {
+        int *data @array @count(count);
+    };
+};
+static struct around around[] = {{2, {two}}, {1, {two + 1}}};
+
+[[cccc::test]]
+void test_anonymous_member(void) {
+    AssertEq(around[0].data[0] + around[1].data[0], 42);
+}

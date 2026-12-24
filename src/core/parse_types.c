@@ -241,12 +241,12 @@ DeclKw declspec_kw(Token *tok) {
 static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
                             bool *defined);
 static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                         bool bare_decl, bool *defined);
+                         bool bare_decl, bool in_member_list, bool *defined);
 static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok);
 static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
                                      Token *tok);
 static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                        bool bare_decl, bool *defined);
+                        bool bare_decl, bool in_member_list, bool *defined);
 
 // declspec = ("void" | "_Bool" | "char" | "short" | "int" | "long"
 //             | "typedef" | "static" | "extern" | "inline"
@@ -509,11 +509,14 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                     goto declspec_done;
                 // C11 6.7.2.3p7: a lone `struct S;` declares S in this scope.
                 bool bare_decl = attr && !attr->in_member_list && tok == start;
+                bool in_list   = attr && attr->in_member_list;
                 bool defined   = false;
                 if (dk == DK_STRUCT)
-                    ty = struct_decl(vm, &tok, tok->next, bare_decl, &defined);
+                    ty = struct_decl(vm, &tok, tok->next, bare_decl, in_list,
+                                     &defined);
                 else if (dk == DK_UNION)
-                    ty = union_decl(vm, &tok, tok->next, bare_decl, &defined);
+                    ty = union_decl(vm, &tok, tok->next, bare_decl, in_list,
+                                    &defined);
                 else if (dk == DK_ENUM)
                     ty = enum_specifier(vm, &tok, tok->next, &defined);
                 else if (dk == DK_TYPEOF)
@@ -2455,6 +2458,9 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         Type   *basety = declspec(vm, &tok, tok, &attr);
         bool first = true;
 
+        if (attr.defines_tag && !(attr.anon_aggregate && equal(tok, ";")))
+            resolve_member_attr_args(vm, type_agg(basety)->members);
+
         // Anonymous struct member
         Token *anon_tok = tok;
         if ((basety->kind == TY_STRUCT || basety->kind == TY_UNION) &&
@@ -2596,7 +2602,6 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
         ty->is_flexible = true;
     }
 
-    resolve_member_attr_args(vm, head.next);
     vm->compiler.defer_attr_args = saved_defer;
     vm->compiler.in_type_name    = saved_type_name;
 
@@ -3864,7 +3869,7 @@ Token *c23_attribute_list(VirtualMachine *vm, Token *tok, Type *ty,
 // would recompute member offsets on an already-complete type.
 static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
                                TypeKind kind, bool *is_definition,
-                               bool bare_decl) {
+                               bool bare_decl, bool in_member_list) {
     *is_definition = false;
     Type *ty       = struct_type(vm);
     ty->kind       = kind;
@@ -3928,6 +3933,10 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     // Construct a struct object.
     mark_block_scope(vm, ty);
     struct_members(vm, &tok, tok, ty);
+    // The list it is in resolves them once it knows whether this is an
+    // anonymous member, which can name the members around it.
+    if (!in_member_list)
+        resolve_member_attr_args(vm, type_agg(ty)->members);
     vm->compiler.agg_body = body;
     tok = attribute_list(vm, tok, ty, NULL);
     // unlike the GNU spelling (still handled above), gcc does not
@@ -3966,10 +3975,11 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
 
 // struct-decl = struct-union-decl
 static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                         bool bare_decl, bool *defined) {
+                         bool bare_decl, bool in_member_list, bool *defined) {
     bool  is_definition = false;
     Type *ty =
-        struct_union_decl(vm, rest, tok, TY_STRUCT, &is_definition, bare_decl);
+        struct_union_decl(vm, rest, tok, TY_STRUCT, &is_definition, bare_decl,
+                          in_member_list);
     *defined = is_definition;
 
     if (ty->size < 0)
@@ -4143,10 +4153,11 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
 
 // union-decl = struct-union-decl
 static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                        bool bare_decl, bool *defined) {
+                        bool bare_decl, bool in_member_list, bool *defined) {
     bool  is_definition = false;
     Type *ty =
-        struct_union_decl(vm, rest, tok, TY_UNION, &is_definition, bare_decl);
+        struct_union_decl(vm, rest, tok, TY_UNION, &is_definition, bare_decl,
+                          in_member_list);
     *defined = is_definition;
 
     if (ty->size < 0)

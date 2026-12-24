@@ -135,6 +135,8 @@ struct S { char *data @len(used); int used; };
 int *p @span(p, p + 4) = buffer;
 ```
 
+An anonymous `struct` or `union` member and what is around it count as one struct: each can name the members of the other. A named inner struct cannot name the members around it.
+
 A handler or pass tells these names apart from ordinary variables:
 
 | Helper | Returns |

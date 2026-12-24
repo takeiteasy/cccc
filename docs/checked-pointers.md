@@ -47,7 +47,7 @@ Once one input includes the header, every input given in the same command is che
 | `@bounds(lo, hi)` | from `lo` up to, not including, `hi` |
 | `@bounds(unknown)` | not known, so [not checked](checked-pointers-regions.md#pointers-with-no-bounds) |
 
-Bounds need `@array` or `@ntarray`, and a pointer takes one of them. The expression may name any parameter, sibling member, global, earlier local or the pointer itself, and cannot call a function or assign. It is evaluated at each access. A negative count traps, and so does one whose size in bytes overflows; arithmetic inside the expression, such as `w * h`, wraps as it does anywhere in C.
+Bounds need `@array` or `@ntarray`, and a pointer takes one of them. The expression may name any parameter, sibling member (across [anonymous members](macros-attributes.md#arguments-that-name-other-declarations) too), global, earlier local or the pointer itself, and cannot call a function or assign. It is evaluated at each access. A negative count traps, and so does one whose size in bytes overflows; arithmetic inside the expression, such as `w * h`, wraps as it does anywhere in C.
 
 ```c
 struct buffer {

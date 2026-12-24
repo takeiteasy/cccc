@@ -19,6 +19,12 @@ refuse member "'g.d': " \
     "struct S { int *d @array @count(n); int n; }; $TWO struct S g = {two, 8};"
 refuse table "'g\[\].d': " \
     "struct S { int *d @array @count(n); int n; }; $TWO struct S g[2] = {{two, 2}, {two, 8}};"
+refuse anonymous_member "'g.d': .*bytes 0 to 32" \
+    "struct S { int n; struct { int *d @array @count(n); }; }; $TWO struct S g = {8, {two}};"
+refuse named_inner "undefined variable 'n'" \
+    "struct S { struct { int *d @array @count(n); } in; int n; };"
+refuse tagged_inner "undefined variable 'n'" \
+    "struct S { struct T { int *d @array @count(n); }; int n; };"
 refuse typedef_elements "'q\[\]': " \
     "typedef int *P @array @count(3); $TWO P q[2] = {two, two};"
 refuse member_expression "bytes 0 to 16" \

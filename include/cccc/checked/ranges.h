@@ -255,6 +255,18 @@
 
 [[cccc::comptime]] Node *cc_bind(Node *arg, struct CcScope *scope);
 
+// The struct whose members a member of `object` can name in its bounds: the
+// one around it, if `object` is an anonymous member.
+[[cccc::comptime]] Node *cc_enclosing(Node *object) {
+    while (object && NodeKind(object) == NK_MEMBER) {
+        const char *name = MemberName(NodeMember(object));
+        if (name && *name)
+            break;
+        object = NodeLhs(object);
+    }
+    return object;
+}
+
 // The size of `type` in bytes. The lengths of a variable-length one are read
 // where `scope` binds them: at a call, from the arguments.
 [[cccc::comptime]] Node *cc_sizeof(Type *type, struct CcScope *scope) {
@@ -523,7 +535,7 @@
     } else if (NodeKind(root) == NK_MEMBER) {
         Node *object = NodeLhs(root);
         cc_once(before, object);
-        scope.object = NodeLhs(root);
+        scope.object = cc_enclosing(NodeLhs(root));
         self         = root;
     } else if (NodeKind(root) == NK_DEREF && !cc_is_array(d.type)) {
         // A pointer out of an array, read once. Its sibling names are members
@@ -532,7 +544,7 @@
         Node *at    = inner ? cc_root(inner) : 0;
         if (at && NodeKind(at) == NK_MEMBER) {
             cc_once(before, NodeLhs(at));
-            scope.object = NodeLhs(at);
+            scope.object = cc_enclosing(NodeLhs(at));
         }
         self = cc_hoist(before, root);
     } else if (NodeKind(root) == NK_DEREF) {

@@ -895,3 +895,90 @@ void test_string_local_replaced(void) {
     char text[8] = "hello";
     replaced_on(text);
 }
+
+// ---- Anonymous members -----------------------------------------------------
+
+// Not what any of the bounds below name.
+static int count = 100;
+
+// Bounds inside an anonymous member name the members around it, and the
+// other way round.
+struct inside {
+    struct {
+        int *data @array @count(count);
+    };
+    int count;
+};
+struct outside {
+    int *data @array @count(count);
+    struct {
+        int count;
+    };
+};
+struct siblings {
+    struct {
+        int *data @array @count(count);
+    };
+    union {
+        int  count;
+        char raw[4];
+    };
+};
+struct deep {
+    int count;
+    struct {
+        struct {
+            union {
+                int *data @array @count(count);
+                long bits;
+            };
+        };
+    };
+};
+
+#define ANONYMOUS(type)                                                        \
+    static int type##_at(struct type *s, int i) { return s->data[i]; }         \
+    [[cccc::test]]                                                             \
+    void test_anonymous_##type(void) {                                         \
+        int         two[2] = {20, 22};                                         \
+        struct type s;                                                         \
+        s.count = 9;                                                           \
+        s.data  = two;                                                         \
+        s.count = 2;                                                           \
+        AssertEq(s.data[0] + type##_at(&s, 1), 42);                            \
+        ints(s.data, 2);                                                       \
+        struct type t = {.data = two, .count = 2};                             \
+        AssertEq(t.data[1], 22);                                               \
+        AssertEq(count, 100);                                                  \
+    }                                                                          \
+    TRAPS void test_anonymous_##type##_access(void) {                          \
+        int         three[3] = {0};                                            \
+        struct type s;                                                         \
+        s.data  = three;                                                       \
+        s.count = 2;                                                           \
+        type##_at(&s, 2);                                                      \
+    }                                                                          \
+    TRAPS void test_anonymous_##type##_store(void) {                           \
+        int         two[2] = {0};                                              \
+        struct type s;                                                         \
+        s.count = 1;                                                           \
+        s.data  = two;                                                         \
+        s.count = 3;                                                           \
+    }                                                                          \
+    TRAPS void test_anonymous_##type##_initializer(void) {                     \
+        int         two[2] = {0};                                              \
+        struct type s = {.data = two, .count = 3};                             \
+        (void)s;                                                               \
+    }                                                                          \
+    TRAPS void test_anonymous_##type##_argument(void) {                        \
+        int         two[2] = {0};                                              \
+        struct type s = {.data = two, .count = 2};                             \
+        ints(s.data, 3);                                                       \
+    }
+
+static void ints(int *p @array @count(n), int n) {}
+
+ANONYMOUS(inside)
+ANONYMOUS(outside)
+ANONYMOUS(siblings)
+ANONYMOUS(deep)

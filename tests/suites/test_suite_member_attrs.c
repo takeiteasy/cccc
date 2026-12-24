@@ -153,6 +153,8 @@ publish_member(AttrTarget *target, Node *fname, Node *sibling) {
 
 int local_member_seen(void);
 int nested_member_seen(void);
+int enclosing_member_seen(void);
+int qualified_member_seen(void);
 
 static int use_local_structs(void) {
     struct Local {
@@ -168,6 +170,31 @@ static int use_local_structs(void) {
         } n = {{"c", 1}};
         return l.len + n.len;
     }
+}
+
+// An anonymous member's arguments can name the members around it.
+struct Enclosing {
+    struct {
+        union {
+            char *data @publish("enclosing_member_seen", len);
+        } __attribute__((aligned(16)));
+    };
+    const struct {
+        char *data2;
+    };
+    struct {
+        struct {
+            char *data @publish("qualified_member_seen", len);
+        } const;
+        int len;
+    } named;
+    int len;
+};
+
+[[cccc::test]]
+void test_enclosing_struct_members(void) {
+    AssertEq(enclosing_member_seen(), 1);
+    AssertEq(qualified_member_seen(), 1);
 }
 
 [[cccc::test]]

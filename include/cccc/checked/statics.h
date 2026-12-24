@@ -36,6 +36,7 @@ struct CcStatic {
     char  path[128]; // `g.d`, `table[].name`, for the error
     int   length;
     bool  checks; // bounds too, not only function types
+    bool  unnamed; // the next value walked is an anonymous member
 };
 
 [[cccc::comptime]] void cc_path_add(struct CcStatic *s, const char *text) {
@@ -318,6 +319,8 @@ struct CcStatic {
 [[cccc::comptime]] void cc_static_walk(struct CcStatic *s, Type *type,
                                        long offset, int flags, Type *holder,
                                        long base) {
+    bool unnamed = s->unnamed;
+    s->unnamed   = false;
     if (!(flags & CCF_NT) && !cc_holds_checked(type))
         return;
     int length = s->length;
@@ -347,6 +350,11 @@ struct CcStatic {
             cc_static_walk(s, elem, offset + i * TypeSize(elem), cc_flags(d),
                            holder, base);
     } else if (TypeKind(type) == TK_STRUCT || TypeKind(type) == TK_UNION) {
+        // The members of an anonymous one are its holder's.
+        if (!unnamed) {
+            holder = type;
+            base   = offset;
+        }
         for (int i = 0; TypeKind(type) == TK_STRUCT &&
                         i < StructMemberCount(type);
              i++) {
@@ -359,12 +367,14 @@ struct CcStatic {
                 cc_path_add(s, name);
             }
             struct CcDecl d = {MemberType(m), m};
-            if (TypeKind(MemberType(m)) == TK_PTR && cc_kind(d) != CCK_NONE)
-                cc_static_pointer(s, d, type, offset, at);
-            else
+            if (TypeKind(MemberType(m)) == TK_PTR && cc_kind(d) != CCK_NONE) {
+                cc_static_pointer(s, d, holder, base, at);
+            } else {
+                s->unnamed = !name || !*name;
                 cc_static_walk(s, MemberType(m), at,
                                cc_is_array(MemberType(m)) ? cc_flags(d) : 0,
-                               type, offset);
+                               holder, base);
+            }
         }
     }
     s->length  = length;
