@@ -497,10 +497,10 @@ int test_thread_safety_atomic_mix_runtime(void) {
         int  v = *p;
         return v;
     }
-    atomic_store(&ts_shared_at, 1);
     thrd_t t;
     if (thrd_create(&t, ts_plain_read, 0) != thrd_success)
         return 1;
+    atomic_store(&ts_shared_at, 1);
     thrd_join(t, 0);
     return 42;
 }

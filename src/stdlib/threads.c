@@ -3,6 +3,7 @@
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include "host.h"
+#include "race.h"
 
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <errno.h>
@@ -68,6 +69,7 @@ struct ThreadRecord {
     void **held_locks; // the mtx_t addresses this thread holds
     int    held_locks_count;
     int    held_locks_cap;
+    int    race_slot; // race.h
     // Per-thread TLS segment (copy of vm->tls_template made at thread creation,
     // or of vm->ct_tls_template when comptime code made the thread)
     char  *tls_seg;
@@ -293,12 +295,14 @@ void cccc_host_call_begin(VirtualMachine *vm, CcHostCall *call) {
     call->vm             = vm;
     call->outer          = locals->host_call;
     locals->host_call    = call;
+    cc_race_release(vm, NULL);
     release_gil_as(vm, &call->pause, locals->self);
 }
 
 void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call) {
     ThreadLocals *locals = &t_locals;
     acquire_gil_as(vm, &call->pause, locals->self);
+    cc_race_acquire(vm, NULL);
     locals->host_call = call->outer;
 }
 
@@ -359,6 +363,13 @@ static void comptime_thread_failed(VirtualMachine *vm, ThreadRecord *rec) {
     __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 }
 
+static void free_race_and_tls(ThreadRecord *rec) {
+    cc_race_forget(rec->vm, rec->tls_seg, rec->tls_size);
+    cc_race_thread_end(rec->vm, rec->race_slot);
+    free(rec->tls_seg);
+    rec->tls_seg = NULL;
+}
+
 static void free_thread_record(ThreadRecord *rec) {
     if (!rec)
         return;
@@ -376,8 +387,7 @@ static void free_thread_record(ThreadRecord *rec) {
         value = next;
     }
     free(rec->held_locks);
-    free(rec->tls_seg);
-    rec->tls_seg = NULL;
+    free_race_and_tls(rec);
     cccc_exec_state_release_stack(rec->vm, &rec->exec);
     free(rec);
 }
@@ -386,12 +396,8 @@ static void free_thread_record(ThreadRecord *rec) {
 // Thread-safety helpers (CCCC_THREAD_SAFETY)
 // ---------------------------------------------------------------------------
 
-int cccc_thread_held_lock_count(VirtualMachine *vm) {
-    if (!vm || !vm->thread_state)
-        return 0;
-    ThreadRecord *tr =
-        vm->active_thread ? vm->active_thread : &vm->thread_state->main_thread;
-    return tr->held_locks_count;
+int cccc_thrd_race_slot(VirtualMachine *vm) {
+    return vm->active_thread ? vm->active_thread->race_slot : 0;
 }
 
 static void thread_add_held_lock(ThreadRecord *tr, void *mutex) {
@@ -600,8 +606,7 @@ static void release_adopted_storage(ThreadRecord *rec) {
     rec->values = NULL;
     free(rec->held_locks);
     rec->held_locks = NULL;
-    free(rec->tls_seg);
-    rec->tls_seg = NULL;
+    free_race_and_tls(rec);
     cccc_exec_state_release_stack(rec->vm, &rec->exec);
     rec->vm = NULL;
 }
@@ -633,10 +638,12 @@ static void adopted_enter(VirtualMachine *vm, ThreadRecord *rec,
     cccc_exec_state_prepare_call(vm, &rec->exec, 0, 0);
     cccc_exec_state_restore(vm, &rec->exec);
     cccc_ffi_vm_set(vm);
+    cc_race_acquire(vm, NULL);
 }
 
 static void adopted_leave(VirtualMachine *vm, ThreadRecord *rec,
                           const AdoptedRun *run) {
+    cc_race_release(vm, NULL);
     cccc_ffi_vm_set(run->ffi_vm);
     cccc_exec_state_save(vm, &rec->exec);
     cccc_exec_state_restore(vm, &run->owner.exec);
@@ -740,6 +747,7 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
         }
         memcpy(rec->tls_seg, vm->tls_template, rec->tls_size);
     }
+    rec->race_slot = cc_race_thread_new(vm, true);
     pthread_mutex_lock(&adopted_lock);
     rec->adopted_next   = vm->adopted_threads;
     vm->adopted_threads = rec;
@@ -854,6 +862,7 @@ static long long wrap_thrd_create(long long thrp, long long func,
         vm->test_threads = rec;
     }
     link_thread(vm, rec);
+    rec->race_slot = cc_race_thread_new(vm, false);
 
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
@@ -886,6 +895,7 @@ static long long wrap_thrd_join(long long thr, long long resp) {
         rec->joined = 0;
         return THRD_ERROR;
     }
+    cc_race_thread_join(vm, rec->race_slot);
     if (resp)
         *(int *)resp = rec->res;
     unlink_thread(vm, rec);
@@ -1293,7 +1303,8 @@ static long long wrap_mtx_init(long long mtxp, long long type) {
     return ensure_mtx(mtx) ? THRD_SUCCESS : THRD_ERROR;
 }
 
-static void note_lock_held(VirtualMachine *vm, void *mutex) {
+static void note_locked(VirtualMachine *vm, void *mutex) {
+    cc_race_acquire(vm, mutex);
     if (!(vm->flags & CCCC_THREAD_SAFETY))
         return;
     ThreadRecord *tr = current_thread(vm);
@@ -1317,7 +1328,7 @@ static long long wrap_mtx_lock(long long mtxp) {
     acquire_and_restore_gil(vm, &caller_state);
     if (rc != 0)
         return THRD_ERROR;
-    note_lock_held(vm, (void *)mtxp);
+    note_locked(vm, (void *)mtxp);
     return THRD_SUCCESS;
 }
 
@@ -1331,7 +1342,7 @@ static long long wrap_mtx_trylock(long long mtxp) {
         return THRD_BUSY;
     if (rc != 0)
         return THRD_ERROR;
-    note_lock_held(vm, (void *)mtxp);
+    note_locked(vm, (void *)mtxp);
     return THRD_SUCCESS;
 }
 
@@ -1369,7 +1380,7 @@ static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
         return THRD_TIMEDOUT;
     if (rc != 0)
         return THRD_ERROR;
-    note_lock_held(vm, (void *)mtxp);
+    note_locked(vm, (void *)mtxp);
     return THRD_SUCCESS;
 }
 
@@ -1381,6 +1392,7 @@ static long long wrap_mtx_unlock(long long mtxp) {
     if (pthread_mutex_unlock((pthread_mutex_t *)mtx->handle) != 0)
         return THRD_ERROR;
     if (vm && (vm->flags & CCCC_THREAD_SAFETY)) {
+        cc_race_release(vm, mtx);
         ThreadRecord *tr = current_thread(vm);
         if (tr)
             thread_remove_held_lock(tr, (void *)mtxp);
@@ -1396,6 +1408,7 @@ static long long wrap_mtx_destroy(long long mtxp) {
     pthread_mutex_destroy((pthread_mutex_t *)mtx->handle);
     sync_handle_free(vm, mtx->handle);
     lock_graph_forget(vm, mtx);
+    cc_race_forget(vm, mtx, sizeof(*mtx));
     mtx->handle = NULL;
     mtx->state  = 0;
     return 0;
@@ -1407,10 +1420,12 @@ static long long wrap_cnd_wait(long long condp, long long mtxp) {
     pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !cond || !mutex)
         return THRD_ERROR;
+    cc_race_release(vm, (void *)mtxp);
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_cond_wait(cond, mutex);
     acquire_and_restore_gil(vm, &caller_state);
+    cc_race_acquire(vm, (void *)mtxp);
     return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
 }
 
@@ -1421,10 +1436,12 @@ static long long wrap_cnd_timedwait(long long condp, long long mtxp,
     pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !cond || !mutex || !tsp)
         return THRD_ERROR;
+    cc_race_release(vm, (void *)mtxp);
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_cond_timedwait(cond, mutex, (const struct timespec *)tsp);
     acquire_and_restore_gil(vm, &caller_state);
+    cc_race_acquire(vm, (void *)mtxp);
     if (rc == ETIMEDOUT)
         return THRD_TIMEDOUT;
     return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
@@ -1443,12 +1460,14 @@ static long long wrap_call_once(long long flagp, long long func) {
                                     __ATOMIC_SEQ_CST)) {
         long long ignored;
         cccc_call_guest_callback(vm, func, NULL, 0, &ignored);
+        cc_race_release(vm, flag);
         __atomic_store_n(flag, 2, __ATOMIC_RELEASE);
         return 0;
     }
     while (__atomic_load_n(flag, __ATOMIC_ACQUIRE) != 2 &&
            !cccc_thrd_should_abandon(vm))
         yield_gil(vm);
+    cc_race_acquire(vm, flag);
     return 0;
 }
 

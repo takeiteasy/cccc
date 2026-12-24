@@ -26,6 +26,7 @@
 #include <limits.h>
 #include "bytecode.h"
 #include "lang.h"
+#include "race.h"
 #include "vm_runtime.h"
 
 // self-hosting spike: declare_builtin_functions (parse_decl.c) runs
@@ -273,9 +274,9 @@ void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 int checked_width(Type *ty);
 void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
                             int seq_limit);
-void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,
+void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
                         bool dangling_check);
-void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
+void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,
                          int r_addr, bool dangling_check);
 void emit_fmov3(VirtualMachine *vm, int rd, int rs);
 void emit_fround_f32(VirtualMachine *vm, int rd, int rs);

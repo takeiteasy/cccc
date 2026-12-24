@@ -2049,13 +2049,16 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
 //         | num
 // A constant memory-order argument as order + 1; 0 (seq_cst) when it is
 // computed or out of range.
-static uint8_t atomic_order_arg(VirtualMachine *vm, Token **rest, Token *tok) {
-    Node *n = assign(vm, rest, tok);
+static uint8_t atomic_order(VirtualMachine *vm, Node *n) {
     add_type(vm, n);
     if (!is_const_expr(vm, n))
         return 0;
     int64_t order = eval(vm, n);
     return order >= 0 && order <= 5 ? order + 1 : 0;
+}
+
+static uint8_t atomic_order_arg(VirtualMachine *vm, Token **rest, Token *tok) {
+    return atomic_order(vm, assign(vm, rest, tok));
 }
 
 static bool atomic_weak_arg(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -2531,6 +2534,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         node->val       = is_signal ? 1 : 0;
         tok             = skip(vm, tok->next, "(");
         node->lhs       = assign(vm, &tok, tok);
+        node->atomic_mo = atomic_order(vm, node->lhs);
         *rest           = skip(vm, tok, ")");
         return node;
     }
@@ -2607,6 +2611,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         node->val       = is_signal ? 1 : 0;
         tok             = skip(vm, tok->next, "(");
         node->lhs       = assign(vm, &tok, tok);
+        node->atomic_mo = atomic_order(vm, node->lhs);
         *rest           = skip(vm, tok, ")");
         return node;
     }

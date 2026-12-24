@@ -109,10 +109,10 @@ meanwhile.
 ## Race and deadlock checks
 
 `-fthread-safety` reports double locks, lock-order inversions and data races
-([safety-threads.md](safety-threads.md#-fthread-safety)). The VM hides many
-races because only one thread runs at a time, so code that passes there can
-still race in a native build. Build the native output with
-`-fsanitize=thread` to find them.
+([safety-threads.md](safety-threads.md#-fthread-safety)). It reports accesses
+that nothing orders, even though the VM runs only one thread at a time, but only
+on the paths that ran. Build the native output with `-fsanitize=thread` to check
+it with real parallelism, inside C libraries too.
 
 ## Other threading features
 

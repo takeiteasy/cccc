@@ -967,9 +967,9 @@ struct Node {
     // Comptime list builtins: who owns this node's ->next (0 free, 1 pending
     // NodeList chain, 2 linked into a list); see reflect_link().
     uint8_t list_link;
-    // Memory order of an __atomic_* builtin (ND_ALOAD/ASTORE/EXCH/CAS), stored
+    // Memory order of an __atomic_* builtin (ND_ALOAD/ASTORE/EXCH/CAS/FENCE), stored
     // as order + 1 so zero means seq_cst; the serializer emits it, the VM
-    // ignores it. A CAS failure order and the weak flag ride along.
+    // uses it for -fthread-safety only. A CAS failure order and the weak flag ride along.
     uint8_t atomic_mo, atomic_mo_fail;
     uint8_t asm_flags;
     bool    atomic_weak : 1;

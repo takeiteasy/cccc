@@ -28,6 +28,7 @@
 #include "vm_runtime.h"
 #include "debug.h"
 #include "host.h"
+#include "race.h"
 #include "safety.h"
 
 // ========== Arithmetic Operations ==========
@@ -396,54 +397,11 @@ static inline int op_LI3_fn(VirtualMachine *vm) {
     return 0;
 }
 
-// ---------------------------------------------------------------------------
-// Threading race detection (CCCC_THREAD_SAFETY)
-// ---------------------------------------------------------------------------
-// Thread identity: ThreadRecord* for worker threads, (void*)1 for main.
-#define CCCC_MAIN_THREAD_ID ((void *)1)
-
-static void check_race_access(VirtualMachine *vm, void *addr, int is_write) {
-    if (!(vm->flags & CCCC_THREAD_SAFETY) || !vm->gil_initialized)
-        return;
-    void *tid =
-        vm->active_thread ? (void *)vm->active_thread : CCCC_MAIN_THREAD_ID;
-    int   no_lock = cccc_thread_held_lock_count(vm) == 0;
-    void *prev = hashmap_get_int(&vm->race_shadow, (long long)(uintptr_t)addr);
-    if (no_lock && prev && prev != tid) {
-        fprintf(stderr,
-                "\n====== DATA RACE DETECTED ======\n"
-                "Address %p %s by thread %p and now %s by thread %p "
-                "without a mutex\n"
-                "================================\n",
-                addr, "written", prev, is_write ? "written" : "read", tid);
-    }
-    if (no_lock && is_write)
-        hashmap_put_int(&vm->race_shadow, (long long)(uintptr_t)addr, tid);
-
-    // Mixed atomic/non-atomic access detection: warn if this non-atomic access
-    // targets an address that another thread previously accessed atomically.
-    // A plain access to an _Atomic object is an ALDR/ASTR and never gets here.
-    void *atom_tid =
-        hashmap_get_int(&vm->atomic_shadow, (long long)(uintptr_t)addr);
-    if (no_lock && atom_tid && atom_tid != tid) {
-        fprintf(stderr,
-                "\n====== MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED ======\n"
-                "Address %p was accessed atomically by thread %p "
-                "and is now %s non-atomically by thread %p without a mutex\n"
-                "======================================================\n",
-                addr, atom_tid, is_write ? "written" : "read", tid);
-    }
-}
-
-// Tag an address in the atomic_shadow map as atomically accessed by this
-// thread. Called by ALDR/ASTR/AXCHG/ACAS op fns. Does not raise race warnings —
-// atomic ops are synchronization primitives.
-static void check_atomic_access(VirtualMachine *vm, void *addr) {
-    if (!(vm->flags & CCCC_THREAD_SAFETY) || !vm->gil_initialized)
-        return;
-    void *tid =
-        vm->active_thread ? (void *)vm->active_thread : CCCC_MAIN_THREAD_ID;
-    hashmap_put_int(&vm->atomic_shadow, (long long)(uintptr_t)addr, tid);
+// -fthread-safety (race.h).
+static inline void race_access(VirtualMachine *vm, const void *addr,
+                               size_t size, int kind) {
+    if (__builtin_expect(vm->race_on, 0))
+        cc_race_access(vm, addr, size, kind);
 }
 
 // ---------------------------------------------------------------------------
@@ -1356,7 +1314,7 @@ static inline int op_LDR_B_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    check_race_access(vm, (void *)vm->regs[rs], 0);
+    race_access(vm, (void *)vm->regs[rs], 1, RACE_READ);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 1, WATCH_READ);
     if (rd != REG_ZERO) {
         COMPTIME_CONTAIN(vm, vm->regs[rs], 1, false);
@@ -1372,7 +1330,7 @@ static inline int op_LDR_H_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    check_race_access(vm, (void *)vm->regs[rs], 0);
+    race_access(vm, (void *)vm->regs[rs], 2, RACE_READ);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 2, WATCH_READ);
     if (rd != REG_ZERO) {
         COMPTIME_CONTAIN(vm, vm->regs[rs], 2, false);
@@ -1386,7 +1344,7 @@ static inline int op_LDR_H_fn(VirtualMachine *vm) {
         long long operands = cc_read_word(vm);                                 \
         int       rd, rs;                                                      \
         DECODE_RR(operands, rd, rs);                                           \
-        check_race_access(vm, (void *)vm->regs[rs], 0);                        \
+        race_access(vm, (void *)vm->regs[rs], SIZE, RACE_READ);                \
         WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], SIZE, WATCH_READ);          \
         if (rd != REG_ZERO) {                                                  \
             COMPTIME_CONTAIN(vm, vm->regs[rs], SIZE, false);                   \
@@ -1406,7 +1364,7 @@ static inline int op_LDR_W_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    check_race_access(vm, (void *)vm->regs[rs], 0);
+    race_access(vm, (void *)vm->regs[rs], 4, RACE_READ);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 4, WATCH_READ);
     if (rd != REG_ZERO) {
         COMPTIME_CONTAIN(vm, vm->regs[rs], 4, false);
@@ -1422,7 +1380,7 @@ static inline int op_LDR_D_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    check_race_access(vm, (void *)vm->regs[rs], 0);
+    race_access(vm, (void *)vm->regs[rs], 8, RACE_READ);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 8, WATCH_READ);
     if (rd != REG_ZERO) {
         COMPTIME_CONTAIN(vm, vm->regs[rs], 8, false);
@@ -1439,7 +1397,7 @@ static inline int op_STR_B_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 1, true);
-    check_race_access(vm, (void *)vm->regs[rs], 1);
+    race_access(vm, (void *)vm->regs[rs], 1, RACE_WRITE);
     *(char *)vm->regs[rs] = (char)vm->regs[rd];
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 1, WATCH_WRITE);
     return 0;
@@ -1453,7 +1411,7 @@ static inline int op_STR_H_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 2, true);
-    check_race_access(vm, (void *)vm->regs[rs], 1);
+    race_access(vm, (void *)vm->regs[rs], 2, RACE_WRITE);
     st_i16((void *)vm->regs[rs], vm->regs[rd]);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 2, WATCH_WRITE);
     return 0;
@@ -1467,7 +1425,7 @@ static inline int op_STR_W_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 4, true);
-    check_race_access(vm, (void *)vm->regs[rs], 1);
+    race_access(vm, (void *)vm->regs[rs], 4, RACE_WRITE);
     st_i32((void *)vm->regs[rs], vm->regs[rd]);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 4, WATCH_WRITE);
     return 0;
@@ -1481,28 +1439,37 @@ static inline int op_STR_D_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     COMPTIME_CONTAIN(vm, vm->regs[rs], 8, true);
-    check_race_access(vm, (void *)vm->regs[rs], 1);
+    race_access(vm, (void *)vm->regs[rs], 8, RACE_WRITE);
     st_i64((void *)vm->regs[rs], vm->regs[rd]);
     WATCHPOINT_CHECK(vm, (void *)vm->regs[rs], 8, WATCH_WRITE);
     return 0;
 }
 
 // ========== Atomic-Tagged Load/Store (ALDR / ASTR) ==========
-// width_enc = (size_bytes << 1) | is_unsigned
+// width_enc = (size_bytes << 1) | is_unsigned, and under -fthread-safety the
+// memory orders above it (race.h)
+#define ATOMIC_SIZE(width_enc) ((int)((width_enc) >> 1 & 0xf))
+
+static inline void race_atomic(VirtualMachine *vm, const void *addr,
+                               RaceAtomicOp op, long long width_enc) {
+    if (__builtin_expect(vm->race_on, 0))
+        cc_race_atomic(vm, addr, (size_t)ATOMIC_SIZE(width_enc), op,
+                       (int)(width_enc >> RACE_ORDER_SHIFT));
+}
 
 static inline int op_ALDR_fn(VirtualMachine *vm) {
-    // Atomic-tagged load: rd = *(T*)regs[rs]; tags atomic_shadow[addr] = tid
+    // Atomic-tagged load: rd = *(T*)regs[rs]
     // Format: [ALDR] [rd:8|rs:8|unused:48] [width_enc:64]
     long long operands = cc_read_word(vm);
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
     long long width_enc   = cc_read_i64(vm);
-    int       sz          = (int)(width_enc >> 1);
+    int       sz          = ATOMIC_SIZE(width_enc);
     int       is_unsigned = (int)(width_enc & 1);
 
     void     *addr        = (void *)vm->regs[rs];
     COMPTIME_CONTAIN(vm, addr, sz, false);
-    check_atomic_access(vm, addr);
+    race_atomic(vm, addr, RACE_LOAD, width_enc);
     WATCHPOINT_CHECK(vm, addr, sz, WATCH_READ);
     if (rd != REG_ZERO) {
         switch (sz) {
@@ -1527,17 +1494,17 @@ static inline int op_ALDR_fn(VirtualMachine *vm) {
 }
 
 static inline int op_ASTR_fn(VirtualMachine *vm) {
-    // Atomic-tagged store: *(T*)regs[rs] = regs[rd]; tags atomic_shadow[addr]
+    // Atomic-tagged store: *(T*)regs[rs] = regs[rd]
     // Format: [ASTR] [rd:8|rs:8|unused:48] [width_enc:64]
     long long operands = cc_read_word(vm);
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
     long long width_enc = cc_read_i64(vm);
-    int       sz        = (int)(width_enc >> 1);
+    int       sz        = ATOMIC_SIZE(width_enc);
 
     void     *addr      = (void *)vm->regs[rs];
     COMPTIME_CONTAIN(vm, addr, sz, true);
-    check_atomic_access(vm, addr);
+    race_atomic(vm, addr, RACE_STORE, width_enc);
     switch (sz) {
         case 1:
             *(char *)addr = (char)vm->regs[rd];
@@ -1564,7 +1531,7 @@ static inline int op_AXCHG_fn(VirtualMachine *vm) {
     // atomic_exchange: old = *(T*)A0; *(T*)A0 = (T)A1; A0 = old
     // Format: [AXCHG] [width_enc:64]
     long long width_enc   = cc_read_i64(vm);
-    int       sz          = (int)(width_enc >> 1);
+    int       sz          = ATOMIC_SIZE(width_enc);
     int       is_unsigned = (int)(width_enc & 1);
 
     void     *addr        = (void *)vm->regs[REG_A0];
@@ -1572,7 +1539,7 @@ static inline int op_AXCHG_fn(VirtualMachine *vm) {
     long long old_val;
 
     COMPTIME_CONTAIN(vm, addr, sz, true);
-    check_atomic_access(vm, addr);
+    race_atomic(vm, addr, RACE_RMW, width_enc);
     switch (sz) {
         case 1:
             old_val       = is_unsigned ? (long long)*(unsigned char *)addr
@@ -1607,7 +1574,7 @@ static inline int op_ACAS_fn(VirtualMachine *vm) {
     // Else:                  store current *A0 to *A1, return 0 in A0.
     // Format: [ACAS] [width_enc:64]
     long long width_enc = cc_read_i64(vm);
-    int       sz        = (int)(width_enc >> 1);
+    int       sz        = ATOMIC_SIZE(width_enc);
 
     void     *obj_ptr   = (void *)vm->regs[REG_A0]; // T* — the atomic variable
     void     *exp_ptr   = (void *)vm->regs[REG_A1]; // T* — pointer to expected
@@ -1615,7 +1582,14 @@ static inline int op_ACAS_fn(VirtualMachine *vm) {
 
     COMPTIME_CONTAIN(vm, obj_ptr, sz, true);
     COMPTIME_CONTAIN(vm, exp_ptr, sz, true);
-    check_atomic_access(vm, obj_ptr);
+    if (__builtin_expect(vm->race_on, 0)) {
+        bool stores = memcmp(obj_ptr, exp_ptr, (size_t)sz) == 0;
+        cc_race_atomic(vm, obj_ptr, (size_t)sz, stores ? RACE_RMW : RACE_LOAD,
+                       (int)(width_enc >> (stores ? RACE_ORDER_SHIFT
+                                                  : RACE_FAIL_ORDER_SHIFT)));
+        cc_race_access(vm, exp_ptr, (size_t)sz,
+                       stores ? RACE_READ : RACE_WRITE);
+    }
     int success = 0;
     switch (sz) {
         case 1: {
@@ -2455,6 +2429,7 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
         memset(ptr, 0xCD, (size_t)requested_size);
     if (kind == ALLOC_KIND_FRAME || kind == ALLOC_KIND_ALLOCA)
         frame_allocs_push(vm, ptr);
+    cc_race_forget(vm, ptr, (size_t)requested_size);
     return ptr;
 }
 
@@ -2646,6 +2621,7 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
     if (!is_vm_heap_ptr(vm, ptr)) {
         if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "free", ptr, 1, true);
+        cc_race_forget_host_block(vm, ptr);
         free(ptr);
         return 0;
     }
@@ -2832,6 +2808,9 @@ static void *vm_heap_realloc_block(VirtualMachine *vm, void *ptr,
         return NULL;
     }
     bool grows = (size_t)new_size > old.requested;
+    if (grows)
+        cc_race_forget(vm, (char *)ptr + old.requested,
+                       (size_t)new_size - old.requested);
     if (old.canary) {
         if (heap_alloc_resize(vm->heap_alloc, ptr,
                               (size_t)new_size + CANARY_BYTES)) {
@@ -3539,7 +3518,7 @@ static inline char *op_index_addr(VirtualMachine *vm, int base, int index,
         int       rd, base, index, scale;                                      \
         DECODE_RRRS(operands, rd, base, index, scale);                         \
         char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));   \
-        check_race_access(vm, addr, 0);                                        \
+        race_access(vm, addr, SIZE, RACE_READ);                                \
         WATCHPOINT_CHECK(vm, addr, SIZE, WATCH_READ);                          \
         if (rd != REG_ZERO) {                                                  \
             COMPTIME_CONTAIN(vm, addr, SIZE, false);                           \
@@ -3555,7 +3534,7 @@ static inline char *op_index_addr(VirtualMachine *vm, int base, int index,
         DECODE_RRRS(operands, rd, base, index, scale);                         \
         char *addr = op_index_addr(vm, base, index, scale, cc_read_i64(vm));   \
         COMPTIME_CONTAIN(vm, addr, SIZE, true);                                \
-        check_race_access(vm, addr, 1);                                        \
+        race_access(vm, addr, SIZE, RACE_WRITE);                               \
         STORE(addr, vm->regs[rd]);                                             \
         WATCHPOINT_CHECK(vm, addr, SIZE, WATCH_WRITE);                         \
         return 0;                                                              \
@@ -5044,7 +5023,7 @@ static inline int op_LDR_LOCAL_B_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 1, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = *(signed char *)(vm->bp + offset);
     return 0;
@@ -5055,7 +5034,7 @@ static inline int op_LDR_LOCAL_H_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 2, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = *(short *)(vm->bp + offset);
     return 0;
@@ -5066,7 +5045,7 @@ static inline int op_LDR_LOCAL_W_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 4, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = *(int *)(vm->bp + offset);
     return 0;
@@ -5077,7 +5056,7 @@ static inline int op_LDR_LOCAL_UB_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 1, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = ld_u8((void *)(vm->bp + offset));
     return 0;
@@ -5088,7 +5067,7 @@ static inline int op_LDR_LOCAL_UW_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 4, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = ld_u32((void *)(vm->bp + offset));
     return 0;
@@ -5099,7 +5078,7 @@ static inline int op_LDR_LOCAL_D_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 0);
+    race_access(vm, (void *)(vm->bp + offset), 8, RACE_READ);
     if (rd != REG_ZERO)
         vm->regs[rd] = *(long long *)(vm->bp + offset);
     return 0;
@@ -5110,7 +5089,7 @@ static inline int op_STR_LOCAL_B_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 1);
+    race_access(vm, (void *)(vm->bp + offset), 1, RACE_WRITE);
     *(char *)(vm->bp + offset) = (char)vm->regs[rd];
     return 0;
 }
@@ -5120,7 +5099,7 @@ static inline int op_STR_LOCAL_H_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 1);
+    race_access(vm, (void *)(vm->bp + offset), 2, RACE_WRITE);
     *(short *)(vm->bp + offset) = (short)vm->regs[rd];
     return 0;
 }
@@ -5130,7 +5109,7 @@ static inline int op_STR_LOCAL_W_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 1);
+    race_access(vm, (void *)(vm->bp + offset), 4, RACE_WRITE);
     *(int *)(vm->bp + offset) = (int)vm->regs[rd];
     return 0;
 }
@@ -5140,7 +5119,7 @@ static inline int op_STR_LOCAL_D_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    check_race_access(vm, (void *)(vm->bp + offset), 1);
+    race_access(vm, (void *)(vm->bp + offset), 8, RACE_WRITE);
     *(long long *)(vm->bp + offset) = vm->regs[rd];
     return 0;
 }
@@ -5181,6 +5160,25 @@ static inline int op_FSTR_LOCAL_F32_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// [RACECHK] [rs:8|kind:8] [RACECHK_IMM]
+static int op_RACECHK_fn(VirtualMachine *vm) {
+    long long operands = cc_read_word(vm);
+    int       rs, kind;
+    DECODE_RR(operands, rs, kind);
+    long long imm = cc_read_i64(vm);
+    if (vm->race_on)
+        cc_race_check_as(vm, (void *)vm->regs[rs], imm, kind);
+    return 0;
+}
+
+// [RACEFENCE] [order bits:64]
+static int op_RACEFENCE_fn(VirtualMachine *vm) {
+    long long order_bits = cc_read_i64(vm);
+    if (vm->race_on)
+        cc_race_fence(vm, (int)order_bits);
+    return 0;
+}
+
 // The check opcodes (XS in OPS_X) the dispatch loop reaches through its single
 // `op_safety` label. They sit here, beside the handlers they call.
 int cc_safety_exec_ops(VirtualMachine *vm, int op) {
@@ -5197,6 +5195,8 @@ int cc_safety_exec_ops(VirtualMachine *vm, int op) {
         case CHKBS: return op_CHKBS_fn(vm);
         case CHKPA: return op_CHKPA_fn(vm);
         case MARKP: return op_MARKP_fn(vm);
+        case RACECHK: return op_RACECHK_fn(vm);
+        case RACEFENCE: return op_RACEFENCE_fn(vm);
     }
     return cc_safety_exec(vm, op);
 }

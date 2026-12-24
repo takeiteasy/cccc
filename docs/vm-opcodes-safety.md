@@ -20,6 +20,15 @@ Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_s
 
 `CHKT3` carries a mode: check on a load, stamp on a store, clear for a union member store, and copy or clear after `MCPY` and `MSET`. The shadow is one byte per heap and global byte, allocated on first use.
 
+## Race checks
+
+| Opcode | Description | Flag |
+|---|---|---|
+| `RACECHK` | Check a byte range of the object at `regs[rs]`, and skip the next accesses it stands for | `thread-safety` |
+| `RACEFENCE` | `atomic_thread_fence`, with its order | `thread-safety` |
+
+`-fthread-safety` checks ordinary and atomic loads and stores in their own handlers (`src/core/race.c`), once the program has started a second thread. Each thread has a vector clock, and each 8 bytes of memory keep the last four accesses. `RACECHK` narrows a bit-field access, which loads and stores the whole container, to the bytes its run of bit-fields covers.
+
 ## Frame opcodes
 
 A function compiled under `stack-canaries`, `dangling`, `stack`, `uninit` or `cfi` has `FRMENT` right after `ENT3` and `FRMEXIT` before `LEV3` or `CALLT`.

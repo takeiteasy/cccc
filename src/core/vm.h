@@ -1267,12 +1267,10 @@ struct VirtualMachine {
     HashMap            live_epochs;
     HashMap            stack_ptr_epochs;
     StackIntervals     stack_intervals;
-    HashMap race_shadow;
-    // Atomic shadow map: address -> thread id that last accessed it atomically.
-    // Used by check_race_access to detect non-atomic access to
-    // atomically-tagged addresses (mixed atomic/non-atomic access). Tags set by
-    // ALDR/ASTR/AXCHG/ACAS.
-    HashMap atomic_shadow;
+
+    // -fthread-safety (race.h). race_on: the program has had a second thread.
+    struct RaceState *race;
+    bool              race_on;
 
     // runtime safety-violation trap tracking. An opcode handler
     // signals a fatal safety violation (uninitialized read, bounds error,

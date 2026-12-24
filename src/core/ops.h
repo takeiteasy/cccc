@@ -120,9 +120,8 @@
     X(STR_D, 1) /* *(long long*)regs[rs] = regs[rd] (store dword) */             \
     /* Atomic register-based load/store (ALDR/ASTR) and RMW (AXCHG/ACAS) */      \
     X(ALDR, 3)  /* atomic load:  rd = *(T*)regs[rs]; width_enc in i64            \
-                   width_enc = (size<<1)|is_unsigned; tags atomic_shadow */      \
-    X(ASTR, 3)  /* atomic store: *(T*)regs[rs] = rd; width_enc in i64            \
-                   tags atomic_shadow for mixed-access detection */              \
+                   width_enc = (size<<1)|is_unsigned */                          \
+    X(ASTR, 3)  /* atomic store: *(T*)regs[rs] = rd; width_enc in i64 */         \
     X(AXCHG, 2) /* atomic exchange: old=*(T*)A0; *(T*)A0=(T)A1; A0=old           \
                    width_enc in i64 */                                           \
     X(ACAS, 2)  /* atomic CAS: if *(T*)A0==*(T*)A1 {*(T*)A0=(T)A2;A0=1}          \
@@ -373,7 +372,10 @@
     XS(SCOPEOUT, 1) /* Leave the block at depth, retiring its epoch: [depth] */   \
     XS(CHKI, 2)     /* Fail if the local at bp+offset was never written */        \
     XS(MARKI, 2)    /* Mark the local at bp+offset written */                     \
-    XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */
+    XS(CHKT3, 3)    /* Effective-type check, stamp or clear: [rs|mode] size|kind */ \
+    /* Race checks, emitted under -fthread-safety (race.h). */                    \
+    XS(RACECHK, 3)   /* Check part of regs[rs]'s object: [rs|kind] bytes */        \
+    XS(RACEFENCE, 2) /* atomic_thread_fence: order */
 
 typedef uint32_t InstrWord;
 #define CCCC_INVALID_PC UINT32_MAX

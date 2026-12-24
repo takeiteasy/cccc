@@ -188,10 +188,6 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
 VirtualMachine *cccc_current_ffi_vm(void);
 void cccc_ffi_vm_reset(void);
 
-// Returns the number of mutexes currently held by the active VM thread.
-// Used by race detection in ops.c; implemented in stdlib/threads.c.
-int cccc_thread_held_lock_count(VirtualMachine *vm);
-
 // Synchronously call a guest function-pointer VALUE (a byte offset into
 // vm->text_seg, or an FFI token for a registered host function taken as a
 // value) from host code running inside a native call on this thread with the

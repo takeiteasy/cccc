@@ -21,6 +21,7 @@
 #include "lang.h"
 #include "vm_runtime.h"
 #include "host.h"
+#include "race.h"
 #include "tooling.h"
 #include "tooling.h"
 #include "wait_stop.h"
@@ -115,13 +116,14 @@ static void handle_alarm(int sig) {
 static int abandon_threads(VirtualMachine *vm, unsigned epoch, int *stopped) {
     if (stopped)
         *stopped = 0;
-    if (!vm->test_threads) {
+    if (!vm->test_threads && !vm->race_on) {
         __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
         return 0;
     }
     request_abandon(vm, epoch);
     cccc_gil_acquire(vm);
     int blocked = cccc_thrd_reap_abandoned(vm, epoch, 200, stopped);
+    cc_race_settle(vm);
     __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
     cccc_thrd_main_unwinding(vm);
     cccc_gil_release(vm);

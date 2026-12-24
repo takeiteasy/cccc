@@ -59,10 +59,37 @@ static long long bitfield_mask(const Member *mem) {
                                 : (long long)((1ULL << mem->bit_width) - 1);
 }
 
-// Loads the bit-field at the container address in r_addr into dest, sign- or
+// Under -fthread-safety, checks the bytes `mem` shares with adjacent bit-fields
+// (one memory location) in place of its whole container, which can hold
+// ordinary members too. `covers` container accesses follow.
+static void emit_bitfield_race_check(VirtualMachine *vm, const Member *members,
+                                     const Member *mem, int r_addr, int kind,
+                                     int covers) {
+    if (!(vm->flags & CCCC_THREAD_SAFETY))
+        return;
+    int first = 0, last = mem->ty->size; // bytes of the container
+    int from  = mem->bit_offset / 8;
+    int to    = (mem->bit_offset + mem->bit_width + 7) / 8;
+    for (const Member *m = members; m; m = m->next) {
+        int start = m->offset - mem->offset;
+        if (m->is_bitfield)
+            continue;
+        if (start >= to && start < last)
+            last = start;
+        if (start + m->ty->size <= from && start + m->ty->size > first)
+            first = start + m->ty->size;
+    }
+    emit_rri(vm, RACECHK, r_addr, kind,
+             RACECHK_IMM(first, last - first, covers));
+}
+
+// Loads the bit-field `node` names, at the container address in r_addr into dest, sign- or
 // zero-extended per the declared type. Narrow (<= 64-bit) fields only.
-void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,
+void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
                         bool dangling_check) {
+    Member *mem = node->member;
+    emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
+                             RACE_READ, 1);
     emit_load_ex(vm, mem->ty, dest, r_addr, dangling_check);
 
     if (bitfield_is_unsigned(mem->ty)) {
@@ -75,13 +102,16 @@ void emit_bitfield_load(VirtualMachine *vm, Member *mem, int dest, int r_addr,
     }
 }
 
-// Read-modify-write of the bit-field at the container address in r_addr with
+// Read-modify-write of the bit-field `node` names, at the container address in r_addr with
 // the low bit_width bits of r_val. Narrow (<= 64-bit) fields only.
-void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
+void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,
                          int r_addr, bool dangling_check) {
+    Member   *mem         = node->member;
     int       r_container = alloc_temp_reg();
     long long mask        = bitfield_mask(mem);
 
+    emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
+                             RACE_WRITE, 2);
     emit_load_ex(vm, mem->ty, r_container, r_addr, dangling_check);
     if (cg_opt_enabled(vm)) {
         emit_bfi(vm, r_container, r_container, r_val, mem->bit_offset,
@@ -100,6 +130,14 @@ void emit_bitfield_store(VirtualMachine *vm, Member *mem, int r_val,
     emit_store_ex(vm, mem->ty, r_container, r_addr, dangling_check);
 
     free_temp_reg(r_container);
+}
+
+// An atomic's memory orders, for its opcode's operand.
+static long long order_bits(VirtualMachine *vm, const Node *node) {
+    if (!(vm->flags & CCCC_THREAD_SAFETY))
+        return 0;
+    return (long long)node->atomic_mo << RACE_ORDER_SHIFT |
+           (long long)node->atomic_mo_fail << RACE_FAIL_ORDER_SHIFT;
 }
 
 // A _Float16 is its bit pattern in an integer register; add_type lowers every
@@ -1170,7 +1208,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // Handle Bitfields specially (Read-Modify-Write)
             if (node->lhs->kind == ND_MEMBER &&
                 node->lhs->member->is_bitfield) {
-                emit_bitfield_store(vm, node->lhs->member, r_val, r_addr,
+                emit_bitfield_store(vm, node->lhs, r_val, r_addr,
                                     !addr_is_local_frame(vm, node->lhs));
             } else if (lhs_fused) {
                 emit_local_store(vm, node->ty, r_val, node->lhs->var->offset);
@@ -1293,7 +1331,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                     emit_wide_helper(vm, "__cccc_bitfield_extract", 6);
                     emit_lea3(vm, dest_reg, dst_offset);
                 } else {
-                    emit_bitfield_load(vm, mem, dest_reg, r_addr, !local_frame);
+                    emit_bitfield_load(vm, node, dest_reg, r_addr, !local_frame);
                 }
             } else {
                 // Standard member
@@ -2717,7 +2755,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_ALOAD: {
-            // Atomic-tagged load via ALDR: rd = *(T*)addr, tags atomic_shadow.
+            // Atomic load via ALDR: rd = *(T*)addr.
             // Falls back to plain emit_load for floats or exotic sizes.
             int r_addr = alloc_temp_reg();
             gen_expr(vm, node->lhs, r_addr);
@@ -2726,7 +2764,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             if ((sz == 1 || sz == 2 || sz == 4 || sz == 8) &&
                 !is_flonum(base_ty)) {
                 long long width_enc =
-                    ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                    ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
+                    order_bits(vm, node);
                 // ALDR bypasses emit_load_ex, so it carries its own CHKD. No
                 // local-frame exemption: the operand is a pointer value, and
                 // CHKD no-ops for an address outside the VM heap anyway.
@@ -2741,8 +2780,7 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_ASTORE: {
-            // Atomic-tagged store via ASTR: *(T*)addr = val, tags
-            // atomic_shadow. Falls back to plain emit_store for floats or
+            // Atomic store via ASTR: *(T*)addr = val. Falls back to plain emit_store for floats or
             // exotic sizes. Result is the stored value (C assignment
             // semantics).
             int r_val = alloc_temp_reg();
@@ -2761,7 +2799,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             if ((sz == 1 || sz == 2 || sz == 4 || sz == 8) &&
                 !is_flonum(base_ty)) {
                 long long width_enc =
-                    ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                    ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
+                    order_bits(vm, node);
                 if (vm->flags & CCCC_BOUNDS_CHECKS)
                     emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                 emit_rri(vm, ASTR, r_val, r_addr, width_enc);
@@ -2792,6 +2831,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             // matters. The order expression is still evaluated, since C
             // permits it to have side effects (e.g. atomic_thread_fence(f())).
             gen_expr(vm, node->lhs, dest_reg);
+            if (!node->val && vm->flags & CCCC_THREAD_SAFETY)
+                emit_with_arg(vm, RACEFENCE, node->atomic_mo);
             return;
 
         case ND_EXCH: {
@@ -2805,7 +2846,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                           "atomic_exchange: unsupported type (must be "
                           "1/2/4/8-byte integer or pointer)");
             long long width_enc =
-                ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
+                order_bits(vm, node);
             gen_operands_to_arg_regs(vm, (Node *[]){node->lhs, node->rhs}, 2);
             // A standalone CHKD ahead of AXCHG: it leaves AXCHG's own operand
             // word alone.
@@ -2830,7 +2872,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
                           "compare_and_swap: unsupported type (must be "
                           "1/2/4/8-byte integer or pointer)");
             long long width_enc =
-                ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0);
+                ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
+                order_bits(vm, node);
             gen_operands_to_arg_regs(vm,
                                      (Node *[]){node_atom(node)->cas_addr,
                                                 node_atom(node)->cas_old,

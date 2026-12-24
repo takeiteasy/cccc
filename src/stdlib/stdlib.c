@@ -4,6 +4,7 @@
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include "host.h"
+#include "race.h"
 #include <wchar.h>
 #include <string.h>
 #include <errno.h>
@@ -354,6 +355,8 @@ void *cccc_ffi_realloc(void *ptr, size_t size) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (ffi_vm_heap(vm))
         return cccc_vm_heap_realloc(vm, ptr, (long long)size);
+    if (vm)
+        cc_race_forget_host_block(vm, ptr);
     return cccc_realloc(ptr, size);
 }
 

@@ -443,7 +443,7 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
                 emit_store(vm, ty_ulong, r_p, r_t);
                 if (node_asm(node)->asm_ops[i].constraint[0] == '+') {
                     int r_v = alloc_temp_reg();
-                    emit_bitfield_load(vm, a->member, r_v, r_p,
+                    emit_bitfield_load(vm, a, r_v, r_p,
                                        !addr_is_local_frame(vm, a));
                     emit_lea3_aligned(vm, r_t, slot, 0);
                     emit_store(vm, a->ty, r_v, r_t);
@@ -498,7 +498,7 @@ void cccc_default_asm_passthru(VirtualMachine *vm, Node *node) {
         emit_load(vm, ty_ulong, r_p, r_t);
         emit_lea3_aligned(vm, r_t, base + n_ops + i, 0);
         emit_load(vm, a->ty, r_v, r_t);
-        emit_bitfield_store(vm, a->member, r_v, r_p,
+        emit_bitfield_store(vm, a, r_v, r_p,
                             !addr_is_local_frame(vm, a));
         free_temp_reg(r_v);
         free_temp_reg(r_p);

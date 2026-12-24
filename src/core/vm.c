@@ -26,6 +26,7 @@
 #include "vm_runtime.h"
 #include "debug.h"
 #include "host.h"
+#include "race.h"
 #include "safety.h"
 #include "exec.h"
 #include <fenv.h>   // host fenv.h, cc_run's pre-execution reset
@@ -978,35 +979,13 @@ int cccc_exec_state_alloc_stack(VirtualMachine *vm, ExecState *state) {
     return 0;
 }
 
-typedef struct {
-    HashMap  *shadow;
-    uintptr_t base;
-    size_t    size;
-} StackAccesses;
-
-static int forget_access(char *key, int keylen, void *val, void *data) {
-    (void)keylen;
-    (void)val;
-    StackAccesses *s = data;
-    if ((uintptr_t)key - s->base < s->size)
-        hashmap_delete_int(s->shadow, (long long)(uintptr_t)key);
-    return 0;
-}
-
-// The next thread's stack may be mapped where this one was, and would be
-// blamed for its accesses.
-static void forget_accesses(HashMap *shadow, const void *base, size_t size) {
-    StackAccesses s = {shadow, (uintptr_t)base, size};
-    hashmap_foreach(shadow, forget_access, &s);
-}
-
 void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     if (!state)
         return;
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     if (state->stack_seg) {
-        forget_accesses(&vm->race_shadow, state->stack_seg, reserved_stack);
-        forget_accesses(&vm->atomic_shadow, state->stack_seg, reserved_stack);
+        // The next thread's stack may be mapped where this one was.
+        cc_race_forget(vm, state->stack_seg, reserved_stack);
         cccc_vm_release(state->stack_seg, reserved_stack);
     }
     cccc_signal_frames_free(vm, state->sig_frames);
@@ -1765,10 +1744,7 @@ void cc_destroy(VirtualMachine *vm) {
 
     // Free VM runtime HashMaps. Integer keys (keylen == -1) are skipped by
     // hashmap_deinit. Heap-allocated values must be freed first.
-    // Free race_shadow HashMap (thread-safety write-tracking, integer keys)
-    hashmap_deinit(&vm->race_shadow);
-    // Free atomic_shadow HashMap (mixed atomic/non-atomic detection)
-    hashmap_deinit(&vm->atomic_shadow);
+    cc_race_free(vm);
 
     // Free compiler HashMaps. Keys are owned by the HashMap (copied on
     // insert); values are integers, arena-allocated, or freed separately.

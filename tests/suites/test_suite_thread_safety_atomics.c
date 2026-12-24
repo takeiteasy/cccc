@@ -112,13 +112,25 @@ static int read_cast(void *arg) {
         thrd_yield();
     return *(int *)&count;
 }
-// `n = 1` names the object; this thread's own atomic read would retag it, so
-// the reader below only reads through the cast.
+// Reads through the cast while `fn`'s thread is still running.
+static _Atomic int stored, read_it;
+static int         store_and_stay(void *arg) {
+    (*(thrd_start_t *)arg)(NULL);
+    atomic_store_explicit(&stored, 1, memory_order_relaxed);
+    while (!read_it)
+        thrd_yield();
+    return 0;
+}
 static int read_cast_only(thrd_start_t fn) {
     thrd_t t;
-    thrd_create(&t, fn, NULL);
+    stored = read_it = 0;
+    thrd_create(&t, store_and_stay, &fn);
+    while (!atomic_load_explicit(&stored, memory_order_relaxed))
+        thrd_yield();
+    int seen = *(int *)&count;
+    read_it  = 1;
     thrd_join(t, NULL);
-    return *(int *)&count;
+    return seen;
 }
 [[cccc::test(return = 42, expect_stderr = "MIXED ATOMIC/NON-ATOMIC")]]
 int cast_after_plain_store(void) { return read_cast_only(store_plain); }
