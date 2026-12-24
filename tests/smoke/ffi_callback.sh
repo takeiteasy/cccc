@@ -498,6 +498,46 @@ expect_exit 0 "$CCCC" -L . -l cb -o nativetss tssexit.c
 LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nativetss >native.txt
 [ "$(cat native.txt)" = "107" ] || fail "native tss destructors differ"
 
+# Exit handlers run on main's own stack while a library's thread is inside a
+# callback.
+cat >outlive.c <<'C'
+#include <stdlib.h>
+#include <threads.h>
+#include "decls.h"
+static void check(int v) {
+    volatile int local[64];
+    for (int i = 0; i < 64; i++)
+        local[i] = 77;
+    for (int k = 0; k < 100000000; k++) {
+        thrd_yield();
+        for (int i = 0; i < 64; i++)
+            if (local[i] != 77)
+                _Exit(13);
+    }
+}
+static int deep(int n) {
+    volatile int fill[32];
+    for (int i = 0; i < 32; i++)
+        fill[i] = n;
+    return n ? deep(n - 1) + fill[5] - n : 0;
+}
+static void handler(void) {
+    thrd_yield();
+    if (deep(50))
+        _Exit(14);
+}
+int main(void) {
+    for (int i = 0; i < 200; i++)
+        atexit(i % 2 ? handler : thrd_yield);
+    for (int i = 0; i < 4; i++)
+        start_ticker(check);
+    struct timespec ms = {0, 5000000};
+    thrd_sleep(&ms, 0);
+    return 42;
+}
+C
+expect_exit 42 "$CCCC" run -L . -l cb outlive.c
+
 # exit() keeps the VM while a library's atexit handler joins a thread that is
 # ending with thread-specific values: their destructors are skipped.
 cat >tssatexit.c <<'C'

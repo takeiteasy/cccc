@@ -190,9 +190,10 @@ void cccc_thrd_main_park(VirtualMachine *vm) {
     snap->released = 1;
 }
 
-// Main is unwinding out of a test.
+// Main is leaving a top-level run that other threads may outlive: the
+// program's own, or a library's with one of its callbacks.
 void cccc_thrd_main_unwinding(VirtualMachine *vm) {
-    if (vm->thread_epoch && vm->test_threads)
+    if (vm->thread_records || vm->compiler.ffi_closures.used)
         cccc_thrd_main_park(vm);
 }
 
@@ -1134,9 +1135,9 @@ static bool call_host_destructor(VirtualMachine *vm, long long value,
 static void call_tss_destructor_top_level(VirtualMachine *vm,
                                           long long       destructor_value,
                                           void           *arg) {
-    cccc_gil_acquire(vm);
-    bool host = call_host_destructor(vm, destructor_value, arg);
-    cccc_gil_release(vm);
+    bool entered = cccc_main_enter(vm);
+    bool host    = call_host_destructor(vm, destructor_value, arg);
+    cccc_main_leave(vm, entered);
     if (host)
         return;
     Pc entry = cc_guest_fn_entry(vm, destructor_value);
@@ -1522,9 +1523,7 @@ static bool ended_comptime_running(VirtualMachine *vm, ThreadRecord *main) {
 void cccc_thrd_cleanup(VirtualMachine *vm) {
     if (!vm)
         return;
-    free(vm->main_snapshot);
-    vm->main_snapshot = NULL;
-    vm->test_threads  = NULL;
+    vm->test_threads = NULL;
     ThreadRecord *main_thread =
         vm->thread_state ? &vm->thread_state->main_thread : NULL;
     bool entered = vm->gil_initialized && !cccc_gil_held(vm);
@@ -1538,6 +1537,10 @@ void cccc_thrd_cleanup(VirtualMachine *vm) {
         usleep(1000);
         cccc_gil_acquire(vm);
     }
+    // Before the records go: the VM may still hold a thread's stack.
+    cccc_thrd_main_reclaim(vm);
+    free(vm->main_snapshot);
+    vm->main_snapshot = NULL;
     bool live_threads = vm->callbacks_orphaned;
     for (ThreadRecord *t = vm->thread_records; t; t = t->next)
         if (t != main_thread && !t->exited)

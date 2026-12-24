@@ -89,6 +89,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are still running. They could overwrite a running thread's locals, and an embedding program could crash.
 - Changed: reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it, as `--watch` does. A header of only comptime code, macros or types was refused, and one with a function left its includers with the old macros and comptime code.
 - Fixed: `:reload` refused a `:load`-ed file that defines no function, and `cccc repl --watch` did not notice a saved header until the file including it was reloaded.
 - Fixed: `_Pragma("cccc comptime begin")` and the `emit`, `shared` and `suite` forms are errors that ask for the directive. The first two closed the block at once, and a REPL split all four.

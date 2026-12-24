@@ -120,6 +120,7 @@ static int abandon_test_threads(VirtualMachine *vm, unsigned epoch) {
     cccc_gil_acquire(vm);
     int blocked = cccc_thrd_reap_abandoned(vm, epoch, 200);
     __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
+    cccc_thrd_main_unwinding(vm);
     cccc_gil_release(vm);
     return blocked;
 }

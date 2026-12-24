@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cccc.h"
 
@@ -15,7 +16,62 @@ static int failures;
         }                                                         \
     } while (0)
 
+// Threads a call started keep running between and during later calls. Two of
+// them end behind the last call, before the VM is freed.
+static void calls_beside_threads(void) {
+    VirtualMachine *vm = cc_new(0);
+    if (cc_compile_string(
+            vm, "threads.c",
+            "#include <threads.h>\n"
+            "static int stop, live;\n"
+            "static _Thread_local int mine = 5;\n"
+            "static int worker(void *arg) {\n"
+            "    volatile int local[64];\n"
+            "    for (int i = 0; i < 64; i++) local[i] = 77;\n"
+            "    mine = 6;\n"
+            "    while (!stop) {\n"
+            "        thrd_yield();\n"
+            "        for (int i = 0; i < 64; i++)\n"
+            "            if (local[i] != 77) stop = 2;\n"
+            "        if (mine != 6) stop = 3;\n"
+            "    }\n"
+            "    struct timespec ms = {0, 5000000};\n"
+            "    thrd_sleep(&ms, 0);\n"
+            "    live--;\n"
+            "    return 0;\n"
+            "}\n"
+            "int start(void) {\n"
+            "    for (int i = 0; i < 4; i++) {\n"
+            "        thrd_t t;\n"
+            "        if (thrd_create(&t, worker, 0) != thrd_success) return 0;\n"
+            "        live++;\n"
+            "        if (i % 2) thrd_detach(t);\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n"
+            "int depth(int n) { return n ? 1 + depth(n - 1) : mine; }\n"
+            "double half(int n) { return n / 2.0; }\n"
+            "int finish(void) { int was = stop; stop = 1; return was; }\n"
+            "int main(void) { return 0; }\n") != 0) {
+        cc_print_all_errors(vm);
+        failures++;
+        return;
+    }
+    long long ret  = 0;
+    double    fret = 0;
+    CHECK(cc_call(vm, "start", NULL, &ret, NULL) == 0);
+    for (int i = 0; i < 2000; i++) {
+        CcArgs a = {.ints = {37}, .nints = 1};
+        cc_call(vm, "depth", &a, &ret, NULL);
+        cc_call(vm, "half", &a, NULL, &fret);
+    }
+    cc_call(vm, "finish", NULL, &ret, NULL);
+    usleep(100000);
+    cc_free(vm);
+}
+
 int main(void) {
+    calls_beside_threads();
     VirtualMachine *vm = cc_new(0);
     CHECK(vm);
     int rc = cc_compile_string(

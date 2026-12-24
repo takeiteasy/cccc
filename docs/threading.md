@@ -59,6 +59,12 @@ while (!atomic_load(&flag)) thrd_yield();    // works
 
 Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
 
+### Threads that outlive `main`
+
+When `main` returns, `atexit` handlers and destructors run while the remaining
+threads keep taking turns: a handler that blocks lets them run. They end with
+the process. Join a thread whose work has to finish.
+
 ## Mutexes and once
 
 `mtx_init` takes `mtx_plain`, `mtx_timed`, or either one or-ed with

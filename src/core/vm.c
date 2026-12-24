@@ -3234,12 +3234,12 @@ static void cc_run_atexit_entries(VirtualMachine *vm) {
             if (ffi_idx < 0 || ffi_idx >= vm->compiler.ffi_count)
                 continue;
             ForeignFunc *ff = &vm->compiler.ffi_table[ffi_idx];
-            cccc_gil_acquire(vm);
+            bool entered = cccc_main_enter(vm);
             cccc_call_native_function(vm, ff->func_ptr, ff->name, NULL, 0, 0, 0,
                                       0, 0, ff->is_variadic,
                                       ff->num_fixed_args, NULL, false,
                                       &ff->verdict);
-            cccc_gil_release(vm);
+            cccc_main_leave(vm, entered);
             continue;
         }
         Pc entry = cc_guest_fn_entry(vm, fn_value);
