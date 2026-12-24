@@ -158,8 +158,12 @@ void test_b(void) {
 ```
 
 The data segment is snapshotted after the once-setup runs, so its state is
-visible to all subsequent tests — not just those matching the glob.  This
-behaviour mirrors suite-level once-hooks.
+visible to all subsequent tests — not just those matching the glob.
+
+This holds after a suite ends too. When the first match is in a suite with its
+own `once` setup, each global the pattern's setup changed keeps its new value
+outside that suite. A struct or array is kept whole. A global set to the value
+the suite had already given it does not count as changed.
 
 ### Execution order
 

@@ -103,6 +103,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A `once` teardown runs when its suite has no `once` setup, and one that names both a suite and a pattern runs when its suite ends. An `inherit` one waits for the last test of its suite tree, and one whose tests did not run is skipped.
 - `once` hooks that name neither a `suite` nor a `name` run once for the whole run. They were silently ignored.
 - A suite whose tests are split by other tests runs its `once` hooks around each group. The later groups used to run with nothing set up. See [docs/testing-hooks.md](docs/testing-hooks.md#suite-once-hooks).
+- A `once` setup with only a `name` pattern keeps the globals it set when the suite its first match was in ends. Later matching tests used to run without them.
 - `-fthread-safety` counts a plain read, assignment or `++` of an `_Atomic` object as the atomic access it is, instead of reporting a race. The `<stdatomic.h>` macros no longer warn that a cast discards `_Atomic`, and a new thread is not blamed for what a finished one did on the same stack.
 - A test, a `@build` function or a `cc_call` that leaves threads running gets the value it returned. A running thread could replace it, so a test failed now and then with `got 0`.
 - Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are still running. They could overwrite a running thread's locals, and an embedding program could crash.

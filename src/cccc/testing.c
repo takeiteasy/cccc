@@ -852,6 +852,28 @@ static bool once_teardown_covers(const TestSetupRecord *t,
            (setup->name_pat && strcmp(t->name_pat, setup->name_pat) == 0);
 }
 
+// A hook without a suite outlives the suite it first runs in: gives the globals
+// it changed since `before` to the snapshots around that suite. Whole globals,
+// so that no value is a mix of two.
+static void once_carry_out(OnceHooks *o, const char *before) {
+    for (Obj *var = o->prog; var; var = var->next) {
+        if (var->is_function || var->is_tls || var->ty->size <= 0)
+            continue;
+        size_t size = (size_t)var->ty->size;
+        char  *now  = o->vm->data_seg + var->offset;
+        if (!memcmp(now, before + var->offset, size))
+            continue;
+        if (o->cur_snap == o->base_snap) {
+            o->cur_snap = malloc(o->snap_size);
+            memcpy(o->cur_snap, o->base_snap, o->snap_size);
+        }
+        memcpy(o->cur_snap + var->offset, now, size);
+        for (int i = 0; i < o->n; i++)
+            if (o->hooks[i].snap && o->hooks[i].snap != before)
+                memcpy(o->hooks[i].snap + var->offset, now, size);
+    }
+}
+
 // Runs the setup and takes the snapshot later tests start from. A failed setup
 // leaves the hook closed, so the next test it covers tries again.
 static bool once_open(OnceHooks *o, OnceHook *h, char fail_msg[512]) {
@@ -860,6 +882,8 @@ static bool once_open(OnceHooks *o, OnceHook *h, char fail_msg[512]) {
                      fail_msg))
         return false;
     char **snap = h->hook->suite ? &h->snap : once_snap(o);
+    if (!h->hook->suite && snap != &o->cur_snap)
+        once_carry_out(o, *snap);
     if (!*snap || *snap == o->base_snap)
         *snap = malloc(o->snap_size);
     memcpy(*snap, o->vm->data_seg, o->snap_size);
