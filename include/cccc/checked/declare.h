@@ -92,17 +92,93 @@ struct CcKept {
     Node *lo, *hi, *end;
 };
 
+// How many things that can affect a run it is filed under.
+#define CC_KEYS 12
+
 // A pointer stored into a checked variable or member. Its check runs after
 // `anchor`, the last of the writes to the names its bounds use.
 struct CcRun {
     Node       *store, *anchor, *check;
     Node       *lo, *hi, *end; // the range of what was stored
     bool        open;
+    int         next; // the next run with this anchor, counting from 1
+    // While open: what a write must touch to concern it, the names in its
+    // bounds first, and the next run filed under each.
+    const void *key[CC_KEYS];
+    int         link[CC_KEYS];
+    int         nkey, named;
+    bool        wide; // more than fit, so every write looks at it
     bool        alloc; // what was stored came from an allocator
     Obj        *owner; // whose parameters the bounds name by position
     struct CcDecl d;      // what was stored into
     Node         *object; // the struct around the array that was
 };
+
+// An open-addressed table from a pointer to a non-zero int. A key may be given
+// more than one value.
+struct CcMap {
+    const void **key;
+    int         *value;
+    int          mask;
+};
+
+// Gives `map` room for `entries` values, on the caller's stack.
+#define CC_MAP(map, entries)                                                   \
+    do {                                                                       \
+        int cc_size = 4;                                                       \
+        while (cc_size < 2 * (entries))                                        \
+            cc_size *= 2;                                                      \
+        (map).mask  = cc_size - 1;                                             \
+        (map).key   = __builtin_alloca(cc_size * sizeof *(map).key);           \
+        (map).value = __builtin_alloca(cc_size * sizeof *(map).value);         \
+        cc_map_clear(&(map));                                                  \
+    } while (0)
+
+[[cccc::comptime]] void cc_map_clear(struct CcMap *map) {
+    for (int i = 0; i <= map->mask; i++)
+        map->key[i] = 0;
+}
+
+[[cccc::comptime]] int cc_map_slot(struct CcMap *map, const void *key) {
+    unsigned long bits = (unsigned long)key;
+    return (int)((bits ^ (bits >> 4) ^ (bits >> 13)) & map->mask);
+}
+
+// The slot of the next value `key` was given, from `at` on, or -1. Start with
+// `at` as cc_map_slot gives it.
+[[cccc::comptime]] int cc_map_find(struct CcMap *map, const void *key, int at) {
+    for (; map->key[at]; at = (at + 1) & map->mask)
+        if (map->key[at] == key)
+            return at;
+    return -1;
+}
+
+// The value of a key given only one, or 0.
+[[cccc::comptime]] int cc_map_get(struct CcMap *map, const void *key) {
+    if (!map->key)
+        return 0;
+    int at = cc_map_find(map, key, cc_map_slot(map, key));
+    return at < 0 ? 0 : map->value[at];
+}
+
+[[cccc::comptime]] void cc_map_add(struct CcMap *map, const void *key,
+                                   int value) {
+    int at = cc_map_slot(map, key);
+    while (map->key[at])
+        at = (at + 1) & map->mask;
+    map->key[at]   = key;
+    map->value[at] = value;
+}
+
+// The value of a key given only one, adding it as 0.
+[[cccc::comptime]] int *cc_map_at(struct CcMap *map, const void *key) {
+    int at = cc_map_find(map, key, cc_map_slot(map, key));
+    if (at < 0) {
+        cc_map_add(map, key, 0);
+        at = cc_map_find(map, key, cc_map_slot(map, key));
+    }
+    return &map->value[at];
+}
 
 struct CcFn {
     Obj            *fn;
@@ -112,6 +188,15 @@ struct CcFn {
     bool            narrow;     // the call may write data over a terminator
     struct CcRun   *run;
     int             nrun;
+    struct CcMap    bystore, byanchor; // runs, counting from 1
+    int            *live, nlive;       // the runs opened since all were closed
+    struct CcMap    watch;             // open runs by key
+    int            *wide, nwide;
+    struct CcMap    carried, held_slot, taken_slot, scanned, locals, chosen;
+    Obj           **local; // the user's locals, in order
+    int             nlocal;
+    Node          **step; // what goes ahead of the body
+    int             nstep;
     struct CcKept  *kept;
     int             nkept;
     Node          **taken; // whose address is taken, or that `asm` names
@@ -121,7 +206,6 @@ struct CcFn {
     Node          **saved;     // parameters as at entry, for return bounds
     // The conditions already given a local, and those locals, which FnLocalAt
     // does not list.
-    Node          **joined;
     Obj           **held;
     int             njoined;
     Obj            *alias;     // the temporary an update writes through,

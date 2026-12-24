@@ -441,11 +441,26 @@ struct CcParam {
     if (f.checks)
         cc_check_fills(FnBody(fn));
     int choices = cc_count_choices(FnBody(fn));
-    f.joined    = __builtin_alloca(choices * sizeof *f.joined);
-    f.held      = __builtin_alloca(choices * sizeof *f.held);
-    f.carry     = __builtin_alloca((FnLocalCount(fn) + FnParamCount(fn) +
-                                choices) *
-                               sizeof *f.carry);
+    for (Obj *at = fn; at; at = FnParent(at))
+        f.nlocal += FnLocalCount(at);
+    CC_MAP(f.locals, f.nlocal);
+    f.local  = __builtin_alloca(f.nlocal * sizeof *f.local);
+    f.nlocal = 0;
+    for (Obj *at = fn; at; at = FnParent(at)) {
+        int count = FnLocalCount(at);
+        for (int i = 0; i < count; i++) {
+            Obj *var = FnLocalAt(at, i);
+            cc_map_add(&f.locals, var, 1);
+            if (at == fn)
+                f.local[f.nlocal++] = var;
+        }
+    }
+    // The locals, parameters and chosen values that may take a range.
+    int values = f.nlocal + FnParamCount(fn) + choices;
+    f.held  = __builtin_alloca(choices * sizeof *f.held);
+    f.carry = __builtin_alloca(values * sizeof *f.carry);
+    CC_MAP(f.chosen, choices);
+    CC_MAP(f.carried, values);
     f.saved = __builtin_alloca(FnParamCount(fn) * sizeof *f.saved);
     for (int i = 0; i < FnParamCount(fn); i++)
         f.saved[i] = 0;
@@ -459,25 +474,38 @@ struct CcParam {
         cc_find_carries(&f);
     if (f.checks) {
         cc_hold_carries(&f);
-        f.run = __builtin_alloca(cc_count_assigns(FnBody(fn)) * sizeof *f.run);
+        int runs = cc_count_stores(&f, FnBody(fn));
+        f.run    = __builtin_alloca(runs * sizeof *f.run);
+        f.live   = __builtin_alloca(runs * sizeof *f.live);
+        CC_MAP(f.bystore, runs);
+        CC_MAP(f.byanchor, runs);
+        CC_MAP(f.watch, CC_KEYS * runs);
+        f.wide = __builtin_alloca(runs * sizeof *f.wide);
         cc_plan_inits(&f, FnBody(fn));
         cc_plan_statements(&f, FnBody(fn), false);
         cc_plan_rest(&f, FnBody(fn));
         cc_plan_declarations(&f, FnBody(fn));
-        f.kept = __builtin_alloca(cc_count_assigns(FnBody(fn)) *
-                                  sizeof *f.kept);
+        cc_index_anchors(&f);
+        f.kept = __builtin_alloca(runs * sizeof *f.kept);
+        CC_MAP(f.held_slot, runs);
         cc_find_taken(&f, FnBody(fn), false);
-        f.taken  = __builtin_alloca(f.ntaken * sizeof *f.taken);
+        f.taken = __builtin_alloca(f.ntaken * sizeof *f.taken);
+        CC_MAP(f.taken_slot, f.ntaken);
         f.ntaken = 0;
         cc_find_taken(&f, FnBody(fn), false);
         cc_find_kept(&f, FnBody(fn));
-        f.seen = __builtin_alloca(
-            (FnLocalCount(fn) + FnParamCount(fn) + f.ncarry) * sizeof *f.seen);
+        f.seen = __builtin_alloca(values * sizeof *f.seen);
+        CC_MAP(f.scanned, values);
         cc_find_seen(&f, FnBody(fn));
         for (int i = 0; i < f.ncarry; i++)
             if (f.carry[i].selem)
                 cc_add_seen(&f, f.carry[i].var);
     }
+    // A carried local starts in five steps at most; a kept slot, a scan and a
+    // saved parameter in one.
+    f.step = __builtin_alloca((5 * f.ncarry + f.nkept + f.nseen +
+                               FnParamCount(fn)) *
+                              sizeof *f.step);
     cc_start_returns(&f);
     // The parameters they do not name keep their own.
     for (int i = 0; cc_returns(&f).type && i < FnParamCount(fn); i++)
@@ -487,6 +515,7 @@ struct CcParam {
     cc_start_carries(&f);
     cc_start_kept(&f);
     cc_start_seen(&f);
+    cc_place_steps(&f);
     return 0;
 }
 

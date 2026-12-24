@@ -602,11 +602,10 @@
 }
 
 [[cccc::comptime]] struct CcCarry *cc_carry_of(struct CcFn *f, Node *root) {
-    if (NodeKind(root) == NK_VAR)
-        for (int i = 0; i < f->ncarry; i++)
-            if (f->carry[i].var == NodeVarObj(root) && !f->carry[i].out)
-                return &f->carry[i];
-    return 0;
+    int i = NodeKind(root) == NK_VAR
+                ? cc_map_get(&f->carried, NodeVarObj(root))
+                : 0;
+    return i && !f->carry[i - 1].out ? &f->carry[i - 1] : 0;
 }
 
 // The carried pointer the row `root` is reached from, or NULL.
@@ -667,11 +666,10 @@
 }
 
 [[cccc::comptime]] struct CcSeen *cc_seen_of(struct CcFn *f, Node *root) {
-    if (NodeKind(root) == NK_VAR)
-        for (int i = 0; i < f->nseen; i++)
-            if (f->seen[i].var == NodeVarObj(root))
-                return &f->seen[i];
-    return 0;
+    int i = NodeKind(root) == NK_VAR
+                ? cc_map_get(&f->scanned, NodeVarObj(root))
+                : 0;
+    return i ? &f->seen[i - 1] : 0;
 }
 
 // Where the scan of `root` is kept, as the two arguments a helper takes.
@@ -968,13 +966,9 @@
     return TypeKind(last) == TK_ARRAY && TypeArrayLen(last) <= 0;
 }
 
-[[cccc::comptime]] bool cc_is_local(Obj *fn, Obj *var) {
-    int i;
-    for (; fn; fn = FnParent(fn))
-        for (int j = 0; j < FnLocalCount(fn); j++)
-            if (FnLocalAt(fn, j) == var)
-                return true;
-    return false;
+// Whether `var` is a local of the function, or of one around it.
+[[cccc::comptime]] bool cc_is_local(struct CcFn *f, Obj *var) {
+    return cc_map_get(&f->locals, var) != 0;
 }
 
 // Whether an object of `type` is `sizeof` it.
@@ -986,7 +980,7 @@
 [[cccc::comptime]] bool cc_sizable(struct CcFn *f, Node *var) {
     Obj *obj = NodeVarObj(var);
     return cc_known_size(obj, NodeType(var)) &&
-           (ObjIsDefinition(obj) || cc_is_local(f->fn, obj));
+           (ObjIsDefinition(obj) || cc_is_local(f, obj));
 }
 
 // The object of known size `root` is the address of, or NULL.
@@ -1098,10 +1092,8 @@
 }
 
 [[cccc::comptime]] struct CcRun *cc_run_of(struct CcFn *f, Node *store) {
-    for (int i = 0; i < f->nrun; i++)
-        if (f->run[i].store == store)
-            return &f->run[i];
-    return 0;
+    int i = f->nrun ? cc_map_get(&f->bystore, store) : 0;
+    return i ? &f->run[i - 1] : 0;
 }
 
 // The store into a checked pointer that `value` is, as in `p = s.q = r`. Its

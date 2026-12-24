@@ -84,6 +84,7 @@
                                              Node *anchor) {
     struct CcRun *run = &f->run[f->nrun++];
     *run              = (struct CcRun){store, anchor};
+    cc_map_add(&f->bystore, store, f->nrun);
     bool  nt          = false;
     int   from        = cc_roots(f, NodeRhs(store), &nt);
     Node *inner       = cc_chained(f, NodeRhs(store));
@@ -175,8 +176,118 @@
 }
 
 [[cccc::comptime]] void cc_close_runs(struct CcFn *f) {
-    for (int i = 0; i < f->nrun; i++)
-        f->run[i].open = false;
+    for (int i = 0; i < f->nlive; i++)
+        f->run[f->live[i]].open = false;
+    f->nlive = 0;
+    f->nwide = 0;
+}
+
+[[cccc::comptime]] const void *cc_name_key(const char *name) {
+    unsigned long hash = 14695981039346656037UL;
+    while (*name)
+        hash = (hash ^ (unsigned char)*name++) * 1099511628211UL;
+    return (const void *)(hash | 1);
+}
+
+[[cccc::comptime]] void cc_add_key(struct CcRun *run, const void *key) {
+    for (int i = 0; i < run->nkey; i++)
+        if (run->key[i] == key)
+            return;
+    if (run->nkey == CC_KEYS)
+        run->wide = true;
+    else
+        run->key[run->nkey++] = key;
+}
+
+// Files the names cc_bounds_name finds in `n`.
+[[cccc::comptime]] void cc_key_names(struct CcRun *run, Node *n) {
+    int         param   = NodeParamIndex(n);
+    const char *sibling = NodeSiblingName(n);
+    if (param >= 0) {
+        if (run->owner)
+            cc_add_key(run, FnParamAt(run->owner, param));
+        return;
+    }
+    if (sibling) {
+        cc_add_key(run, cc_name_key(sibling));
+        return;
+    }
+    if (NodeKind(n) == NK_VAR)
+        cc_add_key(run, NodeVarObj(n));
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        cc_key_names(run, kid[i]);
+}
+
+[[cccc::comptime]] void cc_key_parts(struct CcRun *run, Node *n) {
+    cc_add_key(run, cc_key(n));
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        cc_key_parts(run, kid[i]);
+}
+
+// Files the run's own names, unless that was done.
+[[cccc::comptime]] void cc_watch_names(struct CcRun *run) {
+    if (run->nkey)
+        return;
+    const char *names[2] = {"count", "byte_count"};
+    for (int i = 0; i < 2; i++)
+        if (cc_has(run->d, names[i]))
+            cc_key_names(run, cc_arg(run->d, names[i], 0));
+    for (int i = 0; i < 2 && cc_has(run->d, "bounds"); i++)
+        cc_key_names(run, cc_arg(run->d, "bounds", i));
+    run->named = run->nkey;
+}
+
+// Lets later writes find the run.
+[[cccc::comptime]] void cc_watch(struct CcFn *f, struct CcRun *run) {
+    cc_watch_names(run);
+    cc_add_key(run, cc_key(NodeLhs(run->store)));
+    if (cc_store_object(run))
+        cc_key_parts(run, cc_store_object(run));
+    int at              = (int)(run - f->run);
+    run->open           = true;
+    f->live[f->nlive++] = at;
+    if (run->wide) {
+        f->wide[f->nwide++] = at;
+        return;
+    }
+    for (int i = 0; i < run->nkey; i++) {
+        int *head    = cc_map_at(&f->watch, run->key[i]);
+        run->link[i] = *head;
+        *head        = at * CC_KEYS + i + 1;
+    }
+}
+
+// What the write of `lvalue` does to an open run.
+[[cccc::comptime]] void cc_meet(struct CcRun *run, struct CcRun *own,
+                                Node *assign, Node *lvalue, Node *object) {
+    if (!run->open || run == own)
+        return;
+    if (cc_same(lvalue, NodeLhs(run->store)))
+        run->open = false;
+    else if (cc_names_write(run, lvalue, object) ||
+             (own && cc_shares(run, own)))
+        run->anchor = assign;
+    else if (cc_store_object(run) &&
+             cc_mentions(cc_store_object(run), lvalue))
+        run->open = false;
+}
+
+// Meets the runs filed under `key`, dropping the ones since closed.
+[[cccc::comptime]] void cc_meet_keyed(struct CcFn *f, const void *key,
+                                      struct CcRun *own, Node *assign,
+                                      Node *lvalue, Node *object) {
+    int at = cc_map_find(&f->watch, key, cc_map_slot(&f->watch, key));
+    for (int *link = at < 0 ? 0 : &f->watch.value[at]; link && *link;) {
+        int           entry = *link - 1;
+        struct CcRun *run   = &f->run[entry / CC_KEYS];
+        cc_meet(run, own, assign, lvalue, object);
+        if (run->open || run == own)
+            link = &run->link[entry % CC_KEYS];
+        else
+            *link = run->link[entry % CC_KEYS];
+    }
 }
 
 // One write in a sequence: it joins the open runs that read it, ends those
@@ -189,22 +300,33 @@
     struct CcRun *own = 0;
     if (!cc_run_of(f, assign) && cc_is_store(f, assign))
         own = cc_open_run(f, assign, assign);
-    for (int i = 0; i < f->nrun; i++) {
-        struct CcRun *run = &f->run[i];
-        if (!run->open || run == own)
-            continue;
-        Node *stored = NodeLhs(run->store);
-        if (cc_same(lvalue, stored))
-            run->open = false;
-        else if (cc_names_write(run, lvalue, object) ||
-                 (own && cc_shares(run, own)))
-            run->anchor = assign;
-        else if (cc_store_object(run) &&
-                 cc_mentions(cc_store_object(run), lvalue))
-            run->open = false;
+    // A write to a struct member or variable reaches a run through the
+    // expression, or through its name; another store, through its own names.
+    if (f->nlive) {
+        if (own) {
+            cc_watch_names(own);
+        }
+        if (own && own->wide) {
+            for (int i = 0; i < f->nlive; i++)
+                cc_meet(&f->run[f->live[i]], own, assign, lvalue, object);
+        } else {
+            cc_meet_keyed(f, cc_key(lvalue), own, assign, lvalue, object);
+            if (NodeKind(lvalue) == NK_VAR)
+                cc_meet_keyed(f, NodeVarObj(lvalue), own, assign, lvalue,
+                              object);
+            if (NodeKind(lvalue) == NK_MEMBER)
+                cc_meet_keyed(f,
+                              cc_name_key(MemberName(NodeMember(lvalue))),
+                              own, assign, lvalue, object);
+            for (int i = 0; own && i < own->named; i++)
+                cc_meet_keyed(f, own->key[i], own, assign, lvalue, object);
+            for (int i = 0; i < f->nwide; i++)
+                cc_meet(&f->run[f->wide[i]], own, assign, lvalue, object);
+        }
     }
-    if (own)
-        own->open = true;
+    // No later write can add to a check whose bounds name nothing.
+    if (own && cc_run_names(own, 0, 0))
+        cc_watch(f, own);
 }
 
 // Walks the expressions of consecutive statements in the order they run.
@@ -294,9 +416,15 @@
         // Leaving on a null pointer does not end its run: there is nothing to
         // compare on that path.
         Node *tested = cc_tested_null(NodeCond(statement));
-        for (int i = 0; i < f->nrun; i++)
-            if (!tested || !cc_same(tested, NodeLhs(f->run[i].store)))
-                f->run[i].open = false;
+        int left = 0;
+        for (int i = 0; i < f->nlive; i++) {
+            struct CcRun *run = &f->run[f->live[i]];
+            if (!tested || !cc_same(tested, NodeLhs(run->store)))
+                run->open = false;
+            if (run->open)
+                f->live[left++] = f->live[i];
+        }
+        f->nlive = left;
     } else {
         cc_close_runs(f);
         // A labelled statement starts a sequence with what follows it.
@@ -363,6 +491,17 @@
         cc_open_run(f, n, n);
 }
 
+// The assignments into checked pointers, which bounds the runs.
+[[cccc::comptime]] int cc_count_stores(struct CcFn *f, Node *n) {
+    int total = NodeKind(n) == NK_ASSIGN &&
+                TypeKind(NodeType(NodeLhs(n))) == TK_PTR &&
+                cc_stored(f, NodeLhs(n)).type;
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        total += cc_count_stores(f, kid[i]);
+    return total;
+}
+
 [[cccc::comptime]] int cc_count_assigns(Node *n) {
     int total = NodeKind(n) == NK_ASSIGN;
     CC_CHILDREN(n, count, kid);
@@ -398,6 +537,15 @@
         if (sized && value && cc_run_of(f, value))
             cc_run_of(f, value)->alloc = false;
         sized = value && cc_sizes(value);
+    }
+}
+
+// Runs by the node their check follows, in the order they were opened.
+[[cccc::comptime]] void cc_index_anchors(struct CcFn *f) {
+    for (int i = f->nrun - 1; i >= 0; i--) {
+        int *head      = cc_map_at(&f->byanchor, f->run[i].anchor);
+        f->run[i].next = *head;
+        *head          = i + 1;
     }
 }
 
@@ -476,11 +624,38 @@
 
 // ---- Kept ranges -----------------------------------------------------------
 
+// The same for expressions cc_same holds to be one.
+[[cccc::comptime]] unsigned long cc_mix(Node *n) {
+    int           kind = NodeKind(n);
+    unsigned long hash = kind * 31UL;
+    if (kind == NK_VAR)
+        hash += (unsigned long)NodeVarObj(n);
+    if (kind == NK_MEMBER)
+        hash += (unsigned long)NodeMember(n);
+    if (kind == NK_NUM)
+        hash += NodeIntValue(n);
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        hash = hash * 1000003UL ^ cc_mix(kid[i]);
+    return hash;
+}
+
+[[cccc::comptime]] const void *cc_key(Node *n) {
+    return (const void *)(cc_mix(n) | 1);
+}
+
 // A slot seen and refused has an entry with no locals.
 [[cccc::comptime]] struct CcKept *cc_slot_of(struct CcFn *f, Node *slot) {
-    for (int i = 0; i < f->nkept; i++)
-        if (cc_same(f->kept[i].slot, slot))
-            return &f->kept[i];
+    if (!f->held_slot.key)
+        return 0;
+    const void *key = cc_key(slot);
+    for (int at = cc_map_slot(&f->held_slot, key);
+         (at = cc_map_find(&f->held_slot, key, at)) >= 0;
+         at = (at + 1) & f->held_slot.mask) {
+        struct CcKept *kept = &f->kept[f->held_slot.value[at] - 1];
+        if (cc_same(kept->slot, slot))
+            return kept;
+    }
     return 0;
 }
 
@@ -500,14 +675,30 @@
     }
 }
 
+[[cccc::comptime]] bool cc_taken_itself(struct CcFn *f, Node *slot) {
+    const void *key = cc_key(slot);
+    for (int at = cc_map_slot(&f->taken_slot, key);
+         (at = cc_map_find(&f->taken_slot, key, at)) >= 0;
+         at = (at + 1) & f->taken_slot.mask)
+        if (cc_same(f->taken[f->taken_slot.value[at] - 1], slot))
+            return true;
+    return false;
+}
+
 // Collects what may change unseen: whose address is taken, or `asm` names.
 [[cccc::comptime]] void cc_find_taken(struct CcFn *f, Node *n, bool in_asm) {
     int  kind  = NodeKind(n);
     bool taken = kind == NK_ADDR && !NodeIsRmwAddress(n);
     if (taken || (in_asm && kind == NK_VAR)) {
-        if (f->taken)
-            f->taken[f->ntaken] = taken ? NodeLhs(n) : n;
-        f->ntaken++;
+        if (f->taken) {
+            Node *slot = taken ? NodeLhs(n) : n;
+            if (!cc_taken_itself(f, slot)) {
+                f->taken[f->ntaken++] = slot;
+                cc_map_add(&f->taken_slot, cc_key(slot), f->ntaken);
+            }
+        } else {
+            f->ntaken++;
+        }
     }
     CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++)
@@ -515,10 +706,13 @@
 }
 
 [[cccc::comptime]] bool cc_taken(struct CcFn *f, Node *slot) {
-    for (int i = 0; i < f->ntaken; i++)
-        if (cc_holds(f->taken[i], slot))
+    for (;;) {
+        if (cc_taken_itself(f, slot))
             return true;
-    return false;
+        if (NodeKind(slot) != NK_MEMBER)
+            return false;
+        slot = NodeLhs(slot);
+    }
 }
 
 // Whether `slot` is a local or parameter, or a member of a local struct, that
@@ -534,7 +728,7 @@
         return false;
     Obj *var = NodeVarObj(at);
     int  unused;
-    return (cc_is_local(f->fn, var) ||
+    return (cc_is_local(f, var) ||
             cc_param_owner(f->fn, var, &unused)) &&
            !ObjIsStatic(var) && !ObjIsCaptured(var) &&
            !TypeIsVolatile(ObjType(var)) && !TypeIsVolatile(NodeType(slot)) &&
@@ -561,6 +755,7 @@
                 kept.end   = MakeLocalVarUnique(type);
             }
             f->kept[f->nkept++] = kept;
+            cc_map_add(&f->held_slot, cc_key(lvalue), f->nkept);
         }
     }
     CC_CHILDREN(n, count, kid);
@@ -582,10 +777,10 @@
 [[cccc::comptime]] void cc_drop_kept(struct CcFn *f, Node *assign) {
     Node *lvalue = NodeLhs(assign), *drops = 0;
     bool  whole  = TypeKind(NodeType(lvalue)) == TK_STRUCT;
-    for (int i = 0; i < f->nkept; i++) {
-        struct CcKept *kept = &f->kept[i];
-        if (kept->lo && (whole ? cc_holds(lvalue, kept->slot)
-                               : cc_same(lvalue, kept->slot)))
+    struct CcKept *one = whole ? 0 : cc_kept_of(f, lvalue);
+    for (int i = 0; i < (whole ? f->nkept : one != 0); i++) {
+        struct CcKept *kept = whole ? &f->kept[i] : one;
+        if (kept->lo && (!whole || cc_holds(lvalue, kept->slot)))
             drops = cc_then(drops, Quote("($1 = (char *)1, $2 = 0, $3 = 0)",
                                          CopyNode(kept->lo),
                                          CopyNode(kept->hi),
@@ -612,6 +807,7 @@
     Type *type = MakePointer(GetType("char"));
     f->seen[f->nseen++] = (struct CcSeen){var, MakeLocalVarUnique(type),
                                           MakeLocalVarUnique(type)};
+    cc_map_add(&f->scanned, var, f->nseen);
 }
 
 // The locals and parameters whose scans are remembered: each private one that
@@ -647,9 +843,9 @@
 // Runs the checks that were waiting for `n`.
 [[cccc::comptime]] void cc_finish_runs(struct CcFn *f, Node *n) {
     Node *checks = 0;
-    for (int i = 0; i < f->nrun; i++) {
-        struct CcRun *run = &f->run[i];
-        if (run->anchor != n || !run->check)
+    for (int i = f->nrun ? cc_map_get(&f->byanchor, n) : 0; i; i = f->run[i - 1].next) {
+        struct CcRun *run = &f->run[i - 1];
+        if (!run->check)
             continue;
         checks     = cc_then(checks, run->check);
         run->check = 0;

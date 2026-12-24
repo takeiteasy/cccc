@@ -112,21 +112,25 @@
         TypeIsVolatile(type) || TypeIsAtomic(type) || ObjIsCaptured(var))
         return;
     f->carry[f->ncarry++] = (struct CcCarry){var};
+    cc_map_add(&f->carried, var, f->ncarry);
 }
 
 // Which locals and plain parameters take a range, and from what.
 [[cccc::comptime]] void cc_find_carries(struct CcFn *f) {
     f->ncarry = 0;
-    for (int i = 0; i < FnLocalCount(f->fn); i++) {
-        Obj *var = FnLocalAt(f->fn, i);
+    cc_map_clear(&f->carried);
+    for (int i = 0; i < f->nlocal; i++) {
+        Obj *var = f->local[i];
         cc_may_carry(f, var, (struct CcDecl){ObjType(var), 0});
     }
     // A parameter's attributes are on the function type.
     for (int i = 0; i < FnParamCount(f->fn); i++)
         cc_may_carry(f, FnParamAt(f->fn, i),
                      (struct CcDecl){TypeParamAt(ObjType(f->fn), i), 0});
-    for (int i = 0; i < f->njoined; i++)
+    for (int i = 0; i < f->njoined; i++) {
         f->carry[f->ncarry++] = (struct CcCarry){f->held[i]};
+        cc_map_add(&f->carried, f->held[i], f->ncarry);
+    }
     cc_scan_escapes(f, FnBody(f->fn), false);
     while (cc_scan_roots(f, FnBody(f->fn)))
         ;
@@ -206,9 +210,8 @@
 }
 
 [[cccc::comptime]] bool cc_join_choice(struct CcFn *f, Node *n, Node *into) {
-    for (int i = 0; i < f->njoined; i++)
-        if (f->joined[i] == n)
-            return false;
+    if (cc_map_get(&f->chosen, n))
+        return false;
     Node *first = 0, *second = 0, *last = 0;
     if (NodeKind(n) == NK_COND) {
         first  = NodeThen(n);
@@ -233,7 +236,8 @@
     }
     Node *chosen             = cc_move(n);
     f->held[f->njoined]      = NodeVarObj(held);
-    f->joined[f->njoined++]  = chosen;
+    f->njoined++;
+    cc_map_add(&f->chosen, chosen, 1);
     ReplaceNode(n, MakeComma(chosen, held));
     return true;
 }
@@ -258,11 +262,21 @@
     return changed;
 }
 
-// Puts `step` ahead of the function's body.
+// Puts `step` ahead of the function's body, and of the steps before it.
 [[cccc::comptime]] void cc_prepend(struct CcFn *f, Node *step) {
+    f->step[f->nstep++] = step;
+}
+
+// NodeSetNext walks what it is given, so each step is linked while nothing
+// follows it, and the body is attached once.
+[[cccc::comptime]] void cc_place_steps(struct CcFn *f) {
+    if (!f->nstep)
+        return;
+    for (int i = f->nstep - 1; i > 0; i--)
+        NodeSetNext(f->step[i], f->step[i - 1]);
     Node *body = FnBody(f->fn);
-    NodeSetNext(step, NodeBody(body));
-    NodeSetBody(body, step);
+    NodeSetNext(f->step[0], NodeBody(body));
+    NodeSetBody(body, f->step[f->nstep - 1]);
 }
 
 // Every range starts out as no range, ahead of the body.

@@ -28,6 +28,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: after `:reload`, `--watch` or the debugger's `fix`, passes look names up as they did in the build, instead of in the reloaded file only, and a `static` added by a reload no longer shadows another file's.
 - Fixed: a reload in which a comptime pass reports an error is refused instead of running the half-rewritten function.
 - Fixed: the debugger's `fix` on an external function of an earlier file is refused instead of reporting success and leaving the old body running.
+- Fixed: the compile time of the checked pointer checks no longer grows with the square of the number of pointer stores or locals in a function.
 - Fixed: a function pointer to `signal`, `raise`, `longjmp` or a `<dlfcn.h>` function calls the VM's own, not the host's, when libc is linked, in comptime code too. Signal handling and `longjmp` through such pointers no longer crash or hang.
 - Fixed: `longjmp` can be assigned to a `void (*)(jmp_buf, int)` without an incompatible pointer error.
 - Fixed: a reload applies edits to the declarations, `#define`s and headers that comptime code reads, instead of ignoring them and then refusing later comptime edits.
