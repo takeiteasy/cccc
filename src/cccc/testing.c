@@ -683,26 +683,25 @@ static bool suite_matches(const char *suite, const char *filter) {
 // ...) inside a [[cccc::test]] body silently aborted the test --
 // cc_run_at's return value was discarded entirely, so execution simply
 // stopped mid-body and TAP still reported "ok". Checked immediately after
-// every in-process cc_run_at call, before anything else (a return-value
-// capture, teardown hooks) can run and clobber vm->runtime_fault via a
-// nested cc_run_at of its own. On a fault, formats a message naming the
+// every in-process run. On a fault, formats a message naming the
 // opcode that aborted -- the error's own diagnostic banner (printed by
 // the op handler itself, e.g. "DIVISION BY ZERO") already
 // reached stdout directly above wherever this message surfaces. Also
 // reports a host signal (vm->dbg.host_fault_signal), the same discard site
 // previously swallowing that too.
-static bool test_took_runtime_fault(VirtualMachine *vm, char *buf, size_t n) {
-    if (vm->dbg.host_fault_signal > 0) {
+static bool test_took_runtime_fault(const CcRunResult *result, char *buf,
+                                    size_t n) {
+    if (result->host_signal > 0) {
         snprintf(buf, n, "aborted by host signal %d",
-                 (int)vm->dbg.host_fault_signal);
+                 result->host_signal);
         return true;
     }
-    if (vm->runtime_fault) {
+    if (result->fault) {
         snprintf(buf, n,
                  "VM runtime error (%s at pc %lld) -- see the "
                  "diagnostic above",
-                 vm->runtime_fault_op ? vm->runtime_fault_op : "<unknown>",
-                 (long long)vm->runtime_fault_pc);
+                 result->fault_op ? result->fault_op : "<unknown>",
+                 (long long)result->fault_pc);
         return true;
     }
     return false;
@@ -712,9 +711,11 @@ static bool test_took_runtime_fault(VirtualMachine *vm, char *buf, size_t n) {
 static void run_hook(VirtualMachine *vm, Obj *prog, const char *fn_name) {
     Obj *fn = find_fn(prog, fn_name);
     if (fn) {
-        cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL);
+        CcRunResult result = {0};
+        cc_run_at_result(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL, &result);
         char fail_msg[512];
-        if (s_run && test_took_runtime_fault(vm, fail_msg, sizeof(fail_msg))) {
+        if (s_run &&
+            test_took_runtime_fault(&result, fail_msg, sizeof(fail_msg))) {
             snprintf(fail_slot(), sizeof(s_run->fail_msg), "%s", fail_msg);
             fail_exit();
         }
@@ -1832,9 +1833,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         int64_t ret_int   = 0;
         double  ret_float = 0.0;
 
-        // For RET_STRUCT: allocate a capture buffer before setjmp so the bytes
-        // can be copied out of the rotating return-buffer pool immediately
-        // after cc_run_at (before teardown hooks clobber the pool).
+        // For RET_STRUCT: the run copies the struct here.
         char *ret_struct_buf  = NULL;
         int   ret_struct_size = 0;
         if (r->ret_kind == RET_STRUCT && fn->ty && fn->ty->return_ty &&
@@ -1915,29 +1914,16 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             cccc_unwind_point_restore(vm, &unwind);
         if (jval == 0) {
             run_hooks(vm, prog, setups, false, false, cur_suite, disp);
-            cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL);
-            // Check for a VM runtime error / host signal
-            // before anything else -- a return-value capture below reads
-            // REG_A0 regardless of whether the body actually completed, and
-            // teardown hooks (run below) make their own nested cc_run_at
-            // call that would clobber vm->runtime_fault first.
+            CcRunResult result = {.struct_out  = ret_struct_buf,
+                                  .struct_size = ret_struct_size};
+            cc_run_at_result(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL, &result);
             char fault_msg[512];
-            if (test_took_runtime_fault(vm, fault_msg, sizeof(fault_msg))) {
+            if (test_took_runtime_fault(&result, fault_msg, sizeof(fault_msg))) {
                 run.failed = 1;
                 snprintf(run.fail_msg, sizeof(run.fail_msg), "%s", fault_msg);
             }
-            // Capture return values before teardown hooks clobber the
-            // registers.
-            ret_int   = (int64_t)vm->regs[REG_A0];
-            ret_float = cccc_freg_get_f64(vm, FREG_A0);
-            // For structs: REG_A0 holds the address of the returned struct in
-            // the rotating return-buffer pool.  Copy it out immediately before
-            // teardown hooks can rotate the pool and overwrite the data.
-            if (ret_struct_buf && ret_struct_size > 0) {
-                void *st_ptr = (void *)(uintptr_t)(uint64_t)ret_int;
-                if (st_ptr)
-                    memcpy(ret_struct_buf, st_ptr, ret_struct_size);
-            }
+            ret_int   = result.ival;
+            ret_float = result.fval;
         } else if (jval == 2) {
             run.timed_out = 1;
         }

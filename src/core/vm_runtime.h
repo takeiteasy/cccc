@@ -223,6 +223,23 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 // used. See its definition in vm.c for the full rationale.
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg);
 
+// How a top-level run ended, read before the GIL is released: afterwards
+// another thread's state may be in the VM. A caller expecting a struct gives
+// `struct_out` and `struct_size`; it is filled when the run returned.
+typedef struct {
+    long long   ival;
+    double      fval;
+    bool        returned; // reached the entry function's own return
+    bool        fault;
+    const char *fault_op;
+    Pc          fault_pc;
+    int         host_signal;
+    void       *struct_out;
+    size_t      struct_size;
+} CcRunResult;
+int cc_run_at_result(VirtualMachine *vm, Pc entry, int argc, char **argv,
+                     CcRunResult *result);
+
 // Called once, right after cc_run_at(main) returns in cc_run (vm.c), before
 // atexit handlers/destructors run. Drains TSS/pthread-key destructors for
 // the main thread's ThreadRecord, but ONLY if pthread_exit() was actually

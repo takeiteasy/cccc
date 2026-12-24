@@ -51,6 +51,8 @@ static void calls_beside_threads(void) {
             "}\n"
             "int depth(int n) { return n ? 1 + depth(n - 1) : mine; }\n"
             "double half(int n) { return n / 2.0; }\n"
+            "static volatile int zero;\n"
+            "int fault(void) { return 1 / zero; }\n"
             "int finish(void) { int was = stop; stop = 1; return was; }\n"
             "int main(void) { return 0; }\n") != 0) {
         cc_print_all_errors(vm);
@@ -60,12 +62,18 @@ static void calls_beside_threads(void) {
     long long ret  = 0;
     double    fret = 0;
     CHECK(cc_call(vm, "start", NULL, &ret, NULL) == 0);
+    int wrong = 0;
     for (int i = 0; i < 2000; i++) {
         CcArgs a = {.ints = {37}, .nints = 1};
-        cc_call(vm, "depth", &a, &ret, NULL);
-        cc_call(vm, "half", &a, NULL, &fret);
+        if (cc_call(vm, "depth", &a, &ret, NULL) != 0 || ret != 42)
+            wrong++;
+        if (cc_call(vm, "half", &a, NULL, &fret) != 0 || fret != 18.5)
+            wrong++;
+        if (i % 1000 == 0 && cc_call(vm, "fault", NULL, &ret, NULL) != -1)
+            wrong++;
     }
-    cc_call(vm, "finish", NULL, &ret, NULL);
+    CHECK(wrong == 0);
+    CHECK(cc_call(vm, "finish", NULL, &ret, NULL) == 0 && ret == 0);
     usleep(100000);
     cc_free(vm);
 }

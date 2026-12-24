@@ -630,6 +630,7 @@ dispatch:
         bool _still_pending = false;
         /* a handler asked this thread to unwind; here no host code is
            mid-way through. Another thread's request stays raised. */
+        // TODO(#457): this and abandon_epoch below need atomic loads.
         if (__builtin_expect(_cccc_unwind_pending != 0, 0)) {
             void (*_jump)(void) = cccc_unwind_take();
             if (_jump)
@@ -2930,6 +2931,20 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     return eval_rc;
 }
 
+static void read_run_result(VirtualMachine *vm, CcRunResult *result) {
+    result->ival        = vm->regs[REG_A0];
+    result->fval        = cccc_freg_get_f64(vm, FREG_A0);
+    result->returned    = vm->pc == CCCC_INVALID_PC;
+    result->fault       = vm->runtime_fault;
+    result->fault_op    = vm->runtime_fault_op;
+    result->fault_pc    = vm->runtime_fault_pc;
+    result->host_signal = vm->dbg.host_fault_signal;
+    // The struct is in a buffer all threads share.
+    if (result->struct_out && result->returned && !result->fault &&
+        result->ival)
+        memcpy(result->struct_out, (void *)result->ival, result->struct_size);
+}
+
 // Shared by cc_run_at (main-style argc/argv entry point) and cc_run_at1
 // (single register-argument entry point, used to drain TSS/pthread-key
 // destructors when pthread_exit is called on the main thread).
@@ -2937,7 +2952,8 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 // complete top-level VM execution cycle" setup; only how the two argument
 // registers are populated differs between the two callers.
 static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
-                          long long a1, const CcArgs *args) {
+                          long long a1, const CcArgs *args,
+                          CcRunResult *result) {
     if (!vm || !vm->text_seg) {
         error("VM not initialized - call cc_compile first");
     }
@@ -3014,6 +3030,8 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
                  : vm_eval(vm);
     if (rc == CCCC_HOST_SIGNAL_RC && vm->dbg.host_fault_signal > 0)
         rc = 128 + vm->dbg.host_fault_signal;
+    if (result)
+        read_run_result(vm, result);
     // A worker may run before the next top-level run starts.
     if (vm->gil_depth == 1)
         cccc_thrd_main_unwinding(vm);
@@ -3023,7 +3041,12 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
 }
 
 int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
-    return cc_run_at_regs(vm, entry, argc, (long long)argv, NULL);
+    return cc_run_at_regs(vm, entry, argc, (long long)argv, NULL, NULL);
+}
+
+int cc_run_at_result(VirtualMachine *vm, Pc entry, int argc, char **argv,
+                     CcRunResult *result) {
+    return cc_run_at_regs(vm, entry, argc, (long long)argv, NULL, result);
 }
 
 // Runs `entry` with a single pointer argument in REG_A0 (matching a
@@ -3036,7 +3059,7 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv) {
 // just below). Under the debugger, cc_debug_run starts at "main" whatever
 // entry was requested, as for every other non-main cc_run_at caller.
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
-    return cc_run_at_regs(vm, entry, (long long)arg, 0, NULL);
+    return cc_run_at_regs(vm, entry, (long long)arg, 0, NULL, NULL);
 }
 
 // Synchronously invoke a guest function-pointer value from host C code that
@@ -3321,13 +3344,14 @@ int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
         cc_run_init_entries(vm, vm->compiler.ctor_list,
                             vm->compiler.ctor_count);
     }
-    cc_run_at_regs(vm, entry, 0, 0, args);
-    if (vm->pc != CCCC_INVALID_PC || vm->runtime_fault)
+    CcRunResult result = {0};
+    cc_run_at_regs(vm, entry, 0, 0, args, &result);
+    if (!result.returned || result.fault)
         return -1;
     if (ret)
-        *ret = vm->regs[REG_A0];
+        *ret = result.ival;
     if (fret)
-        *fret = cccc_freg_get_f64(vm, FREG_A0);
+        *fret = result.fval;
     return 0;
 }
 

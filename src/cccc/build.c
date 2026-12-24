@@ -4310,8 +4310,9 @@ static int run_factory(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts
     Builder ctx;
     init_builder_ctx(&ctx, vm, opts, factory_names, factory_count);
     s_ctx = &ctx;
-    cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
-    BuildTarget *tgt = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
+    CcRunResult result = {0};
+    cc_run_at_result(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL, &result);
+    BuildTarget *tgt = (BuildTarget *)(intptr_t)result.ival;
     s_ctx            = NULL;
 
     int exit_code    = 0;
@@ -4542,8 +4543,10 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
                 break;
             }
             s_ctx = &ctx;
-            cc_run_at(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL);
-            BuildTarget *tgt = (BuildTarget *)(intptr_t)vm->regs[REG_A0];
+            CcRunResult result = {0};
+            cc_run_at_result(vm, (Pc)obj_fn(factory_fn)->code_addr, 0, NULL,
+                             &result);
+            BuildTarget *tgt = (BuildTarget *)(intptr_t)result.ival;
             s_ctx            = NULL;
             if (!tgt) {
                 fprintf(stderr, "build: factory '%s' returned NULL\n", r->name);
@@ -4578,15 +4581,15 @@ int cc_run_build(VirtualMachine *vm, Obj *prog, const CcBuildOptions *opts) {
 
     char *main_argv[] = {"build", NULL};
     s_ctx             = &ctx;
-    cc_run_at(vm, (Pc)obj_fn(fn)->code_addr, 1, main_argv);
-    long long ret = vm->regs[REG_A0];
-    s_ctx         = NULL;
+    CcRunResult result = {0};
+    cc_run_at_result(vm, (Pc)obj_fn(fn)->code_addr, 1, main_argv, &result);
+    s_ctx = NULL;
 
     int exit_code;
     if (ctx.run_invoked)
         exit_code = ctx.failed ? 1 : 0;
     else
-        exit_code = (int)ret;
+        exit_code = (int)result.ival;
 
     if (exit_code == 0 && ctx.build_install && ctx.install_count > 0)
         if (run_install(&ctx) != 0)
