@@ -3880,8 +3880,20 @@ void *cc_builtin_result_to_vm(VirtualMachine *vm, CcBuiltinRet ret,
 #define CCCC_MSAN 1
 #define CCCC_FFI_RESULT_INITIALISED(r) __msan_unpoison(&(r), sizeof(r))
 #define CCCC_FFI_BUFFER_INITIALISED(p, n) __msan_unpoison((p), (n))
+// The start of the heap block `p` points into, or `p`.
+static void *msan_block_start(void *p) {
+#if __clang_major__ >= 17
+    void *begin = (void *)__sanitizer_get_allocated_begin(p);
+    return begin ? begin : p;
+#else
+    return p;
+#endif
+}
 static void ffi_msan_unpoison_block(void *p, int depth) {
-    if (!p || !__sanitizer_get_ownership(p))
+    if (!p)
+        return;
+    p = msan_block_start(p);
+    if (!__sanitizer_get_ownership(p))
         return;
     size_t n = __sanitizer_get_allocated_size(p);
     __msan_unpoison(p, n);
@@ -3920,6 +3932,15 @@ static void *next_return_buffer(VirtualMachine *vm) {
     if (vm->race_on)
         cc_race_forget(vm, buf, (size_t)vm->compiler.return_buffer_size);
     return buf;
+}
+
+void cccc_msan_unpoison(const void *p, size_t size) {
+#ifdef CCCC_MSAN
+    __msan_unpoison(p, size);
+#else
+    (void)p;
+    (void)size;
+#endif
 }
 
 // Host pointers handed to a guest callback (a qsort comparator) point into
@@ -4626,6 +4647,10 @@ static void ffi_for_written_ranges(VirtualMachine *vm, const char *name,
 static void ffi_msan_unpoison_range(VirtualMachine *vm, void *ptr, size_t len) {
     (void)vm;
     __msan_unpoison(ptr, len);
+    // Host blocks the call stored there, as scandir does through `&list`.
+    void **words = (void **)(((uintptr_t)ptr + 7) & ~(uintptr_t)7);
+    for (; (char *)(words + 1) <= (char *)ptr + len; words++)
+        ffi_msan_unpoison_block(*words, 1);
 }
 
 static void ffi_msan_unpoison_written(VirtualMachine *vm, const char *name,

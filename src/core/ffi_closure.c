@@ -153,8 +153,11 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
     CcArgs a     = {0};
     long long   stack[nargs > 8 ? nargs - 8 : 1];
     a.stack = stack;
+    // libffi is not instrumented, so MSan has not seen it write these.
+    cccc_msan_unpoison(args, nargs * sizeof *args);
     for (int i = 0; i < nargs; i++) {
         const ffi_type *t = cif->arg_types[i];
+        cccc_msan_unpoison(args[i], t->size);
         if (i >= 8) {
             long long bits = 0;
             if (t->type == FFI_TYPE_FLOAT || t->type == FFI_TYPE_DOUBLE)
@@ -168,12 +171,11 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
         } else if (t->type == FFI_TYPE_DOUBLE) {
             a.flts[a.nflts++] = *(double *)args[i];
         } else {
-            // TODO(#386): MSan reports these libffi-written arguments as
-            // uninitialised.
             a.ints[a.nints++] = read_int_arg(t, args[i]);
         }
     }
 
+    cccc_msan_unpoison_callback_args(a.ints, a.nints);
     long long ival = 0;
     double    fval = 0;
     if (run_guest(vm, gc, &a, &ival, &fval) != 0)

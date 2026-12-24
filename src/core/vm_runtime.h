@@ -200,6 +200,8 @@ void cccc_ffi_vm_reset(void);
 // returns REG_A0 in *out_ival. Both return -1 when fn_value is not callable
 // or the guest function faults.
 void cccc_msan_unpoison_callback_args(const long long *args, int nargs);
+// Marks host-written memory as initialised for MSan.
+void cccc_msan_unpoison(const void *p, size_t size);
 int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
                              const long long *args, int nargs,
                              long long *out_ival);
