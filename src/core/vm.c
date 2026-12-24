@@ -630,8 +630,9 @@ dispatch:
         bool _still_pending = false;
         /* a handler asked this thread to unwind; here no host code is
            mid-way through. Another thread's request stays raised. */
-        // TODO(#457): this and abandon_epoch below need atomic loads.
-        if (__builtin_expect(_cccc_unwind_pending != 0, 0)) {
+        if (__builtin_expect(
+                __atomic_load_n(&_cccc_unwind_pending, __ATOMIC_RELAXED) != 0,
+                0)) {
             void (*_jump)(void) = cccc_unwind_take();
             if (_jump)
                 _jump();
@@ -648,7 +649,9 @@ dispatch:
         /* a thread of an abandoned test ends here. While one is being
            reaped every other thread keeps the request alive, in case the
            thread it is aimed at runs next. */
-        if (__builtin_expect(vm->abandon_epoch != 0, 0)) {
+        if (__builtin_expect(
+                __atomic_load_n(&vm->abandon_epoch, __ATOMIC_RELAXED) != 0,
+                0)) {
             if (cccc_thrd_should_abandon(vm)) {
                 cccc_thread_exit_begin();
                 vm->regs[REG_A0] = 0;
@@ -1422,17 +1425,17 @@ void cccc_unwind_hold_end(void) {
 
 void cccc_unwind_hold_end_on(CcUnwindHold *hold) {
     if (--hold->depth == 0 && hold->jump) {
-        void (*jump)(void)   = hold->jump;
-        hold->jump           = NULL;
-        _cccc_unwind_pending = 0;
+        void (*jump)(void) = hold->jump;
+        hold->jump         = NULL;
+        __atomic_store_n(&_cccc_unwind_pending, 0, __ATOMIC_RELAXED);
         jump();
     }
 }
 
 int cccc_unwind_request(void (*jump)(void)) {
-    bool overdue         = t_hold.jump != NULL;
-    t_hold.jump          = jump;
-    _cccc_unwind_pending = 1;
+    bool overdue = t_hold.jump != NULL;
+    t_hold.jump  = jump;
+    __atomic_store_n(&_cccc_unwind_pending, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     if (t_hold.depth)
         return CCCC_UNWIND_HELD;
@@ -1440,16 +1443,16 @@ int cccc_unwind_request(void (*jump)(void)) {
 }
 
 void cccc_unwind_cancel(void) {
-    t_hold.jump          = NULL;
-    _cccc_unwind_pending = 0;
+    t_hold.jump = NULL;
+    __atomic_store_n(&_cccc_unwind_pending, 0, __ATOMIC_RELAXED);
 }
 
 void (*cccc_unwind_take(void))(void) {
     void (*jump)(void) = t_hold.jump;
     if (t_hold.depth || !jump)
         return NULL;
-    t_hold.jump          = NULL;
-    _cccc_unwind_pending = 0;
+    t_hold.jump = NULL;
+    __atomic_store_n(&_cccc_unwind_pending, 0, __ATOMIC_RELAXED);
     return jump;
 }
 
