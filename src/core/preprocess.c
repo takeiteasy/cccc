@@ -6092,7 +6092,8 @@ static bool capture_block_token(VirtualMachine *vm, Token **tok_ptr,
     Token *tok = *tok_ptr;
     if (equal(tok, "{") || equal(tok, "}") || equal(tok, "_Pragma"))
         return false;
-    if (!probe_struct_type_def_end(tok) && !probe_passthrough_decl_end(tok) &&
+    if (!cc_is_builtin_operator_bind(tok) && !probe_struct_type_def_end(tok) &&
+        !probe_passthrough_decl_end(tok) &&
         try_extract_comptime_block_decl(vm, tok_ptr))
         return true;
     if (tok->kind == TK_IDENT && equal(tok->next, "(")) {

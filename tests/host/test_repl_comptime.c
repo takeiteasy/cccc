@@ -91,6 +91,20 @@ static void test_variables(void) {
     CHECK(eval("read_knob()") == 9, "a redefined variable");
 }
 
+static void test_operators(void) {
+    refused("3 <=> 2");
+    // On a line of its own, the header leaves a comptime block without a
+    // function.
+    run("#include <cccc/operators.h>");
+    CHECK(eval("3 <=> 2") == 1, "an operator of the header");
+    run("struct Pt { int x, y; };");
+    run("[[cccc::comptime]] Node *pt(void) {"
+        " return MakeIntLiteral(TypeSize(^^Pt) + (4 <=> 1)); }");
+    CHECK(eval("pt()") == 9, "the header's operators in comptime code");
+    run("[[cccc::operator(\"<!>\", infix, 100, none)]] __cccc_compare;");
+    CHECK(eval("1 <!> 2") == -1, "a spelling of its own");
+}
+
 static void test_generators(void) {
     run("[[cccc::comptime]] void make(void) {"
         " Obj *fn = MakeFunction(\"made\", GetType(\"int\"));"
@@ -344,6 +358,7 @@ int main(void) {
     test_session_functions();
     test_variables();
     test_generators();
+    test_operators();
     test_refused();
     test_parse_time();
     test_loaded_generator();

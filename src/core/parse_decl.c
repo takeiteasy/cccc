@@ -2415,7 +2415,8 @@ static char *type_tag_name(VirtualMachine *vm, Type *ty) {
 static bool is_file_scope_item(VirtualMachine *vm, Token *tok) {
     return equal(tok, ";") || equal(tok, "_Static_assert") ||
            equal(tok, "static_assert") || is_file_scope_asm(tok) ||
-           cc_is_operator_bind(tok) || is_decl_start(vm, tok);
+           cc_is_operator_bind(tok) || cc_is_builtin_operator_bind(tok) ||
+           is_decl_start(vm, tok);
 }
 
 // `stop_at_expr` returns at the first token that starts no declaration.
@@ -2486,6 +2487,10 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
 
         if (cc_is_operator_bind(tok)) {
             tok = cc_parse_operator_bind(vm, tok);
+            continue;
+        }
+        if (cc_is_builtin_operator_bind(tok)) {
+            tok = cc_parse_builtin_operator_bind(vm, tok);
             continue;
         }
 

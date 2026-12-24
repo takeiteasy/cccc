@@ -3286,7 +3286,8 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     Obj *macro_prog             = parse(vm, tokens);
     vm->compiler.warnings       = saved_warnings;
     vm->compiler.warning_errors = saved_werror;
-    if (!macro_prog || vm->error_count > saved_error_count) {
+    // Types, enums and operators alone make no object.
+    if ((!macro_prog && !parse_only) || vm->error_count > saved_error_count) {
         restore_macro_compile_state(
             vm, saved_locals, saved_current_fn, saved_globals, saved_scope,
             saved_num_call_patches, saved_num_func_addr_patches, saved_macros);
@@ -5573,6 +5574,9 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
         if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
             paren_depth == 0 && cc_is_operator_bind(tok))
             cc_parse_operator_bind(vm, tok);
+        if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
+            paren_depth == 0 && cc_is_builtin_operator_bind(tok))
+            cc_parse_builtin_operator_bind(vm, tok);
 
         // Only match standalone file-scope calls (outside braces/parens, not in
         // initializers)

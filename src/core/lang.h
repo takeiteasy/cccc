@@ -205,6 +205,9 @@ typedef struct AttrDef {
 // no source text can be.
 extern const char cc_operator_bind_text[];
 bool              cc_is_operator_bind(Token *tok);
+// `[[cccc::operator(...)]] __cccc_compare;`, or __cccc_reflect
+bool              cc_is_builtin_operator_bind(Token *tok);
+Token            *cc_parse_builtin_operator_bind(VirtualMachine *vm, Token *tok);
 
 // The token after the attribute group or asm label at `tok`, or `tok` when none
 // starts there.

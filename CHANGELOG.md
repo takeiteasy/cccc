@@ -145,6 +145,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `atomic_load` and `atomic_store` work on structs, unions and `_Float16`, and a native build makes them, and those on floating types, truly atomic.
 - An atomic exchange or compare-exchange, or a struct assignment, inside a call argument no longer overwrites the other arguments.
 - Comptime calls and block captures work inside the operands of an atomic compare-exchange.
+- Changed: `<=>` and `^^` need `#include <cccc/operators.h>`. `__cccc_compare(a, b)` and `__cccc_reflect(Name)` work without it.
+- Added: `[[cccc::operator("<~>", infix, 100, none)]] __cccc_compare;` gives a builtin (`__cccc_compare`, or `__cccc_reflect` as a prefix operator) a spelling of your own.
+- Fixed: a comptime block at the REPL that holds only types, enums or operators no longer fails with "the comptime code does not compile".
 
 ## [0.38.2] - 2026-12-19
 

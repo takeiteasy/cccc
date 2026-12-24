@@ -18,7 +18,7 @@ The core reaches comptime only through parse-site hooks and a "run this bytecode
 | C89–C23 | Supported |
 | Comptime, reflection, `Quote()` | Supported; the API is the `<cccc/reflection.h>` umbrella over `<cccc/comptime/*.h>` |
 | `@name` | Shorthand for `[[...]]`: standard attribute names stay unqualified, others become `[[cccc::name]]`, `@ns::x` is `[[ns::x]]` |
-| `^^name` | `__cccc_reflect(name)`, a prefix operator definition |
+| `^^name` | `__cccc_reflect(name)`, a prefix operator from `<cccc/operators.h>` |
 | Token quotes, readers, syntax macros, operator, attribute and pragma definitions | Supported as comptime extension points |
 | Directive routes (`@comptime #include`, ...) | Not supported. Comptime-only includes go in `#pragma cccc comptime begin`/`end`, emitted ones in `#pragma cccc emit begin`/`end`, mode gates use `__CCCC_BUILD_MODE__`/`__CCCC_TEST_MODE__`. `#pragma cccc shared begin`/`end` sends an include or extra input to runtime code too |
 | `#pragma cccc` set | `comptime`, `emit`, `shared`, `suite`, `link`, `diagnostic`, `reader`, `config` built in; user pragma definitions on top |

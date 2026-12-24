@@ -15,8 +15,8 @@ execution point.
 
 ### `__cccc_reflect(identifier)` — Compile-Time Reflect Operator
 
-The `__cccc_reflect(identifier)` expression, also written `^^identifier`
-([macros-operators.md](macros-operators.md#built-in-operators)), resolves a name to a
+The `__cccc_reflect(identifier)` expression, also written `^^identifier` with
+`<cccc/operators.h>` ([macros-operators.md](macros-operators.md#-and-)), resolves a name to a
 compile-time pointer at parse time:
 
 | Expression | Result type | Resolves to |

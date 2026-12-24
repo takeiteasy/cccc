@@ -37,18 +37,6 @@ static const struct {
 static const int level_ladder[] = {150, 130, 120, 110, 90, 80,
                                    70,  60,  50,  40,  30, 10};
 
-static const OperatorDef builtin_operators[] = {
-    {.spelling = "<=>",
-     .fixity   = OP_INFIX,
-     .level    = 100,
-     .assoc    = OP_NONASSOC,
-     .callee   = OP_CALL_COMPARE},
-    {.spelling = "^^", .fixity = OP_PREFIX, .callee = OP_CALL_REFLECT},
-};
-
-#define N_BUILTIN_OPERATORS                                                    \
-    (sizeof builtin_operators / sizeof *builtin_operators)
-
 // ---------------------------------------------------------------------------
 // Matching
 // ---------------------------------------------------------------------------
@@ -73,36 +61,27 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
                                   OperatorFixity fixity, Token **rest) {
     if (tok->kind != TK_PUNCT)
         return NULL;
-    unsigned char c = (unsigned char)tok->loc[0];
-    if (c != '<' && c != '^' && !vm->compiler.operator_first[c])
+    if (!vm->compiler.operator_first[(unsigned char)tok->loc[0]])
         return NULL;
 
     const OperatorDef *best     = NULL;
     Token             *best_end = NULL;
     size_t             best_len = 0;
 
-#define CONSIDER(def)                                                          \
-    do {                                                                       \
-        const OperatorDef *c_ = (def);                                          \
-        Token             *end;                                                \
-        if (c_->fixity == fixity && strlen(c_->spelling) > best_len &&           \
-            (end = match_spelling(tok, c_->spelling))) {                        \
-            best     = c_;                                                      \
-            best_end = end;                                                    \
-            best_len = strlen(c_->spelling);                                    \
-        }                                                                      \
-    } while (0)
-
     for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
-        for (const OperatorDef *d = sc->operators; d; d = d->next)
-            CONSIDER(d);
+        for (const OperatorDef *d = sc->operators; d; d = d->next) {
+            Token *end;
+            if (d->fixity == fixity && strlen(d->spelling) > best_len &&
+                (end = match_spelling(tok, d->spelling))) {
+                best     = d;
+                best_end = end;
+                best_len = strlen(d->spelling);
+            }
+        }
         // The comptime program does not see the runtime file's definitions.
         if (vm->compiler.comptime.in_macro_mode && sc == vm->compiler.comptime.macro_file_scope)
             break;
     }
-    for (size_t i = 0; i < N_BUILTIN_OPERATORS; i++)
-        CONSIDER(&builtin_operators[i]);
-#undef CONSIDER
 
     if (best && rest)
         *rest = best_end;
@@ -231,9 +210,8 @@ static bool same_definition(const OperatorDef *a, const OperatorDef *b) {
 // when it only repeats one.
 static bool check_conflicts(VirtualMachine *vm, Token *tok,
                             const OperatorDef *def) {
-    size_t             builtin = 0;
-    Scope             *sc      = vm->compiler.scope;
-    const OperatorDef *d       = sc ? sc->operators : NULL;
+    Scope             *sc = vm->compiler.scope;
+    const OperatorDef *d  = sc ? sc->operators : NULL;
     for (;;) {
         while (!d && sc) {
             if (vm->compiler.comptime.in_macro_mode &&
@@ -243,13 +221,10 @@ static bool check_conflicts(VirtualMachine *vm, Token *tok,
                 sc = sc->next;
             d = sc ? sc->operators : NULL;
         }
-        const OperatorDef *other = d;
-        if (other)
-            d = d->next;
-        else if (builtin < N_BUILTIN_OPERATORS)
-            other = &builtin_operators[builtin++];
-        else
+        if (!d)
             return false;
+        const OperatorDef *other = d;
+        d                        = d->next;
 
         if (strcmp(other->spelling, def->spelling) == 0) {
             if (other->fixity == def->fixity) {
@@ -411,13 +386,59 @@ Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
     return tok;
 }
 
+// The builtin named at the end of `[[...]] <builtin> ;`, or NULL.
+static Token *bound_builtin(Token *tok) {
+    if (!equal(tok, "[") || !equal(tok->next, "["))
+        return NULL;
+    Token *t = tok->next->next;
+    while (t->kind != TK_EOF && !(equal(t, "]") && equal(t->next, "]")))
+        t = t->next;
+    if (t->kind == TK_EOF)
+        return NULL;
+    t = t->next->next;
+    return (equal(t, "__cccc_compare") || equal(t, "__cccc_reflect")) &&
+                   equal(t->next, ";")
+               ? t
+               : NULL;
+}
+
+bool cc_is_builtin_operator_bind(Token *tok) {
+    return bound_builtin(tok) != NULL;
+}
+
+// "[[" "cccc" "::" "operator" "(" spec ")" "]]" builtin ";"
+Token *cc_parse_builtin_operator_bind(VirtualMachine *vm, Token *tok) {
+    Token *name = bound_builtin(tok);
+    Token *t    = tok->next->next;
+    bool   ours = equal(t, "cccc");
+    for (t = t->next; equal(t, ":"); t = t->next)
+        ;
+    if (!ours || !equal(t, "operator"))
+        error_tok(vm, tok->next->next,
+                  "'%.*s' takes only [[cccc::operator(...)]]", name->len,
+                  name->loc);
+    OperatorDef *def = parse_spec(vm, &t, skip(vm, t->next, "("));
+    t                = skip(vm, skip(vm, skip(vm, t, ")"), "]"), "]");
+    if (t != name)
+        error_tok(vm, t, "expected '%.*s'", name->len, name->loc);
+
+    bool compare = equal(name, "__cccc_compare");
+    if (def->fixity != (compare ? OP_INFIX : OP_PREFIX))
+        error_tok(vm, def->tok, "operator \"%s\": %.*s can only be %s",
+                  def->spelling, name->len, name->loc,
+                  compare ? "infix" : "a prefix operator");
+    def->callee = compare ? OP_CALL_COMPARE : OP_CALL_REFLECT;
+    add_definition(vm, def);
+    return name->next->next;
+}
+
 // ---------------------------------------------------------------------------
 // Uses
 // ---------------------------------------------------------------------------
 
 // -1, 0 or 1 as `lhs` is below, equal to or above `rhs`.
-static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
-                          Token *tok) {
+static Node *new_threeway(VirtualMachine *vm, const char *op, Node *lhs,
+                          Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
     cc_reject_dependent(vm, lhs);
@@ -428,15 +449,15 @@ static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
                                             : rhs->ty;
     if (!(is_numeric(lt_ty) || lt_ty->kind == TY_PTR) ||
         !(is_numeric(rt_ty) || rt_ty->kind == TY_PTR))
-        error_tok(vm, tok, "invalid operands to <=>");
+        error_tok(vm, tok, "invalid operands to %s", op);
 
     // Constant operands have no side effects, so each may be written twice and
     // the result stays a constant expression.
     Node *set = NULL;
     if (!is_const_expr(vm, lhs) || !is_const_expr(vm, rhs)) {
         if (!vm->compiler.current_fn)
-            error_tok(vm, tok, "operands of <=> at file scope must be "
-                               "constant");
+            error_tok(vm, tok,
+                      "operands of %s at file scope must be constant", op);
         Obj *a = new_lvar(vm, "", 0, unqualified(vm, lt_ty));
         Obj *b = new_lvar(vm, "", 0, unqualified(vm, rt_ty));
         set    = new_binary(
@@ -447,8 +468,8 @@ static Node *new_threeway(VirtualMachine *vm, Node *lhs, Node *rhs,
         rhs = new_var_node(vm, b, tok);
     }
 
-    Node *gt   = new_comparison(vm, "<=>", ND_LT, true, lhs, rhs, tok);
-    Node *lt   = new_comparison(vm, "<=>", ND_LT, false, lhs, rhs, tok);
+    Node *gt   = new_comparison(vm, op, ND_LT, true, lhs, rhs, tok);
+    Node *lt   = new_comparison(vm, op, ND_LT, false, lhs, rhs, tok);
     Node *sign = new_binary(vm, ND_SUB, gt, lt, tok);
     return set ? new_binary(vm, ND_COMMA, set, sign, tok) : sign;
 }
@@ -489,7 +510,7 @@ Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
     switch (def->callee) {
         case OP_CALL_COMPARE:
             lhs->next = NULL;
-            return new_threeway(vm, lhs, rhs, tok);
+            return new_threeway(vm, def->spelling, lhs, rhs, tok);
         case OP_CALL_FUNCTION:
             return new_operator_call(vm, def->fn, lhs, tok);
         case OP_CALL_MACRO:
