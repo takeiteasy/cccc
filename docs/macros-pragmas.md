@@ -72,7 +72,8 @@ and rescanned, and `TokToplevel` hoists tokens to file scope, as for
 they see no types and cannot `#define` or affect `#if`.
 
 `_Pragma("ns name ...")` reaches a line handler, including from a `#define` or
-from another handler's output. A block needs the directive form.
+from another handler's output. A block needs the directive form, the built-in
+`#pragma cccc` `comptime`, `emit`, `shared` and `suite` blocks included.
 
 ## Order and scope
 

@@ -1000,6 +1000,12 @@ static Token *skip_attr_group(Token *tok) {
     return t;
 }
 
+static Token *skip_attr_groups(Token *tok) {
+    for (Token *next; (next = skip_attr_group(tok)) != tok; tok = next)
+        ;
+    return tok;
+}
+
 Token *cc_skip_declarator_suffix(Token *tok) {
     if ((equal(tok, "asm") || equal(tok, "__asm") || equal(tok, "__asm__")) &&
         equal(tok->next, "(")) {
@@ -4365,14 +4371,9 @@ static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr) {
     }
 
     char  *src = arena_format(vm, "[[cccc::%s%s]]\n", name, args_text);
-    Token *new_toks =
-        tokenize(vm, new_file(vm, tok->file->name, tok->file->file_no, src));
+    Token *new_toks     = shorthand_tokens(vm, tok, src, after);
     new_toks->at_bol    = tok->at_bol;
     new_toks->has_space = tok->has_space;
-    Token *last = new_toks;
-    while (last->next && last->next->kind != TK_EOF)
-        last = last->next;
-    last->next = after;
 
     *tok_ptr   = new_toks;
     return true;
@@ -5894,9 +5895,10 @@ static bool probe_var_declaration(Token *tok) {
 // Used to bulk-pass struct type definitions through the comptime block
 // handler so individual body tokens never trigger false extractions.
 static Token *probe_struct_type_def_end(Token *tok) {
+    tok = skip_attr_groups(tok);
     if (!equal(tok, "struct") && !equal(tok, "union") && !equal(tok, "enum"))
         return NULL;
-    Token *p = tok->next;
+    Token *p = skip_attr_groups(tok->next);
     if (p && p->kind == TK_IDENT)
         p = p->next; // optional tag name
     if (!p || !equal(p, "{"))
@@ -6059,6 +6061,9 @@ static void queue_file_undef(VirtualMachine *vm, Token *name) {
 // Queues the source text of [first, end) for the comptime pass, keeping its
 // file and line for diagnostics.
 static void queue_comptime_text(VirtualMachine *vm, Token *first, Token *end) {
+    // From the `@name` that `first` was made from.
+    while (tok_rare(first)->src_site)
+        first = tok_rare(first)->src_site;
     Token *last = first;
     while (last->next != end && last->next->kind != TK_EOF)
         last = last->next;
@@ -7112,13 +7117,29 @@ static Token *unknown_pragma(VirtualMachine *vm, Token *tok) {
     return pragma_ignored(vm, tok, tok);
 }
 
+// `op` is a `_Pragma` spelling the pragma `p`. A block is read line by line,
+// which an operator in the middle of one does not fit.
+static void refuse_block_operator(VirtualMachine *vm, Token *name,
+                                  const BuiltinPragma *p, Token *op) {
+    if (p->handle == pragma_reader)
+        error_tok(vm, op, "'#pragma cccc reader' needs the directive form");
+    if (p->handle != pragma_comptime && p->handle != pragma_emit &&
+        p->handle != pragma_shared && p->handle != pragma_suite &&
+        p->handle != pragma_end)
+        return;
+    if (!one_line_include(name))
+        error_tok(vm, op,
+                  "'#pragma cccc %.*s' is a block and needs the directive form",
+                  name->len, name->loc);
+}
+
 static Token *handle_pragma_body(VirtualMachine *vm, Token *tok, Token *op,
                                  Token **out) {
     Token               *name    = NULL;
     const BuiltinPragma *builtin = find_builtin_pragma(tok, &name);
     if (builtin) {
-        if (op && builtin->handle == pragma_reader)
-            error_tok(vm, op, "'#pragma cccc reader' needs the directive form");
+        if (op)
+            refuse_block_operator(vm, name, builtin, op);
         return builtin->handle(vm, tok, name);
     }
     SyntaxReg *reg = find_pragma_handler(vm, tok);
@@ -7170,6 +7191,24 @@ static char *resolve_comptime_include_path(VirtualMachine *vm, Token *start_tok,
     if (!resolved && is_dquote)
         resolved = search_include_paths(vm, filename, filename_len, true);
     return resolved;
+}
+
+// The pragma spelled by the string of the `_Pragma` at `op`. Its text has no
+// line of its own.
+static Token *pragma_operator_text(VirtualMachine *vm, Token *op, Token *str) {
+    char  *content = arena_format(vm, "%s\n", tok_lit(str)->str);
+    Token *toks    = tokenize(
+        vm, new_file(vm, str->file->name, str->file->file_no, content));
+    for (Token *t = toks; t; t = t->next)
+        tok_rare_mut(vm, t)->src_site = op;
+    return toks;
+}
+
+// The file a token was written in, for one made from an `@name` too.
+static File *written_in(Token *tok) {
+    while (tok_rare(tok)->src_site)
+        tok = tok_rare(tok)->src_site;
+    return tok->file;
 }
 
 // Visit all tokens in `tok` while evaluating preprocessing
@@ -7257,6 +7296,15 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (try_rewrite_at_attr(vm, &tok) ||
                     try_rewrite_cccc_keyword_attr(vm, &tok))
                     continue;
+                // The host compiler gets the text, but not cccc's own blocks.
+                if (equal(tok, "_Pragma") && equal(tok->next, "(") &&
+                    tok->next->next->kind == TK_STR) {
+                    Token *body = pragma_operator_text(vm, tok, tok->next->next);
+                    Token *name = NULL;
+                    const BuiltinPragma *p = find_builtin_pragma(body, &name);
+                    if (p)
+                        refuse_block_operator(vm, name, p, tok);
+                }
                 first_token        = false;
                 tok->line_delta    = tok->file->line_delta;
                 tok->filename      = tok->file->display_name;
@@ -7343,7 +7391,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         if (!vm->compiler.pp_const_expr_depth) {
             ComptimeCtxEntry *cb = ctx_top(vm);
             if (cb && cb->type == CTX_COMPTIME) {
-                if (tok->file != cb->file) {
+                if (written_in(tok) != cb->file) {
                     if (cb->needs_end)
                         warn_tok(vm, tok, CCCC_WARN_COMPTIME_BLOCK_LEAK,
                                  "unclosed #pragma cccc comptime begin in "
@@ -7407,13 +7455,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 tok = skip(vm, tok, "(");
                 if (tok->kind != TK_STR)
                     error_tok(vm, tok, "_Pragma requires a string literal");
-                char  *content = arena_format(vm, "%s\n", tok_lit(tok)->str);
-                Token *pragma_toks =
-                    tokenize(vm, new_file(vm, tok->file->name,
-                                          tok->file->file_no, content));
-                // Its text has no line of its own.
-                for (Token *t = pragma_toks; t; t = t->next)
-                    tok_rare_mut(vm, t)->src_site = op;
+                Token *pragma_toks = pragma_operator_text(vm, op, tok);
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
                 vm->compiler.pp_brace_depth = brace_depth;

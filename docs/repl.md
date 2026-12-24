@@ -43,8 +43,7 @@ Some input stays open over several lines, and is one entry:
 
 An error in an entry refuses all of it, so a `:load`-ed file with an include
 guard loads whole or not at all. At the prompt `#pragma cccc comptime` on its
-own covers nothing after it. A block opened with `_Pragma` does not stay open
-(#444).
+own covers nothing after it.
 
 A `#pragma CHECKED_SCOPE` in a `:load`-ed file reaches the end of the file, as
 [in a build](checked-pointers-regions.md). The next file and the prompt do not

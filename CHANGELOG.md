@@ -89,6 +89,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: `_Pragma("cccc comptime begin")` and the `emit`, `shared` and `suite` forms are errors that ask for the directive. The first two closed the block at once, and a REPL split all four.
+- Fixed: a declaration starting with `@name` or a `__comptime`-style keyword closed the `#pragma cccc comptime begin` block it was in.
+- Fixed: a `struct` with an attribute, defined in a comptime block, printed `comptime var ... not found in macro program`.
 - Fixed: errors and warnings from the preprocessor ignored `#line`, named line 1 for a `_Pragma`, and counted a `:load`-ed file from the start of the entry. They name the line and file that parse errors do.
 - Fixed: `#line` inside an `#if` or a `#pragma cccc` block was reported as an unterminated conditional or block.
 - Fixed: after an error in an `#if` expression, a REPL session printed no more warnings.
