@@ -189,19 +189,58 @@ __cccc_region_declaration(AttrTarget *target) {
                      "");
 }
 
+[[cccc::comptime]] void cc_region_cast(Node *n) {
+    Type *to   = NodeType(n);
+    Node *from = NodeLhs(n);
+    while (NodeKind(from) == NK_CAST && !NodeIsExplicitCast(from))
+        from = NodeLhs(from);
+    if (TypeKind(to) == TK_PTR && TypeKind(TypeBase(to)) != TK_FUNC &&
+        !cc_null(from) && !cc_helper_call(from) && !cc_allocates(from))
+        cc_violation(n,
+                     "a cast to a pointer type in a checked region; use an "
+                     "assume_ or dynamic_ cast%s",
+                     "");
+}
+
+[[cccc::comptime]] bool cc_array_literal(Node *n) {
+    return NodeKind(n) == NK_VAR && ObjIsCompoundLiteral(NodeVarObj(n)) &&
+           cc_is_array(NodeType(n)) && !TypeInSystemHeader(NodeType(n));
+}
+
+[[cccc::comptime]] void cc_region_literal(Node *n) {
+    cc_violation(n,
+                 "an unchecked array literal in a checked region; name a "
+                 "_Checked array instead%s",
+                 "");
+}
+
+// The initializer expression `n` of a variable of static storage.
+[[cccc::comptime]] void cc_region_static(Node *n) {
+    if (NodeRegion(n, "checked") && !TokFromSystemMacro(TokenFromNode(n))) {
+        if (NodeKind(n) == NK_CAST && NodeIsExplicitCast(n))
+            cc_region_cast(n);
+        else if (cc_array_literal(n))
+            cc_region_literal(n);
+    }
+    CC_CHILDREN(n, count, kid);
+    for (int i = 0; i < count; i++)
+        cc_region_static(kid[i]);
+}
+
+[[cccc::comptime]] void cc_region_initializer(Obj *var) {
+    int    count = VarInitExprs(var, 0, 0);
+    Node **expr  = __builtin_malloc(count * sizeof *expr); // may be a big table
+    if (count)
+        VarInitExprs(var, expr, count);
+    for (int i = 0; i < count; i++)
+        cc_region_static(expr[i]);
+    __builtin_free(expr);
+}
+
 [[cccc::comptime]] void cc_region_node(struct CcFn *f, Node *n) {
     int kind = NodeKind(n);
     if (kind == NK_CAST && NodeIsExplicitCast(n)) {
-        Type *to   = NodeType(n);
-        Node *from = NodeLhs(n);
-        while (NodeKind(from) == NK_CAST && !NodeIsExplicitCast(from))
-            from = NodeLhs(from);
-        if (TypeKind(to) == TK_PTR && TypeKind(TypeBase(to)) != TK_FUNC &&
-            !cc_null(from) && !cc_helper_call(from) && !cc_allocates(from))
-            cc_violation(n,
-                         "a cast to a pointer type in a checked region; use an "
-                         "assume_ or dynamic_ cast%s",
-                         "");
+        cc_region_cast(n);
     } else if (kind == NK_ASSIGN) {
         cc_region_into(f, cc_decl_of(f->fn, NodeLhs(n)), NodeRhs(n));
     } else if (kind == NK_FUNCALL && !cc_helper_call(n)) {
@@ -214,14 +253,9 @@ __cccc_region_declaration(AttrTarget *target) {
     } else if (kind == NK_RETURN && NodeLhs(n)) {
         struct CcDecl to = {TypeReturnType(ObjType(f->fn)), 0};
         cc_region_into(f, to, NodeLhs(n));
-    } else if (kind == NK_VAR && ObjIsCompoundLiteral(NodeVarObj(n)) &&
-               NodeVarObj(n) != f->literal && cc_is_array(NodeType(n)) &&
-               !TypeInSystemHeader(NodeType(n))) {
+    } else if (cc_array_literal(n) && NodeVarObj(n) != f->literal) {
         f->literal = NodeVarObj(n);
-        cc_violation(n,
-                     "an unchecked array literal in a checked region; name a "
-                     "_Checked array instead%s",
-                     "");
+        cc_region_literal(n);
     }
 }
 

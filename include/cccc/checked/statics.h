@@ -375,6 +375,8 @@ struct CcStatic {
     const char *option = PluginOption("checked");
     if (!strncmp(ObjName(var), "__cccc_", 7))
         return;
+    if (ObjRegion(var, "checked"))
+        cc_region_initializer(var);
     struct CcStatic s = {var};
     s.checks = !option || strcmp(option, "off");
     s.path[0] = 0;

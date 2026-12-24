@@ -78,6 +78,52 @@ int *raw(void);
 @checked void f(void) { struct s v = { raw() }; }'
 refused "$literal" '@checked int f(void) { return (int[2]){1, 2}[0]; }'
 
+# Initializers of static storage, which are data by the time a pass runs.
+statics='char raw[8];
+int num;
+struct s { int *m @single; };'
+refused "$cast" "$statics
+@checked int *p @single = (int *)raw;"
+refused "$cast" "$statics
+@checked int *p @single = (int *)raw + 1;"
+refused "$cast" '@checked int *p @single = (int *)4096;'
+refused "$cast" "$statics
+@checked void f(void) { static int *p @single = (int *)raw; }"
+refused "$cast" "$statics
+@checked struct s v = { (int *)raw };"
+refused "$cast" "$statics
+@checked int * @single v _Checked[2] = { 0, (int *)raw };"
+refused "$cast" '@checked constexpr long n = (long)(char *)8;'
+refused "$cast" "$statics
+@comptime Node *two(void) { return MakeIntLiteral(2); }
+@checked struct { int n; int *p @single; } v = { two(), (int *)raw };"
+refused "$literal" '@checked int *p @single = (int[2]){1, 2};'
+accepted "$statics
+@checked int *p @single = &num;
+@checked int *q @single = NULL;
+@checked int *r @single = (int *)0;
+@checked char *t @ntarray @bounds(unknown) = \"hi\";
+@checked struct s *v @single = &(struct s){ &num };
+@checked void (*h)(void) = (void (*)(void))0;"
+accepted "$statics
+@checked void f(void) { @unchecked { static int *p = (int *)raw; } }
+int *p = (int *)raw, *q = (int[2]){1, 2};"
+# The definition is in the region, not what declared it first.
+printf '#pragma once\nextern int *p @single;\n' >first.h
+refused "$cast" "$statics
+#include \"first.h\"
+#pragma CHECKED_SCOPE on
+int *p @single = (int *)raw;"
+# Each is reported once: a repeated element, and one inside a literal.
+for init in 'int * @single v _Checked[4] = { [0 ... 3] = (int *)raw };' \
+            'struct s *v @single = &(struct s){ (int *)raw };'; do
+    printf '%s\n%s\n@checked %s\nint main(void) { return 42; }\n' "$HEADER" \
+        "$statics" "$init" >once.c
+    "$CCCC" run --plugin-opt=checked-regions=warn once.c >out.txt 2>err.txt
+    [ $? -eq 42 ] && [ "$(grep -c "$cast" err.txt)" -eq 1 ] ||
+        { cat err.txt >&2; fail "not reported once: $init"; }
+done
+
 # Every spelling of a region.
 refused "$pointer" '#pragma cccc checked begin
 int *p;

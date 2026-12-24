@@ -56,6 +56,8 @@ The initializer is finished data, read by byte offset:
 | `VarInitAddend(var, offset)` | The offset in bytes into that target |
 | `VarInitInt(var, offset, size, &value)` | The integer stored there, sign-extended; false past the end or where an address is stored |
 
+`VarInitExprs(var, out, capacity)` gives what was written instead: it fills `out` with up to `capacity` of the initializer's expressions, in memory order, and returns how many there are. An expression a range designator repeats counts once. Editing these nodes does not change the data.
+
 ```c
 [[cccc::comptime]] void no_null(Obj *var) {
     if (TypeKind(ObjType(var)) == TK_PTR && !VarInitTarget(var, 0))

@@ -1190,6 +1190,7 @@ typedef struct ObjInit {
     void
         *constexpr_init;   // For constexpr: private Initializer tree; also used
                          // temporarily for pending macro-init Initializer trees
+    struct Initializer *written; // static storage's, kept for comptime passes
 } ObjInit;
 
 // Block support (Apple blocks extension)

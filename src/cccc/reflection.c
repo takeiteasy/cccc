@@ -1129,6 +1129,19 @@ int64_t __builtin_ast_var_init_addend(Obj *var, int64_t offset) {
     return r ? r->addend : 0;
 }
 
+// `out` is `void *` for the reason __builtin_ast_node_children gives.
+CC_BUILTIN(__builtin_ast_var_init_exprs, 3);
+int __builtin_ast_var_init_exprs(Obj *var, void *out, int capacity) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !var || var->is_function)
+        return 0;
+    Node **expr  = out;
+    int    count = cc_var_init_exprs(var, expr, capacity);
+    for (int i = 0; i < count && i < capacity; i++)
+        cccc_comptime_handle_add(vm, expr[i], CC_H_NODE);
+    return count;
+}
+
 CC_BUILTIN(__builtin_ast_var_init_int, 4);
 bool __builtin_ast_var_init_int(Obj *var, int64_t offset, int size,
                                 int64_t *out) {

@@ -249,6 +249,14 @@ Node *cc_expand_const_macro_calls(VirtualMachine *vm, Node *node);
 void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog);
 
 /*!
+ @brief The expressions a static-storage variable was initialized with.
+ @param out Receives the first `capacity` of them, in memory order.
+ @return How many there are; 0 in a program with no comptime code, which does
+         not keep them.
+*/
+int cc_var_init_exprs(Obj *var, Node **out, int capacity);
+
+/*!
  @brief Serialize a program AST back to C source code.
  @details Used with -m/--dump-expanded and --lowered to output
              macro-expanded source that can be compiled with gcc or other

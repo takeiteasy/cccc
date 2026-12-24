@@ -172,6 +172,11 @@ scope '#pragma CHECKED_SCOPE on' \
     '#if 1' '#pragma CHECKED_SCOPE off' 'int y = nope;' '#endif' "$BAD"
 session ':load scope.c'
 says "unchecked pointer in a checked region"
+# Initializers typed at the prompt are judged too.
+session '#include <cccc/checked.h>' 'char raw[8];' \
+    '@checked int *p @single = (int *)raw;' '40 + 2'
+says "a cast to a pointer type in a checked region"
+prints 42
 # Neither the next file nor the prompt inherits it.
 scope '#pragma CHECKED_SCOPE on'
 printf '%s\n' "$BAD" >plain.c

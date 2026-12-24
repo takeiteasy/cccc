@@ -274,6 +274,7 @@ static const struct {
     // from reflection.h (cccc_builtin_note_signature).
     {"__builtin_ast_global_var_set_init_data", "- r@2? -"},
     {"__builtin_ast_node_children", "- w@2*=8? -"},
+    {"__builtin_ast_var_init_exprs", "- w@2*=8? -"},
     {"__builtin_macro_error_at", "- f"},
     {"__builtin_macro_warning_at", "- f"},
     {"__builtin_quote", "s?"},

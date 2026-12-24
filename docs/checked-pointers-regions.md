@@ -42,7 +42,7 @@ A pragma covers its own file: not the headers it includes, and not the next line
 | An unchecked pointer becoming checked: initializer, assignment, argument or `return` | `int *p @single = opaque();` |
 | An array compound literal | `(int[2]){1, 2}` |
 
-Only the first pointer level of a declaration is looked at. An array of pointers follows both the array and the pointer rules.
+Initializers of globals and `static` variables follow the same rules as those of locals. Only the first pointer level of a declaration is looked at. An array of pointers follows both the array and the pointer rules.
 
 ### What Passes
 
@@ -74,5 +74,4 @@ The rules apply with `--plugin-opt=checked=off` too, which only drops the run-ti
 | Not covered | Example |
 |---|---|
 | Calling a function that takes or returns unchecked pointers | `strchr(s, 'a')` as a statement (#419) |
-| Initializers of globals and `static` variables | `static int *p @single = &raw;` is not judged (#420) |
 | An unclosed `#pragma CHECKED_SCOPE push` | Not reported (#421) |

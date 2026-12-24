@@ -424,6 +424,17 @@ int64_t __builtin_ast_var_init_addend(Obj *var, int64_t offset);
 bool __builtin_ast_var_init_int(Obj *var, int64_t offset, int size,
                                 int64_t *out);
 
+/*! @brief The expressions a variable's initializer was written with.
+ * @param var A variable Obj of static storage.
+ * @param out Receives up to `capacity` nodes, in memory order. May be NULL when
+ *        `capacity` is 0.
+ * @param capacity How many nodes `out` has room for.
+ * @return How many there are, which may be more than `capacity`. One that a
+ *         range designator repeats is counted once.
+ * @details Convenience wrapper: VarInitExprs(var, out, capacity).
+ */
+int __builtin_ast_var_init_exprs(Obj *var, void *out, int capacity);
+
 /*! @brief Return the top-level block of a function definition.
  * @param fn A function Obj.
  * @return The body NK_BLOCK, or NULL for a declaration or a non-function.
@@ -760,6 +771,11 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Read an integer from a variable's initializer. */
 #define VarInitInt(var, offset, size, out)                                     \
     __builtin_ast_var_init_int(var, offset, size, out)
+
+/*! @def VarInitExprs
+ * @brief The expressions a variable's initializer was written with. */
+#define VarInitExprs(var, out, capacity)                                       \
+    __builtin_ast_var_init_exprs(var, out, capacity)
 
 /*! @def GlobalCount
  * @brief Return the total number of global symbols. */

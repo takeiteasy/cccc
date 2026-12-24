@@ -2349,6 +2349,38 @@ static void check_static_init(VirtualMachine *vm, Initializer *init,
     hashmap_deinit(&ctx.checked);
 }
 
+typedef struct {
+    Node  **out;
+    int     capacity, count;
+    HashMap seen; // Node *, which a range designator repeats
+} InitExprs;
+
+static void collect_init_expr(Initializer *init, Type *ty, void *ctx) {
+    InitExprs *list = ctx;
+    if (hashmap_get2(&list->seen, (char *)&init->expr, sizeof init->expr))
+        return;
+    hashmap_put2(&list->seen, (char *)&init->expr, sizeof init->expr, list);
+    if (list->count < list->capacity)
+        list->out[list->count] = init->expr;
+    list->count++;
+}
+
+int cc_var_init_exprs(Obj *var, Node **out, int capacity) {
+    if (!obj_init(var)->written)
+        return 0;
+    InitExprs list = {.out = out, .capacity = capacity};
+    each_init_expr(obj_init(var)->written, var->ty, collect_init_expr, &list);
+    hashmap_deinit(&list.seen);
+    return list.count;
+}
+
+static void keep_written_init(VirtualMachine *vm, Obj *var,
+                              Initializer *init) {
+    if (vm->compiler.comptime.macro_fns &&
+        !vm->compiler.comptime.in_macro_mode)
+        obj_init_mut(vm, var)->written = init;
+}
+
 // Slots of one range designator share an expression, which expands once.
 typedef struct {
     VirtualMachine *vm;
@@ -2404,6 +2436,7 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     }
 
     check_static_init(vm, init, var->ty);
+    keep_written_init(vm, var, init);
 
     Relocation head = {};
     char      *buf  = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
@@ -2434,6 +2467,7 @@ void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
         each_init_expr(init, var->ty, expand_init_expr, &ex);
         hashmap_deinit(&ex.expanded);
         check_static_init(vm, init, var->ty);
+        keep_written_init(vm, var, init);
         // Serialize the expanded expression to .data.
         Relocation head = {};
         char      *buf = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
