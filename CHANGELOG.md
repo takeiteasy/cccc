@@ -7,149 +7,109 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-24
+
+Checked C returns as a library: include `<cccc/checked.h>` and annotated pointers and arrays are bounds-checked in the VM and in native builds. The release also adds POSIX headers, a race checker that follows real thread ordering, and many fixes to reload, the REPL and comptime code.
+
 ### Added
 
-- Added: checked pointers. `#include <cccc/checked.h>`, or `--plugin=checked`, checks every access through a pointer marked `@single`, `@array` or `@ntarray` against its `@count`, `@byte_count` or `@bounds`. See [docs/checked-pointers.md](docs/checked-pointers.md).
-- Added: checked pointers follow assignments into plain locals and parameters: `int *q = p;` is checked against `p`'s range, and against whichever pointer was assigned last. A pointer chosen by `c ? p : r` or a statement expression takes the range of the value chosen.
-- Added: the `TypeIsVolatile`, `TypeIsAtomic` and `ObjIsCaptured` comptime helpers.
-- Added: checked pointers are compared where they move: a call argument, `return` value, assignment or member store must cover the bounds it moves into, and arrays and `&x` count as sources of known size.
-- Added: the `assume_count`, `assume_byte_count`, `assume_bounds` and `dynamic_` bounds casts, and `dynamic_check`.
-- Added: with checked pointers, `memcpy`, `read`, `snprintf`, `strcpy` and other libc calls are checked against their size with no annotation, and `malloc`, `calloc`, `realloc` and `aligned_alloc` results have a known size. See [docs/checked-pointers-libc.md](docs/checked-pointers-libc.md).
-- Added: with checked pointers, a `static` or file-scope initializer whose constant bounds overrun what it points at is a compile error.
-- Added: the `PASS_VARIABLE` pass kind, run on every initialized variable of static storage, and `VarInitTarget`, `VarInitAddend` and `VarInitInt` to read its initializer.
-- Added: function passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on the functions `:reload`, `--watch` and the debugger's `fix` replace. Checked pointers are checked there too, and `__CCCC_REPL__` is defined at a prompt.
-- Added: the `ParamArrayBound` comptime helper, the length an array parameter's `[]` gave.
-- Added: checked arrays. With checked pointers, `int a[3] @array` or `int a _Checked[3]`, and `@ntarray` or `_Nt_checked` for terminated ones, bounds every index by the array's length, rows included. See [docs/checked-pointers-arrays.md](docs/checked-pointers-arrays.md).
-- Added: checked pointers follow an array's bounds through pointers to it: rows reached through `int (*r)[4] = m`, `&a`, and the rows of a checked pointer to arrays are bounded by their own length.
-- Changed: a plain variable-length array passed or stored into a checked pointer is compared with its size, as a fixed array is.
-- Fixed: checked pointers to variable-length rows measure each row, so accesses past the first row no longer trap and overruns of a row do.
-- Added: `TypeVlaLen`, the length of a variable-length array type, for comptime code.
-- Fixed: a native build failed when a comptime pass rewrote the initializer of a pointer to variable-length rows.
-- Fixed: after `:reload`, `--watch` or the debugger's `fix`, passes look names up as they did in the build, instead of in the reloaded file only, and a `static` added by a reload no longer shadows another file's.
-- Fixed: a reload in which a comptime pass reports an error is refused instead of running the half-rewritten function.
-- Fixed: the debugger's `fix` on an external function of an earlier file is refused instead of reporting success and leaving the old body running.
-- Fixed: the compile time of the checked pointer checks no longer grows with the square of the number of pointer stores or locals in a function.
-- Changed: with checked pointers, an `@ntarray` without bounds is compared up to its null when it is passed, stored or returned where bounds are declared, or given to a `dynamic_` cast. A write past the null there traps, `strcat` and `snprintf` included.
-- Fixed: a checked region refuses casts and unchecked array literals in the initializers of globals and `static` variables, as it does in those of locals.
-- Changed: `#pragma CHECKED_SCOPE push` and `pop`, and any library's `RegionPush` and `RegionPop`, must match within one file. A push left open is an error.
-- Added: `--plugin-opt=checked-calls=warn` or `=error` reports calls from a checked region to functions that take or return plain pointers. `@trusted` on a function silences it.
-- Fixed: an attribute argument in an anonymous struct or union member can name the members around it, instead of being refused or taking a global of that name. With checked pointers, a pointer and its count can be on either side of an anonymous member.
-- Added: with checked pointers, calls to libc functions through a function pointer, `(*memcpy)(...)` and `(&memcpy)(...)` are checked as calls by name are.
-- Added: `ObjInSystemHeader`, whether a system header declares a function or variable, for comptime code.
-- Added: `VarInitExprs`, the expressions a static variable's initializer was written with, for variable passes.
-- Fixed: a function pointer to `signal`, `raise`, `longjmp` or a `<dlfcn.h>` function calls the VM's own, not the host's, when libc is linked, in comptime code too. Signal handling and `longjmp` through such pointers no longer crash or hang.
-- Fixed: `longjmp` can be assigned to a `void (*)(jmp_buf, int)` without an incompatible pointer error.
-- Fixed: a reload applies edits to the declarations, `#define`s and headers that comptime code reads, instead of ignoring them and then refusing later comptime edits.
-- Fixed: after comptime code changes, reloading each other file that calls it expands that file's calls again.
-- Fixed: `--watch` reloads when a header that only comptime code includes is saved.
-- Fixed: a `const` comptime variable with an initializer compiles.
-- Changed: converting an integer to a pointer, or back, without a cast is an error (`-Wint-conversion`); `-Wno-error=int-conversion` makes it a warning.
-- Fixed: file-scope and `static` initializers report the pointer and conversion diagnostics that block initializers do.
-- Fixed: converting between a floating value and a pointer, or `nullptr` to an arithmetic type, is an error instead of compiling.
-- Fixed: two spellings of the same block pointer type are compatible.
-- Fixed: the built-in `dlopen` and `dlsym` take `const char *`.
-- Fixed: a `static` `bool` initialized with a number or an address holds 0 or 1, instead of its low bytes or part of the address over its neighbours.
-- Fixed: a native build keeps constant addresses in static initializers, such as `(int *)16` and `(long)&x`.
-- Fixed: a header without an include guard can be included from two files' comptime blocks.
-- Changed: comptime code sees macros as they are where it is written, and each input file has its own. Code that uses a macro before its `#define`, after its `#undef`, or one that only another input defines (in a comptime block or a `--plugin=FILE` too) no longer compiles.
-- Changed: a comptime function or variable of a shared header that uses a macro two inputs define differently is a compile error.
-- Fixed: a file's own `#define` is visible to its comptime code when other files follow it on the command line, and files that define one name differently no longer all get the last one's value.
-- Fixed: the compiler crashed on `sizeof` or pointer arithmetic over a variable-length row in a parameter list, as in `int (*r)[n], int a[sizeof(r[1])]`.
-- Fixed: a custom attribute on an array type name, as in `(int[2] @x){0}`, is reported as not valid there instead of `expected ')'`.
-- Fixed: custom attributes on array declarations are kept when an initializer completes the length, across redeclarations, through array typedefs and array parameters, and in the specifier position; handlers run for the pointers of an array of pointers.
-- Fixed: custom attribute handlers run for an array type behind a pointer, as in `int (*r)[4] @x`, so a checked pointer's misplaced `@count` there is an error.
-- Fixed: comptime code can call a function that has attributes after its parameter list.
-- Fixed: a redeclaration that repeats a custom attribute's string argument is no longer reported as conflicting.
-- Added: comptime attributes can take bare words with `words("unknown")`, and the `MacroUserWarningAt`, `NodeIsExplicitCast`, `TokFromSystemMacro`, `TypeInSystemHeader` and `ObjIsCompoundLiteral` comptime helpers.
-- Added: checked regions. With checked pointers, `@checked`, `_Checked`, `#pragma cccc checked begin` or `#pragma CHECKED_SCOPE on` refuses unchecked pointer and array declarations, pointer casts and unchecked-to-checked conversions; `--plugin-opt=checked-regions=warn` reports them as warnings.
-- Added: `@bounds(unknown)`, a checked pointer with no range.
-- Fixed: with checked pointers, a written cast to a typedef with bounds, as in `(two_ints)raw`, is checked instead of ignored.
-- Added: custom attributes on the parameters of function types (pointers, typedefs, members, parameters, casts) and of block-scope prototypes, so calls through function pointers are checked against parameter bounds.
-- Changed: with checked pointers, converting a function or function pointer to a type that declares different bounds is a compile error.
-- Fixed: with checked pointers, a count raised after its pointer was stored is checked where a local pointer or a local struct's member is used, a null test after an allocation no longer skips the count check, rows outside their array are given no range, and bounds may name any number of variables.
-- Changed: with checked pointers, an `@ntarray` with no bounds is checked up to its first null, through the pointer and its copies. Walking it and overwriting its characters no longer trap; writing anything but a null over its terminator does.
-- Fixed: a `#pragma` whose handlers only another input has is an error instead of being ignored.
-- Added: named regions. A comptime library declares one with `[[cccc::comptime(region("name", "on", "off"))]]`; attributes, `#pragma` handlers and `TokMarkRegion` mark source with it, and `NodeRegion` and `ObjRegion` ask. See [docs/macros-regions.md](docs/macros-regions.md).
-- Added: custom attributes on the members of structs and unions declared inside a function, so they can be checked pointers and arrays.
-- Added: custom attributes on local variables, and arguments to attributes on pointers, parameters and members that name later declarations or the object itself.
-- Added: the `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName` `NodeIsRmwAddress`, `FnParent` and `TypeUnqualified` comptime helpers.
-- Fixed: `:reload`, `--watch` and the debugger's `reload` no longer loop forever on a file that declares `free`, `signal`, `raise` or a `dl*` function, as `<stdlib.h>` does.
-- Fixed: a header's comptime block declaring an enum or a typedef of an unnamed struct can be included from two inputs.
-- Added: `NodeChildren`, which writes all of a node's children in one call. Checked pointers use it, and their compile time no longer grows quadratically with the length of a block.
-- Changed: comptime builtin calls are cheaper. With the change above, checked pointers compile 2x faster on a 1,000-statement function and 5x faster on an 8,000-statement one.
+- Checked pointers. With `#include <cccc/checked.h>` or `--plugin=checked`, every access through a pointer marked `@single`, `@array` or `@ntarray` is checked against its `@count`, `@byte_count` or `@bounds`. Bounds follow assignments, calls, returns, member stores, and calls through function pointers and blocks; a count changed after its pointer was stored is checked too. The `assume_` and `dynamic_` casts and `@bounds(unknown)` cover the rest. See [docs/checked-pointers.md](docs/checked-pointers.md).
+- Checked arrays: `int a[3] @array` or `int a _Checked[3]`, and `@ntarray` or `_Nt_checked` for terminated ones, rows and variable-length rows included. See [docs/checked-pointers-arrays.md](docs/checked-pointers-arrays.md).
+- With checked pointers, `memcpy`, `read`, `snprintf`, `strcpy` and other libc calls are checked with no annotation, by name or through a pointer, and `malloc`, `calloc`, `realloc` and `aligned_alloc` results have a known size. See [docs/checked-pointers-libc.md](docs/checked-pointers-libc.md).
+- With checked pointers, a static initializer whose constant bounds overrun what it points at is a compile error.
+- Checked regions: `@checked`, `_Checked`, `#pragma cccc checked begin` or `#pragma CHECKED_SCOPE on` refuses unchecked pointers, arrays, casts and conversions. `--plugin-opt=checked-regions=warn` makes them warnings, and `--plugin-opt=checked-calls=warn` or `=error` reports calls to functions with plain pointers unless they are `@trusted`. See [docs/checked-pointers-regions.md](docs/checked-pointers-regions.md).
+- Named regions: a comptime library declares one with `[[cccc::comptime(region("name", "on", "off"))]]` and asks with `NodeRegion` and `ObjRegion`. See [docs/macros-regions.md](docs/macros-regions.md).
+- POSIX headers over the host's libc: `<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<spawn.h>`, `<ftw.h>`, `<glob.h>`, `<search.h>`, `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`, and the POSIX extras of the C23 headers (`getline`, `popen`, `setenv`, `strtok_r`, `clock_gettime`, the `E*` codes, `PATH_MAX`). Comptime code can call them under the `fs` and `process` classes. See [docs/posix.md](docs/posix.md).
+- `-ffreestanding`: the program gets no library functions unless it defines them or links them with `-l`. It replaces `-fno-stdlib`.
+- A host call that blocks no longer holds up the program's other threads.
+- Custom attributes on local variables, on members of structs declared inside a function, and on the parameters of function types, block-scope prototypes, nested functions and block literals. Arguments can name later declarations or the object itself, and `words("unknown")` accepts bare words.
+- Variable passes (`PASS_VARIABLE`) run on every initialized static variable, and read its initializer with `VarInitTarget`, `VarInitAddend`, `VarInitInt` and `VarInitExprs`.
+- Passes run in live sessions: on what is typed or `:load`-ed at the REPL, and on what `:reload`, `--watch` and the debugger's `fix` replace. `__CCCC_REPL__` is defined at a prompt.
+- Comptime helpers: `NodeChildren`, `NodeChildCount`, `NodeChildAt`, `NodeParamIndex`, `NodeSiblingName`, `NodeIsRmwAddress`, `NodeIsExplicitCast`, `FnParent`, `ObjIsCaptured`, `ObjInSystemHeader`, `ObjIsCompoundLiteral`, `ParamArrayBound`, `TypeIsVolatile`, `TypeIsAtomic`, `TypeUnqualified`, `TypeInSystemHeader`, `TypeVlaLen`, `TokFromSystemMacro` and `MacroUserWarningAt`.
+- `TypeReturnType`, `TypeParamCount`, `TypeParamAt`, `TypeIsVariadic`, `CallCallee`, `CallArgCount`, `CallArgAt` and `CallSetArg` accept block types and block calls, and `TypeKind` has `TK_BLOCK`.
+- `[[cccc::operator("<~>", infix, 100, none)]] __cccc_compare;` gives a builtin (`__cccc_compare`, or `__cccc_reflect` as a prefix operator) a spelling of your own.
 
-- Added: bundled POSIX headers over the host's libc (`<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<spawn.h>`, `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`) and the POSIX extras of the C23 headers (`getline`, `popen`, `setenv`, `strtok_r`, `clock_gettime`, the `E*` codes, `PATH_MAX`). Constants and opaque-type sizes take the host's values. See [docs/posix.md](docs/posix.md).
-- Added: `<ftw.h>`, `<glob.h>`, `<search.h>` and `scandir`/`alphasort` in `<dirent.h>`: POSIX calls that take your functions as callbacks.
-- Added: comptime code can call libc functions declared by those headers, under the `fs` and `process` capability classes.
-- Added: a host call that blocks no longer holds up the program's other threads.
-- Added: `-ffreestanding`: the program gets no library functions unless it defines them or links them with `-l`. It replaces `-fno-stdlib`, which only skipped functions reached without an `#include`.
-- Changed: a comptime library call or struct copy that runs past a `malloc`, `alloca` or VLA block, or uses a freed one, is a compile error.
-- Added: with checked pointers, a count raised after its pointer was stored is checked for globals, `static`s, members reached through a pointer and locals whose address is taken, where the pointer is used and when the function returns.
-- Added: with checked pointers, the result of `malloc`, `calloc`, `realloc` or `aligned_alloc` called through a pointer has a known size.
-- Changed: converting between incompatible block types, or between a block and an object pointer, function pointer or integer, is an error, as with other pointers. `-Wno-error=incompatible-pointer-types` and `-Wno-error=int-conversion` make it a warning.
-- Fixed: a block literal's parameters follow the rules for a function's: `^(int n, int p[][n])` compiles, a repeated name is an error, and an unnamed parameter no longer shifts the ones after it.
-- Fixed: a block that returns an array without a written return type returns a pointer.
-- Fixed: a comma before the closing `)` of a parameter list is an error.
-- Added: custom attributes on the parameters of nested functions, block literals and block types. With checked pointers, calls to blocks are compared with the bounds the block's type declares, and their results are checked. See [docs/checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md#blocks).
-- Added: `TypeReturnType`, `TypeParamCount`, `TypeParamAt`, `TypeIsVariadic`, `CallCallee`, `CallArgCount`, `CallArgAt` and `CallSetArg` accept block types and block calls, and `TypeKind` has `TK_BLOCK`.
-- Changed: a plain pointer in the parameters or written return type of a block literal is refused in a checked region.
-- Fixed: a block literal can be called where it is written: `^(int x) { return x; }(5)`.
+### Changed
+
+- `<=>` and `^^` need `#include <cccc/operators.h>`. `__cccc_compare(a, b)` and `__cccc_reflect(Name)` work without it.
+- The embedding API is one header, `src/core/cccc.h`. A host still includes `"cccc.h"`, with `-Isrc/core` instead of `-Isrc`.
+- Converting an integer to a pointer, or back, without a cast is an error. `-Wno-error=int-conversion` makes it a warning.
+- Converting between incompatible block types, or between a block and another pointer or an integer, is an error. `-Wno-error=incompatible-pointer-types` and `-Wno-error=int-conversion` make it a warning.
+- Comptime code sees macros as they are where it is written, and each input file has its own. Code that uses a macro before its `#define`, after its `#undef`, or one that only another input defines no longer compiles.
+- A comptime function or variable of a shared header that uses a macro two inputs define differently is a compile error.
+- A comptime library call or struct copy that runs past a `malloc`, `alloca` or VLA block, or uses a freed one, is a compile error.
+- `once` test hooks run around each group of a suite that other tests split, and again when the next test needs different `flags`. Later groups used to run with nothing set up, and a `flags` change could crash or hang. See [docs/testing-hooks.md](docs/testing-hooks.md#once-hooks).
+- `-fthread-safety` follows what orders two threads instead of asking whether a mutex is held. Data handed over by `thrd_create`, `thrd_join`, `call_once`, a condition variable or an atomic is no longer reported; threads holding different mutexes, a side that takes none, and a write after another thread's read now are. Reports name both lines and threads, once per pair of lines. See [docs/safety-threads.md](docs/safety-threads.md#what-orders-two-accesses).
+- `-fthread-safety` also checks floating-point, complex and vector accesses, whole-struct copies, and what `memcpy`, `memset`, `strcpy` and similar calls touch.
+- Reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it.
+- Comptime builtin calls are cheaper, so passes over large functions compile faster.
 
 ### Fixed
 
-- `once` test hooks run again when the next test needs different `flags`, instead of leaving function pointers and threads from the old build behind. Such a run could crash or hang, and what a `name = "...", once` hook had set was lost.
-- A failing `once` setup fails the test it was run for, instead of crashing the harness on the first test. An `exit_code` test runs the name-pattern `once` setups it matches.
-- A `once` teardown runs once when several setups share its suite, and an `inherit` one no longer runs early, when a sub-suite ends.
-- A `once` teardown runs when its suite has no `once` setup, and one that names both a suite and a pattern runs when its suite ends. An `inherit` one waits for the last test of its suite tree, and one whose tests did not run is skipped.
-- `once` hooks that name neither a `suite` nor a `name` run once for the whole run. They were silently ignored.
-- A suite whose tests are split by other tests runs its `once` hooks around each group. The later groups used to run with nothing set up. See [docs/testing-hooks.md](docs/testing-hooks.md#suite-once-hooks).
-- A `once` setup with only a `name` pattern keeps the globals it set when the suite its first match was in ends. Later matching tests used to run without them.
-- `-fthread-safety` follows what orders two threads instead of asking whether a mutex is held. Data handed over by `thrd_create`, `thrd_join`, `call_once`, a condition variable or an atomic flag is no longer reported; threads holding different mutexes, a side that takes none, and a write after another thread's read now are. Memory orders count, so a `memory_order_relaxed` flag publishes nothing. Reports name both lines and threads, once per pair of lines. See [docs/safety-threads.md](docs/safety-threads.md#what-orders-two-accesses).
-- `-fthread-safety` checks `float`, `double`, `long double`, complex and vector accesses, whole-struct copies, and the memory that `memcpy`, `memset`, `strcpy` and similar calls read and write. Races on them used to go unreported. `_Atomic` objects of those types count as atomic.
-- `-fthread-safety` counts a plain read, assignment or `++` of an `_Atomic` object as the atomic access it is, instead of reporting a race. The `<stdatomic.h>` macros no longer warn that a cast discards `_Atomic`, and a new thread is not blamed for what a finished one did on the same stack.
-- A test, a `@build` function or a `cc_call` that leaves threads running gets the value it returned. A running thread could replace it, so a test failed now and then with `got 0`.
-- Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are still running. They could overwrite a running thread's locals, and an embedding program could crash.
-- Changed: reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it, as `--watch` does. A header of only comptime code, macros or types was refused, and one with a function left its includers with the old macros and comptime code.
-- Fixed: `:reload` refused a `:load`-ed file that defines no function, and `cccc repl --watch` did not notice a saved header until the file including it was reloaded.
-- Fixed: `_Pragma("cccc comptime begin")` and the `emit`, `shared` and `suite` forms are errors that ask for the directive. The first two closed the block at once, and a REPL split all four.
-- Fixed: a declaration starting with `@name` or a `__comptime`-style keyword closed the `#pragma cccc comptime begin` block it was in.
-- Fixed: a `struct` with an attribute, defined in a comptime block, printed `comptime var ... not found in macro program`.
-- Fixed: errors and warnings from the preprocessor ignored `#line`, named line 1 for a `_Pragma`, and counted a `:load`-ed file from the start of the entry. They name the line and file that parse errors do.
-- Fixed: `#line` inside an `#if` or a `#pragma cccc` block was reported as an unterminated conditional or block.
-- Fixed: after an error in an `#if` expression, a REPL session printed no more warnings.
-- Fixed: a directive on the last line of a file with no newline, and every `#include` typed at the REPL, warned about extra tokens (`-Wextra-tokens`).
-- Fixed: a function that comptime code calls printed its warnings again when it was compiled for comptime, and an attribute with a handler was reported as unknown there.
-- Fixed: the REPL split a `#pragma cccc` block (`comptime`, `emit`, `shared`, `suite`, `reader`) into separate entries, and in a `:load`ed file a bare `#pragma cccc comptime` turned what followed into runtime code.
-- Fixed: `#pragma CHECKED_SCOPE` in a `:load`ed file covered only its own line, so the file loaded unchecked.
-- Fixed: a REPL entry whose comptime declarations do not compile was accepted and failed a later line.
-- Fixed: with several input files, a name a comptime pass used was looked up in the last file, so it could silently call that file's `static` of the same name, and checked pointers failed to compile unless the last file included the header.
-- Fixed: a static or file-scope initializer naming an array row, such as `int *p = m[1];`, was rejected as not constant.
-- Fixed: `cccc repl` ignored `--plugin`.
-- Fixed: at the REPL, a comptime `static` could keep the value a failed line gave it.
-- Fixed: a reload of a file that registers a pass was refused with `already registered`.
-- Fixed: at the REPL, a function defined after its prototype crashed on a comptime call.
-- Fixed: at the REPL, an expression that faulted still printed a value.
-- Fixed: a pass that made a block read a local of an enclosing function did not capture it, so the block read garbage and the native build failed.
-- Fixed: a custom attribute on a return value, cast or statement was silently ignored. Return values now run their handler; the other two are errors.
-- Fixed: after a custom attribute handler ran, a later declaration of an earlier global made a second object (`undefined global`).
-- Fixed: under `-ffreestanding`, a `-l` library such as `-lm` gives back the functions it defines that the program declares `extern`.
-- Fixed: `cccc repl` ignored `-l` and `-L`. Libraries now load at start-up and bind the `extern` declarations typed at the prompt; a library that fails to load exits with status 1.
-- Fixed: a prototype in a `#pragma cccc comptime begin` block was taken for a variable, and printed `comptime var 'void' not found in macro program`.
-- Changed: with checked pointers, reading through a global or member `@ntarray` with no bounds no longer looks for its null from the start each time, which made a loop over a long string quadratic.
-- Fixed: with checked pointers, a local `@ntarray` with no bounds could be read past a null that another pointer, `memset` or another libc call had written into it.
-- Fixed: the compile time of a function with thousands of locals, or of checked pointer accesses or stores, no longer grows with the square of their number, in native builds too.
-- Changed: a checked pointer access takes one helper call instead of two, which makes loops of them 15 to 35% faster.
-- Changed: with checked pointers, a count raised after its pointer was stored is also caught where both are reached through several checked pointers or an element, as in `p->next->len = 8` or `p->rows[i].len = 8`.
-- Fixed: with checked pointers, moving from one struct to another that holds the same address with a larger count no longer traps.
-- Atomic stores, exchanges and compare-exchanges convert their value to the object's type, as an assignment does. `atomic_store(&d, 7)` on an `_Atomic double` stored 0. An incompatible value is an error.
+Atomics, threads and calls:
+
+- Atomic stores, exchanges and compare-exchanges convert their value to the object's type. `atomic_store(&d, 7)` on an `_Atomic double` stored 0. An incompatible value is an error.
 - `atomic_load` and `atomic_store` work on structs, unions and `_Float16`, and a native build makes them, and those on floating types, truly atomic.
 - An atomic exchange or compare-exchange, or a struct assignment, inside a call argument no longer overwrites the other arguments.
 - Comptime calls and block captures work inside the operands of an atomic compare-exchange.
-- Changed: `<=>` and `^^` need `#include <cccc/operators.h>`. `__cccc_compare(a, b)` and `__cccc_reflect(Name)` work without it.
-- Added: `[[cccc::operator("<~>", infix, 100, none)]] __cccc_compare;` gives a builtin (`__cccc_compare`, or `__cccc_reflect` as a prefix operator) a spelling of your own.
-- Fixed: a comptime block at the REPL that holds only types, enums or operators no longer fails with "the comptime code does not compile".
-- Changed: the embedding API is one header, `src/core/cccc.h`, in place of `src/cccc.h`, `cccc_api.h` and `cccc_flags.h`. A host still includes `"cccc.h"`, with `-Isrc/core` instead of `-Isrc`.
-- Fixed: under MemorySanitizer, a callback from host code no longer reports its arguments as uninitialised.
+- `-fthread-safety` counts a plain read, assignment or `++` of an `_Atomic` object as atomic, and the `<stdatomic.h>` macros no longer warn that a cast discards `_Atomic`.
+- A test, a `@build` function or a `cc_call` that leaves threads running gets the value it returned; a running thread could replace it.
+- Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are running.
+- A function pointer to `signal`, `raise`, `longjmp` or a `<dlfcn.h>` function calls the VM's own when libc is linked, and `longjmp` can be assigned to a `void (*)(jmp_buf, int)`.
+- Under MemorySanitizer, memory a host function hands to a program or a callback is no longer reported as uninitialised.
+
+C front end and native builds:
+
+- File-scope and `static` initializers report the pointer and conversion diagnostics that block initializers do.
+- Converting between a floating value and a pointer, or `nullptr` to an arithmetic type, is an error instead of compiling.
+- A `static` `bool` initialized with a number or an address holds 0 or 1.
+- A static initializer can name an array row, as in `int *p = m[1];`, and a native build keeps constant addresses such as `(int *)16` and `(long)&x`.
+- `sizeof` or pointer arithmetic over a variable-length row in a parameter list no longer crashes the compiler.
+- Two spellings of the same block pointer type are compatible.
+- A block literal's parameters follow the rules for a function's: `^(int n, int p[][n])` compiles, a repeated name is an error, and an unnamed parameter no longer shifts the ones after it.
+- A block that returns an array returns a pointer, and a block literal can be called where it is written: `^(int x) { return x; }(5)`.
+- A comma before the closing `)` of a parameter list is an error.
+- `dlopen` and `dlsym` take `const char *`.
+- The compile time of a function with thousands of locals no longer grows with the square of their number, in native builds too.
+
+Preprocessor and diagnostics:
+
+- Preprocessor errors and warnings follow `#line` and name the right line for a `_Pragma` and a `:load`-ed file. `#line` works inside an `#if` or a `#pragma cccc` block.
+- `_Pragma("cccc comptime begin")` and the `emit`, `shared` and `suite` forms are errors that ask for the directive.
+- A `#pragma` whose handlers only another input has is an error instead of being ignored.
+- A directive on the last line of a file with no newline, and an `#include` typed at the REPL, no longer warn about extra tokens.
+
+Comptime code, attributes and passes:
+
+- A header's comptime block can be included from two input files, with or without an include guard, whatever it declares.
+- A comptime block accepts a prototype, a `struct` with an attribute, and a declaration that starts with `@name` or a `__comptime`-style keyword.
+- A `const` comptime variable with an initializer compiles, and comptime code can call a function that has attributes after its parameter list.
+- A function that comptime code calls prints its warnings once, and an attribute with a handler is not reported as unknown there.
+- Custom attributes on arrays are kept through completion, redeclarations, typedefs and parameters, and handlers run for array types behind a pointer.
+- An attribute argument in an anonymous struct or union member can name the members around it.
+- A custom attribute on a return value runs its handler; one on a cast, a statement or an array type name is an error.
+- A redeclaration that repeats a custom attribute's string argument is not a conflict, and one after a handler ran no longer makes a second object.
+- With several input files, a pass looks names up in the file that registered it, not the last one.
+- A pass can make a block read a local of an enclosing function, and can rewrite the initializer of a pointer to variable-length rows in a native build.
+
+Reload, REPL and debugger:
+
+- A reload applies edits to the declarations, `#define`s and headers that comptime code reads, expands the calls in other files again, and `--watch` notices headers that only comptime code includes.
+- After a reload or `fix`, passes look names up as they did in the build, and a `static` added by a reload no longer shadows another file's.
+- A reload in which a pass reports an error is refused, one of a file that registers a pass is accepted, and one of a file that includes `<stdlib.h>` no longer loops forever.
+- The debugger's `fix` on a function of an earlier file is refused instead of reporting success.
+- `:reload` accepts a file that defines no function, and `cccc repl --watch` notices saved headers from the start.
+- `cccc repl` takes `--plugin`, `-l` and `-L`. A library that fails to load exits with status 1.
+- The REPL reads a `#pragma cccc` block as one entry, and accepts a comptime block that holds only types or enums.
+- A REPL entry that fails is refused whole: comptime code that does not compile, a comptime `static` it changed, and the value of an expression that faulted.
+- At the REPL, a function defined after its prototype can be called from comptime code, and warnings still print after an error in an `#if`.
+
+Test hooks:
+
+- A failing `once` setup fails the test it was run for instead of crashing the harness, and an `exit_code` test runs the name-pattern `once` setups it matches.
+- A `once` teardown runs once, when the tests leave its suite, whether or not the suite has a `once` setup. It is skipped if none of its tests ran.
+- `once` hooks that name neither a `suite` nor a `name` run once for the whole run instead of being ignored.
+- A `once` setup with only a `name` pattern keeps the globals it set when the suite of its first match ends.
 
 ## [0.38.2] - 2026-12-19
 
