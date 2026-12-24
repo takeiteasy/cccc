@@ -25,7 +25,7 @@ cc_free(vm);
 
 `./cccc build build.c core_lib` (or `make lib`) builds the core as a static library with no `src/cccc` headers on its include path. Link it with libffi, the std table archive and `-pthread` (`-lm` on Linux). `./cccc build build.c embed_example` does all of that for the example.
 
-Include `cccc.h` only; it holds the public API and keeps `VirtualMachine` opaque.
+Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the public API and keeps `VirtualMachine` opaque.
 
 ## API
 

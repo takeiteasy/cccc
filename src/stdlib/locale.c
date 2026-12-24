@@ -1,5 +1,5 @@
 // locale.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include <locale.h>
 
 // CCCC's guest-visible LC_* numbering (include/locale.h) doesn't match the

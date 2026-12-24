@@ -811,7 +811,7 @@ Type *vla_of(VirtualMachine *vm, Type *base, Node *expr);
 // true if ty is TY_VLA, or a chain of TY_PTR/TY_ARRAY whose
 // eventual base is TY_VLA (e.g. `int (*)[n]`) -- used to detect a local
 // whose C declarator reads a runtime-only variable and so can't be hoisted
-// to the top of its function. See Obj.deferred_vla_ptr_init (cccc.h).
+// to the top of its function. See Obj.deferred_vla_ptr_init (ast.h).
 bool type_contains_vla(Type *ty);
 bool type_vla_extent_impure(Type *ty);
 Type *default_promoted(Type *p);

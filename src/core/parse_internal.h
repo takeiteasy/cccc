@@ -63,7 +63,7 @@ typedef struct {
     int64_t enum_val;
     bool    is_deprecated;
     char   *deprecated_msg;
-    // mirrors EnumConstant.layout_ty/layout_is_align (cccc.h)
+    // mirrors EnumConstant.layout_ty/layout_is_align (compiler_types.h)
     // copied here (enum-specifier parsing, parse_types.c) so that a later
     // *use* of the enumerator (an ND_NUM primary() synthesizes from this
     // scope entry) also carries the provenance, and flows through
@@ -78,7 +78,7 @@ typedef struct {
     // A block-scope function declaration's type, visible only in its block;
     // NULL means var->ty.
     Type *fn_ty;
-    // every field above must appear in VarScopeNode (cccc.h), same
+    // every field above must appear in VarScopeNode (compiler_types.h), same
     // order, as a leading prefix -- push_scope() (parse_core.c) allocates a
     // VarScopeNode and callers cast it to VarScope*. See VarScopeNode's own
     // doc comment for the corruption this drifted into once before.

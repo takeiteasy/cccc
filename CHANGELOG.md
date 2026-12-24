@@ -148,6 +148,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Changed: `<=>` and `^^` need `#include <cccc/operators.h>`. `__cccc_compare(a, b)` and `__cccc_reflect(Name)` work without it.
 - Added: `[[cccc::operator("<~>", infix, 100, none)]] __cccc_compare;` gives a builtin (`__cccc_compare`, or `__cccc_reflect` as a prefix operator) a spelling of your own.
 - Fixed: a comptime block at the REPL that holds only types, enums or operators no longer fails with "the comptime code does not compile".
+- Changed: the embedding API is one header, `src/core/cccc.h`, in place of `src/cccc.h`, `cccc_api.h` and `cccc_flags.h`. A host still includes `"cccc.h"`, with `-Isrc/core` instead of `-Isrc`.
 - Fixed: under MemorySanitizer, a callback from host code no longer reports its arguments as uninitialised.
 
 ## [0.38.2] - 2026-12-19

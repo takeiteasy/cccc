@@ -1,5 +1,5 @@
 // stdio.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include <errno.h>

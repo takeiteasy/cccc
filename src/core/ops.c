@@ -604,7 +604,7 @@ static inline int op_MOV3_fn(VirtualMachine *vm) {
 // Each mark is the length of the thread's FrameAllocs (its live alloca and VLA
 // blocks) when it was pushed: push at ENT3, drop at LEV3/CALLT, truncate at
 // LONGJMP, with a per-block entry (HMRK/HREL) alongside the per-frame one --
-// see HeapMarks' own comment (src/cccc.h) for why. Releasing a mark frees the
+// see HeapMarks' own comment (vm_runtime.h) for why. Releasing a mark frees the
 // blocks above it. Defined here so ENT3/LEV3/CALLT below can call them; the
 // release itself needs the allocator calls that sit later in this file.
 typedef enum {
@@ -2473,7 +2473,7 @@ static inline int op_MALC_fn(VirtualMachine *vm) {
 }
 
 // Backs the ALCA opcode: bare `__builtin_alloca` storage (see
-// ALCA's own comment in src/cccc.h for the full ALLOC_KIND_ALLOCA vs.
+// ALCA's own comment in ops.h for the full ALLOC_KIND_ALLOCA vs.
 // ALLOC_KIND_FRAME split). A VLA's own storage goes through the sibling
 // cccc_vm_heap_alloc_vla/ALCV below instead.
 static void *cccc_vm_heap_alloca(VirtualMachine *vm, long long requested_size,
@@ -2511,7 +2511,7 @@ static inline int op_ALCAA_fn(VirtualMachine *vm) {
 // ALLOCA. Split out from ALCA so block-exit reclamation (HREL) can
 // sweep a VLA's storage -- which dies at the end of its declaring block --
 // without ever touching a bare alloca's storage in the same block, which
-// lives until the frame returns. See ALCV's own comment in src/cccc.h.
+// lives until the frame returns. See ALCV's own comment in ops.h.
 void *cccc_vm_heap_alloc_vla(VirtualMachine *vm, long long requested_size) {
     void *user_ptr =
         vm_heap_alloc_ex(vm, requested_size, VM_HEAP_MIN_ALIGN,

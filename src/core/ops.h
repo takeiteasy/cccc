@@ -1,7 +1,7 @@
 #pragma once
 
 #include "sysdeps.h"
-#include "cccc_api.h"
+#include "cccc.h"
 
 #define OPS_X                                                                    \
     /* Control flow */                                                           \

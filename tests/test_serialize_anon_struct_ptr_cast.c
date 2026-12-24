@@ -1,6 +1,6 @@
 // (item 3): found via round-13 self-hosting spike. A struct
 // field whose declared type is a pointer to an *anonymous* struct/union
-// (src/cccc.h's `vm->compiler.call_patches` is the real shape) is assigned
+// (src/core/vm.h's `vm->compiler.call_patches` is the real shape) is assigned
 // realloc()'s `void *` result. The type checker inserts an implicit
 // ND_CAST(anon-struct *, void *); serialize_expr.c's ND_CAST case spelled
 // it by calling serialize_type(), which re-synthesizes a fresh

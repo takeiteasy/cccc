@@ -77,7 +77,7 @@ typedef struct __CCCC_TAG(AttrTarget) AttrTarget;
 #ifndef CCCC_REFLECTION_PROTOTYPES_ONLY
 /*! @brief Discriminates the kind of a Type: primitive, pointer, array,
  *           function, struct/union, or enum.
- * @details Mirrors the subset of cccc.h's internal @c TypeKind relevant to
+ * @details Mirrors the subset of the compiler's internal @c TypeKind relevant to
  *             comptime functions. Query it via @c TypeKind(ty). */
 typedef enum {
     TK_VOID    = 0,
@@ -102,7 +102,7 @@ typedef enum {
 /*! @brief Discriminates the operator/statement kind of a Node, e.g. as passed
  *           to @c MakeBinary / @c MakeUnary, returned by @c NodeKind, or
  *           matched against a node's @c ->kind field.
- * @details Mirrors cccc.h's internal @c ND_* node kinds one for one; the
+ * @details Mirrors the compiler's internal @c ND_* node kinds one for one; the
  *             numeric values are identical. */
 typedef enum {
     NK_NULL_EXPR      = 0,

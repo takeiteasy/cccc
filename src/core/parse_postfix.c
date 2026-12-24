@@ -2420,7 +2420,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // this ticket -- still the sole thing VM codegen/comptime/reflection
     // ever walk). `ap`/`last`/`type`/`src` are parsed a second,
     // independent time here purely so the returned `impl` node can be
-    // stamped with enough annotation (Node.va_form et al, src/cccc.h) for
+    // stamped with enough annotation (Node.va_form et al, ast.h) for
     // the serializer (src/core/serialize_stmt.c/src/serialize_expr.c) to
     // print the real host <stdarg.h> form instead of walking `impl`'s
     // VM-internal subtree under a native build. Never reached directly from
@@ -3543,7 +3543,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                     num->ty = open_ec->body_ty;
                 } else if (sc->enum_ty->enum_members_are_int) {
                     num->ty             = ty_int;
-                    num->enum_source_ty = sc->enum_ty; // see cccc.h
+                    num->enum_source_ty = sc->enum_ty; // see ast.h
                 } else {
                     num->ty = sc->enum_ty;
                 }

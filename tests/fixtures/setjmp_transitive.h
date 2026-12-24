@@ -1,7 +1,7 @@
 // Fixture for tests/test_serialize_setjmp_transitive.c.
 //
 // Deliberately an ordinary project header that itself #includes <setjmp.h>
-// -- mirrors src/cccc.h's own shape, the real-world case round-13
+// -- mirrors src/core/cccc.h's own shape, the real-world case round-13
 // self-hosting spike hit. No include guard needed for that shape: the point
 // is that this header's own #include is replayed as ONE line, and the host
 // re-reads its real content (including the nested <setjmp.h>) straight off

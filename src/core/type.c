@@ -742,7 +742,7 @@ Type *vla_of(VirtualMachine *vm, Type *base, Node *len) {
 }
 
 // see the prototype comment (internal.h) and
-// Obj.deferred_vla_ptr_init (cccc.h). Only chases TY_PTR/TY_ARRAY -- a VLA
+// Obj.deferred_vla_ptr_init (ast.h). Only chases TY_PTR/TY_ARRAY -- a VLA
 // reached through a struct/union member or function return type can't
 // appear in a local's own declarator the way `int (*p)[n]` can, so those
 // chains are deliberately not walked.

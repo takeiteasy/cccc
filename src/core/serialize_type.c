@@ -1857,7 +1857,7 @@ void collect_obj_types(SerializeContext *ctx, Obj *obj) {
 
 // a file-scope `_Static_assert`/`static_assert` (StaticAssertRecord,
 //) has no Node of its own attached to any Obj -- static_asserts is a
-// standalone list on the compiler (cccc.h) -- so collect_obj_types()'s walk
+// standalone list on the compiler (vm.h) -- so collect_obj_types()'s walk
 // never reaches its condition tree. Exposed so serialize_program.c's own
 // cc_serialize_program() can collect it explicitly alongside the
 // collect_obj_types() loop, or a re-materialized `sizeof(T)`/`_Alignof(T)`

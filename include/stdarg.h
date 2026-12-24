@@ -76,7 +76,7 @@ typedef struct __cccc_va_list va_list;
  *
  * a native build: __cccc_va_start() (src/core/parse_postfix.c) wraps this expansion as
  * its trailing argument and stamps `ap`/`last` onto it as serializer
- * annotation (Node.va_form, src/cccc.h). VM codegen sees only this expansion;
+ * annotation (Node.va_form, ast.h). VM codegen sees only this expansion;
  * the serializer (serialize_stmt, src/serialize.c) prints the real host
  * `va_start(ap, last)` instead of walking it.
  */

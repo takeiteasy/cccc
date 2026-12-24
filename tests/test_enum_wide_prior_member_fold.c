@@ -9,7 +9,7 @@
 // usual_arith_conv() folded `A | B` in `int`, and eval2()'s ND_CAST arm
 // truncated the wide operand to 0 -- `enum { A = 1ULL<<40, B = 1ULL<<2,
 // ALL = A|B }` gave ALL == 4 (gcc-16/clang, C17 and C23, all give
-// 1099511627780). Found via self-hosting spike: src/cccc.h's
+// 1099511627780). Found via self-hosting spike: src/core/cccc.h's
 // CCCC_WARN_ALL / CCCC_WARN_EXTRA are exactly this shape, so a
 // self-hosted cccc lost every -Wall/-Wextra warning whose flag bit is
 // >= 32.

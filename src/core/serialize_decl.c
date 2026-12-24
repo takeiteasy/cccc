@@ -888,7 +888,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // runtime variable. Only skip when we know there's an
             // initializer to anchor the in-place declaration to (see the
             // ND_EXPR_STMT case below, and Obj.deferred_vla_ptr_init in
-            // cccc.h); a pointer-to-VLA local declared with no initializer
+            // ast.h); a pointer-to-VLA local declared with no initializer
             // falls through to the normal hoist below, which re-emits a
             // declarator referencing a not-yet-declared variable and fails
             // to compile -- a pre-existing gap this fix doesn't widen,

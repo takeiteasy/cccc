@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cccc_api.h"
+#include "cccc.h"
 #include "vm.h"
 
 #ifdef __cplusplus

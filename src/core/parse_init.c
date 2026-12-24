@@ -517,7 +517,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
     node_ctl_mut(vm, node)->decl_vars      = dv.vars;
     node_ctl_mut(vm, node)->decl_var_count = dv.count;
     node->is_decl_group = true; // not a real C block scope, see the
-                                // field's own comment (cccc.h)
+                                // field's own comment (ast.h)
     *rest = tok->next;
     return node;
 }

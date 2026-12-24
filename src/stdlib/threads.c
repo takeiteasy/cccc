@@ -1,5 +1,5 @@
 // GIL-backed C11 threads for CCCC VM code, on host pthreads.
-#include "../cccc.h"
+#include "cccc.h"
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include "host.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ops.h"
-#include "cccc_flags.h"
+#include "cccc.h"
 
 /*!
  @brief Simple key/value bucket used by the project's HashMap.

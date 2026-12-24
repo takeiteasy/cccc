@@ -915,7 +915,7 @@ static void debugger_stop(VirtualMachine *vm, const DbgStop *why) {
 // A condition is compiled -- not tree-walked -- into a zero-argument wrapper
 // function, exactly like the REPL compiles an expression line (src/cccc/repl.c,
 // cc_expr_snapshot/cc_repl_compile_new/cc_expr_exec_wrapper, declared in
-// cccc.h). Because it goes through real codegen it gets the full call ABI
+// tooling.h). Because it goes through real codegen it gets the full call ABI
 // (float args/returns, struct/union returns, variadics, indirect calls,
 // nested-function static links, stack-passed arguments) for free, along with
 // float/pointer/struct conditions in general -- not just calls.

@@ -4995,7 +4995,7 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     }
     node_ctl_mut(s->vm, node)->inc  = quote_substitute(s, node_ctl(node)->inc);
     // va_ap/va_last/va_src are the parsed __builtin_va_* annotation
-    // trees (Node.va_form, src/cccc.h) -- independently-parsed subtrees, not
+    // trees (Node.va_form, ast.h) -- independently-parsed subtrees, not
     // aliases into node's own lhs/rhs/etc, so they need the same
     // placeholder substitution as any other child field or a quoted
     // variadic function body would keep a stale $k placeholder in its

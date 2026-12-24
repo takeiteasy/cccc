@@ -2,7 +2,7 @@
 
 #include "common.h"
 #include "frontend.h"
-#include "cccc_api.h"
+#include "cccc.h"
 #include "lang.h"
 
 // cccc's per-VM compile state: comptime sessions, the REPL, reload, syntax

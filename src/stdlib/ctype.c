@@ -1,5 +1,5 @@
 // ctype.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include <ctype.h>
 #include <locale.h>
 #ifdef __APPLE__

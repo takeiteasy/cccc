@@ -3,7 +3,7 @@
 // CCCC_REJECT_STDOUT: extern int _setjmp
 // CCCC_REJECT_STDOUT: extern void _longjmp
 //
-// found via round-13 self-hosting spike (src/cccc.h's own
+// found via round-13 self-hosting spike (src/core/vm.h's own
 // `#include <setjmp.h>`, reached the same way this fixture reaches it).
 // serialize_synth_setjmp_decls() (src/core/serialize_program.c) always emitted
 // its own void*-shaped `extern int _setjmp(void *)`/`extern void

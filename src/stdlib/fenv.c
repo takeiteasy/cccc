@@ -1,5 +1,5 @@
 // fenv.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include <fenv.h>
 #include <stdint.h>
 

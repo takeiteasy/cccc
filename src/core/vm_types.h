@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compiler_types.h"
-#include "cccc_api.h"
+#include "cccc.h"
 
 typedef struct VirtualMachine VirtualMachine;
 

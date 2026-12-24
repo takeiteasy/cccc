@@ -1,5 +1,5 @@
 // errno.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include <errno.h>
 
 static int *wrap_errno_ptr(void) {

@@ -1,5 +1,5 @@
 // signal.h stdlib: VM-managed signal handling for signal() and raise()
-#include "../cccc.h"
+#include "cccc.h"
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include <signal.h>

@@ -44,7 +44,7 @@
 //     caller keeps its string literals and blocks (cc_wrapper_is_confined).
 //   - A failed parse rolls back the scope/globals list to a snapshot taken
 //     before the line was parsed, via vm->error_jmp_buf (see
-//     cc_expr_snapshot/cc_expr_snapshot_restore, declared in cccc.h).
+//     cc_expr_snapshot/cc_expr_snapshot_restore, declared in tooling.h).
 
 #include "bytecode.h"
 #include "lang.h"
@@ -517,7 +517,7 @@ static char *repl_read_unit(LineSource *src, bool interactive,
 // Persistent global-scope snapshot / rollback.
 //
 // CcExprSnapshot/cc_expr_snapshot*/cc_expr_exec_wrapper are declared in
-// cccc.h and shared with the debugger's conditional breakpoint evaluator
+// tooling.h and shared with the debugger's conditional breakpoint evaluator
 // (src/cccc/debugger.c, ticket 113), which faces the same problem: compile a
 // synthesized one-off expression against the live scope, and either keep it
 // or roll back on failure.

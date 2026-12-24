@@ -489,7 +489,7 @@ static inline bool node_is_vla_ptr_assign(Node *n) {
 }
 
 // the initializer of a pointer-to-VLA local (see
-// Obj.deferred_vla_ptr_init, cccc.h and the matching ND_EXPR_STMT case in
+// Obj.deferred_vla_ptr_init, ast.h and the matching ND_EXPR_STMT case in
 // serialize_stmt()) -- the same "must stay in scope past this block" shape
 // as node_is_vla_ptr_assign, just for `int (*p)[n] = &v;` instead of a VLA's
 // own `v = alloca(...)`. Returns the assign, NULL when `n` is not the

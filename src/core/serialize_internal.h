@@ -27,7 +27,7 @@ typedef struct {
     char *name;
     int   name_len;
     Obj  *owner_fn;
-    // mirrors TypeNameRecord.from_include/always_emit (cccc.h) -- used
+    // mirrors TypeNameRecord.from_include/always_emit (vm_types.h) -- used
     // in !generated_only mode (a native build, -m without --lowered) to avoid
     // re-emitting a definition the consumer's own #include already provides.
     bool from_include;
@@ -37,7 +37,7 @@ typedef struct {
     // into the output.
     const char *file_path;
     // mirrors TypeNameRecord.defines_type -- see that field's comment
-    // (cccc.h) and find_tag_name_for_provenance() below.
+    // (vm_types.h) and find_tag_name_for_provenance() below.
     bool defines_type;
     // Synthesized tag for a tagless aggregate (synthesize_anon_aggregate_tags,
     // hoist_local_type_to_file_scope). Never matches a type that has a tag of

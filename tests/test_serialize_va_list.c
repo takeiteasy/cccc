@@ -11,7 +11,7 @@
 // the trailing argument to a new internal __cccc_va_start/_arg/_copy/_end
 // builtin (src/core/parse_postfix.c) that parses ap/last/type/src a second,
 // independent time purely to stamp them as serializer annotation
-// (Node.va_form, src/cccc.h) on the returned, otherwise-identical impl
+// (Node.va_form, src/core/ast.h) on the returned, otherwise-identical impl
 // node. VM codegen/comptime/reflection/inlining see byte-identical AST
 // throughout -- confirmed by this file passing on the VM path both before
 // and after the fix; only the serializer's own printed text changed.

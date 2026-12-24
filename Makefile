@@ -38,7 +38,7 @@ CORE_SRCS := $(filter-out $(wildcard src/core/serialize_*.c) src/core/shim_table
 else
 CORE_SRCS := $(filter-out src/core/minimal_stubs.c, $(CORE_SRCS))
 endif
-SRCS := $(wildcard src/*.c src/cccc/*.c vendor/*.c)
+SRCS := $(wildcard src/cccc/*.c vendor/*.c)
 
 # MODE=release optimizes the binary itself (mirrors build.c's release target).
 MODE ?= debug
@@ -59,7 +59,7 @@ else
 	LDFLAGS += -lm
 endif
 
-CFLAGS += -Isrc -Isrc/core -Isrc/cccc -Ivendor
+CFLAGS += -Isrc/core -Isrc/cccc -Ivendor
 
 # libffi (native FFI calls): vendor/libffi plus the hand-written config in
 # src/ffi/. Built into build/libffi/libffi.a.

@@ -559,7 +559,7 @@ bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename) {
 
 // mark `filename` (an embedded-header key or an on-disk path) as
 // resolving to one of CCCC's own bundled headers -- see
-// Compiler.cccc_bundled_files' own comment (src/cccc.h) for why this is a
+// Compiler.cccc_bundled_files' own comment (vm.h) for why this is a
 // distinct question from cc_file_is_cccc_only() above. No transitive
 // closure needed here (unlike cccc-only routing, "declared in a bundled
 // header" doesn't need to chase through further #includes) -- a straight
@@ -616,7 +616,7 @@ static bool path_ends_in_setjmp_h(const char *path) {
 // <setjmp.h> is reachable through a chain the top-level setjmp.h
 // suppression (cc_serialize_program's own directive-replay loop) does NOT
 // cover: a captured, ordinary project header that itself contains
-// `#include <setjmp.h>` (src/cccc.h is exactly this shape, found via
+// `#include <setjmp.h>` (src/core/vm.h is exactly this shape, found via
 //) -- that header's own #include is replayed as
 // ONE line, and the host re-reads its real, unmodified content straight off
 // disk, following its nested #include <setjmp.h> with no chance for CCCC's
@@ -4472,7 +4472,7 @@ static char *ret_operand_text(Token *first, Token *end) {
 }
 
 // Free a TestRetField linked list (heap-allocated by parse_test_args),
-// including nested RET_STRUCT children. Declared in cccc.h -- also called
+// including nested RET_STRUCT children. Declared in compiler_types.h -- also called
 // from TestFnRecord teardown (src/core/vm.c) so there is exactly one
 // implementation.
 void cc_free_ret_fields(TestRetField *f) {

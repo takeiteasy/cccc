@@ -5069,7 +5069,7 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
     node_ctl_mut(vm, node)->inc =
         transform_node(vm, node_ctl(node)->inc, depth, false);
     // va_ap/va_last/va_src (Node.va_form's annotation trees,
-    // src/cccc.h) are independently-parsed subtrees, not aliases into this
+    // ast.h) are independently-parsed subtrees, not aliases into this
     // node's own lhs/rhs/etc -- a macro call inside one of them needs the
     // same expansion pass as any other child field.
     node_misc_mut(vm, node)->va_ap =

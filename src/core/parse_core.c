@@ -1648,13 +1648,13 @@ Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty) {
 }
 
 // VarScope (parse_internal.h) is a prefix-layout view of
-// VarScopeNode (cccc.h) -- every allocation below allocates a VarScopeNode
+// VarScopeNode (compiler_types.h) -- every allocation below allocates a VarScopeNode
 // and hands back a VarScope* cast of it. This pins that invariant at
 // compile time so the two can never drift again the way let them
 // (see VarScopeNode's own doc comment for what that corrupted).
 static_assert(offsetof(VarScopeNode, name) == sizeof(VarScope),
               "VarScope must be a layout prefix of VarScopeNode (they are "
-              "cast between; see VarScopeNode's doc comment in cccc.h)");
+              "cast between; see VarScopeNode's doc comment in compiler_types.h)");
 
 VarScope *push_scope(VirtualMachine *vm, char *name, int name_len) {
     VarScopeNode *node =
@@ -1681,7 +1681,7 @@ bool token_is_from_include(VirtualMachine *vm, Token *tok) {
 
 // decl_tok is the token the name/tag was declared at, used to tell whether
 // this declaration came from an #include (see TypeNameRecord.from_include in
-// cccc.h). NULL is treated as "not from an include" (the synthetic-token
+// vm_types.h). NULL is treated as "not from an include" (the synthetic-token
 // callers, if any are added later, should prefer always_emit instead).
 void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
                       bool is_tag, Token *decl_tok) {
@@ -1733,7 +1733,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
 
 // marks the most-recently-created TypeNameRecord for `ty` as having
 // been recorded at a real definition (see TypeNameRecord.defines_type,
-// cccc.h). Only meaningful called immediately after the record_type_name()
+// vm_types.h). Only meaningful called immediately after the record_type_name()
 // call it's marking -- a no-op if type_names' head isn't that record (e.g.
 // record_type_name() itself declined to create one, ty/name were NULL).
 void mark_last_type_name_as_definition(VirtualMachine *vm, Type *ty) {
@@ -1915,7 +1915,7 @@ void link_gvar(VirtualMachine *vm, Obj *var) {
     // particular one spliced in on demand by comptime_index_splice's
     // CDK_OBJECT branch, src/cccc/macros.c) lands storage in the comptime
     // program's own data segment, not the runtime translation unit's -- see
-    // is_macro_program_global's comment, src/cccc.h.
+    // is_macro_program_global's comment, ast.h.
     var->is_macro_program_global = vm->compiler.comptime.in_macro_mode;
     vm->compiler.globals         = var;
 }

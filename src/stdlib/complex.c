@@ -3,7 +3,7 @@
 // A complex argument reaches a native as a pointer to its two parts, and a
 // complex result goes back as a pointer to a thread-local slot, as in the
 // div() wrappers (stdlib.c). The host's own complex ABI never meets the VM's.
-#include "../cccc.h"
+#include "cccc.h"
 #include <complex.h>
 #include <stdint.h>
 #include <string.h>

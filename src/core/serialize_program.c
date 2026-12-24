@@ -2017,7 +2017,7 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
     // ac_transitive_capture case -- see that function's own comment) means a
     // real <setjmp.h> is already reachable in this TU through some OTHER
     // captured header's own #include chain: a captured project header H
-    // that itself contains `#include <setjmp.h>` (src/cccc.h is exactly
+    // that itself contains `#include <setjmp.h>` (src/core/vm.h is exactly
     // this shape) has its own inclusion replayed as ONE line
     // (`#include "H.h"`), and the host re-reads H.h's real, unmodified
     // content straight off disk, following its own #include <setjmp.h>
@@ -2692,7 +2692,7 @@ static int add_nested_upvar(Obj ***upvars_out, int *len, int *cap, Obj *var) {
 
 // true when `var`'s own address can't exist until its in-place
 // declaration runs -- a VLA local, a pointer-to-VLA local whose own
-// declarator reads a runtime variable (Obj.deferred_vla_ptr_init, cccc.h), or
+// declarator reads a runtime variable (Obj.deferred_vla_ptr_init, ast.h), or
 // a cleanup var (declared in place so its cleanup runs at scope exit).
 // Such an upvar's env field is filled at its declaration site
 // (serialize_stmt.c's node_is_vla_ptr_assign/node_is_deferred_vla_ptr_init
@@ -3323,7 +3323,7 @@ static bool file_is_command_line_input(VirtualMachine *vm, const char *name) {
     return cc_file_is_command_line_input(vm, name);
 }
 
-// Token.origin (src/cccc.h) links a macro-expanded token back to the
+// Token.origin (ast.h) links a macro-expanded token back to the
 // token that invoked the macro -- expand_macro() (src/core/preprocess.c) stamps
 // it on every token of a macro body, `##`-pasted declarator names included,
 // specifically so file_macro()/line_macro() (src/core/preprocess.c) can walk it

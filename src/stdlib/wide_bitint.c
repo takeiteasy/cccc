@@ -6,7 +6,7 @@
 //
 // Values are little-endian word arrays whose bits above `width` are zero. A
 // result is masked back to `width` after every operation.
-#include "../cccc.h"
+#include "cccc.h"
 #include <math.h>
 #include <string.h>
 

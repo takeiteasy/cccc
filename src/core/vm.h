@@ -709,7 +709,7 @@ typedef struct Compiler {
 
     // true once some ac_transitive_capture-reached header (a
     // captured, ordinary project header that itself contains `#include
-    // <setjmp.h>`, e.g. src/cccc.h) has been seen this run -- narrower than
+    // <setjmp.h>`, e.g. src/core/vm.h) has been seen this run -- narrower than
     // (and NOT derivable from) captured_include_targets above, which also
     // records a plain top-level `#include <setjmp.h>` that
     // cc_serialize_program's own directive-replay loop always suppresses

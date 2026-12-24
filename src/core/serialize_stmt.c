@@ -299,7 +299,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 break;
             }
             // the initializer of a pointer-to-VLA local (see
-            // Obj.deferred_vla_ptr_init, cccc.h) was skipped by the hoist loop
+            // Obj.deferred_vla_ptr_init, ast.h) was skipped by the hoist loop
             // above -- this is its recorded in-place declaration site. Emit a
             // real declaration with the initializer attached instead of a bare
             // assignment to an as-yet-undeclared name. Identity (not shape)

@@ -1623,7 +1623,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // (ALCV/ALLOC_KIND_FRAME, swept by HREL below), a bare
                 // alloca's storage lives until the *function* returns (ALCA/
                 // ALLOC_KIND_ALLOCA, swept only at LEV3) -- see ALCA's/ALCV's
-                // own comments in src/cccc.h.
+                // own comments in ops.h.
                 if (!node->args) {
                     error_tok(vm, node->tok, "alloca requires a size argument");
                 }

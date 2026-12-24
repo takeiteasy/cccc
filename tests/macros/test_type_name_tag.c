@@ -9,7 +9,7 @@
 // overwrites that shared type's ->name with the declarator's own
 // identifier (the parameter/variable name), not the tag. already
 // added Type.struct_tag/Type.enum_tag to survive this exact hazard for the
-// serializer (see src/cccc.h); __builtin_ast_type_name/type_c_name
+// serializer (see src/core/ast.h); __builtin_ast_type_name/type_c_name
 // (src/cccc/reflection.c) now prefer the same fields.
 //
 // Each aggregate below is referenced by a function parameter and a local

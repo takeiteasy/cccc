@@ -1773,7 +1773,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
     }
 
     // a va_start/va_arg/va_copy/va_end node (Node.va_form, src/
-    // cccc.h) always prints as the real host <stdarg.h> call instead of
+    // ast.h) always prints as the real host <stdarg.h> call instead of
     // walking its own VM-ABI impl subtree -- checked before node_prec is
     // computed from node->kind, since that kind (whatever the impl
     // expression's own root operator happens to be -- ND_STMT_EXPR,
@@ -1987,7 +1987,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                        node->ty->bit_width > 64 &&
                        node_lit(node)->wide_digits) {
                 // a wb/uwb literal beyond 64 bits carries its full
-                // precision out-of-band in wide_digits/wide_base (cccc.h) --
+                // precision out-of-band in wide_digits/wide_base (ast.h) --
                 // node->val alone is truncated to 64 bits by the tokenizer
                 // (tokenize.c). Only the VM path previously consumed
                 // wide_digits (codegen_expr.c); this arm is the -m/a native build
@@ -2509,7 +2509,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // `struct {...} *` body, and C's nominal typing makes that a
             // distinct type from the field's own identically-shaped anonymous
             // struct at every assignment site (`vm->compiler.call_patches`,
-            // cccc.h, is exactly this: an anon-struct pointer assigned
+            // vm.h, is exactly this: an anon-struct pointer assigned
             // realloc()'s result). Newer GCC promotes the resulting
             // -Wincompatible-pointer-types to a hard error. Every such cast is
             // an implicit conversion the type checker inserted, and the source

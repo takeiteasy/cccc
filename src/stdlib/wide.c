@@ -1,5 +1,5 @@
 // wchar.h, wctype.h, and uchar.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"

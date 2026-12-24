@@ -216,11 +216,10 @@ static bool building_core_lib;
 static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt);
 
 static const char *const cccc_source_globs[] = {
-    "src/*.c", "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", "vendor/*.c",
+    "src/stdlib/*.c", "src/core/*.c", "src/cccc/*.c", "vendor/*.c",
     NULL};
 
 static void add_cccc_includes(BuildTarget *t) {
-    AddInclude(t, "src");
     AddInclude(t, "src/core");
     if (!building_core_lib) // the core library never sees src/cccc headers
         AddInclude(t, "src/cccc");
@@ -417,7 +416,6 @@ static BuildTarget *make_core_lib(Builder *ctx, BuildTarget *bt,
 
 // The sources that are not the core library.
 static void add_non_core_sources(BuildTarget *t) {
-    AddSourcesGlob(t, "src/*.c");
     AddSourcesGlob(t, "src/cccc/*.c");
     AddSourcesGlob(t, "vendor/*.c");
     ExcludeSource(t, "src/cccc/std_headers.c");

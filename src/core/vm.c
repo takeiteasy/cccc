@@ -3302,7 +3302,7 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     feclearexcept(FE_ALL_EXCEPT);
 
     // gates wrap_exit's (stdlib.c) destructor drain -- see the comment
-    // on run_started/dtors_drained in cccc.h.
+    // on run_started/dtors_drained in vm.h.
     vm->run_started = true;
 
     cc_run_init_entries(vm, vm->compiler.ctor_list, vm->compiler.ctor_count);

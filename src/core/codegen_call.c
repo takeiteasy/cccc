@@ -378,11 +378,6 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     return true;
 }
 
-// was 256/1024 (as plain MAX_LABELS/MAX_LABEL_PATCHES -- renamed
-// with a CG_ prefix here since src/cccc.h separately, and confusingly,
-// #defines its own unused MAX_LABELS 256 for a LabelEntry/GotoPatch pair of
-// struct fields that have no reader or writer anywhere in the codebase;
-// out of scope to remove here, so this file just stops colliding with it).
 // Self-hosting hit a single function somewhere in cccc's own ~95k-line
 // source that defines more labels than either table could hold -- "codegen:
 // too many labels", with no token attached to say which function

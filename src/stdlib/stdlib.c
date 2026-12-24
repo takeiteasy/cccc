@@ -1,5 +1,5 @@
 // stdlib.h stdlib function registration
-#include "../cccc.h"
+#include "cccc.h"
 #include "lang.h"
 #include "bytecode.h"
 #include "vm_runtime.h"
@@ -121,7 +121,7 @@ static long long wrap_bsearch(long long key, long long base, long long nmemb,
 // or not the guest program itself calls exit()) invoked it as machine code.
 //
 // Handlers are now tracked in a VM-owned list (vm->atexit_handlers /
-// at_quick_exit_handlers in cccc.h) and drained explicitly, in LIFO order,
+// at_quick_exit_handlers in vm.h) and drained explicitly, in LIFO order,
 // by wrap_exit/wrap_quick_exit below via cccc_call_guest_callback -- safe
 // here because wrap_exit/wrap_quick_exit run mid-vm_eval, GIL held, same as
 // any other FFI call. Normal return from main() (no explicit exit() call)

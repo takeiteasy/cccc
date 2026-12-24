@@ -2589,7 +2589,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     // itself parse AS IF still inside the comptime parse -- e.g. a struct
     // member naming another not-yet-spliced tag needs find_tag()'s own hook
     // to fire recursively. comptime_splice_active (not in_macro_mode itself
-    // -- see its declaration, src/cccc.h) is what those hooks check.
+    // -- see its declaration, vm.h) is what those hooks check.
     vm->compiler.comptime.comptime_splice_active = true;
     // Several is_typename() call sites probe in a lookahead-suppressed mode
     // (sizeof, cast, _Alignof, _Generic); a splice triggered from inside one

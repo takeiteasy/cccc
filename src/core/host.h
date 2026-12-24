@@ -64,7 +64,7 @@ void cc_host_backtrace_print(void);
 
 //
 // (the serializer's public entry point, cc_serialize_program, is declared
-// in cccc.h; the internal split lives in serialize_internal.h)
+// in frontend.h; the internal split lives in serialize_internal.h)
 //
 
 //
