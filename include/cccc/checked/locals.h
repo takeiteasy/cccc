@@ -150,7 +150,7 @@
         }
         if ((carry->from & CCR_ACCESS) && (carry->from & CCR_NTROWS))
             carry->slot = MakeLocalVarUnique(GetType("long"));
-        if (carry->from & CCR_EXTENT) {
+        if (carry->from & (CCR_EXTENT | CCR_MAYBE)) {
             carry->alo = MakeLocalVarUnique(range);
             carry->ahi = MakeLocalVarUnique(range);
         }

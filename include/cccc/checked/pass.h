@@ -298,7 +298,7 @@ struct CcTaken {
 [[cccc::comptime]] void cc_check_call(struct CcFn *f, Node *call) {
     int  n       = CallArgCount(call);
     bool dynamic = cc_is_dynamic(call), nt = false;
-    if (dynamic && !cc_roots(f, CallArgAt(call, 0), &nt) &&
+    if (dynamic && !cc_certain(cc_roots(f, CallArgAt(call, 0), &nt)) &&
         !cc_open_source(f, CallArgAt(call, 0)))
         MacroErrorAt(call, "the pointer given to a dynamic_ cast has no known "
                            "bounds; use assume_");

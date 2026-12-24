@@ -71,6 +71,10 @@ void take(int * @single p);
 @checked void f(void) { take(raw()); }'
 refused "$moved" 'int *raw(void);
 @checked int * @single f(void) { return raw(); }'
+refused "$moved" 'void *(*get)(size_t);
+@checked void f(void) { int * @single p = get(4); }'
+refused "$cast" 'void *(*get)(size_t);
+@checked void f(void) { int * @single p = (int *)get(4); }'
 refused "$moved" 'int *raw(void);
 @checked void f(int c, int * @single q) { int * @single p = c ? q : raw(); }'
 refused "$moved" 'struct s { int * @single m; };

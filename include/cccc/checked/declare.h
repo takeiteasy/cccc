@@ -57,6 +57,7 @@ struct CcDecl {
 #define CCR_ALLOC  8 // what an allocator returned
 #define CCR_NTROWS 16 // rows of an ntarray, for a pointer to arrays
 #define CCR_STRING 32 // an ntarray with no bounds: scanned as it is read
+#define CCR_MAYBE 64 // what an allocator returned, if the call reached one
 
 // A plain local that takes its range from what is assigned to it, held in
 // locals of its own. Accesses stop at `hi`, and a read may go on to `end`, past
@@ -199,6 +200,7 @@ struct CcMap {
 
 // How many functions <cccc/checked/libc.h> has bounds for.
 #define CC_LIBC_ROWS 34
+#define CC_ALLOCATORS 4
 
 struct CcFn {
     Obj            *fn;
@@ -242,6 +244,8 @@ struct CcFn {
     // The libc table's rows, and the functions they are for, once looked up.
     Obj            *libc_row[CC_LIBC_ROWS], *libc_fn[CC_LIBC_ROWS];
     bool            libc_known[CC_LIBC_ROWS];
+    Obj            *allocator[CC_ALLOCATORS]; // the same for these
+    bool            allocator_known[CC_ALLOCATORS];
 };
 
 // Where a bounds argument's parameter and member names lead.

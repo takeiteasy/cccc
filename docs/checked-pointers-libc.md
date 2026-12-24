@@ -143,6 +143,17 @@ ops.copy(a, b, 8);               // traps
 - Where two libc functions are one, as `memcpy` and `memmove` are in a native macOS build, a pointer to either is checked as the first.
 - Bounds on the pointer's own type replace the built-in ones for that parameter, right or wrong: with `void *(*f)(void *d @array @byte_count(2), const void *, size_t) = memcpy`, only 2 bytes of `d` are compared.
 
+An allocator's result has its size here too:
+
+```c
+void *(*get)(size_t) = malloc;
+
+int *p @array @count(8) = get(4);    // traps
+```
+
+- What any other function returns has no known size. For an allocator of your own, declare it on the pointer: `void *@array @byte_count(n) (*get)(size_t n) = pool_get;`.
+- A [checked region](checked-pointers-regions.md) and the `dynamic_` casts accept `malloc(4)` but not `get(4)`, whose size is only known as the program runs. Use `assume_byte_count(get(4), 4)` there.
+
 ## Your Own Declarations
 
 Bounds you declare replace the built-in ones for the parameters you annotate.
@@ -161,6 +172,5 @@ A function with a libc name gets no built-in bounds if it is `static`, is define
 | The source of `strcpy` and the other string functions | not checked for a terminator |
 | `sprintf`, `gets`, `memcmp`, `memchr`, `strncmp` and the source of `strncpy` | not checked |
 | A call through a pointer to a function that the program does not declare, as when another library supplies it | not checked |
-| What an allocator called through a pointer returns | no known size ([#452](https://github.com/takeiteasy/cccc/issues/452)) |
 
 With `--plugin-opt=checked=off` none of this is checked.

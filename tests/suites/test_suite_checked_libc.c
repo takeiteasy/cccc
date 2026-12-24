@@ -822,3 +822,103 @@ TRAPS void test_pointer_given_a_returned_range(void) {
     char *(*copy)(char *, const char *, size_t) = strncpy;
     copy(first_four(a), b, five);
 }
+
+// ---- Allocators through pointers -------------------------------------------
+
+typedef void *alloc_fn(size_t);
+typedef void *pair_fn(size_t, size_t);
+
+static int   pool_calls;
+static void *pool(size_t n) {
+    static _Alignas(16) char block[64];
+    pool_calls++;
+    return block;
+}
+
+struct memory {
+    alloc_fn *get;
+    pair_fn  *zeroed, *aligned;
+    void *(*resize)(void *, size_t);
+};
+static const struct memory memory = {malloc, calloc, aligned_alloc, realloc};
+static alloc_fn           *global_get = malloc;
+
+[[cccc::test]]
+void test_allocator_pointer(void) {
+    char *a @array @count(8) = memory.get(eight);
+    char *b @array @count(8) = memory.zeroed(2, four);
+    char *c @array @count(16) = memory.aligned(16, 16);
+    AssertEq(b[7], 0);
+    a = memory.resize(a, eight);
+    sink(memory.resize(0, eight), 8);
+    free(a);
+    free(b);
+    free(c);
+}
+// What another function of the shape returns has no known size.
+[[cccc::test]]
+void test_other_allocator_pointer(void) {
+    alloc_fn *get            = pool;
+    char *a @array @count(8) = get(four);
+    char *q                  = get(four);
+    sink(q, 8);
+    AssertEq(a[7], 0);
+    AssertEq(pool_calls, 2);
+}
+[[cccc::test]]
+void test_allocator_pointer_evaluated_once(void) {
+    alloc_fn *const gets[2] = {pool, malloc};
+    int             i = 0, n = 7;
+    char *a @array @count(8) = gets[++i](++n);
+    AssertEq(i, 1);
+    AssertEq(n, 8);
+    free(a);
+}
+
+#define ALLOCATOR_TRAPS(name, ...)                                             \
+    TRAPS void name(void) {                                                    \
+        alloc_fn *get = malloc;                                                \
+        __VA_ARGS__;                                                           \
+    }
+
+ALLOCATOR_TRAPS(test_allocator_pointer_stored,
+                char *p @array @count(8) = get(four))
+ALLOCATOR_TRAPS(test_allocator_pointer_cast,
+                char *p @array @count(8) = (char *)(*get)(four))
+ALLOCATOR_TRAPS(test_allocator_pointer_global,
+                char *p @array @count(8) = global_get(four))
+ALLOCATOR_TRAPS(test_allocator_pointer_calloc,
+                char *p @array @count(9) = memory.zeroed(2, four))
+ALLOCATOR_TRAPS(test_allocator_pointer_aligned,
+                char *p @array @count(17) = memory.aligned(16, 16))
+ALLOCATOR_TRAPS(test_allocator_pointer_realloc,
+                char *p @array @count(8) = memory.resize(0, four))
+ALLOCATOR_TRAPS(test_allocator_pointer_chosen,
+                char *p @array @count(8) = (four ? get : pool)(four))
+ALLOCATOR_TRAPS(test_allocator_pointer_argument, sink(get(four), 8))
+ALLOCATOR_TRAPS(test_allocator_pointer_plain_local, char *q = get(four);
+                sink(q, 8))
+ALLOCATOR_TRAPS(test_allocator_pointer_memset, char *q = get(four);
+                memset(q, 0, eight))
+ALLOCATOR_TRAPS(test_allocator_pointer_count_after, struct vec v;
+                v.data = get(four); if (!v.data) return; v.len = 8)
+ALLOCATOR_TRAPS(test_allocator_pointer_late_count, static struct vec v;
+                v.data = get(four); for (int i = 0; i < 1; i++);
+                v.len = 8; v.data[4] = 0)
+
+static char *@array @count(8) returned(alloc_fn *get) { return get(four); }
+[[cccc::test]]
+void test_allocator_pointer_returned(void) { AssertEq(returned(pool) != 0, 1); }
+TRAPS void test_allocator_pointer_returned_short(void) { returned(malloc); }
+
+// Bounds on the pointer's own type say what it returns.
+[[cccc::test]]
+void test_allocator_pointer_declared(void) {
+    void *@array @byte_count(8) (*get)(size_t) = malloc;
+    char *p @array @count(8)                   = get(four + 4);
+    free(p);
+}
+TRAPS void test_allocator_pointer_declared_wins(void) {
+    void *@array @byte_count(4) (*get)(size_t) = pool;
+    char *p @array @count(8)                   = get(eight);
+}

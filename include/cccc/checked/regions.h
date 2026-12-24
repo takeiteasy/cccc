@@ -174,7 +174,7 @@ __cccc_region_declaration(AttrTarget *target) {
     bool nt = false;
     return NodeKind(value) == NK_ADDR || cc_is_array(NodeType(value)) ||
            cc_decl_of(f->fn, value).type || cc_allocates(value) ||
-           cc_roots(f, value, &nt);
+           cc_certain(cc_roots(f, value, &nt));
 }
 
 // `value` moving into what `to` declares.

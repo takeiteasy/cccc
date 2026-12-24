@@ -1108,23 +1108,85 @@
     return NodeVarObj(target);
 }
 
-// How an allocator's arguments give the size of what it returns: 1 the first,
-// 2 the product of both, 3 the second. 0 for any other call.
+// The functions whose result has a size their arguments give: 1 the first, 2 the
+// product of both, 3 the second.
+struct CcAllocator {
+    const char *name;
+    int         args, form;
+};
+
+[[cccc::comptime]] const struct CcAllocator *cc_allocator(int i) {
+    static const struct CcAllocator known[CC_ALLOCATORS] = {
+        {"malloc", 1, 1},
+        {"calloc", 2, 2},
+        {"realloc", 2, 3},
+        {"aligned_alloc", 2, 3},
+    };
+    return &known[i];
+}
+
+// How the arguments of a call to an allocator give the size of what it returns.
+// 0 for any other call.
 [[cccc::comptime]] int cc_allocates(Node *root) {
     if (NodeKind(root) != NK_FUNCALL || TypeKind(NodeType(root)) != TK_PTR)
         return 0;
     Obj *callee = cc_named_callee(root);
     if (!callee || ObjIsStatic(callee) || FnBody(callee))
         return 0;
-    const char *name = ObjName(callee);
-    int         n    = CallArgCount(root);
-    if (n == 1 && !strcmp(name, "malloc"))
-        return 1;
-    if (n == 2 && !strcmp(name, "calloc"))
-        return 2;
-    if (n == 2 && (!strcmp(name, "realloc") || !strcmp(name, "aligned_alloc")))
-        return 3;
+    for (int i = 0; i < CC_ALLOCATORS; i++)
+        if (CallArgCount(root) == cc_allocator(i)->args &&
+            !strcmp(ObjName(callee), cc_allocator(i)->name))
+            return cc_allocator(i)->form;
     return 0;
+}
+
+// Whether a call through a pointer of type `type` may reach allocator `i`: one
+// the program declares and does not define.
+[[cccc::comptime]] bool cc_reaches(struct CcFn *f, Type *type, int i) {
+    if (TypeParamCount(type) != cc_allocator(i)->args)
+        return false;
+    if (!f->allocator_known[i]) {
+        Obj *fn               = FindGlobal(cc_allocator(i)->name);
+        f->allocator_known[i] = true;
+        if (fn && ObjIsFunction(fn) && !ObjIsStatic(fn) && !FnBody(fn))
+            f->allocator[i] = fn;
+    }
+    return f->allocator[i] && cc_same_shape(type, ObjType(f->allocator[i]));
+}
+
+// Whether `root` calls through a pointer that may be to an allocator.
+[[cccc::comptime]] bool cc_may_allocate(struct CcFn *f, Node *root) {
+    if (NodeKind(root) != NK_FUNCALL || TypeKind(NodeType(root)) != TK_PTR ||
+        cc_named_callee(root))
+        return false;
+    Type *type = cc_callee(f->fn, root);
+    for (int i = 0; i < CC_ALLOCATORS; i++)
+        if (cc_reaches(f, type, i))
+            return true;
+    return false;
+}
+
+// The size of what such a call returns, by what `target` turns out to be, or -1
+// for a function that is no allocator.
+[[cccc::comptime]] Node *cc_reached_size(struct CcFn *f, Type *type,
+                                         Node *target, Node **args) {
+    Node *size = Quote("-1LL");
+    for (int i = CC_ALLOCATORS - 1; i >= 0; i--) {
+        if (!cc_reaches(f, type, i))
+            continue;
+        size = MakeCond(Quote("(void (*)(void))($1) == (void (*)(void))($2)",
+                              CopyNode(target),
+                              MakeVarRef(cc_allocator(i)->name)),
+                        cc_allocated(cc_allocator(i)->form, args), size);
+    }
+    return size;
+}
+
+[[cccc::comptime]] Node *cc_allocated(int form, Node **args) {
+    return form == 2 ? Quote("__cccc_libc_mul($1, $2)", CopyNode(args[0]),
+                             CopyNode(args[1]))
+                     : Quote("(long long)($1)",
+                             CopyNode(args[form == 1 ? 0 : 1]));
 }
 
 [[cccc::comptime]] struct CcRun *cc_run_of(struct CcFn *f, Node *store) {
@@ -1207,6 +1269,8 @@
     }
     if (cc_allocates(root))
         return CCR_EXTENT | CCR_ALLOC;
+    if (cc_may_allocate(f, root))
+        return CCR_MAYBE | CCR_ALLOC;
     struct CcCarry *rows = cc_row_carry(f, root);
     if (rows) {
         *nt = rows->nt || (rows->from & CCR_NTROWS);
@@ -1218,6 +1282,11 @@
     int kind = NodeKind(object);
     return kind == NK_MEMBER || kind == NK_DEREF ? CCR_EXTENT | CCR_SUB
                                                  : CCR_EXTENT;
+}
+
+// Whether some of the ranges in `from` are known to be there as it is compiled.
+[[cccc::comptime]] bool cc_certain(int from) {
+    return (from & ~(CCR_MAYBE | CCR_ALLOC)) != 0;
 }
 
 // Whether `value` has a range for a raw memory function, which may have the
@@ -1276,7 +1345,7 @@
             range->hi  = CopyNode(source->hi);
             range->end = CopyNode(source->end);
         }
-        if (source->from & CCR_EXTENT) {
+        if (source->from & (CCR_EXTENT | CCR_MAYBE)) {
             range->alo = CopyNode(source->alo);
             range->ahi = CopyNode(source->ahi);
         }
@@ -1305,15 +1374,21 @@
         range->lo  = lo;
     } else if (rows) {
         cc_carried_row(root, rows, before, &range->lo, &range->hi, &range->end);
-    } else if (cc_allocates(root)) {
-        int   form = cc_allocates(root);
+    } else if (cc_allocates(root) || cc_may_allocate(f, root)) {
+        int   form   = cc_allocates(root);
+        Type *type   = cc_callee(f->fn, root);
+        Node *target = NodeLhs(root), *through = 0;
         Node *args[2];
+        if (!form) {
+            through = MakeLocalVarUnique(MakePointer(type));
+            *before = cc_then(*before, MakeAssign(through, cc_move(target)));
+            ReplaceNode(target, CopyNode(through));
+        }
         for (int i = 0; i < CallArgCount(root); i++)
             args[i] = cc_hoist(before, CallArgAt(root, i));
         Node *got  = cc_hoist(before, root);
-        Node *size = form == 2 ? Quote("__cccc_libc_mul($1, $2)",
-                                       CopyNode(args[0]), CopyNode(args[1]))
-                               : CopyNode(args[form == 1 ? 0 : 1]);
+        Node *size = form ? cc_allocated(form, args)
+                          : cc_reached_size(f, type, through, args);
         range->alo = Quote("(char *)($1)", CopyNode(got));
         range->ahi = Quote("(char *)__cccc_copy_end((const void *)($1), "
                            "(long long)($2), 1)",
