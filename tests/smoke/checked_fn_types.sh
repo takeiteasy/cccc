@@ -1,5 +1,5 @@
-# A function pointer cannot move into a type that declares other bounds, and
-# the nested functions and blocks that compare nothing take no bounds.
+# A function pointer or block cannot move into a type that declares other
+# bounds.
 . "$(dirname "$0")/lib.sh"
 
 # refuse NAME PATTERN SOURCE [OPTION]
@@ -31,16 +31,33 @@ refuse unchecked "$DIFFER" 'void f(void) { fn *p = four; }' \
     --plugin-opt=checked=off
 refuse redeclared "conflicts with an earlier declaration" \
     'extern fn *p; extern void (*p)(int * @array @count(2) p, int n);'
-NESTED='nested function are not supported'
 refuse outer_name "cannot name 'n'" \
     'void (*p)(int n, void (*g)(int *q @array @count(n), int m));'
 refuse local_name "cannot name 'k'" \
     'void f(void) { int k = 2; void (*p)(int *q @array @count(k)); }'
-refuse block_type "parameters of a block are not supported" \
-    'void f(void) { void (^p)(int * @array @count(n) q, int n); }'
-refuse nested "$NESTED" 'void f(void) { void in(int * @array p) {} }'
-refuse block "parameters of a block are not supported" \
-    'void f(void) { (void)^(int * @array p) {}; }'
+refuse nested_outer_name "cannot name 'k'" \
+    'void f(void) { int k = 2; void in(int * @array @count(k) p) {} }'
+refuse block_outer_name "cannot name 'k'" \
+    'void f(void) { int k = 2; (void)^(int * @array @count(k) p) {}; }'
+
+BLOCKS='typedef void (^some)(int * @array @count(n) p, int n);
+typedef void (^all)(int * @array @count(4) p, int n);'
+K="$K
+$BLOCKS"
+refuse block_initializer "$DIFFER" 'void f(all a) { some s = a; }'
+refuse block_literal "$DIFFER" \
+    'void f(void) { some s = ^(int * @array @count(4) p, int n) {}; }'
+refuse block_argument "$DIFFER" 'void go(some s); void f(all a) { go(a); }'
+refuse block_to_block "$DIFFER" \
+    'void f(all a) { void (^go)(some) = ^(some s) {}; go(a); }'
+refuse block_returned "$DIFFER" 'some f(all a) { return a; }'
+refuse block_redeclared "conflicts with an earlier declaration" \
+    'extern some s; extern void (^s)(int * @array @count(2) p, int n);'
+UNCHECKED='an unchecked pointer in a checked region'
+refuse region_parameter "'p': $UNCHECKED" \
+    '@checked void f(void) { (void)^(int *p) {}; }'
+refuse region_return "'block': $UNCHECKED" \
+    '@checked void f(void) { (void)^int *(void) { return 0; }; }'
 
 cat >ok.c <<'EOF_C'
 #include <cccc/checked.h>
@@ -49,11 +66,18 @@ void same(int * @array @count((len)) q, int len) {}
 void plain(int *p, int n) {}
 void four(int * @array @count(4) p, int n) {}
 typedef void fn(int * @array @count(n) p, int n);
+typedef void (^some)(int * @array @count(n) p, int n);
+typedef void (^all)(int * @array @count(4) p, int n);
+extern int (^merged)(int *p);
+int (^merged)(int * @array @count(1) p);
 fn *table[3] = {two, same, plain};
 int main(void) {
     fn *p = same;
     void (*q)(int *, int) = four;
     p = (fn *)four;
+    all  a = ^(int *b, int len) {};
+    some s = ^(int * @array @count(len) b, int len) {};
+    s      = (some)a;
     return q && p ? 42 : 1;
 }
 EOF_C

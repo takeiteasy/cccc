@@ -54,7 +54,7 @@ Initializers of globals and `static` variables follow the same rules as those of
 | A null pointer constant | `int *p @single = NULL;` |
 | An allocator's result, its size compared as [elsewhere](checked-pointers-libc.md#allocators) | `int *p @single = malloc(4);`, `(int *)malloc(4)` |
 | A [bounds cast](checked-pointers-interfaces.md#bounds-casts) | `assume_count(raw, n)` |
-| Function pointers | `void (*f)(int)` |
+| Function pointers and blocks | `void (*f)(int)` |
 | What a system header writes: its macros' casts, and types such as `jmp_buf` | `MAP_FAILED` |
 
 ## Pointers With No Bounds
@@ -94,5 +94,5 @@ A call that passes no checked pointer is reported once, for the first plain poin
 | Not reported | Why |
 |---|---|
 | Functions of `<...>` headers | libc's all use plain pointers |
-| Calls through a function pointer | There is no declaration to mark |
+| Calls through a function pointer or block | There is no declaration to mark |
 | Arguments passed through `...` | They have no parameter to check |

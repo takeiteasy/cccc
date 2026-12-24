@@ -90,6 +90,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a block literal's parameters follow the rules for a function's: `^(int n, int p[][n])` compiles, a repeated name is an error, and an unnamed parameter no longer shifts the ones after it.
 - Fixed: a block that returns an array without a written return type returns a pointer.
 - Fixed: a comma before the closing `)` of a parameter list is an error.
+- Added: custom attributes on the parameters of nested functions, block literals and block types. With checked pointers, calls to blocks are compared with the bounds the block's type declares, and their results are checked. See [docs/checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md#blocks).
+- Added: `TypeReturnType`, `TypeParamCount`, `TypeParamAt`, `TypeIsVariadic`, `CallCallee`, `CallArgCount`, `CallArgAt` and `CallSetArg` accept block types and block calls, and `TypeKind` has `TK_BLOCK`.
+- Changed: a plain pointer in the parameters or written return type of a block literal is refused in a checked region.
+- Fixed: a block literal can be called where it is written: `^(int x) { return x; }(5)`.
 
 ### Fixed
 

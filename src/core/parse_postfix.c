@@ -293,6 +293,12 @@ Node *cc_objsize_query(VirtualMachine *vm, Node *ptr, int64_t type,
                    : static_objsize(vm, ptr, type, start);
 }
 
+static bool starts_block_literal(VirtualMachine *vm, Token *tok) {
+    return equal(tok, "^") && tok->next &&
+           (equal(tok->next, "{") || equal(tok->next, "(") ||
+            is_typename(vm, tok->next));
+}
+
 // unary = ("+" | "-" | "*" | "&" | "!" | "~") cast
 //       | ("++" | "--") unary
 //       | "&&" ident
@@ -319,11 +325,8 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         return cc_operator_use(vm, op, cast(vm, rest, after), NULL, tok);
 
     // Apple blocks: ^{ ... } or ^(params){ ... } or ^returntype(params){ ... }
-    if (equal(tok, "^") && tok->next &&
-        (equal(tok->next, "{") || equal(tok->next, "(") ||
-         is_typename(vm, tok->next))) {
-        return block_literal(vm, rest, tok);
-    }
+    if (starts_block_literal(vm, tok))
+        return postfix(vm, rest, tok);
 
     if (equal(tok, "+"))
         return cc_unary_plus(vm, cast(vm, rest, tok->next), tok);
@@ -968,6 +971,8 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         // it; only the parenthesized spelling parsed. The initializers left
         // *rest just past the literal's closing '}' -- resume there.
         tok = *rest;
+    } else if (starts_block_literal(vm, tok)) {
+        node = block_literal(vm, &tok, tok);
     } else {
         node = primary(vm, &tok, tok);
     }

@@ -178,6 +178,8 @@ struct CcCallee {
     Obj *named = cc_named_callee(call);
     bool known = false;
     to[0]      = (struct CcCallee){named ? cc_libc_row(named, type) : 0, 0};
+    if (NodeKind(call) == NK_BLOCK_CALL) // no libc function is a block
+        return 1;
     for (int i = 0; !named && !known && i < CallArgCount(call); i++)
         known = cc_raw_roots(f, CallArgAt(call, i)) ||
                 cc_open_source(f, CallArgAt(call, i));
@@ -295,7 +297,9 @@ struct CcTaken {
     }
     if (cc_has_effects(NodeLhs(call))) {
         Node *target  = NodeLhs(call);
-        Node *through = MakeLocalVarUnique(MakePointer(type));
+        Node *through = MakeLocalVarUnique(
+            TypeKind(type) == TK_BLOCK ? TypeUnqualified(type)
+                                       : MakePointer(type));
         before        = cc_then(before, MakeAssign(through, cc_move(target)));
         ReplaceNode(target, CopyNode(through));
     }
@@ -536,8 +540,8 @@ struct CcTaken {
 
 // ---- Function pointers -----------------------------------------------------
 
-// A function pointer may not move into a type that declares other bounds for
-// it. A written cast says the change is meant.
+// A function pointer or block may not move into a type that declares other
+// bounds for it. A written cast says the change is meant.
 [[cccc::comptime]] void cc_check_signature(struct CcFn *f, Type *want,
                                             Node *value) {
     for (;;) {
@@ -572,7 +576,7 @@ struct CcTaken {
         want = cc_function_type(cc_target_type(f->fn, NodeLhs(n)));
         if (want)
             cc_check_signature(f, want, NodeRhs(n));
-    } else if (kind == NK_FUNCALL && !cc_helper_call(n)) {
+    } else if (cc_is_call(n) && !cc_helper_call(n)) {
         Type *callee = cc_callee(f->fn, n);
         for (int i = 0; i < TypeParamCount(callee) && i < CallArgCount(n);
              i++) {
@@ -681,8 +685,8 @@ struct CcTaken {
     if (kind == NK_ASSIGN)
         ahead = cc_forget_aliases(f, n, pure);
     else if (f->calls &&
-             (kind == NK_BLOCK_CALL || kind == NK_CAS || kind == NK_EXCH ||
-              kind == NK_ASTORE || kind == NK_ALOAD || kind == NK_FENCE))
+             (kind == NK_CAS || kind == NK_EXCH || kind == NK_ASTORE ||
+              kind == NK_ALOAD || kind == NK_FENCE))
         ahead = cc_forget_all(f);
     if (kind == NK_ASSIGN && !run && !carry && !cc_steps(n))
         cc_drop_kept(f, n);
@@ -690,7 +694,7 @@ struct CcTaken {
         cc_assign_carry(f, n, carry);
     else if (run)
         cc_store_checked(f, run);
-    else if (kind == NK_FUNCALL)
+    else if (cc_is_call(n))
         cc_check_call(f, n);
     else if (kind == NK_RETURN && f->checks)
         cc_check_return(f, n);

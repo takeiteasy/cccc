@@ -254,6 +254,6 @@ On a function type (a pointer, typedef, member, parameter or cast) the handler's
 declaration inside a function, handlers run after the function.
 
 An argument can name globals and the parameters of its own list, not a local or
-a parameter of an enclosing list. Parameter attributes are rejected on nested
-functions, block literals and block pointer types
-([#446](https://github.com/takeiteasy/cccc/issues/446)).
+a parameter of an enclosing list. Nested functions, block literals and block
+types take parameter attributes too; for a block type, `AttrTargetOwner` is the
+function type with the block's parameters.

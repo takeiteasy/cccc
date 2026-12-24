@@ -25,6 +25,8 @@ refuse named_inner "undefined variable 'n'" \
     "struct S { struct { int *d @array @count(n); } in; int n; };"
 refuse tagged_inner "undefined variable 'n'" \
     "struct S { struct T { int *d @array @count(n); }; int n; };"
+refuse blocks "'p': .*bytes 0 to 32 of one, which has 8" \
+    "typedef int (^blk)(void); blk one; blk *p @array @count(4) = &one;"
 refuse typedef_elements "'q\[\]': " \
     "typedef int *P @array @count(3); $TWO P q[2] = {two, two};"
 refuse member_expression "bytes 0 to 16" \

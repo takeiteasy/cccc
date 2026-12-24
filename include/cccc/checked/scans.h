@@ -285,30 +285,23 @@
     return forget;
 }
 
-// What a block call, or an operation that stores through a pointer, does to the
-// scans. Asked before anything is rewritten.
+// What an operation that stores through a pointer does to the scans. Asked
+// before anything is rewritten.
 [[cccc::comptime]] Node *cc_forget_through(struct CcFn *f, Node *n) {
     int kind = NodeKind(n);
-    if (!f->nseen ||
-        (kind != NK_BLOCK_CALL && kind != NK_CAS && kind != NK_EXCH &&
-         kind != NK_ASTORE && kind != NK_OVERFLOW_ARITH))
+    if (!f->nseen || (kind != NK_CAS && kind != NK_EXCH &&
+                      kind != NK_ASTORE && kind != NK_OVERFLOW_ARITH))
         return 0;
-    Node *forget = kind == NK_BLOCK_CALL ? cc_forget_scans(f, true) : 0;
     CC_CHILDREN(n, count, kid);
     for (int i = 0; i < count; i++) {
         Type *type = NodeType(kid[i]);
-        if (kind == NK_BLOCK_CALL) {
-            Node *passed = cc_forget_passed(f, kid[i], type);
-            if (passed)
-                forget = cc_then(forget, passed);
-        } else if (TypeKind(type) == TK_PTR &&
-                   (TypeKind(TypeBase(type)) == TK_VOID ||
-                    !cc_scalar(TypeBase(type)) ||
-                    (f->elems & TypeSize(TypeBase(type))))) {
+        if (TypeKind(type) == TK_PTR &&
+            (TypeKind(TypeBase(type)) == TK_VOID ||
+             !cc_scalar(TypeBase(type)) ||
+             (f->elems & TypeSize(TypeBase(type)))))
             return cc_forget_scans(f, false);
-        }
     }
-    return forget;
+    return 0;
 }
 
 // Whether parameter `i` of the libc row `row` is a buffer it fills.

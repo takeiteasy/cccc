@@ -161,21 +161,21 @@ int __builtin_ast_block_count(Node *block);
 Node *__builtin_ast_block_at(Node *block, int index);
 
 /*! @brief Return the callee expression of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one).
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
  * @return The callee, or NULL for other kinds.
  * @details Convenience wrapper: CallCallee(call).
  */
 Node *__builtin_ast_call_callee(Node *call);
 
 /*! @brief Return the number of arguments of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one).
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
  * @return The argument count, 0 for other kinds.
  * @details Convenience wrapper: CallArgCount(call).
  */
 int __builtin_ast_call_arg_count(Node *call);
 
 /*! @brief Return an argument of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one).
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
  * @param index Zero-based argument index.
  * @return The argument, or NULL when out of range.
  * @details Convenience wrapper: CallArgAt(call, i).
@@ -1083,7 +1083,7 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 /*! @def CallSetArg
  * @brief Replace argument `i` of a call, checked and converted as in a written
  * call.
- * @param call An NK_FUNCALL node.
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
  * @param i Zero-based argument index.
  * @param arg The new argument. */
 #define CallSetArg(call, i, arg) __builtin_ast_call_set_arg(call, i, arg)
@@ -1101,17 +1101,17 @@ const char *__builtin_dump_ast_gen_to_string(Node *node);
 
 /*! @def CallCallee
  * @brief Return the callee expression of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one). */
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node. */
 #define CallCallee(call) __builtin_ast_call_callee(call)
 
 /*! @def CallArgCount
  * @brief Return the number of arguments of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one). */
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node. */
 #define CallArgCount(call) __builtin_ast_call_arg_count(call)
 
 /*! @def CallArgAt
  * @brief Return an argument of a call.
- * @param call An NK_FUNCALL node (or the comma wrapper around one).
+ * @param call An NK_FUNCALL or NK_BLOCK_CALL node.
  * @param i Zero-based argument index. */
 #define CallArgAt(call, i) __builtin_ast_call_arg_at(call, i)
 

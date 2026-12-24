@@ -368,7 +368,6 @@ void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
                        Token *tok, Member *mem, Type *owner, int param_index);
 void queue_param_attrs(VirtualMachine *vm, Type *fn, Token *tok);
 void check_bound_names(VirtualMachine *vm, Type *params);
-void reject_block_param_attrs(VirtualMachine *vm, Type *params);
 Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty);
 void create_param_lvars(VirtualMachine *vm, Type *param, bool unnamed);
 Node *param_vla_init_stmts(VirtualMachine *vm, Obj *params);

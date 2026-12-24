@@ -635,16 +635,20 @@ Node *__builtin_ast_type_vla_len(Type *ty) {
     return ty && ty->kind == TY_VLA ? type_arr(ty)->vla_len : NULL;
 }
 
+static bool type_is_callable(const Type *ty) {
+    return ty && (ty->kind == TY_FUNC || ty->kind == TY_BLOCK);
+}
+
 CC_BUILTIN(__builtin_ast_type_return_type, 1);
 Type *__builtin_ast_type_return_type(Type *ty) {
-    if (!ty || ty->kind != TY_FUNC)
+    if (!type_is_callable(ty))
         return NULL;
     return ty->return_ty;
 }
 
 CC_BUILTIN(__builtin_ast_type_param_count, 1);
 int __builtin_ast_type_param_count(Type *ty) {
-    if (!ty || ty->kind != TY_FUNC)
+    if (!type_is_callable(ty))
         return -1;
 
     int count = 0;
@@ -655,7 +659,7 @@ int __builtin_ast_type_param_count(Type *ty) {
 
 CC_BUILTIN(__builtin_ast_type_param_at, 2);
 Type *__builtin_ast_type_param_at(Type *ty, int index) {
-    if (!ty || ty->kind != TY_FUNC || index < 0)
+    if (!type_is_callable(ty) || index < 0)
         return NULL;
 
     Type *p = ty->params;
@@ -666,7 +670,7 @@ Type *__builtin_ast_type_param_at(Type *ty, int index) {
 
 CC_BUILTIN(__builtin_ast_type_is_variadic, 1);
 bool __builtin_ast_type_is_variadic(Type *ty) {
-    if (!ty || ty->kind != TY_FUNC)
+    if (!type_is_callable(ty))
         return false;
     return ty->is_variadic;
 }
@@ -1205,7 +1209,7 @@ static int ast_list_count(Node *head) {
 }
 
 static Node *ast_call_of(Node *n) {
-    return n && n->kind == ND_FUNCALL ? n : NULL;
+    return n && (n->kind == ND_FUNCALL || n->kind == ND_BLOCK_CALL) ? n : NULL;
 }
 
 static bool ast_is_user_local(Obj *o) {
@@ -1456,7 +1460,8 @@ void __builtin_ast_call_set_arg(Node *call, int index, Node *arg) {
     call = ast_call_of(call);
     if (!call)
         reflect_link_error(vm, "CallSetArg: node is not a call");
-    Type *fn_ty = call_fn_type(call->lhs);
+    Type *fn_ty = call->kind == ND_BLOCK_CALL ? call->lhs->ty
+                                              : call_fn_type(call->lhs);
     if (!fn_ty)
         reflect_link_error(vm, "CallSetArg: callee is not a function");
     node_set_check(vm, call, arg, "CallSetArg");

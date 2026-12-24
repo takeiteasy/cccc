@@ -113,31 +113,31 @@ int __builtin_ast_type_array_len(Type *ty);
  */
 Node *__builtin_ast_type_vla_len(Type *ty);
 
-/*! @brief Return the return type of a function type.
- * @param ty The function type to inspect.
- * @return The return Type*, or NULL if ty is not a function type.
+/*! @brief Return the return type of a function or block type.
+ * @param ty The function or block type to inspect.
+ * @return The return Type*, or NULL for any other type.
  * @details Convenience wrapper: TypeReturnType(ty).
  */
 Type *__builtin_ast_type_return_type(Type *ty);
 
-/*! @brief Return the number of declared parameters of a function type.
- * @param ty The function type to inspect.
- * @return The parameter count for TY_FUNC types, -1 otherwise.
+/*! @brief Return the number of declared parameters of a function or block type.
+ * @param ty The function or block type to inspect.
+ * @return The parameter count for a function or block type, -1 otherwise.
  * @details Convenience wrapper: TypeParamCount(ty).
  */
 int __builtin_ast_type_param_count(Type *ty);
 
 /*! @brief Return the type of the parameter at the given index.
- * @param ty The function type to inspect.
+ * @param ty The function or block type to inspect.
  * @param index Zero-based parameter index.
- * @return The parameter's Type*, or NULL on out-of-range or non-function ty.
+ * @return The parameter's Type*, or NULL on out-of-range or any other type.
  * @details Convenience wrapper: TypeParamAt(ty, index).
  */
 Type *__builtin_ast_type_param_at(Type *ty, int index);
 
-/*! @brief Test whether a function type is variadic.
+/*! @brief Test whether a function or block type is variadic.
  * @param ty The type to inspect.
- * @return True for variadic function types, false otherwise.
+ * @return True for variadic function and block types, false otherwise.
  * @details Convenience wrapper: TypeIsVariadic(ty).
  */
 bool __builtin_ast_type_is_variadic(Type *ty);
@@ -558,23 +558,23 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 #define TypeVlaLen(ty) __builtin_ast_type_vla_len(ty)
 
 /*! @def TypeReturnType
- * @brief Return the return type of a function type.
- * @param ty The function type to inspect. */
+ * @brief Return the return type of a function or block type.
+ * @param ty The function or block type to inspect. */
 #define TypeReturnType(ty) __builtin_ast_type_return_type(ty)
 
 /*! @def TypeParamCount
- * @brief Return the number of declared parameters of a function type.
- * @param ty The function type to inspect. */
+ * @brief Return the number of declared parameters of a function or block type.
+ * @param ty The function or block type to inspect. */
 #define TypeParamCount(ty) __builtin_ast_type_param_count(ty)
 
 /*! @def TypeParamAt
  * @brief Return the type of the parameter at the given index.
- * @param ty The function type to inspect.
+ * @param ty The function or block type to inspect.
  * @param i Zero-based parameter index. */
 #define TypeParamAt(ty, i) __builtin_ast_type_param_at(ty, i)
 
 /*! @def TypeIsVariadic
- * @brief Test whether a function type is variadic.
+ * @brief Test whether a function or block type is variadic.
  * @param ty The type to inspect. */
 #define TypeIsVariadic(ty) __builtin_ast_type_is_variadic(ty)
 

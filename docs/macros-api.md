@@ -45,10 +45,10 @@ that receives it.
 | `TypeBase(ty)` | Get pointer or array base type |
 | `TypeArrayLen(ty)` | Get array length, or `-1` |
 | `TypeVlaLen(ty)` | Length of a variable-length array type as a `Node *`, or `NULL` (also for `[*]`) |
-| `TypeReturnType(ty)` | Get function return type |
-| `TypeParamCount(ty)` | Count function parameters |
-| `TypeParamAt(ty, i)` | Get function parameter type |
-| `TypeIsVariadic(ty)` | Test variadic function type |
+| `TypeReturnType(ty)` | Get the return type of a function or block type |
+| `TypeParamCount(ty)` | Count the parameters of a function or block type |
+| `TypeParamAt(ty, i)` | Get a parameter type of a function or block type |
+| `TypeIsVariadic(ty)` | Test a variadic function or block type |
 | `TypeName(ty)` | Get a type name when available — for a tagged struct/union/enum, always the tag (never a typedef alias spelling, even when looked up by one); otherwise the typedef name (`mylong`), else the spelling of a builtin scalar (`unsigned long`), else `NULL` (pointers, arrays, untagged aggregates with no typedef) |
 | `MakePointer(base)` | Create pointer type |
 | `MakeArray(base, len)` | Create array type |

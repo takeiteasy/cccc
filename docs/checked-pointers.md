@@ -77,7 +77,7 @@ int sum(int *p @array @bounds(p, end), int *end) {
 
 Attributes on a prototype apply to the definition. Declarations that repeat them must agree.
 
-Blocks and nested functions check the pointers they read from the enclosing function. Their own parameters cannot have attributes.
+Nested functions and [blocks](checked-pointers-interfaces.md#blocks) take the same attributes, and check the pointers they read from the enclosing function.
 
 ## Terminated Arrays
 

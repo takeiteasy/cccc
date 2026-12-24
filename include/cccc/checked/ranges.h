@@ -88,7 +88,7 @@
     return NodeType(target);
 }
 
-// The function type of a call.
+// The function or block type of a call.
 [[cccc::comptime]] Type *cc_callee(Obj *fn, Node *call) {
     Type *callee = cc_target_type(fn, NodeLhs(call));
     return TypeKind(callee) == TK_PTR ? TypeBase(callee) : callee;
@@ -110,7 +110,7 @@
     } else if (kind == NK_MEMBER) {
         d.member = NodeMember(root);
         d.type   = MemberType(d.member);
-    } else if (kind == NK_FUNCALL) {
+    } else if (cc_is_call(root)) {
         d.type = TypeReturnType(cc_callee(fn, root));
     } else if (kind == NK_DEREF) { // a row, or a pointer out of an array
         Type         *type    = NodeType(root);
@@ -212,8 +212,10 @@
 
 // ---- Function types --------------------------------------------------------
 
-// The function type `type` is or points to, or NULL.
+// The function type `type` is or points to, or the block type it is, or NULL.
 [[cccc::comptime]] Type *cc_function_type(Type *type) {
+    if (TypeKind(type) == TK_BLOCK)
+        return type;
     if (TypeKind(type) == TK_PTR)
         type = TypeBase(type);
     return TypeKind(type) == TK_FUNC ? type : 0;
@@ -539,7 +541,7 @@
     Node   *args[127]; // C's minimum limit on arguments
     struct CcKept *kept = cc_kept_of(f, root); // before it is rearranged
 
-    if (NodeKind(root) == NK_FUNCALL) {
+    if (cc_is_call(root)) {
         int n = CallArgCount(root);
         if (n > 127)
             MacroErrorAt(root, "too many arguments for return bounds");

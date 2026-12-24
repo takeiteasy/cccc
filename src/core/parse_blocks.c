@@ -253,7 +253,6 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     if (block_func_ty->is_variadic && !block_func_ty->params)
         error_tok(vm, start, "a named parameter is required before '...'");
     Type *params = block_func_ty->params;
-    reject_block_param_attrs(vm, params);
     for (Type *p = params; p; p = p->next)
         if (type_is_incomplete(p))
             error_tok(vm, p->param_name ? p->param_name : start,
@@ -290,6 +289,9 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // Set up block function context
     vm->compiler.current_fn = block_fn;
     vm->compiler.locals     = NULL;
+    claim_param_attrs(vm, block_fn, block_func_ty);
+    run_param_custom_attrs(vm, block_fn, block_func_ty);
+    region_function(vm, block_fn, block_func_ty, start);
     // blocks get their own pending __builtin_object_size query list,
     // resolved against block_fn->body below — otherwise a query on a
     // block-local malloc-tracked pointer would be poison-scanned against the
@@ -347,6 +349,11 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
                                                   rets[i]->lhs->var->is_string_literal
                                                   ? unqualified(vm, inferred->base)
                                                   : inferred->base);
+                // The bounds of what is returned may name the block's locals.
+                if (type_attrs(inferred)->custom_attrs) {
+                    inferred = copy_type(vm, inferred);
+                    type_attrs_mut(vm, inferred)->custom_attrs = NULL;
+                }
                 break;
             }
         }

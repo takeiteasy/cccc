@@ -96,6 +96,7 @@ typedef enum {
     TK_VLA     = 13,
     TK_STRUCT  = 14,
     TK_UNION   = 15,
+    TK_BLOCK   = 17,
 } TypeKind;
 
 /*! @brief Discriminates the operator/statement kind of a Node, e.g. as passed

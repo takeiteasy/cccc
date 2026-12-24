@@ -704,7 +704,8 @@ static void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use) {
 void resolve_type_attr_args(VirtualMachine *vm, Type *ty) {
     int saved                    = vm->compiler.defer_attr_args;
     vm->compiler.defer_attr_args = 0;
-    for (; ty; ty = ty->kind == TY_FUNC ? ty->return_ty : ty->base)
+    for (; ty; ty = ty->kind == TY_FUNC || ty->kind == TY_BLOCK ? ty->return_ty
+                                                                : ty->base)
         resolve_attr_args(vm, type_attrs(ty)->custom_attrs);
     vm->compiler.defer_attr_args = saved;
 }
@@ -978,17 +979,6 @@ void check_bound_names(VirtualMachine *vm, Type *params) {
     }
 }
 
-// A block call compares nothing, so its parameters take no attributes.
-void reject_block_param_attrs(VirtualMachine *vm, Type *params) {
-    if (vm->compiler.in_type_lookahead)
-        return;
-    for (Type *p = params; p; p = p->next)
-        if (has_unhandled_attrs(type_attrs(p)->custom_attrs))
-            error_tok(vm, type_attrs(p)->custom_attrs->tok,
-                      "custom attributes on the parameters of a block are not "
-                      "supported");
-}
-
 void queue_param_attrs(VirtualMachine *vm, Type *fn, Token *tok) {
     PendingParamAttrs *p =
         arena_alloc(&vm->compiler.parser_arena, sizeof(PendingParamAttrs));
@@ -1067,7 +1057,7 @@ static bool has_level_attrs(Type *ty) {
     for (; ty && type_takes_object_attrs(ty); ty = ty->base)
         if (type_attrs(ty)->custom_attrs)
             return true;
-    if (ty && ty->kind == TY_FUNC)
+    if (ty && (ty->kind == TY_FUNC || ty->kind == TY_BLOCK))
         for (Type *p = ty->params; p; p = p->next)
             if (has_level_attrs(p))
                 return true;
@@ -1077,7 +1067,7 @@ static bool has_level_attrs(Type *ty) {
 static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                              const char *what, const char *name);
 
-// A copy of the function type `into` with the attributes of `from`'s
+// A copy of the function or block type `into` with the attributes of `from`'s
 // parameters.
 static Type *merge_fn_params(VirtualMachine *vm, Type *into, Type *from,
                              const char *name) {
@@ -1132,16 +1122,21 @@ static void merge_type_attrs(VirtualMachine *vm, Type *into, Type *from,
         merge_type_attrs(vm, into->base, from->base, what, name);
     }
     if (into->kind == TY_PTR && from->kind == TY_PTR &&
-        into->base->kind == TY_FUNC && from->base->kind == TY_FUNC &&
+        into->base->kind == from->base->kind &&
+        (into->base->kind == TY_FUNC || into->base->kind == TY_BLOCK) &&
         into->base != from->base && has_level_attrs(from->base))
         into->base = merge_fn_params(vm, into->base, from->base, name);
+    if (into->kind == TY_BLOCK && from->kind == TY_BLOCK &&
+        into->params != from->params && has_level_attrs(from))
+        into->params = merge_fn_params(vm, into, from, name)->params;
 }
 
 // Merges the attributes on the type of a redeclared object or return value.
 Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                             const char *what, const char *name) {
     if (into == from || into->kind != from->kind ||
-        !type_takes_object_attrs(into) || !has_level_attrs(from))
+        (!type_takes_object_attrs(into) && into->kind != TY_BLOCK) ||
+        !has_level_attrs(from))
         return into;
     into = copy_type(vm, into);
     merge_type_attrs(vm, into, from, what, name);
@@ -1207,13 +1202,18 @@ static void run_params(VirtualMachine *vm, Type *written, Type *canon) {
     }
 }
 
+// What handlers are told a function is called.
+static char *written_name(Obj *fn) {
+    return fn->is_block ? "block" : fn->name;
+}
+
 static void run_declared_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
     for (Type *t = decl_ty->return_ty; t && t->kind == TY_PTR; t = t->base)
         if (type_attrs(t)->custom_attrs)
             run_custom_attrs(vm, type_attrs(t)->custom_attrs,
-                             ATTR_TARGET_RETURN, fn->name, t, fn, fn->tok,
+                             ATTR_TARGET_RETURN, written_name(fn), t, fn, fn->tok,
                              NULL, fn->ty, 0);
-    run_pointee_attrs(vm, decl_ty->return_ty, ATTR_TARGET_RETURN, fn->name, fn,
+    run_pointee_attrs(vm, decl_ty->return_ty, ATTR_TARGET_RETURN, written_name(fn), fn,
                       fn->tok, NULL, fn->ty, 0);
     run_params(vm, decl_ty->params, fn->ty);
 }
@@ -1241,9 +1241,9 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
 void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok) {
     if (vm->compiler.comptime.in_macro_mode || !cc_has_region_handlers(vm))
         return;
-    cc_region_declaration(vm, ATTR_TARGET_FUNCTION, fn->name, fn->ty, fn, tok,
+    cc_region_declaration(vm, ATTR_TARGET_FUNCTION, written_name(fn), fn->ty, fn, tok,
                           NULL, NULL, 0);
-    cc_region_declaration(vm, ATTR_TARGET_RETURN, fn->name,
+    cc_region_declaration(vm, ATTR_TARGET_RETURN, written_name(fn),
                           fn->ty->return_ty, fn, tok, NULL, fn->ty, 0);
     Type *cp    = fn->ty->params;
     int   index = 0;

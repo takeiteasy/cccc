@@ -39,7 +39,7 @@ block; parameters and compiler temporaries are left out.
 | Kind and type | `NodeKind(n)` returns an `NK_*` value; `NodeType(n)` returns the resolved `Type *` |
 | Statements of a block | `BlockCount(n)`, `BlockAt(n, i)`, or `NodeBody(n)` then `NodeNext` |
 | Operands | `NodeLhs`, `NodeRhs`, `NodeCond`, `NodeThen`, `NodeElse`, `NodeInit`, `NodeInc` |
-| Calls | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)` |
+| Calls, block calls included | `CallCallee(n)`, `CallArgCount(n)`, `CallArgAt(n, i)` |
 | Literals | `NodeIntValue(n)`, `NodeFloatValue(n)` |
 | Variables and members | `NodeVarObj(n)`, `NodeMember(n)` |
 | Switch | `SwitchCaseCount(n)`, `SwitchCaseAt(n, i)`, `SwitchDefault(n)`, `CaseBegin(c)`, `CaseEnd(c)`, `CaseBody(c)` |

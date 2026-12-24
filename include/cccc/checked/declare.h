@@ -319,6 +319,10 @@ struct CcScope {
     return false;
 }
 
+[[cccc::comptime]] bool cc_is_call(Node *n) {
+    return NodeKind(n) == NK_FUNCALL || NodeKind(n) == NK_BLOCK_CALL;
+}
+
 // Whether `n` calls the function `name` directly.
 [[cccc::comptime]] bool cc_calls(Node *n, const char *name) {
     return NodeKind(n) == NK_FUNCALL && NodeKind(NodeLhs(n)) == NK_VAR &&

@@ -1362,7 +1362,6 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         // This creates the function signature that the block will have
         Type *func_ty = type_suffix(vm, rest, after, ty);
 
-        reject_block_param_attrs(vm, func_ty->params);
         // Create a block type instead of function pointer
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
         block_ty->is_variadic     = func_ty->is_variadic;
@@ -1470,7 +1469,6 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         // Parse the parameter list
         Type *func_ty = type_suffix(vm, rest, tok, ty);
 
-        reject_block_param_attrs(vm, func_ty->params);
         // Create a block type
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
         block_ty->is_variadic     = func_ty->is_variadic;
