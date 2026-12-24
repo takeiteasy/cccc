@@ -246,7 +246,7 @@ static HashMap macro_scope_pop(VirtualMachine *vm) {
 // Some preprocessor directives such as #include allow extraneous
 // tokens before newline. This function skips such tokens.
 static Token *skip_line(VirtualMachine *vm, Token *tok) {
-    if (tok->at_bol)
+    if (tok->at_bol || tok->kind == TK_EOF)
         return tok;
     warn_tok(vm, tok, CCCC_WARN_EXTRA_TOKENS, "extra tokens after directive");
     // Defence in depth: every token list this walks is expected to end in a
@@ -750,6 +750,9 @@ CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm) {
         .cond_incl        = vm->compiler.cond_incl,
         .ctx_stack_len    = vm->compiler.comptime.ctx_stack_len,
         .suite_stack_len  = vm->compiler.test.suite_stack_len,
+        .const_expr_depth = vm->compiler.pp_const_expr_depth,
+        .warnings         = vm->compiler.warnings,
+        .warning_errors   = vm->compiler.warning_errors,
     };
 }
 
@@ -762,6 +765,9 @@ void cc_preprocessor_restore(VirtualMachine *vm, CcPreprocessorState saved) {
     vm->compiler.cond_incl       = saved.cond_incl;
     vm->compiler.comptime.ctx_stack_len   = saved.ctx_stack_len;
     vm->compiler.test.suite_stack_len = saved.suite_stack_len;
+    vm->compiler.pp_const_expr_depth  = saved.const_expr_depth;
+    vm->compiler.warnings             = saved.warnings;
+    vm->compiler.warning_errors       = saved.warning_errors;
 }
 
 void cc_preprocessor_discard(CcPreprocessorState *saved) {
@@ -954,8 +960,8 @@ static bool comptime_capture_is_duplicate(VirtualMachine *vm, Token *at,
     if (!vm->compiler.allow_fn_redefinition)
         error_tok(vm, at,
                   "comptime %s '%s' is already defined differently at %s:%d",
-                  kind, name, seen->file ? seen->file->name : "<unknown>",
-                  seen->line_no);
+                  kind, name, seen->file ? cc_tok_file((Token *)seen) : "<unknown>",
+                  cc_tok_line((Token *)seen));
     return false;
 }
 
@@ -3863,7 +3869,11 @@ static Token *include_embedded_header(VirtualMachine *vm, Token *tok,
 // Read #line arguments
 static void read_line_marker(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
-    tok          = preprocess(vm, copy_line(vm, rest, tok));
+    // Read as an `#if` is: an open comptime block does not take the tokens.
+    vm->compiler.pp_const_expr_depth++;
+    tok = preprocess2(vm, copy_line(vm, rest, tok));
+    vm->compiler.pp_const_expr_depth--;
+    cc_finish_pp_tokens(vm, tok);
 
     if (tok->kind != TK_NUM || tok_lit(tok)->ty->kind != TY_INT)
         error_tok(vm, tok, "invalid line marker");
@@ -3871,12 +3881,16 @@ static void read_line_marker(VirtualMachine *vm, Token **rest, Token *tok) {
     start->file->line_delta = tok_lit(tok)->val - start->line_no - 1;
 
     tok                     = tok->next;
-    if (tok->kind == TK_EOF)
-        return;
+    if (tok->kind != TK_EOF) {
+        if (tok->kind != TK_STR)
+            error_tok(vm, tok, "filename expected");
+        start->file->display_name = tok_lit(tok)->str;
+    }
 
-    if (tok->kind != TK_STR)
-        error_tok(vm, tok, "filename expected");
-    start->file->display_name = tok_lit(tok)->str;
+    LineMarker *m = arena_alloc(&vm->compiler.parser_arena, sizeof(*m));
+    *m = (LineMarker){start->line_no, start->file->line_delta,
+                      start->file->display_name, start->file->markers};
+    start->file->markers = m;
 }
 
 // Read a token sequence for #embed parameters (prefix, suffix, if_empty)
@@ -4434,7 +4448,7 @@ static Token *expand_ret_operand(VirtualMachine *vm, Token *first, Token *end) {
     Token *list = preprocess2(vm, copy_token_range(vm, first, end));
     cc_finish_pp_tokens(vm, list);
     for (Token *t = list; t; t = t->next)
-        t->line_no += t->line_delta;
+        cc_finalize_line(t);
     return list;
 }
 
@@ -5364,8 +5378,8 @@ static void register_pragmas(VirtualMachine *vm, SyntaxReg *reg,
                 break;
             error_tok(vm, fn_tok,
                       "'#pragma %s' has two handlers, the first at %s:%d",
-                      reg->name, other->def_tok->file->name,
-                      other->def_tok->line_no);
+                      reg->name, cc_tok_file(other->def_tok),
+                      cc_tok_line(other->def_tok));
         }
         if (!*end)
             *end = reg;
@@ -7397,6 +7411,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 Token *pragma_toks =
                     tokenize(vm, new_file(vm, tok->file->name,
                                           tok->file->file_no, content));
+                // Its text has no line of its own.
+                for (Token *t = pragma_toks; t; t = t->next)
+                    tok_rare_mut(vm, t)->src_site = op;
                 tok = tok->next;
                 tok = skip(vm, tok, ")");
                 vm->compiler.pp_brace_depth = brace_depth;
@@ -8016,7 +8033,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 break;
             case PP_IF: {
                 long val = eval_const_expr(vm, &tok, tok);
-                push_cond_incl(vm, start, val);
+                push_cond_incl(vm, start->next, val);
                 if (!val)
                     tok = skip_cond_incl(vm, start, tok);
                 break;
@@ -8953,7 +8970,7 @@ void cc_join_adjacent_raw_text(VirtualMachine *vm, Token *tok) {
         Token *last = tok;
         while (last->next->kind == TK_RAW && !tok_lit(last->next)->name_len) {
             last           = last->next;
-            last->line_no += last->line_delta;
+            cc_finalize_line(last);
             len           += 1 + strlen(tok_lit(last)->str);
         }
         if (last == tok)
@@ -9031,7 +9048,7 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     cc_finish_pp_tokens(vm, tok);
 
     for (Token *t = tok; t; t = t->next)
-        t->line_no += t->line_delta;
+        cc_finalize_line(t);
     return tok;
 }
 
@@ -9044,7 +9061,7 @@ Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {
     tok = preprocess2(vm, tok);
     cc_finish_pp_tokens(vm, tok);
     for (Token *t = tok; t; t = t->next)
-        t->line_no += t->line_delta;
+        cc_finalize_line(t);
     return tok;
 }
 

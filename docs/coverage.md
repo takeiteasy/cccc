@@ -68,7 +68,7 @@ See [threading.md](threading.md). Per-feature rows are below and in [stdlib.md](
 | `#pragma cccc comptime`/`shared`/`emit` blocks | ✓ | Directives in a block reach the comptime pass, both contexts or generated output only |
 | User-defined pragmas | ✓ | [macros-pragmas.md](macros-pragmas.md) |
 | `#error` | ✓ | |
-| `#line` | ~ | Directive parsed; line tracking updated |
+| `#line` | ✓ | Renames and renumbers what follows in diagnostics and `__LINE__`; an unclosed comment is reported at its physical line |
 | Object-like and function-like macros | ✓ | |
 | Macro stringification `#` and token-pasting `##` | ✓ | |
 | Forward declarations and incomplete types | ✓ | A lone `struct S;` / `union S;` declares `S` in the current scope, shadowing an outer tag (C11 §6.7.2.3p7) |

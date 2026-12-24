@@ -30,6 +30,13 @@ typedef struct LineComment {
     struct LineComment *next;
 } LineComment;
 
+// A `#line` directive: the raw line it is on, and what it makes of the rest.
+typedef struct LineMarker {
+    int                line_no, delta;
+    const char        *name;
+    struct LineMarker *prev;
+} LineMarker;
+
 typedef struct File {
     const char *name;     /**< Original filename string. */
     int         file_no;  /**< Unique numeric id for the file. */
@@ -39,6 +46,8 @@ typedef struct File {
     const char
         *display_name; /**< Optional name emitted by a `#line` directive. */
     int  line_delta;   /**< Line number delta applied for `#line` handling. */
+    int  first_line;   // the number of the first line of `contents`
+    LineMarker *markers; // the last one first
 
     bool is_system_header;   // true when included via <...> from system search
                              // paths
@@ -319,6 +328,7 @@ typedef struct Token {
     bool multichar  : 1;
     bool long_char  : 1; // more characters than int holds
     bool u8_char    : 1; // u8'x' before C23
+    bool line_final : 1; // line_no and filename have `#line` applied
 
     struct Token *next;          // Next token
     char *

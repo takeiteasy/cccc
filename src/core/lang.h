@@ -83,6 +83,12 @@ Token *tokenize_file(VirtualMachine *vm, char *filename, bool allow_shebang);
 Token *cc_token_alloc(VirtualMachine *vm);
 void cc_token_release(VirtualMachine *vm, Token *first, Token *last);
 Token *tokenize_string(VirtualMachine *vm, const char *name, const char *contents);
+Token *tokenize_string_at(VirtualMachine *vm, const char *name,
+                          const char *contents, int first_line);
+// Where a diagnostic says a token is, before or after `#line` is applied to it.
+int         cc_tok_line(Token *tok);
+const char *cc_tok_file(Token *tok);
+void        cc_finalize_line(Token *tok);
 // The file name of a line typed at a REPL prompt.
 #define CCCC_REPL_UNIT "<repl>"
 // The file name of the forced_includes lines.

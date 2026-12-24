@@ -89,6 +89,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: errors and warnings from the preprocessor ignored `#line`, named line 1 for a `_Pragma`, and counted a `:load`-ed file from the start of the entry. They name the line and file that parse errors do.
+- Fixed: `#line` inside an `#if` or a `#pragma cccc` block was reported as an unterminated conditional or block.
+- Fixed: after an error in an `#if` expression, a REPL session printed no more warnings.
+- Fixed: a directive on the last line of a file with no newline, and every `#include` typed at the REPL, warned about extra tokens (`-Wextra-tokens`).
 - Fixed: a function that comptime code calls printed its warnings again when it was compiled for comptime, and an attribute with a handler was reported as unknown there.
 - Fixed: the REPL split a `#pragma cccc` block (`comptime`, `emit`, `shared`, `suite`, `reader`) into separate entries, and in a `:load`ed file a bare `#pragma cccc comptime` turned what followed into runtime code.
 - Fixed: `#pragma CHECKED_SCOPE` in a `:load`ed file covered only its own line, so the file loaded unchecked.

@@ -1305,6 +1305,7 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
         for (Token *t = toks; t && t->kind != TK_EOF; t = t->next) {
             t->file    = site_tok->file;
             t->line_no = site_tok->line_no;
+            t->line_final = site_tok->line_final;
         }
     }
 

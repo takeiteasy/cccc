@@ -700,6 +700,7 @@ static Token *append_text(VirtualMachine *vm, Token *cur, Token *site,
     Token *tok = tokenize_part(vm, site, text, len, 0);
     for (; tok->kind != TK_EOF; tok = tok->next) {
         tok->line_no                    = site->line_no;
+        tok->line_final                 = site->line_final;
         tok->col_no                     = 0;
         tok->at_bol                     = false;
         tok->filename                   = site->filename;
@@ -1034,8 +1035,8 @@ static void activate(Expander *x, SyntaxReg *reg) {
         if (reg->reader)
             error_tok(x->vm, reg->def_tok,
                       "reader '%s' is defined twice, first at %s:%d",
-                      reg->name, a->def_tok->file->name,
-                      a->def_tok->line_no);
+                      reg->name, cc_tok_file(a->def_tok),
+                      cc_tok_line(a->def_tok));
         if (strcmp(a->def_tok->file->name, reg->def_tok->file->name))
             error_tok(x->vm, reg->def_tok,
                       "syntax macro '%s' has cases in two files: %s and %s",
@@ -1691,6 +1692,7 @@ static Token *prepare_output(Expander *x, Token *list, Token *site,
         if (source) {
             t->line_no    = source->line_no;
             t->line_delta = source->line_delta;
+            t->line_final = source->line_final;
             t->filename   = source->filename;
             // A region the handler marked outlives the source's state.
             const CcRegion *marked = tok_state(t)->regions;

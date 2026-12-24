@@ -50,8 +50,8 @@ A `#pragma CHECKED_SCOPE` in a `:load`-ed file reaches the end of the file, as
 [in a build](checked-pointers-regions.md). The next file and the prompt do not
 inherit it.
 
-Errors in a `:load`-ed file name its own lines, except preprocessor errors,
-which count from the start of the entry (#443).
+Errors in a `:load`-ed file name its own lines. A `#line` in it numbers the rest
+of its entry only.
 
 `:reload` reads a file on its own, so the file must include and define what it
 uses rather than rely on lines typed at the prompt. Its new `#define`s replace

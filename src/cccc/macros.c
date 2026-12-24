@@ -175,6 +175,7 @@ static Token *new_macro_punct(VirtualMachine *vm, char *str, Token *tmpl) {
         tok->file     = tmpl->file;
         tok->filename = tmpl->filename;
         tok->line_no  = tmpl->line_no;
+        tok->line_final = tmpl->line_final;
         tok->col_no   = tmpl->col_no;
     }
     return tok;
@@ -191,6 +192,7 @@ static Token *new_macro_eof(VirtualMachine *vm, Token *tmpl) {
         tok->file     = tmpl->file;
         tok->filename = tmpl->filename;
         tok->line_no  = tmpl->line_no;
+        tok->line_final = tmpl->line_final;
         tok->col_no   = tmpl->col_no;
     }
     return tok;
@@ -211,6 +213,7 @@ static Token *new_macro_scope_marker(VirtualMachine *vm, TokenKind kind,
         tok->file     = tmpl->file;
         tok->filename = tmpl->filename;
         tok->line_no  = tmpl->line_no;
+        tok->line_final = tmpl->line_final;
         tok->col_no   = tmpl->col_no;
     }
     return tok;

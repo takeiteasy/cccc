@@ -166,7 +166,8 @@ void cc_reset_preprocessor_state_for_next_tu(VirtualMachine *vm);
 typedef struct CcPreprocessorState {
     HashMap macros, pragma_once, include_guards, included_headers, guard_macros;
     CondIncl *cond_incl;
-    int       ctx_stack_len, suite_stack_len;
+    int       ctx_stack_len, suite_stack_len, const_expr_depth;
+    uint64_t  warnings, warning_errors;
 } CcPreprocessorState;
 // A saved state ends in exactly one of restore or discard.
 CcPreprocessorState cc_preprocessor_save(VirtualMachine *vm);

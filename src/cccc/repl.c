@@ -697,8 +697,7 @@ void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
 
 Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
                              const char *text, int line) {
-    Token *tok           = tokenize_string(vm, name, text);
-    tok->file->line_delta = line - 1;
+    Token *tok = tokenize_string_at(vm, name, text, line);
     if (vm->compiler.skip_preprocess) {
         cc_finish_pp_tokens(vm, tok);
         cc_warn_line_comments(vm);

@@ -202,10 +202,9 @@ static void print_escaped_string_fp(FILE *f, const char *s) {
     }
 }
 
-// Forward decls: tok_line_no/tok_col_no are defined below (after
+// Forward decls: tok_col_no are defined below (after
 // vdiagnostic_at, which historically came first in this file) but the
 // expansion-note formatters need them.
-static int tok_line_no(Token *tok);
 static int tok_col_no(Token *tok);
 
 // comptime expansion backtrace ("note: in expansion of..." chain).
@@ -294,7 +293,20 @@ static ExpansionFrame *resolve_expansion_chain(VirtualMachine *vm, Token *tok) {
 
 // File name a diagnostic reports: the name a `#line` directive gave this token,
 // else the real file.
-static const char *tok_diag_file(Token *tok) {
+// The `#line` that covers a token it is not applied to yet, or NULL.
+static const LineMarker *line_marker(const Token *tok) {
+    if (tok->line_final || !tok->file)
+        return NULL;
+    const LineMarker *m = tok->file->markers;
+    while (m && m->line_no >= tok->line_no)
+        m = m->prev;
+    return m;
+}
+
+const char *cc_tok_file(Token *tok) {
+    const LineMarker *m = line_marker(tok);
+    if (m)
+        return m->name;
     if (tok->filename)
         return tok->filename;
     return tok->file ? tok->file->name : NULL;
@@ -304,9 +316,9 @@ static const char *tok_diag_file(Token *tok) {
 // add those per output mode (plain text vs. JSON).
 static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
     Token      *site    = frame_site(fr);
-    int         line_no = site ? tok_line_no(site) : 0;
+    int         line_no = site ? cc_tok_line(site) : 0;
     int         col_no  = site ? tok_col_no(site) : 0;
-    const char *fname = site && tok_diag_file(site) ? tok_diag_file(site) : "?";
+    const char *fname = site && cc_tok_file(site) ? cc_tok_file(site) : "?";
     const char *name = fr->name ? fr->name : "?";
     switch (fr->kind) {
         case EXPANSION_ATTR_HANDLER:
@@ -329,18 +341,18 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
         case EXPANSION_SYNTAX_MACRO:
         case EXPANSION_SYNTAX_CASE: {
             Token      *def  = fr->target_tok;
-            const char *file = tok_diag_file(def) ? tok_diag_file(def) : "?";
+            const char *file = cc_tok_file(def) ? cc_tok_file(def) : "?";
             if (fr->kind == EXPANSION_SYNTAX_CASE)
                 return arena_format(vm,
                                     "case of syntax macro '%s' defined at "
                                     "%s:%d:%d",
-                                    name, file, tok_line_no(def),
+                                    name, file, cc_tok_line(def),
                                     tok_col_no(def));
             return arena_format(vm,
                                 "in expansion of syntax macro '%s' at "
                                 "%s:%d:%d (defined at %s:%d)",
                                 name, fname, line_no, col_no, file,
-                                tok_line_no(def));
+                                cc_tok_line(def));
         }
         case EXPANSION_PRAGMA:
             return arena_format(vm, "in expansion of '#pragma %s' at %s:%d:%d",
@@ -350,10 +362,10 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
                                 "in reader '%s' at %s:%d:%d (defined at "
                                 "%s:%d)",
                                 name, fname, line_no, col_no,
-                                tok_diag_file(fr->target_tok)
-                                    ? tok_diag_file(fr->target_tok)
+                                cc_tok_file(fr->target_tok)
+                                    ? cc_tok_file(fr->target_tok)
                                     : "?",
-                                tok_line_no(fr->target_tok));
+                                cc_tok_line(fr->target_tok));
         case EXPANSION_DEFINITION:
             return arena_format(vm, "'%s' is defined at %s:%d:%d", name, fname,
                                 line_no, col_no);
@@ -406,8 +418,8 @@ static CompileError *build_expansion_notes(VirtualMachine *vm,
         note->message =
             arena_format(vm, "  note: %s\n", format_expansion_frame(vm, fr));
         Token *site    = frame_site(fr);
-        note->filename = site ? tok_diag_file(site) : NULL;
-        note->line_no  = site ? tok_line_no(site) : 0;
+        note->filename = site ? cc_tok_file(site) : NULL;
+        note->line_no  = site ? cc_tok_line(site) : 0;
         note->col_no   = site ? tok_col_no(site) : 0;
         note->severity = 2; // note
         if (!head)
@@ -529,11 +541,11 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
                 char  *note_msg = format_expansion_frame(vm, fr);
                 Token *site     = frame_site(fr);
                 fprintf(stderr, "{\"file\":\"");
-                print_escaped_string_fp(stderr, site && tok_diag_file(site)
-                                                    ? tok_diag_file(site)
+                print_escaped_string_fp(stderr, site && cc_tok_file(site)
+                                                    ? cc_tok_file(site)
                                                     : "?");
                 fprintf(stderr, "\",\"line\":%d,\"column\":%d,\"message\":\"",
-                        site ? tok_line_no(site) : 0,
+                        site ? cc_tok_line(site) : 0,
                         site ? tok_col_no(site) : 0);
                 print_escaped_string_fp(stderr, note_msg);
                 fprintf(stderr, "\"}");
@@ -635,15 +647,25 @@ static void verror_at(VirtualMachine *vm, const char *filename, char *input,
                    ap);
 }
 
+// The end of preprocessing: `#line` becomes part of the token's position.
+void cc_finalize_line(Token *tok) {
+    if (tok->line_final)
+        return;
+    tok->line_no    += tok->line_delta;
+    tok->line_final  = true;
+}
+
 // Compute line number from a token's location if it hasn't been set yet.
 // This handles tokens created before add_line_numbers() runs (e.g. errors
 // during tokenize()).
-static int tok_line_no(Token *tok) {
-    if (tok->line_no > 0)
-        return tok->line_no;
+int cc_tok_line(Token *tok) {
+    if (tok->line_no > 0) {
+        const LineMarker *m = line_marker(tok);
+        return tok->line_no + (m ? m->delta : 0);
+    }
     if (!tok->file || !tok->file->contents || !tok->loc)
         return 0;
-    int line_no = 1;
+    int line_no = tok->file->first_line;
     for (char *p = tok->file->contents; p < tok->loc; p++)
         if (*p == '\n')
             line_no++;
@@ -708,7 +730,7 @@ static CompileError *collect_compile_error(VirtualMachine *vm,
 }
 
 void error_at(VirtualMachine *vm, char *loc, char *fmt, ...) {
-    int line_no = 1;
+    int line_no = vm->compiler.current_file->first_line;
     for (char *p = vm->compiler.current_file->contents; p < loc; p++)
         if (*p == '\n')
             line_no++;
@@ -741,17 +763,17 @@ void error_at(VirtualMachine *vm, char *loc, char *fmt, ...) {
 
 void error_tok(VirtualMachine *vm, Token *tok, char *fmt, ...) {
     Token          *site    = diag_site(tok);
-    int             line_no = tok_line_no(site);
+    int             line_no = cc_tok_line(site);
     int             col_no  = tok_col_no(site);
 
     ExpansionFrame *chain   = resolve_expansion_chain(vm, tok);
     va_list         ap;
     va_start(ap, fmt);
-    verror_at(vm, tok_diag_file(site), site->file->contents, line_no, site->loc,
+    verror_at(vm, cc_tok_file(site), site->file->contents, line_no, site->loc,
               chain, fmt, ap);
     va_end(ap);
 
-    collect_compile_error(vm, tok_diag_file(site), line_no, col_no);
+    collect_compile_error(vm, cc_tok_file(site), line_no, col_no);
 
     // Always use longjmp/exit (Level 1: no parser recovery)
     if (vm && vm->error_jmp_buf) {
@@ -788,17 +810,17 @@ void error_vm(VirtualMachine *vm, char *fmt, ...) {
 // hit
 bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...) {
     Token          *site    = diag_site(tok);
-    int             line_no = tok_line_no(site);
+    int             line_no = cc_tok_line(site);
     int             col_no  = tok_col_no(site);
 
     ExpansionFrame *chain   = resolve_expansion_chain(vm, tok);
     va_list         ap;
     va_start(ap, fmt);
-    verror_at(vm, tok_diag_file(site), site->file->contents, line_no, site->loc,
+    verror_at(vm, cc_tok_file(site), site->file->contents, line_no, site->loc,
               chain, fmt, ap);
     va_end(ap);
 
-    if (collect_compile_error(vm, tok_diag_file(site), line_no, col_no)) {
+    if (collect_compile_error(vm, cc_tok_file(site), line_no, col_no)) {
         // Check if we've hit max errors
         if (vm->max_errors > 0 && vm->error_count >= vm->max_errors) {
             // Too many errors, bail out
@@ -845,7 +867,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
         cc_file_is_own_header(vm, theirs->file->name))
         return;
 
-    int         line_no   = tok_line_no(site);
+    int         line_no   = cc_tok_line(site);
     int         col_no    = tok_col_no(site);
 
     const char *warn_name = cccc_warning_name(category);
@@ -856,7 +878,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
     ExpansionFrame *chain = resolve_expansion_chain(vm, tok);
     va_list         ap;
     va_start(ap, fmt);
-    vdiagnostic_at(vm, tok_diag_file(site), site->file->contents, line_no,
+    vdiagnostic_at(vm, cc_tok_file(site), site->file->contents, line_no,
                    site->loc, is_error ? "error" : "warning", warn_name, chain,
                    fmt, ap);
     va_end(ap);
@@ -873,7 +895,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
     // If this warning is treated as an error, collect it as an error and abort.
     if (is_error) {
         if (vm->collect_errors)
-            collect_diagnostic(vm, tok_diag_file(site), line_no, col_no, 0,
+            collect_diagnostic(vm, cc_tok_file(site), line_no, col_no, 0,
                                warn_name);
 
         // Use longjmp like error_tok
@@ -885,7 +907,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
 
     // Collect warning if error collection is enabled
     if (vm->collect_errors)
-        collect_diagnostic(vm, tok_diag_file(site), line_no, col_no, 1,
+        collect_diagnostic(vm, cc_tok_file(site), line_no, col_no, 1,
                            warn_name);
 }
 
@@ -896,7 +918,7 @@ void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,
     if (!vm || !(vm->compiler.warnings & mask))
         return;
 
-    int line_no = 1;
+    int line_no = vm->compiler.current_file->first_line;
     for (char *p = vm->compiler.current_file->contents; p < loc; p++)
         if (*p == '\n')
             line_no++;
@@ -1979,7 +2001,7 @@ void convert_pp_tokens(VirtualMachine *vm, Token *tok) {
 static void add_line_numbers(VirtualMachine *vm, Token *tok) {
     char *p          = vm->compiler.current_file->contents;
     char *line_start = p;
-    int   n          = 1;
+    int   n          = vm->compiler.current_file->first_line;
     char *col_from   = p;
     int   col        = 1;
 
@@ -2499,6 +2521,7 @@ File *new_file(VirtualMachine *vm, const char *name, int file_no, char *contents
     file->display_name = name;
     file->file_no      = file_no;
     file->contents     = contents;
+    file->first_line   = 1;
     file->is_cccc_api  = cc_name_is_cccc_header(name);
     return file;
 }
@@ -2670,6 +2693,11 @@ Token *tokenize_file(VirtualMachine *vm, char *path, bool allow_shebang) {
 
 // Tokenize an in-memory string (for embedded headers)
 Token *tokenize_string(VirtualMachine *vm, const char *name, const char *contents) {
+    return tokenize_string_at(vm, name, contents, 1);
+}
+
+Token *tokenize_string_at(VirtualMachine *vm, const char *name,
+                          const char *contents, int first_line) {
     // Duplicate contents because tokenize may modify it
     char *p = arena_alloc(&vm->compiler.parser_arena, strlen(contents) + 1);
     strcpy(p, contents);
@@ -2679,6 +2707,7 @@ Token *tokenize_string(VirtualMachine *vm, const char *name, const char *content
     convert_universal_chars(vm, p);
 
     File *file = new_file(vm, name, -(vm->compiler.embedded_file_no + 1), p);
+    file->first_line = first_line;
     vm->compiler.embedded_file_no++;
 
     Token *tok = tokenize(vm, file);
