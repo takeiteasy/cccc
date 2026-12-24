@@ -422,9 +422,7 @@ static void check_race_access(VirtualMachine *vm, void *addr, int is_write) {
 
     // Mixed atomic/non-atomic access detection: warn if this non-atomic access
     // targets an address that another thread previously accessed atomically.
-    // Gated on different-thread + no-lock to avoid false positives from plain
-    // reads of _Atomic variables on the same thread (e.g. `if (x)` compiles to
-    // a bare LDR even when x is _Atomic int).
+    // A plain access to an _Atomic object is an ALDR/ASTR and never gets here.
     void *atom_tid =
         hashmap_get_int(&vm->atomic_shadow, (long long)(uintptr_t)addr);
     if (no_lock && atom_tid && atom_tid != tid) {

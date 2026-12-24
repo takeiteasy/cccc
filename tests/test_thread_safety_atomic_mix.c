@@ -1,15 +1,24 @@
 // CCCC_NATIVE_SKIP: -fthread-safety is VM-only
 // CCCC_FLAGS: -fthread-safety
-// CCCC_EXPECT_STDERR: discards '_Atomic'
-// Warn when a cast strips the _Atomic qualifier from a pointer type.
-// Full runtime detection of atomic/non-atomic mixed access is implemented via
-// ASTR/ALDR opcodes; see test_thread_safety_atomic_mix_runtime.c.
+// A cast that strips _Atomic warns, in a macro or an argument too. Those inside
+// <stdatomic.h>'s own macros do not.
+// CCCC_EXPECT_STDERR: atomic_mix\.c:20:
+// CCCC_EXPECT_STDERR: atomic_mix\.c:21:
+// CCCC_EXPECT_STDERR: atomic_mix\.c:22:
+// CCCC_REJECT_STDERR: atomic_mix\.c:1[6-9]:
 #include <stdatomic.h>
+
+#define PLAIN(p) ((int *)(p))
 
 _Atomic int x = 0;
 
 int main(void) {
-    int *p = (int *)&x; // cast discards _Atomic — triggers warning
-    *p     = 42;
+    atomic_store(&x, 1);
+    atomic_fetch_add(&x, 1);
+    int expected = 2;
+    atomic_compare_exchange_strong(&x, &expected, 40);
+    int *p = (int *)&x;
+    *PLAIN(&x) += 1;
+    atomic_fetch_add((int *)&x, 1);
     return *p;
 }

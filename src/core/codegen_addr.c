@@ -711,7 +711,7 @@ bool is_simple_local_scalar(VirtualMachine *vm, Node *node) {
         return false;
     // Volatile locals must go through the generic LEA3+LDR/STR path so that
     // watchpoint checks fire on every access (C11 §6.7.3p7).
-    if (node->ty->is_volatile)
+    if (node->ty->is_volatile || is_tagged_atomic(vm, node->ty))
         return false;
     if (node->var->is_param &&
         (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION))

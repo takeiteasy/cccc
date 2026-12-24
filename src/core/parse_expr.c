@@ -1547,7 +1547,9 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
             reject_vector(vm, expr, start);
 
         // Warn when a cast discards the _Atomic qualifier from a pointer type.
+        // <stdatomic.h>'s macros cast for the host compiler's sake.
         if ((vm->flags & CCCC_THREAD_SAFETY) &&
+            !(start->file && start->file->is_system_header) &&
             !vm->compiler.in_type_lookahead) {
             add_type(vm, expr);
             if (expr->ty && ty && expr->ty->kind == TY_PTR &&

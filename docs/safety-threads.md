@@ -24,7 +24,25 @@ Off by default and not part of any level.
 | A plain access to an address another thread accessed atomically, without a mutex | `MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED` |
 | A cast strips `_Atomic` from a pointer | A compile-time warning |
 
+Naming an `_Atomic` object is an atomic access, so `n = 1`, `n++` and `if (n)`
+are never reported. Reaching it through a pointer cast to a plain type is not:
+
+```c
+_Atomic int n;
+n = 1;                 // atomic
+int *p = (int *)&n;    // warning: cast discards '_Atomic'
+*p = 2;                // MIXED ATOMIC/NON-ATOMIC, if another thread used n
+```
+
 Mixed-access detection is forward-only: the atomic access must come first.
+
+### Limitations
+
+- `float` and `double` accesses and whole-struct copies are not checked
+  ([#461](https://github.com/takeiteasy/cccc/issues/461)).
+- Only mutexes count as ordering. A plain variable that one thread writes and
+  another reads after `thrd_join` is reported
+  ([#462](https://github.com/takeiteasy/cccc/issues/462)).
 
 ## Floating-point traps
 

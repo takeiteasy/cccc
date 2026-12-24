@@ -94,6 +94,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A `once` teardown runs once when several setups share its suite, and an `inherit` one no longer runs early, when a sub-suite ends.
 - A `once` teardown runs when its suite has no `once` setup, and one that names both a suite and a pattern runs when its suite ends. An `inherit` one waits for the last test of its suite tree, and one whose tests did not run is skipped.
 - `once` hooks that name neither a `suite` nor a `name` run once for the whole run. They were silently ignored.
+- `-fthread-safety` counts a plain read, assignment or `++` of an `_Atomic` object as the atomic access it is, instead of reporting a race. The `<stdatomic.h>` macros no longer warn that a cast discards `_Atomic`, and a new thread is not blamed for what a finished one did on the same stack.
 - A test, a `@build` function or a `cc_call` that leaves threads running gets the value it returned. A running thread could replace it, so a test failed now and then with `got 0`.
 - Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are still running. They could overwrite a running thread's locals, and an embedding program could crash.
 - Changed: reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it, as `--watch` does. A header of only comptime code, macros or types was refused, and one with a function left its includers with the old macros and comptime code.

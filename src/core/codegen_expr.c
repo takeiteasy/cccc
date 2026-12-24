@@ -1177,8 +1177,8 @@ void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
             } else if (lhs_indexed) {
                 emit_store_indexed(vm, node->ty, r_val, &ix);
             } else {
-                // Standard store
-                emit_store_ex(vm, node->ty, r_val, r_addr,
+                // Standard store. The assignment's own type has no qualifiers.
+                emit_store_ex(vm, node->lhs->ty, r_val, r_addr,
                               !addr_is_local_frame(vm, node->lhs));
             }
 

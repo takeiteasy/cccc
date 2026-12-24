@@ -619,18 +619,53 @@ static int indexed_form(int op) {
     }
 }
 
-// Emits `op rd, [rs_addr]`, or its fused indexed form when `ix` is given.
+// Whether an access to `ty` is emitted as ALDR/ASTR, so that -fthread-safety
+// counts it as atomic. There are no fused forms of those.
+bool is_tagged_atomic(VirtualMachine *vm, Type *ty) {
+    return ty->is_atomic && (vm->flags & CCCC_THREAD_SAFETY);
+}
+
+// The ALDR/ASTR width operand for a plain integer load or store, or 0.
+static int atomic_width(int op) {
+    switch (op) {
+        case LDR_B:
+        case STR_B:
+            return 1 << 1;
+        case LDR_UB:
+            return 1 << 1 | 1;
+        case LDR_H:
+        case STR_H:
+            return 2 << 1;
+        case LDR_W:
+        case STR_W:
+            return 4 << 1;
+        case LDR_UW:
+            return 4 << 1 | 1;
+        case LDR_D:
+        case STR_D:
+            return 8 << 1;
+        default:
+            return 0;
+    }
+}
+
+// Emits `op rd, [rs_addr]`, its fused indexed form when `ix` is given, or its
+// atomic form.
 static void emit_mem_rr(VirtualMachine *vm, int op, int rd, int rs_addr,
-                        const IndexedRegs *ix) {
+                        const IndexedRegs *ix, bool atomic) {
     if (ix)
         emit_rrrs_i(vm, indexed_form(op), rd, ix->base, ix->index, ix->scale,
                     ix->offset);
+    else if (atomic && atomic_width(op))
+        emit_rri(vm, op >= STR_B && op <= STR_D ? ASTR : ALDR, rd, rs_addr,
+                 atomic_width(op));
     else
         emit_rr(vm, op, rd, rs_addr);
 }
 
 static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
                            bool dangling_check, const IndexedRegs *ix) {
+    bool atomic = is_tagged_atomic(vm, ty);
     if (is_float16(ty))
         ty = ty_ushort;
     if (!ix) {
@@ -639,22 +674,24 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
     }
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
         emit_mem_rr(vm, ty->is_unsigned || ty->kind == TY_BOOL ? LDR_UB : LDR_B,
-                    rd, rs_addr, ix);
+                    rd, rs_addr, ix, atomic);
     } else if (ty->kind == TY_SHORT) {
-        emit_mem_rr(vm, LDR_H, rd, rs_addr, ix);
+        emit_mem_rr(vm, LDR_H, rd, rs_addr, ix, atomic);
         if (ty->is_unsigned)
             emit_rr(vm, ZX2, rd, rd);
     } else if (ty->kind == TY_INT || (ty->kind == TY_ENUM && ty->size == 4)) {
-        emit_mem_rr(vm, ty->is_unsigned ? LDR_UW : LDR_W, rd, rs_addr, ix);
+        emit_mem_rr(vm, ty->is_unsigned ? LDR_UW : LDR_W, rd, rs_addr,
+                    ix, atomic);
     } else if (ty->kind == TY_ENUM) {
         if (ty->size == 1) {
-            emit_mem_rr(vm, ty->is_unsigned ? LDR_UB : LDR_B, rd, rs_addr, ix);
+            emit_mem_rr(vm, ty->is_unsigned ? LDR_UB : LDR_B, rd, rs_addr,
+                        ix, atomic);
         } else if (ty->size == 2) {
-            emit_mem_rr(vm, LDR_H, rd, rs_addr, ix);
+            emit_mem_rr(vm, LDR_H, rd, rs_addr, ix, atomic);
             if (ty->is_unsigned)
                 emit_rr(vm, ZX2, rd, rd);
         } else {
-            emit_mem_rr(vm, LDR_D, rd, rs_addr, ix);
+            emit_mem_rr(vm, LDR_D, rd, rs_addr, ix, atomic);
         }
     } else if (ty->kind == TY_BITINT) {
         if (is_wide_bitint(ty)) {
@@ -664,26 +701,28 @@ static void emit_load_impl(VirtualMachine *vm, Type *ty, int rd, int rs_addr,
             if (rd != rs_addr)
                 emit_mov3(vm, rd, rs_addr);
         } else if (ty->size == 1) {
-            emit_mem_rr(vm, ty->is_unsigned ? LDR_UB : LDR_B, rd, rs_addr, ix);
+            emit_mem_rr(vm, ty->is_unsigned ? LDR_UB : LDR_B, rd, rs_addr,
+                        ix, atomic);
             if (!ty->is_unsigned)
                 emit_rr(vm, SX1, rd, rd);
         } else if (ty->size == 2) {
-            emit_mem_rr(vm, LDR_H, rd, rs_addr, ix);
+            emit_mem_rr(vm, LDR_H, rd, rs_addr, ix, atomic);
             emit_rr(vm, ty->is_unsigned ? ZX2 : SX2, rd, rd);
         } else if (ty->size == 4) {
-            emit_mem_rr(vm, ty->is_unsigned ? LDR_UW : LDR_W, rd, rs_addr, ix);
+            emit_mem_rr(vm, ty->is_unsigned ? LDR_UW : LDR_W, rd, rs_addr,
+                        ix, atomic);
             if (!ty->is_unsigned)
                 emit_rr(vm, SX4, rd, rd);
         } else {
-            emit_mem_rr(vm, LDR_D, rd, rs_addr, ix);
+            emit_mem_rr(vm, LDR_D, rd, rs_addr, ix, atomic);
         }
         if (!is_wide_bitint(ty))
             emit_bitint_trunc(vm, ty, rd);
     } else if (is_flonum(ty)) {
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FLDR_F32 : FLDR, rd, rs_addr,
-                    ix);
+                    ix, atomic);
     } else {
-        emit_mem_rr(vm, LDR_D, rd, rs_addr, ix);
+        emit_mem_rr(vm, LDR_D, rd, rs_addr, ix, atomic);
     }
 }
 
@@ -794,6 +833,7 @@ void emit_local_store(VirtualMachine *vm, Type *ty, int rd_val,
 static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
                             int rs_addr, bool dangling_check,
                             const IndexedRegs *ix) {
+    bool atomic = is_tagged_atomic(vm, ty);
     if (is_float16(ty))
         ty = ty_ushort;
     if (!ix) {
@@ -801,18 +841,18 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
         emit_type_check(vm, ty, rs_addr, CHKT3_MODE_STAMP);
     }
     if (ty->kind == TY_CHAR || ty->kind == TY_BOOL) {
-        emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
+        emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix, atomic);
     } else if (ty->kind == TY_SHORT) {
-        emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix);
+        emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix, atomic);
     } else if (ty->kind == TY_INT || (ty->kind == TY_ENUM && ty->size == 4)) {
-        emit_mem_rr(vm, STR_W, rd_val, rs_addr, ix);
+        emit_mem_rr(vm, STR_W, rd_val, rs_addr, ix, atomic);
     } else if (ty->kind == TY_ENUM) {
         if (ty->size == 1)
-            emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix, atomic);
         else if (ty->size == 2)
-            emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix, atomic);
         else
-            emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix, atomic);
     } else if (ty->kind == TY_BITINT) {
         if (is_wide_bitint(ty)) {
             // rd_val holds the source address; rs_addr is the destination.
@@ -822,19 +862,19 @@ static void emit_store_impl(VirtualMachine *vm, Type *ty, int rd_val,
             emit(vm, MCPY);
             emit_mem_shadow(vm, CHKT3_MODE_MCPY);
         } else if (ty->size == 1) {
-            emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_B, rd_val, rs_addr, ix, atomic);
         } else if (ty->size == 2) {
-            emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_H, rd_val, rs_addr, ix, atomic);
         } else if (ty->size == 4) {
-            emit_mem_rr(vm, STR_W, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_W, rd_val, rs_addr, ix, atomic);
         } else {
-            emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix);
+            emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix, atomic);
         }
     } else if (is_flonum(ty)) {
         emit_mem_rr(vm, ty->kind == TY_FLOAT ? FSTR_F32 : FSTR, rd_val, rs_addr,
-                    ix);
+                    ix, atomic);
     } else {
-        emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix);
+        emit_mem_rr(vm, STR_D, rd_val, rs_addr, ix, atomic);
     }
 }
 
@@ -1187,7 +1227,8 @@ static bool match_indexed_addr(VirtualMachine *vm, Node *deref,
 
 bool gen_indexed_regs(VirtualMachine *vm, Node *deref, IndexedRegs *out) {
     IndexedAddr a;
-    if (temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 2 ||
+    if (is_tagged_atomic(vm, deref->ty) ||
+        temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 2 ||
         !match_indexed_addr(vm, deref, &a))
         return false;
     // A promoted base or index is read from its register: the access only
