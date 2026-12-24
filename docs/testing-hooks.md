@@ -152,6 +152,36 @@ If a setup hook fails (via `Assert`), the test is skipped and the test is marked
 
 If the test itself fails, teardown hooks still run. Teardown is only skipped on timeout, because the VM state is unknown after `SIGALRM`.
 
+If a `once` setup fails, the test does not run and is marked as failed. The next
+test the hook covers tries the setup again.
+
+## Once hooks and `flags`
+
+A test whose `flags` differ from those of the test before it recompiles the
+program. `once` hooks that are set up at that point run again:
+
+1. their teardowns, latest set up first
+2. the recompile
+3. their setups, in the order they first ran
+
+```c
+[[cccc::test_setup(suite = "db", once)]]
+void db_up(void) { ... }
+[[cccc::test_teardown(suite = "db", once)]]
+void db_down(void) { ... }
+
+[[cccc::test(suite = "db")]]
+void reads(void) { ... }          // db_up before it
+[[cccc::test(suite = "db", flags = "-3")]]
+void reads_checked(void) { ... }  // db_down, db_up before it
+[[cccc::test(suite = "db", flags = "-3")]]
+void writes_checked(void) { ... } // same flags: no hooks, then db_down after it
+```
+
+Put tests with the same `flags` next to each other when a fixture is slow to
+set up. Give a hook that allocates or opens something a teardown, or each
+recompile leaks it.
+
 ## Global State Reset
 
 Global variables are automatically reset to their initial (compile-time) values before each positive test runs. This means tests can safely modify global state without affecting each other:

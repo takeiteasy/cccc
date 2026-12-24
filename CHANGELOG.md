@@ -89,6 +89,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `once` test hooks run again when the next test needs different `flags`, instead of leaving function pointers and threads from the old build behind. Such a run could crash or hang, and what a `name = "...", once` hook had set was lost.
+- A failing `once` setup fails the test it was run for, instead of crashing the harness on the first test. An `exit_code` test runs the name-pattern `once` setups it matches.
+- A `once` teardown runs once when several setups share its suite, and an `inherit` one no longer runs early, when a sub-suite ends.
 - A test, a `@build` function or a `cc_call` that leaves threads running gets the value it returned. A running thread could replace it, so a test failed now and then with `got 0`.
 - Exit handlers, destructors and repeated `cc_call` runs keep to their own stack while other threads are still running. They could overwrite a running thread's locals, and an embedding program could crash.
 - Changed: reloading a header by name, in the debugger or with `:reload`, reloads every file that includes it, as `--watch` does. A header of only comptime code, macros or types was refused, and one with a function left its includers with the old macros and comptime code.

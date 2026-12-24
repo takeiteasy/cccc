@@ -107,18 +107,21 @@ static void handle_alarm(int sig) {
     }
 }
 
-// Stops the guest threads test `epoch` started and never joined: a thread
+// Stops the guest threads started under `epoch` and never joined: a thread
 // that keeps running would write into later tests' state, and a spinning one
 // would hold the GIL against them. Returns how many are still blocked after
-// the grace period; those exit as soon as they wake.
-static int abandon_test_threads(VirtualMachine *vm, unsigned epoch) {
+// the grace period; those exit as soon as they wake. `stopped`, if given,
+// counts the threads that were still running.
+static int abandon_threads(VirtualMachine *vm, unsigned epoch, int *stopped) {
+    if (stopped)
+        *stopped = 0;
     if (!vm->test_threads) {
         __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
         return 0;
     }
     request_abandon(vm, epoch);
     cccc_gil_acquire(vm);
-    int blocked = cccc_thrd_reap_abandoned(vm, epoch, 200);
+    int blocked = cccc_thrd_reap_abandoned(vm, epoch, 200, stopped);
     __atomic_store_n(&vm->abandon_epoch, 0, __ATOMIC_SEQ_CST);
     cccc_thrd_main_unwinding(vm);
     cccc_gil_release(vm);
@@ -722,17 +725,15 @@ static void run_hook(VirtualMachine *vm, Obj *prog, const char *fn_name) {
     }
 }
 
-// Run all matching setup or teardown hooks.
+// Run all matching per-test setup or teardown hooks.
 // suite and disp are the current test's context; NULL suite means no active
-// suite. once_only=true selects once-per-suite hooks; false selects per-test
-// hooks.
+// suite.
 static void run_hooks(VirtualMachine *vm, Obj *prog, TestSetupRecord *setups,
-                      bool is_teardown, bool once_only, const char *suite,
-                      const char *disp) {
+                      bool is_teardown, const char *suite, const char *disp) {
     for (TestSetupRecord *s = setups; s; s = s->next) {
         if (s->is_teardown != is_teardown)
             continue;
-        if (s->once != once_only)
+        if (s->once)
             continue;
         // Suite filter: if the hook targets a specific suite, it must match.
         // With inherit=true, use hierarchical suite_matches; otherwise exact.
@@ -743,35 +744,27 @@ static void run_hooks(VirtualMachine *vm, Obj *prog, TestSetupRecord *setups,
                            : strcmp(s->suite, suite) != 0)
                 continue;
         }
-        // Name-pattern filter.
-        // For per-test (once_only=false): run if name_pat matches or no
-        // name_pat. For once-only (once_only=true): name_pat-only hooks are
-        // handled separately by the first-match / end-of-tests logic in
-        // cc_run_tests, so skip them here (they have already fired or will fire
-        // later).
-        if (s->name_pat) {
-            if (once_only)
-                continue; // handled separately for once-hooks
-            if (!disp || fnmatch(s->name_pat, disp, 0) != 0)
-                continue;
-        }
+        if (s->name_pat && (!disp || fnmatch(s->name_pat, disp, 0) != 0))
+            continue;
         run_hook(vm, prog, s->fn_name);
     }
 }
 
-// Run hooks in an isolated setjmp context so that CCCC_ASSERT failures are
-// caught safely regardless of whether s_run is currently live.  Returns true
-// if all hooks completed without failure.  If fail_msg_out is non-NULL and a
-// failure occurs, the message (up to 511 chars) is written there.
-static bool run_hooks_guarded(VirtualMachine *vm, Obj *prog,
-                              TestSetupRecord *setups, bool is_teardown,
-                              bool once_only, const char *suite,
-                              const char *disp, char fail_msg_out[512]) {
+// Runs `only`, or every matching hook when it is NULL, in an isolated setjmp
+// context so that Assert failures are caught safely regardless of whether s_run
+// is currently live.  Returns true if all hooks completed without failure.  If
+// fail_msg_out is non-NULL and a failure occurs, the message (up to 511 chars)
+// is written there.
+static bool run_guarded(VirtualMachine *vm, Obj *prog, const char *only,
+                        TestSetupRecord *setups, bool is_teardown,
+                        const char *suite, const char *disp,
+                        char fail_msg_out[512]) {
     CCCCTestRunState guard;
     guard.failed            = 0;
     guard.owner             = pthread_self();
     guard.timed_out         = 0;
     guard.fail_msg[0]       = '\0';
+    guard.vm                = NULL;
 
     CCCCTestRunState *saved = s_run;
     s_run                   = &guard;
@@ -779,7 +772,10 @@ static bool run_hooks_guarded(VirtualMachine *vm, Obj *prog,
     cccc_unwind_point_save(vm, &unwind);
     int jval = setjmp(guard.jmp);
     if (jval == 0) {
-        run_hooks(vm, prog, setups, is_teardown, once_only, suite, disp);
+        if (only)
+            run_hook(vm, prog, only);
+        else
+            run_hooks(vm, prog, setups, is_teardown, suite, disp);
     } else {
         cccc_unwind_point_restore(vm, &unwind);
         guard.failed = 1;
@@ -792,29 +788,148 @@ static bool run_hooks_guarded(VirtualMachine *vm, Obj *prog,
     return !guard.failed;
 }
 
-// Convenience wrapper for suite-boundary once-hooks.
-static bool run_once_hooks(VirtualMachine *vm, Obj *prog,
-                           TestSetupRecord *setups, bool is_teardown,
-                           const char *suite) {
-    return run_hooks_guarded(vm, prog, setups, is_teardown, true, suite, NULL,
-                             NULL);
+static bool run_hooks_guarded(VirtualMachine *vm, Obj *prog,
+                              TestSetupRecord *setups, bool is_teardown,
+                              const char *suite, const char *disp,
+                              char fail_msg_out[512]) {
+    return run_guarded(vm, prog, NULL, setups, is_teardown, suite, disp,
+                       fail_msg_out);
 }
 
-// Streaming once-suite-hook state. Tracks one once-suite-setup hook
-// through its open (setup fired) → closed (teardown fired) lifecycle.
+// A once-setup hook, through its open (setup ran) -> closed (teardown ran)
+// lifecycle.
 typedef struct {
     TestSetupRecord *hook; // points into the local setups copy
-    bool             open; // setup has fired; teardown has not
-    char            *snap; // data-segment snapshot taken right after setup ran
-} OnceSuiteHook;
+    bool             open;
+    bool             by_name; // opened by its name pattern, not its suite
+    int              order;   // position among the setups run so far
+    char            *snap;    // data segment after a suite hook's setup
+} OnceHook;
 
-// Returns the innermost open once-suite-hook's snapshot, or fallback
-// (cur_snap / base_snap) when no suite hooks are active.
-static char *once_suite_snap(OnceSuiteHook *hs, int n, char *fallback) {
-    for (int i = n - 1; i >= 0; i--)
-        if (hs[i].open)
-            return hs[i].snap;
-    return fallback;
+typedef struct {
+    VirtualMachine  *vm;
+    Obj             *prog;
+    TestSetupRecord *setups;
+    CcTestFormat     fmt;
+    OnceHook        *hooks;
+    int              n;
+    int              next_order;
+    // Data segment outside any suite hook: as compiled, and as name-pattern
+    // hooks left it (the same buffer until one runs).
+    char            *base_snap;
+    char            *cur_snap;
+    size_t           snap_size;
+} OnceHooks;
+
+// The snapshot of the innermost open suite hook before `below`, or the one
+// outside any suite.
+static char **once_snap(OnceHooks *o, int below) {
+    for (int i = below - 1; i >= 0; i--)
+        if (o->hooks[i].open && o->hooks[i].snap)
+            return &o->hooks[i].snap;
+    return &o->cur_snap;
+}
+
+static void once_restore_data(OnceHooks *o, int below) {
+    memcpy(o->vm->data_seg, *once_snap(o, below), o->snap_size);
+}
+
+// Runs hook i's setup and takes the snapshot later tests start from. A failed
+// setup leaves the hook closed, so the next test it covers tries again.
+static bool once_open(OnceHooks *o, int i, bool by_name, char fail_msg[512]) {
+    OnceHook *h     = &o->hooks[i];
+    int       below = by_name ? o->n : i;
+    once_restore_data(o, below);
+    if (!run_guarded(o->vm, o->prog, h->hook->fn_name, NULL, false, NULL, NULL,
+                     fail_msg))
+        return false;
+    char **snap = by_name ? once_snap(o, below) : &h->snap;
+    if (!by_name || *snap == o->base_snap)
+        *snap = malloc(o->snap_size);
+    memcpy(*snap, o->vm->data_seg, o->snap_size);
+    h->open             = true;
+    h->by_name          = by_name;
+    h->order            = o->next_order++;
+    h->hook->once_fired = true;
+    return true;
+}
+
+static void run_once_teardown(OnceHooks *o, const TestSetupRecord *s) {
+    if (run_guarded(o->vm, o->prog, s->fn_name, NULL, true, NULL, NULL, NULL))
+        return;
+    const char *lead = o->fmt == TEST_FORMAT_TAP ? "#" : "  !";
+    if (o->fmt == TEST_FORMAT_JSON)
+        return;
+    if (s->suite)
+        printf("%s once-teardown for suite \"%s\" failed\n", lead, s->suite);
+    else
+        printf("%s once-teardown \"%s\" failed\n", lead, s->fn_name);
+}
+
+static bool once_teardown_covers(const TestSetupRecord *s, const OnceHook *h) {
+    if (h->by_name)
+        return s->name_pat && h->hook->name_pat &&
+               strcmp(s->name_pat, h->hook->name_pat) == 0;
+    return s->suite && !s->name_pat &&
+           (s->inherit ? suite_matches(h->hook->suite, s->suite)
+                       : strcmp(h->hook->suite, s->suite) == 0);
+}
+
+// A teardown runs when the last open hook it covers closes.
+static void once_close(OnceHooks *o, OnceHook *h) {
+    h->open = false;
+    for (TestSetupRecord *s = o->setups; s; s = s->next) {
+        if (!s->is_teardown || !s->once || !once_teardown_covers(s, h))
+            continue;
+        bool still_covers = false;
+        for (int i = 0; i < o->n && !still_covers; i++)
+            still_covers = o->hooks[i].open &&
+                           once_teardown_covers(s, &o->hooks[i]);
+        if (!still_covers)
+            run_once_teardown(o, s);
+    }
+    free(h->snap);
+    h->snap = NULL;
+}
+
+// Closes, latest first, the open hooks whose suite subtree does not cover
+// `suite`; all of them when `all`. "Subtree" ignores the hook's inherit flag,
+// so a hook on "a" stays open across an "a/b" dip instead of running twice.
+// Name-pattern hooks close only with `names`.
+static void once_close_left(OnceHooks *o, const char *suite, bool all,
+                            bool names) {
+    for (;;) {
+        OnceHook *last = NULL;
+        for (int i = 0; i < o->n; i++) {
+            OnceHook *h = &o->hooks[i];
+            if (!h->open || (h->by_name && !names) ||
+                (!all && suite_matches(suite ? suite : "", h->hook->suite)))
+                continue;
+            if (!last || h->order > last->order)
+                last = h;
+        }
+        if (!last)
+            return;
+        once_close(o, last);
+    }
+}
+
+// Before a recompile: threads that hooks left running would carry on in the
+// replaced bytecode. Each round has its own epoch, so a thread that stays
+// blocked is waited for once. Epochs of tests count up from 1.
+static void end_hook_threads(VirtualMachine *vm) {
+    int stopped;
+    int blocked = abandon_threads(vm, vm->thread_epoch, &stopped);
+    vm->thread_epoch--;
+    if (stopped)
+        fprintf(stderr,
+                "# setup and teardown hooks left %d guest thread(s) running; "
+                "stopped to recompile for a test's flags\n",
+                stopped);
+    if (blocked)
+        fprintf(stderr,
+                "# %d of them still blocked; they end when they wake\n",
+                blocked);
 }
 
 // Escapes a string for JSON output (writes to buf, returns buf).
@@ -1251,18 +1366,16 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         setups                = copy;
     }
 
-    // Build streaming once-suite-hook state array.
-    int n_once_suite = 0;
+    int n_once = 0;
     for (TestSetupRecord *s = setups; s; s = s->next)
-        if (!s->is_teardown && s->once && s->suite)
-            n_once_suite++;
-    OnceSuiteHook *once_suite =
-        calloc(n_once_suite > 0 ? n_once_suite : 1, sizeof(OnceSuiteHook));
+        if (!s->is_teardown && s->once)
+            n_once++;
+    OnceHook *once_hooks = calloc(n_once > 0 ? n_once : 1, sizeof(OnceHook));
     {
         int idx = 0;
         for (TestSetupRecord *s = setups; s; s = s->next)
-            if (!s->is_teardown && s->once && s->suite)
-                once_suite[idx++].hook = s;
+            if (!s->is_teardown && s->once)
+                once_hooks[idx++].hook = s;
     }
 
     // Reverse test records to run in declaration order (test_fns is built by
@@ -1323,7 +1436,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             nx = s->next;
             free(s);
         }
-        free(once_suite); // this path bypasses the main run's free() at the
+        free(once_hooks); // this path bypasses the main run's free() at the
                           // bottom of the function
         return 0;
     }
@@ -1352,7 +1465,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             nx = s->next;
             free(s);
         }
-        free(once_suite);
+        free(once_hooks);
         return 1;
     }
 
@@ -1420,7 +1533,17 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     size_t snap_size = (size_t)(vm->data_ptr - vm->data_seg);
     char  *base_snap = malloc(snap_size);
     memcpy(base_snap, vm->data_seg, snap_size);
-    char *cur_snap = base_snap;
+    OnceHooks once = {.vm        = vm,
+                      .prog      = prog,
+                      .setups    = setups,
+                      .fmt       = fmt,
+                      .hooks     = once_hooks,
+                      .n         = n_once,
+                      .base_snap = base_snap,
+                      .cur_snap  = base_snap,
+                      .snap_size = snap_size};
+    // Outside a test, threads belong to the hooks (end_hook_threads).
+    unsigned hook_epoch = vm->thread_epoch = UINT_MAX;
 
     // Per-test flags: capture the base compiled config. Safety
     // and warning flags are baked into codegen, so any test that requests a
@@ -1437,32 +1560,14 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     int      cur_ffi_allow_count  = base_ffi_allow_count;
 
     bool     stop_early           = false;
+    OnceHook *reopen = calloc(n_once > 0 ? n_once : 1, sizeof(OnceHook));
     for (TestListNode *n2 = filtered; n2 && !stop_early; n2 = n2->next) {
         TestFnRecord *r = n2->rec;
         test_num++;
         const char *disp      = test_display_name(r);
         const char *cur_suite = r->suite;
 
-        // Streaming once-suite-hook close pass: close innermost-first
-        // any hook whose subtree no longer covers this test.  "Subtree" uses
-        // suite_matches regardless of the hook's inherit flag, so a hook on "a"
-        // stays open across a "a/b" dip, preventing re-entry double-fire.
-        for (int _i = n_once_suite - 1; _i >= 0; _i--) {
-            if (!once_suite[_i].open)
-                continue;
-            const char *hs = once_suite[_i].hook->suite;
-            if (suite_matches(cur_suite ? cur_suite : "", hs))
-                continue;
-            if (!run_once_hooks(vm, prog, setups, true, hs)) {
-                if (fmt == TEST_FORMAT_TAP)
-                    printf("# once-teardown for suite \"%s\" failed\n", hs);
-                else if (fmt == TEST_FORMAT_PLAIN)
-                    printf("  ! once-teardown for suite \"%s\" failed\n", hs);
-            }
-            once_suite[_i].open = false;
-            free(once_suite[_i].snap);
-            once_suite[_i].snap = NULL;
-        }
+        once_close_left(&once, cur_suite, false, false);
 
         // Suite-change header (purely cosmetic; hook lifecycle is now
         // streaming).
@@ -1479,27 +1584,6 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 printf("── %s ──\n", cur_suite ? cur_suite : "(no suite)");
             }
             prev_suite = cur_suite;
-        }
-
-        // Streaming once-suite-hook open pass: open outermost-first any
-        // hook not yet fired that covers this test.
-        for (int _i = 0; _i < n_once_suite; _i++) {
-            if (once_suite[_i].hook->once_fired)
-                continue;
-            const char *hs = once_suite[_i].hook->suite;
-            bool covers    = once_suite[_i].hook->inherit
-                                 ? suite_matches(cur_suite ? cur_suite : "", hs)
-                                 : (cur_suite && strcmp(cur_suite, hs) == 0);
-            if (!covers)
-                continue;
-            // Restore from current top-of-stack before firing this setup.
-            memcpy(vm->data_seg, once_suite_snap(once_suite, _i, cur_snap),
-                   snap_size);
-            run_hook(vm, prog, once_suite[_i].hook->fn_name);
-            once_suite[_i].snap = malloc(snap_size);
-            memcpy(once_suite[_i].snap, vm->data_seg, snap_size);
-            once_suite[_i].open             = true;
-            once_suite[_i].hook->once_fired = true;
         }
 
         if (r->error_pat || r->expect_compile_error) {
@@ -1535,6 +1619,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 #ifdef _POSIX_VERSION
         char *captured_compile_stderr = NULL;
 #endif
+        int n_reopen = 0; // once-hooks to set up again, in `reopen`
         {
             uint32_t req_flags;
             uint64_t req_warnings;
@@ -1585,11 +1670,23 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 (req_warn_ae != cur_warn_ae) || ffi_allow_changed;
 
             if (needs_recompile) {
-                // Discard any per-once-hook snapshot that references the old
-                // compile.
-                if (cur_snap != base_snap) {
-                    free(cur_snap);
-                    cur_snap = base_snap;
+                // What once-hooks set up may point into the old bytecode, so
+                // they run again around the recompile.
+                n_reopen = 0;
+                for (int i = 0; i < n_once; i++)
+                    if (once_hooks[i].open) {
+                        reopen[n_reopen++] = once_hooks[i];
+                        // One not reached below waits for the next test it
+                        // covers.
+                        once_hooks[i].hook->once_fired = false;
+                    }
+                once_close_left(&once, NULL, true, false);
+                once_close_left(&once, NULL, true, true);
+                end_hook_threads(vm);
+                hook_epoch = vm->thread_epoch;
+                if (once.cur_snap != base_snap) {
+                    free(once.cur_snap);
+                    once.cur_snap = base_snap;
                 }
                 // Zero-clear and reset the data segment so gen() re-emits all
                 // globals from scratch (avoids stale bytes for zero-init
@@ -1654,13 +1751,52 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 // Refresh the base snapshot from the newly initialised data
                 // segment.
                 memcpy(base_snap, vm->data_seg, snap_size);
-                cur_snap      = base_snap;
 
                 cur_vm_flags  = req_flags;
                 cur_warnings  = req_warnings;
                 cur_warn_errs = req_warn_errs;
                 cur_warn_ae   = req_warn_ae;
             }
+        }
+
+        char hook_fail[512] = {0};
+        bool hooks_ok       = true;
+        for (int done = 0; done < n_reopen && hooks_ok; done++) {
+            int next = -1;
+            for (int i = 0; i < n_reopen; i++)
+                if (reopen[i].open &&
+                    (next < 0 || reopen[i].order < reopen[next].order))
+                    next = i;
+            reopen[next].open = false;
+            for (int i = 0; i < n_once && hooks_ok; i++)
+                if (once_hooks[i].hook == reopen[next].hook)
+                    hooks_ok = once_open(&once, i, reopen[next].by_name,
+                                         hook_fail);
+        }
+        for (int i = 0; i < n_once && hooks_ok; i++) {
+            TestSetupRecord *h = once_hooks[i].hook;
+            if (h->once_fired || !h->suite)
+                continue;
+            if (h->inherit ? suite_matches(cur_suite ? cur_suite : "", h->suite)
+                           : cur_suite && strcmp(cur_suite, h->suite) == 0)
+                hooks_ok = once_open(&once, i, false, hook_fail);
+        }
+        for (int i = 0; i < n_once && hooks_ok; i++) {
+            TestSetupRecord *h = once_hooks[i].hook;
+            if (!h->once_fired && h->name_pat && disp &&
+                fnmatch(h->name_pat, disp, 0) == 0)
+                hooks_ok = once_open(&once, i, true, hook_fail);
+        }
+        if (!hooks_ok) {
+#ifdef _POSIX_VERSION
+            free(captured_compile_stderr);
+#endif
+            emit_test_result(fmt, disp, cur_suite, "fail", hook_fail,
+                             &json_first, test_num);
+            total_failures++;
+            if (opts && opts->fail_fast)
+                stop_early = true;
+            continue;
         }
 
 #ifdef _POSIX_VERSION
@@ -1673,13 +1809,11 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 continue;
             }
 
-            memcpy(vm->data_seg,
-                   once_suite_snap(once_suite, n_once_suite, cur_snap),
-                   snap_size);
+            once_restore_data(&once, n_once);
             char setup_fail[512] = {0};
-            if (!run_hooks_guarded(vm, prog, setups, false, false, cur_suite,
+            if (!run_hooks_guarded(vm, prog, setups, false, cur_suite,
                                    disp, setup_fail)) {
-                run_hooks_guarded(vm, prog, setups, true, false, cur_suite,
+                run_hooks_guarded(vm, prog, setups, true, cur_suite,
                                   disp, NULL);
                 emit_test_result(fmt, disp, cur_suite, "fail", setup_fail,
                                  &json_first, test_num);
@@ -1773,8 +1907,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                     actual_code = 128 + WTERMSIG(wstatus);
 
                 char td_fail[512] = {0};
-                bool td_ok = run_hooks_guarded(vm, prog, setups, true, false,
-                                               cur_suite, disp, td_fail);
+                bool td_ok = run_hooks_guarded(vm, prog, setups, true, cur_suite, disp, td_fail);
 
                 char code_fail[128];
                 const char *fail = NULL;
@@ -1823,8 +1956,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
             continue;
         }
 
-        memcpy(vm->data_seg,
-               once_suite_snap(once_suite, n_once_suite, cur_snap), snap_size);
+        once_restore_data(&once, n_once);
 
         run.failed        = 0;
         run.timed_out     = 0;
@@ -1848,31 +1980,6 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         SET_TIMEOUT(effective_ms);
         if (effective_ms > 0)
             any_timeout_possible = true;
-
-        // Fire once-setup hooks with name_pat on first match (before setjmp,
-        // since they need to update the data segment snapshot).
-        bool namepat_once_fired = false;
-        for (TestSetupRecord *s = setups; s; s = s->next) {
-            if (s->is_teardown || !s->once || s->once_fired)
-                continue;
-            if (s->name_pat && disp && fnmatch(s->name_pat, disp, 0) == 0) {
-                run_hook(vm, prog, s->fn_name);
-                s->once_fired      = true;
-                namepat_once_fired = true;
-            }
-        }
-        if (namepat_once_fired) {
-            // Re-capture the top-of-stack snapshot to include name_pat
-            // side-effects.
-            char *ts = once_suite_snap(once_suite, n_once_suite, NULL);
-            if (ts) {
-                memcpy(ts, vm->data_seg, snap_size);
-            } else {
-                if (cur_snap == base_snap)
-                    cur_snap = malloc(snap_size);
-                memcpy(cur_snap, vm->data_seg, snap_size);
-            }
-        }
 
         // Per-test stdout/stderr capture. Redirect fds to pipes before
         // setjmp so the captured span covers setup hooks + the test function.
@@ -1913,7 +2020,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         if (jval != 0)
             cccc_unwind_point_restore(vm, &unwind);
         if (jval == 0) {
-            run_hooks(vm, prog, setups, false, false, cur_suite, disp);
+            run_hooks(vm, prog, setups, false, cur_suite, disp);
             CcRunResult result = {.struct_out  = ret_struct_buf,
                                   .struct_size = ret_struct_size};
             cc_run_at_result(vm, (Pc)obj_fn(fn)->code_addr, 0, NULL, &result);
@@ -1932,7 +2039,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
         // Before teardown hooks, whose cc_run_at would wait on a spinning
         // worker, and before the next test recompiles under a live one.
-        int blocked_threads = abandon_test_threads(vm, (unsigned)test_num);
+        int blocked_threads = abandon_threads(vm, (unsigned)test_num, NULL);
 
         // Restore stdout/stderr and drain captured output.
 #ifdef _POSIX_VERSION
@@ -1968,8 +2075,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
 
         if (!run.timed_out) {
             char td_fail[512] = {0};
-            bool td_ok        = run_hooks_guarded(vm, prog, setups, true, false,
-                                                  cur_suite, disp, td_fail);
+            bool td_ok        = run_hooks_guarded(vm, prog, setups, true, cur_suite, disp, td_fail);
             if (!td_ok && !run.failed) {
                 run.failed = 1;
                 strncpy(run.fail_msg, td_fail, sizeof(run.fail_msg) - 1);
@@ -2091,7 +2197,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         free(captured_stderr);
 #endif
 
-        vm->thread_epoch = 0;
+        vm->thread_epoch = hook_epoch;
         if (blocked_threads)
             fprintf(stderr,
                     "# test %d: %d guest thread(s) still blocked; they end "
@@ -2118,30 +2224,11 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         }
     }
 
-    // Close all still-open once-suite hooks innermost-first (covers both normal
-    // end-of-run and stop_early — teardowns always fire on exit).
-    for (int _i = n_once_suite - 1; _i >= 0; _i--) {
-        if (!once_suite[_i].open)
-            continue;
-        const char *hs = once_suite[_i].hook->suite;
-        if (!run_once_hooks(vm, prog, setups, true, hs)) {
-            if (fmt == TEST_FORMAT_TAP)
-                printf("# once-teardown for suite \"%s\" failed\n", hs);
-            else if (fmt == TEST_FORMAT_PLAIN)
-                printf("  ! once-teardown for suite \"%s\" failed\n", hs);
-        }
-        once_suite[_i].open = false;
-        free(once_suite[_i].snap);
-        once_suite[_i].snap = NULL;
-    }
-
-    // Fire once-teardown hooks with name_pat after all tests complete
-    for (TestSetupRecord *s = setups; s; s = s->next) {
-        if (!s->is_teardown || !s->once || s->once_fired || !s->name_pat)
-            continue;
-        run_hook(vm, prog, s->fn_name);
-        s->once_fired = true;
-    }
+    // Both a normal end of run and stop_early.
+    once_close_left(&once, NULL, true, false);
+    for (TestSetupRecord *s = setups; s; s = s->next)
+        if (s->is_teardown && s->once && s->name_pat)
+            run_once_teardown(&once, s);
 
     switch (fmt) {
         case TEST_FORMAT_TAP:
@@ -2173,6 +2260,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
     // Restore the base compiled config if the last test used a per-test one.
     if (cur_vm_flags != base_vm_flags ||
         cur_ffi_allow_count != base_ffi_allow_count) {
+        end_hook_threads(vm);
         // Restore per-test ffi-allow list to base state first.
         for (int i = base_ffi_allow_count; i < vm->ffi_allow_count; i++)
             free(vm->ffi_allow_list[i]);
@@ -2184,14 +2272,12 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         cc_compile(vm, prog);
     }
 
-    if (cur_snap != base_snap)
-        free(cur_snap);
+    if (once.cur_snap != base_snap)
+        free(once.cur_snap);
     free(base_snap);
-
-    for (int _i = 0; _i < n_once_suite; _i++)
-        if (once_suite[_i].snap)
-            free(once_suite[_i].snap);
-    free(once_suite);
+    free(once_hooks);
+    free(reopen);
+    vm->thread_epoch = 0;
 
     if (any_timeout_possible)
         signal(SIGALRM, SIG_DFL);

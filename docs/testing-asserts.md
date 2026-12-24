@@ -131,4 +131,7 @@ be stopped; the harness waits up to 200 ms, prints
 `# test N: K guest thread(s) still blocked; they end when they wake` and moves
 on. Threads started by `once` setup hooks are left alone: they keep running, and
 what they write to globals lands in the state of whichever test is running then.
-Join them before the hook returns to avoid it.
+Join them before the hook returns to avoid it. When a test needs different
+[`flags`](testing-hooks.md#once-hooks-and-flags), threads that are still running
+after the hooks' teardowns are stopped, and the harness prints
+`# setup and teardown hooks left K guest thread(s) running; stopped to recompile for a test's flags`.

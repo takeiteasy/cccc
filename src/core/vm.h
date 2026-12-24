@@ -1209,10 +1209,12 @@ struct VirtualMachine {
     TssKey *tss_keys;
     int               tss_next_key;
     ThreadState     *thread_state;
-    // --testing: the running test (stamped on new guest threads) and the
-    // abandoned one (0 when none). See cccc_thrd_should_abandon.
+    // --testing: the running test, or the hooks' own epoch outside one (stamped
+    // on new guest threads), and the abandoned one (0 when none). See
+    // cccc_thrd_should_abandon.
     volatile unsigned thread_epoch;
     volatile unsigned abandon_epoch;
+    int               threads_abandoned; // since the last reap
     void             *main_snapshot; // MainSnapshot, src/stdlib/threads.c
     ThreadRecord     *test_threads;  // guest threads made during a test
     // Host library threads given a stack to run callbacks on (threads.c), and

@@ -168,7 +168,7 @@ void test_add_commutative(void) {
 - **Negative test bodies are matched against error substrings.** Use a substring that is specific enough to avoid false matches but not so specific that it breaks with minor message wording changes.
 - **`exit_code =` tests are skipped on non-POSIX platforms** where `fork(2)` is not available.
 - `--test-timeout` uses `SIGALRM`; test code that also uses `alarm()` or installs a `SIGALRM` handler will interfere with the timeout mechanism.
-- **`flags=` triggers a whole-program recompile.** The recompile is lazy (only when the required config changes), but setup/teardown hook once-snapshots taken before a recompile are discarded and re-taken under the new compile. If a once-setup hook leaves per-test state in global variables, that state may not survive across recompile boundaries.
+- **`flags=` triggers a whole-program recompile** when a test needs different flags from the one before it. `once` hooks that are set up run again around it: see [once hooks and `flags`](testing-hooks.md#once-hooks-and-flags).
 - **`flags=` supports VM runtime and warning flags.** Flags that affect tokenisation, preprocessing, or output format (e.g. `--std=`, `--include-path`, `-D`) cannot be per-test and will be rejected as unknown flags.
 
 ## Guide pages

@@ -519,7 +519,7 @@ bool cccc_thrd_any_live(VirtualMachine *vm);
 // takes the GIL, without touching the VM. Call with the GIL held.
 void cccc_thrd_end_comptime(VirtualMachine *vm, int level);
 int  cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
-                                 int grace_ms);
+                                 int grace_ms, int *stopped);
 void register_signal_functions(VirtualMachine *vm);
 
 /* VM-managed signal pending flags (set only by async-safe native shims) */

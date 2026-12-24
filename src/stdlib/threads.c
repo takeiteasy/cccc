@@ -124,6 +124,13 @@ static _Thread_local ThreadLocals t_locals;
 // vm_thread_start, holding the GIL).
 static _Thread_local jmp_buf *t_ended_jmp;
 
+static void mark_abandoned(VirtualMachine *vm, ThreadRecord *rec) {
+    if (!rec->abandoned) {
+        rec->abandoned = 1;
+        vm->threads_abandoned++;
+    }
+}
+
 // Whether the calling guest thread belongs to a test the harness has given up
 // on. Call with the GIL held. The result is sticky: a thread that wakes in a
 // later test still reports true.
@@ -134,7 +141,7 @@ static bool should_abandon(VirtualMachine *vm, ThreadRecord *rec) {
         unsigned epoch = __atomic_load_n(&vm->abandon_epoch, __ATOMIC_SEQ_CST);
         if (!epoch || rec->epoch != epoch)
             return false;
-        rec->abandoned = 1;
+        mark_abandoned(vm, rec);
     }
     return true;
 }
@@ -816,7 +823,9 @@ static long long wrap_thrd_create(long long thrp, long long func,
     rec->vm       = vm;
     rec->start_fn = func;
     rec->arg      = (void *)arg;
-    rec->epoch    = vm->thread_epoch;
+    // A thread's threads go with it: a hook's may start one during a test.
+    const ThreadRecord *self = t_locals.self;
+    rec->epoch = self && self->epoch ? self->epoch : vm->thread_epoch;
     if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
         free(rec);
         return THRD_NOMEM;
@@ -1477,7 +1486,7 @@ void register_threads_functions(VirtualMachine *vm) {
 // are still blocked; those stay flagged and exit as soon as they wake. Call
 // with the GIL held once.
 int cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
-                                int grace_ms) {
+                                int grace_ms, int *stopped) {
     if (!vm || !epoch)
         return 0;
     cccc_thrd_main_reclaim(vm);
@@ -1487,7 +1496,8 @@ int cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
         for (ThreadRecord *rec = vm->test_threads; rec; rec = rec->test_next) {
             if (rec->epoch != epoch)
                 continue;
-            rec->abandoned = 1;
+            if (!rec->exited)
+                mark_abandoned(vm, rec);
             if (!rec->exited)
                 blocked++;
         }
@@ -1510,6 +1520,9 @@ int cccc_thrd_reap_abandoned(VirtualMachine *vm, unsigned epoch,
         }
         rec = next;
     }
+    if (stopped)
+        *stopped = vm->threads_abandoned;
+    vm->threads_abandoned = 0;
     return blocked;
 }
 
