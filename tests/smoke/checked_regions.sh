@@ -145,6 +145,33 @@ refused "" '#pragma cccc checked begin
 int x;'
 refused "" '#pragma cccc checked end'
 
+# A push and its pop are in one file.
+open="never popped in its file"
+none="nothing to pop: no 'checked' region was pushed in this file"
+printf '#pragma once\n#pragma CHECKED_SCOPE push\n#pragma CHECKED_SCOPE on\n' >open.h
+printf '#pragma once\n#pragma CHECKED_SCOPE pop\n' >pop.h
+printf '#pragma once\n#pragma CHECKED_SCOPE push\n#pragma CHECKED_SCOPE pop\n' >both.h
+refused "$open" '#pragma CHECKED_SCOPE push'
+grep -q '^bad.c:3:' err.txt || fail "the error is not at the push"
+refused "$open" '#pragma CHECKED_SCOPE push
+#pragma CHECKED_SCOPE push
+#pragma CHECKED_SCOPE pop'
+refused "$open" 'void f(void) {
+#pragma CHECKED_SCOPE push
+}'
+refused "$open" '#include "open.h"'
+refused "$none" '#pragma CHECKED_SCOPE pop'
+refused "$none" '#include "open.h"
+#pragma CHECKED_SCOPE pop'
+refused "$none" '#pragma CHECKED_SCOPE push
+#include "pop.h"
+#pragma CHECKED_SCOPE pop'
+accepted '#pragma CHECKED_SCOPE push
+#include "both.h"
+#pragma CHECKED_SCOPE push
+#pragma CHECKED_SCOPE pop
+#pragma CHECKED_SCOPE pop'
+
 # Unchecked code, and what a region does not reach.
 accepted '_Checked void f(void) { _Unchecked { int *p; int a[3]; } }'
 accepted '@checked void f(void) { @unchecked { int *p; } }'

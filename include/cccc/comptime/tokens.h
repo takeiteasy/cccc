@@ -143,7 +143,7 @@ Token *__builtin_tok_mark_region(Token *tokens, const char *region, int on);
 void __builtin_region_set(const char *region, int on);
 /*! @brief Save a region's value at the pragma. */
 void __builtin_region_push(const char *region);
-/*! @brief Restore the value last saved. */
+/*! @brief Restore the value last saved in the same file. */
 void __builtin_region_pop(const char *region);
 
 /*! @def TokMarkRegion
@@ -154,7 +154,7 @@ void __builtin_region_pop(const char *region);
  * @brief From a line pragma: set a region for the rest of the file. */
 #define RegionSet(region, on) __builtin_region_set(region, on)
 /*! @def RegionPush
- * @brief From a line pragma: save a region's value. */
+ * @brief From a line pragma: save a region's value until the file pops it. */
 #define RegionPush(region) __builtin_region_push(region)
 /*! @def RegionPop
  * @brief From a line pragma: restore the saved value. */

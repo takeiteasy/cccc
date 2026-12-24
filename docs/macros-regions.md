@@ -55,8 +55,8 @@ The attributes work in any file, including one whose library arrives with
 |---|---|---|
 | `TokMarkRegion(tokens, "name", on)` | any [syntax](macros-syntax.md) or [pragma](macros-pragmas.md) handler | returns the tokens marked; keeps marks already inside |
 | `RegionSet("name", on)` | line pragma handler | from the pragma to the end of its file |
-| `RegionPush("name")` | line pragma handler | saves the value at the pragma |
-| `RegionPop("name")` | line pragma handler | restores the value last saved |
+| `RegionPush("name")` | line pragma handler | saves the value at the pragma; an error if never popped in the same file |
+| `RegionPop("name")` | line pragma handler | restores the value last saved in the same file; an error if there is none |
 
 ```c
 [[cccc::comptime(pragma("checked", "on"))]]

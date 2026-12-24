@@ -67,6 +67,7 @@ typedef struct RegionOp {
     enum { REGION_SET, REGION_PUSH, REGION_POP } kind;
     const char      *name;
     bool             on;
+    Token           *site; // of a pushed value, its pragma
     struct RegionOp *next;
 } RegionOp;
 
@@ -1524,6 +1525,13 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
 static void carry_region(VirtualMachine *vm, CcRegionCarry *carry,
                          const char *name, bool on);
 
+// Whether two tokens are used in one file. The units of a `:load`-ed file each
+// have a File of their own, which nothing included.
+static bool same_file(const Token *a, const Token *b) {
+    const File *x = cc_token_used_in(a), *y = cc_token_used_in(b);
+    return x == y || (!x->included_by && !y->included_by);
+}
+
 // Applies a line pragma's region operations to what follows it in its file.
 static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
                              Token *site) {
@@ -1538,16 +1546,19 @@ static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
             RegionOp *push = arena_alloc(&vm->compiler.parser_arena,
                                          sizeof(*push));
             *push          = (RegionOp){.name = op->name, .on = on,
-                                        .next = x->saved};
+                                        .site = site, .next = x->saved};
             x->saved       = push;
             continue;
         }
         if (op->kind == REGION_POP) {
             RegionOp **pushed = &x->saved;
-            while (*pushed && strcmp((*pushed)->name, op->name))
+            while (*pushed && (strcmp((*pushed)->name, op->name) ||
+                               !same_file((*pushed)->site, site)))
                 pushed = &(*pushed)->next;
             if (!*pushed)
-                error_tok(vm, site, "nothing to pop: no '%s' region was pushed",
+                error_tok(vm, site,
+                          "nothing to pop: no '%s' region was pushed in this "
+                          "file",
                           op->name);
             on      = (*pushed)->on;
             *pushed = (*pushed)->next;
@@ -1571,6 +1582,21 @@ static void apply_region_ops(Expander *x, RegionOp *ops, Token *rest,
         if (keep)
             carry_region(vm, carry, set->name, set->on);
     }
+}
+
+// `more` of the file is to come, but not of the headers it includes.
+static void reject_open_push(VirtualMachine *vm, const RegionOp *saved,
+                             bool more) {
+    for (; saved; saved = saved->next)
+        if (!more || cc_token_used_in(saved->site)->included_by)
+            error_tok(vm, saved->site,
+                      "this push of the '%s' region is never popped in its "
+                      "file",
+                      saved->name);
+}
+
+void cc_end_carried_regions(VirtualMachine *vm) {
+    reject_open_push(vm, cc_tooling(vm)->regions.saved, false);
 }
 
 // Lists are replaced, never changed, so a failed unit can put the old back.
@@ -1905,6 +1931,7 @@ static void expand_input(VirtualMachine *vm, int input, Token **tok,
     Token dummy            = {.next = *tok};
     walk(&x, &dummy);
     *tok = dummy.next;
+    reject_open_push(vm, x.saved, session && cc_tooling(vm)->regions.on);
 
     for (; r; r = r->next)
         if (cc_syntax_reg_applies(r, input) && !r->seen && r->after)

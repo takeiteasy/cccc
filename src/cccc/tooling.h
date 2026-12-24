@@ -30,6 +30,9 @@ typedef struct {
     struct RegionOp *values, *saved;
 } CcRegionCarry;
 
+// Reports a value the `:load`-ed file pushed and never popped.
+void cc_end_carried_regions(VirtualMachine *vm);
+
 typedef struct CcTooling {
     DbgCond *conds; // compiled conditions, oldest first
     int      num_conds, conds_cap;

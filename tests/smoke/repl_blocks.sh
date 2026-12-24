@@ -167,6 +167,20 @@ accepted
 scope '#pragma CHECKED_SCOPE on' '#pragma CHECKED_SCOPE push' \
     '#pragma CHECKED_SCOPE off' '#pragma CHECKED_SCOPE pop' "$BAD"
 refused "pop"
+# A push is popped in its file, whose entries count as one.
+scope '#pragma CHECKED_SCOPE push' 'int fine = 1;'
+session ':load scope.c' 'fine + 41'
+says "scope.c:2:"
+says "never popped in its file"
+prints 42
+printf '#pragma once\n#pragma CHECKED_SCOPE push\n' >open.h
+scope '#include "open.h"' 'int fine = 1;' '#pragma CHECKED_SCOPE pop'
+session ':load scope.c'
+says "never popped in its file"
+says "nothing to pop"
+session '#include <cccc/checked.h>' '#pragma CHECKED_SCOPE push' '40 + 2'
+says "never popped in its file"
+prints 42
 # A failed entry takes its own change back.
 scope '#pragma CHECKED_SCOPE on' \
     '#if 1' '#pragma CHECKED_SCOPE off' 'int y = nope;' '#endif' "$BAD"

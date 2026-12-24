@@ -906,6 +906,14 @@ int cc_repl_load_file(VirtualMachine *vm, const char *path) {
         repl_process_unit(vm, unit);
         free(unit);
     }
+    jmp_buf  jb;
+    jmp_buf *saved_jmp_buf = vm->error_jmp_buf;
+    vm->error_jmp_buf      = &jb;
+    if (setjmp(jb) == 0)
+        cc_end_carried_regions(vm);
+    else
+        repl_print_pending_error(vm);
+    vm->error_jmp_buf       = saved_jmp_buf;
     cc_tooling(vm)->regions = regions;
     repl_unit_name = CCCC_REPL_UNIT;
     repl_unit_line = 1;

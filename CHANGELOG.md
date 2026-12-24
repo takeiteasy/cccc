@@ -31,6 +31,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: the compile time of the checked pointer checks no longer grows with the square of the number of pointer stores or locals in a function.
 - Changed: with checked pointers, an `@ntarray` without bounds is compared up to its null when it is passed, stored or returned where bounds are declared, or given to a `dynamic_` cast. A write past the null there traps, `strcat` and `snprintf` included.
 - Fixed: a checked region refuses casts and unchecked array literals in the initializers of globals and `static` variables, as it does in those of locals.
+- Changed: `#pragma CHECKED_SCOPE push` and `pop`, and any library's `RegionPush` and `RegionPop`, must match within one file. A push left open is an error.
 - Added: `VarInitExprs`, the expressions a static variable's initializer was written with, for variable passes.
 - Fixed: a function pointer to `signal`, `raise`, `longjmp` or a `<dlfcn.h>` function calls the VM's own, not the host's, when libc is linked, in comptime code too. Signal handling and `longjmp` through such pointers no longer crash or hang.
 - Fixed: `longjmp` can be assigned to a `void (*)(jmp_buf, int)` without an incompatible pointer error.
