@@ -1595,6 +1595,13 @@ int __builtin_ast_type_in_system_header(Type *ty) {
     return name && name->file && name->file->is_system_header;
 }
 
+CC_BUILTIN(__builtin_ast_obj_in_system_header, 1);
+int __builtin_ast_obj_in_system_header(Obj *obj) {
+    if (obj && !obj->tok)
+        return obj->is_function; // what __builtin_memset and its like call
+    return obj && obj->tok->file && obj->tok->file->is_system_header;
+}
+
 CC_BUILTIN(__builtin_ast_obj_is_compound_literal, 1);
 int __builtin_ast_obj_is_compound_literal(Obj *obj) {
     return obj && obj->is_compound_literal;

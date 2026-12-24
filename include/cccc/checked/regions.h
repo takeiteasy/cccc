@@ -237,6 +237,85 @@ __cccc_region_declaration(AttrTarget *target) {
     __builtin_free(expr);
 }
 
+// ---- Calls into unchecked code ---------------------------------------------
+
+struct CcTrusted {
+    Obj              *fn;
+    struct CcTrusted *next;
+};
+
+// Whether `fn` is marked @trusted, which `mark` makes it.
+[[cccc::comptime]] bool cc_is_trusted(Obj *fn, bool mark) {
+    static struct CcTrusted *list;
+    for (struct CcTrusted *t = list; t; t = t->next)
+        if (t->fn == fn)
+            return true;
+    if (mark) {
+        struct CcTrusted *t = __builtin_malloc(sizeof *t);
+        t->fn   = fn;
+        t->next = list;
+        list    = t;
+    }
+    return mark;
+}
+
+[[cccc::comptime(attribute("trusted"))]] void
+__cccc_attr_trusted(AttrTarget *target) {
+    if (AttrTargetKind(target) != ATTR_TARGET_FUNCTION)
+        MacroErrorAt(0, "'%s': [[cccc::trusted]] goes on a function",
+                     AttrTargetName(target));
+    cc_is_trusted(AttrTargetObj(target), true);
+}
+
+[[cccc::comptime]] bool cc_plain_pointer(Type *type) {
+    struct CcDecl d = {type, 0};
+    return TypeKind(type) == TK_PTR && TypeKind(TypeBase(type)) != TK_FUNC &&
+           !cc_kind(d);
+}
+
+// Reports a call from a region that leaves checked code. One through a pointer
+// has no declaration to mark @trusted.
+[[cccc::comptime]] void cc_region_call(struct CcFn *f, Node *call) {
+    const char *mode = PluginOption("checked-calls");
+    Node       *to   = NodeLhs(call);
+    if (!mode || NodeKind(to) != NK_VAR || !ObjIsFunction(NodeVarObj(to)) ||
+        ObjInSystemHeader(NodeVarObj(to)) || cc_is_trusted(NodeVarObj(to), false))
+        return;
+    bool        warn   = !strcmp(mode, "warn");
+    const char *name   = ObjName(NodeVarObj(to));
+    Type       *callee = cc_callee(f->fn, call);
+    int         plain  = 0; // the first plain parameter, from 1
+    bool        passed = false;
+    for (int i = 0; i < TypeParamCount(callee) && i < CallArgCount(call); i++) {
+        if (!cc_plain_pointer(TypeParamAt(callee, i)))
+            continue;
+        if (!plain)
+            plain = i + 1;
+        Node         *arg  = CallArgAt(call, i);
+        struct CcDecl from = cc_decl_of(f->fn, cc_root(arg));
+        if (!from.type || (!cc_kind(from) && !cc_flags(from)))
+            continue;
+        passed = true;
+        const char *message = "a checked pointer passed to unchecked parameter "
+                              "%d of '%s' loses its bounds";
+        if (warn)
+            MacroUserWarningAt(arg, message, i + 1, name);
+        else
+            MacroErrorAt(arg, message, i + 1, name);
+    }
+    if (passed || (!plain && !cc_plain_pointer(TypeReturnType(callee))))
+        return;
+    const char *message =
+        plain ? "a call to '%s', which takes an unchecked pointer; check its "
+                "declaration or mark it @trusted"
+              : "a call to '%s', which returns an unchecked pointer; check its "
+                "declaration or mark it @trusted";
+    if (warn)
+        MacroUserWarningAt(call, message, name);
+    else
+        MacroErrorAt(call, message, name);
+}
+
 [[cccc::comptime]] void cc_region_node(struct CcFn *f, Node *n) {
     int kind = NodeKind(n);
     if (kind == NK_CAST && NodeIsExplicitCast(n)) {
@@ -250,6 +329,7 @@ __cccc_region_declaration(AttrTarget *target) {
             struct CcDecl to = {TypeParamAt(callee, i), 0};
             cc_region_into(f, to, CallArgAt(n, i));
         }
+        cc_region_call(f, n);
     } else if (kind == NK_RETURN && NodeLhs(n)) {
         struct CcDecl to = {TypeReturnType(ObjType(f->fn)), 0};
         cc_region_into(f, to, NodeLhs(n));

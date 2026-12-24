@@ -53,6 +53,7 @@ block; parameters and compiler temporaries are left out.
 | A cast the source writes as `(T)e`, not an implicit conversion | `NodeIsExplicitCast(n)` |
 | Something a `<...>` header's macro expands to | `TokFromSystemMacro(TokenFromNode(n))` |
 | A type a `<...>` header's typedef names, such as `jmp_buf` | `TypeInSystemHeader(ty)` |
+| A function or variable a `<...>` header declares, such as `puts` | `ObjInSystemHeader(obj)` |
 | The unnamed object of a `(T){...}` | `ObjIsCompoundLiteral(obj)` |
 
 Visit every child with one `NodeChildren` call. It writes up to `capacity`

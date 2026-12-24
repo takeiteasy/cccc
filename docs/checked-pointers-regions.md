@@ -71,8 +71,28 @@ int *p @array @bounds(unknown) = opaque();
 
 The rules apply with `--plugin-opt=checked=off` too, which only drops the run-time checks.
 
-## Limitations
+## Calls into Unchecked Code
 
-| Not covered | Example |
+A region accepts calls to functions that use plain pointers. `--plugin-opt=checked-calls=warn` reports them, and `=error` refuses them:
+
+```c
+int  sink(int *p, int n);
+int *make(int n);
+
+@checked void f(int *a @array @count(n), int n) {
+    sink(a, n);   // a checked pointer passed to unchecked parameter 1 of 'sink' loses its bounds
+    make(n);      // a call to 'make', which returns an unchecked pointer
+}
+```
+
+A call that passes no checked pointer is reported once, for the first plain pointer its function takes or returns. To silence a function, give its declaration checked pointers, or vouch for it with `@trusted` on any of its declarations in the file:
+
+```c
+@trusted int sink(int *p, int n);
+```
+
+| Not reported | Why |
 |---|---|
-| Calling a function that takes or returns unchecked pointers | `strchr(s, 'a')` as a statement (#419) |
+| Functions of `<...>` headers | libc's all use plain pointers |
+| Calls through a function pointer | There is no declaration to mark |
+| Arguments passed through `...` | They have no parameter to check |

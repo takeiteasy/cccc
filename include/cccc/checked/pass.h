@@ -574,6 +574,10 @@ struct CcParam {
     if (installed)
         return;
     installed = true;
+    const char *calls = PluginOption("checked-calls");
+    if (calls && strcmp(calls, "warn") && strcmp(calls, "error"))
+        MacroErrorAt(0, "--plugin-opt=checked-calls is warn or error, not '%s'",
+                     calls);
     RegisterPass(PASS_FUNCTION, __cccc_reflect(__cccc_checked_pass));
     RegisterPass(PASS_VARIABLE, __cccc_reflect(__cccc_checked_statics));
 }

@@ -221,6 +221,62 @@ expect_fail "$CCCC" run --plugin-opt=checked=off w.c
     fail "checked-regions=warn warns"
 expect_fail "$CCCC" run -Werror --plugin-opt=checked-regions=warn w.c
 
+# checked-calls reports calls that leave checked code.
+cat >defs.c <<'EOF2'
+int mine(int *p) { return 0; }
+int sink(int *p, int n) { return 0; }
+int *make(int n) { return 0; }
+int bounded(int *p, int n) { return 0; }
+EOF2
+printf 'int mine(int *p);\n' >mine2.h
+# calls COUNT PATTERN SOURCE: SOURCE runs with COUNT warnings.
+calls() {
+    printf '%s\n#include <string.h>\n#include "mine2.h"\n%s\n%s\nint main(void) { return 42; }\n' \
+        "$HEADER" 'int sink(int *p, int n);
+int *make(int n);
+int bounded(int *p @array @count(n), int n);' "$3" >calls.c
+    "$CCCC" run --plugin-opt=checked-calls=warn calls.c defs.c >out.txt 2>err.txt
+    got=$?
+    [ "$got" -eq 42 ] && [ "$(grep -c 'warning: ' err.txt)" -eq "$1" ] &&
+        { [ "$1" -eq 0 ] || grep -q "$2" err.txt; } || {
+        cat err.txt >&2
+        fail "expected $1 of '$2' ($got): $3"
+    }
+}
+f='@checked void f(int *a @array @count(n), int n)'
+lost="passed to unchecked parameter 1 of"
+calls 1 "$lost 'sink'" "$f { sink(a + 1, n); }"
+calls 1 "$lost 'sink'" '@checked void f(void) { int v _Checked[4]; sink(v, 4); }'
+calls 1 "$lost 'mine'" "$f { mine(a); }"
+calls 1 "'sink', which takes an unchecked pointer" "$f { sink(0, 1); }"
+calls 1 "'make', which returns an unchecked pointer" "$f { make(1); }"
+calls 0 "" "$f { bounded(a, n); }"
+calls 0 "" "$f { memset(a, 0, 4); __builtin_memset(a, 0, 4); strchr(\"a\", 'a'); }"
+calls 0 "" "$f { int (*g)(int *, int) = sink; g(a, n); }"
+calls 0 "" "$f { @unchecked { sink(a, n); } }"
+calls 0 "" "$f { int *q @array @count(n) = assume_count(a, n); }"
+calls 0 "" 'void f(int *a @array @count(n), int n) { sink(a, n); }'
+calls 0 "" "@trusted int sink(int *p, int n);
+$f { sink(a, n); }"
+calls 0 "" "$f { sink(a, n); }
+@trusted int sink(int *p, int n);"
+refused "goes on a function" '@trusted int g;'
+printf '%s\nint sink(int *p, int n);\n%s { sink(a, n); }\nint main(void) { return 42; }\n' "$HEADER" "$f" >calls.c
+"$CCCC" run calls.c defs.c >out.txt 2>err.txt
+[ $? -eq 42 ] && ! grep -q "warning" err.txt || fail "checked-calls is off by default"
+expect_fail "$CCCC" run --plugin-opt=checked-calls=error calls.c defs.c
+grep -q "error: .*$lost 'sink'" err.txt || fail "checked-calls=error"
+expect_fail "$CCCC" run --plugin-opt=checked-calls=maybe calls.c defs.c
+grep -q "checked-calls is warn or error, not 'maybe'" err.txt || fail "checked-calls=maybe"
+# Only the static that is marked is trusted.
+for file in one two; do
+    [ $file = one ] && mark=@trusted || mark=
+    printf '#include <cccc/checked.h>\n%s static int own(int *p) { return 0; }\n@checked void %s(int *a @single) { own(a); }\n' \
+        "$mark" $file >$file.c
+done
+"$CCCC" run --plugin-opt=checked-calls=warn one.c two.c calls.c defs.c >out.txt 2>err.txt
+grep -q "^two.c:3:" err.txt && ! grep -q "^one.c" err.txt || fail "a static's @trusted"
+
 # --plugin=checked includes the library, so its spellings work there.
 printf '#pragma CHECKED_SCOPE on\nint *g;\nint main(void) { return 42; }\n' >plug.c
 expect_fail "$CCCC" run --plugin=checked plug.c

@@ -1188,6 +1188,13 @@ int __builtin_ast_type_in_system_header(Type *ty);
  * @brief 1 for a type such as `jmp_buf`, not for arrays or pointers of it. */
 #define TypeInSystemHeader(ty) __builtin_ast_type_in_system_header(ty)
 
+/*! @brief Whether a function or variable is declared in a `<...>` header, or a
+ * function is declared nowhere in the source. */
+int __builtin_ast_obj_in_system_header(Obj *obj);
+/*! @def ObjInSystemHeader
+ * @brief 1 for what a system header declares, such as `puts`. */
+#define ObjInSystemHeader(obj) __builtin_ast_obj_in_system_header(obj)
+
 /*! @brief Whether an object is the storage of a compound literal. */
 int __builtin_ast_obj_is_compound_literal(Obj *obj);
 /*! @def ObjIsCompoundLiteral
