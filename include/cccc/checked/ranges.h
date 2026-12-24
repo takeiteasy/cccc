@@ -730,6 +730,27 @@
     return kind != TK_STRUCT && kind != TK_UNION && kind != TK_ARRAY;
 }
 
+// The check of `size` bytes at `address` as one call, or NULL if anything it
+// reads has effects. It needs no locals, of which a host compiler that is not
+// optimising is slow to handle thousands.
+[[cccc::comptime]] Node *cc_plain_check(Node *address, Node *lo, Node *hi,
+                                        int size) {
+    if (cc_has_effects(address) || cc_has_effects(lo))
+        return 0;
+    if (!cc_has_effects(hi))
+        return Quote("__cccc_check_bounds((const void *)($1), "
+                     "(const void *)($2), (const void *)($3), $4)",
+                     address, lo, hi, MakeIntLiteral(size));
+    Node *end = cc_uncast(hi);
+    if (!cc_calls(end, "__cccc_bounds_end") ||
+        cc_has_effects(CallArgAt(end, 1)) || cc_has_effects(CallArgAt(end, 2)))
+        return 0;
+    return Quote("__cccc_check_count((const void *)($1), (const void *)($2), "
+                 "$3, $4, $5)",
+                 address, lo, CopyNode(CallArgAt(end, 1)),
+                 CopyNode(CallArgAt(end, 2)), MakeIntLiteral(size));
+}
+
 // Checks the address a dereference uses. A write into an ntarray is checked as
 // a whole by cc_store; `widen` lets a read reach the terminator.
 [[cccc::comptime]] void cc_check_deref(struct CcFn *f, Node *deref,
@@ -804,20 +825,26 @@
         first   = MakeAssign(at, address);
         address = CopyNode(at);
     }
-    Node *check = !lo ? CopyNode(at) : Quote(
-        copy ? "({ const void *__cccc_lo = (const void *)($1); "
-                "const void *__cccc_hi = (const void *)($2); "
-                "__cccc_check_copy((const void *)($3), __cccc_lo, __cccc_hi, "
-                "$4); })"
-              : "({ const void *__cccc_lo = (const void *)($1); "
-                "const void *__cccc_hi = (const void *)($2); "
-                "__cccc_check_bounds((const void *)($3), __cccc_lo, "
-                "__cccc_hi, $4); })",
-        lo, hi, address,
-        // A variable-length row has its size from its lengths.
-        !row && cc_unsized(NodeType(deref))
-            ? cc_sizeof(NodeType(deref), &(struct CcScope){f->fn, 0, 0})
-            : MakeIntLiteral(size > 0 || row ? size : 1));
+    // A variable-length row has its size from its lengths.
+    bool  sized = row || !cc_unsized(NodeType(deref));
+    int   bytes = size > 0 || row ? size : 1;
+    Node *check = !lo ? CopyNode(at) : 0;
+    if (!check && !copy && sized)
+        check = cc_plain_check(address, lo, hi, bytes);
+    if (!check)
+        check = Quote(
+            copy ? "({ const void *__cccc_lo = (const void *)($1); "
+                   "const void *__cccc_hi = (const void *)($2); "
+                   "__cccc_check_copy((const void *)($3), __cccc_lo, "
+                   "__cccc_hi, $4); })"
+                 : "({ const void *__cccc_lo = (const void *)($1); "
+                   "const void *__cccc_hi = (const void *)($2); "
+                   "__cccc_check_bounds((const void *)($3), __cccc_lo, "
+                   "__cccc_hi, $4); })",
+            lo, hi, address,
+            sized ? MakeIntLiteral(bytes)
+                  : cc_sizeof(NodeType(deref),
+                              &(struct CcScope){f->fn, 0, 0}));
     if (held) {
         Node *string = cc_string_check(f, seen, at, carry->sbase,
                                        MakeIntLiteral(size > 0 ? size : 1),
@@ -1034,19 +1061,19 @@
     // A check may follow the temporaries it needs.
     while (NodeKind(n) == NK_COMMA || NodeKind(n) == NK_CAST)
         n = NodeKind(n) == NK_COMMA ? NodeRhs(n) : NodeLhs(n);
-    if (NodeKind(n) != NK_STMT_EXPR) {
+    bool plain = cc_calls(n, "__cccc_check_bounds") ||
+                 cc_calls(n, "__cccc_check_count");
+    if (!plain && NodeKind(n) != NK_STMT_EXPR) {
         Node *outer = address;
         while (NodeKind(outer) == NK_CAST)
             outer = NodeLhs(outer);
         return NodeKind(outer) == NK_COMMA ? 0 : address;
     }
-    Node *call = NodeLhs(NodeChildAt(n, NodeChildCount(n) - 1));
+    Node *call = plain ? n : NodeLhs(NodeChildAt(n, NodeChildCount(n) - 1));
     while (NodeKind(call) == NK_CAST)
         call = NodeLhs(call);
-    if (NodeKind(call) != NK_FUNCALL || NodeKind(NodeLhs(call)) != NK_VAR)
-        return 0;
-    const char *name = ObjName(NodeVarObj(NodeLhs(call)));
-    if (strcmp(name, "__cccc_check_bounds") && strcmp(name, "__cccc_check_copy"))
+    if (!plain && !cc_calls(call, "__cccc_check_bounds") &&
+        !cc_calls(call, "__cccc_check_copy"))
         return 0;
     Node *pointer = CallArgAt(call, 0);
     while (NodeKind(pointer) == NK_CAST)

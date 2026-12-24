@@ -1239,9 +1239,6 @@ static TypeName *find_tag_name_for_provenance(SerializeContext *ctx, Type *ty) {
     return first_match;
 }
 
-static TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
-                                             bool require_visible);
-
 // two tagless typedefs of structurally-identical aggregates (e.g.
 // `typedef struct { long quot, rem; } ldiv_t;` / `... lldiv_t;`, byte-
 // identical on any 64-bit target CCCC's `long`/`long long` share a
@@ -1314,8 +1311,8 @@ TypeName *find_fenv_t_typedef(SerializeContext *ctx, Type *ty) {
 // copy_type()s a scalar typedef's Type specifically so this exact check
 // can tell "this node's type really is the DyValue typedef" apart from
 // "this node's type merely has the same underlying representation".
-static TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
-                                             bool require_visible) {
+TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
+                                      bool require_visible) {
     if (!ctx || !ty)
         return NULL;
     // Walk the ->origin chain copy_type() builds, not just `ty` itself: a

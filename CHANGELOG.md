@@ -125,6 +125,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Fixed: a prototype in a `#pragma cccc comptime begin` block was taken for a variable, and printed `comptime var 'void' not found in macro program`.
 - Changed: with checked pointers, reading through a global or member `@ntarray` with no bounds no longer looks for its null from the start each time, which made a loop over a long string quadratic.
 - Fixed: with checked pointers, a local `@ntarray` with no bounds could be read past a null that another pointer, `memset` or another libc call had written into it.
+- Fixed: the compile time of a function with thousands of locals, or of checked pointer accesses or stores, no longer grows with the square of their number, in native builds too.
+- Changed: a checked pointer access takes one helper call instead of two, which makes loops of them 15 to 35% faster.
 
 ## [0.38.2] - 2026-12-19
 

@@ -524,6 +524,7 @@ typedef struct {
 typedef struct {
     PromoCand *cands;
     int        ncands;
+    HashMap    by_var; // Obj * -> its index in cands + 1, until they are sorted
     bool       scoring;
     int        ord;
 
@@ -618,10 +619,9 @@ static bool promotion_candidate_ok(VirtualMachine *vm, Obj *fn, Obj *var) {
 }
 
 static PromoCand *promo_find(PromoScan *s, Obj *var) {
-    for (int i = 0; i < s->ncands; i++)
-        if (s->cands[i].var == var)
-            return &s->cands[i];
-    return NULL;
+    intptr_t i =
+        (intptr_t)hashmap_get_int(&s->by_var, (long long)(intptr_t)var);
+    return i ? &s->cands[i - 1] : NULL;
 }
 
 // Every variable under `node` is read or written by address.
@@ -843,11 +843,15 @@ int prepare_local_promotion(VirtualMachine *vm, Obj *fn, int base_stack_size) {
         error("out of memory");
     int idx = 0;
     for (Obj *var = obj_fn(fn)->locals; var; var = var->next)
-        if (promotion_candidate_ok(vm, fn, var))
+        if (promotion_candidate_ok(vm, fn, var)) {
             s.cands[idx++].var = var;
+            hashmap_put_int(&s.by_var, (long long)(intptr_t)var,
+                            (void *)(intptr_t)idx);
+        }
 
     promo_find_goto_loops(&s, obj_fn(fn)->body);
     promo_scan_node(&s, obj_fn(fn)->body, 0);
+    hashmap_deinit(&s.by_var);
 
     qsort(s.cands, (size_t)n, sizeof(PromoCand), promo_cmp);
 

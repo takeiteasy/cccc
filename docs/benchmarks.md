@@ -67,22 +67,21 @@ Compile time grows linearly with the length of an operator chain.
 
 Nested parentheses in a declarator (`int ((((x))));`) also compile in time proportional to their depth: 64 levels take under 0.01 s.
 
-With checked pointers (`--plugin=checked`), seconds to compile and run a function of `x += p[i] + n;` statements:
+With checked pointers (`--plugin=checked`), seconds for a function of `x += p[i] + n;` statements:
 
-| Statements | Seconds |
-|---|---|
-| 100 | 0.13 |
-| 1,000 | 0.43 |
-| 4,000 | 1.43 |
-| 8,000 | 2.84 |
+| Statements | `cccc run` | Native build (`-c`) |
+|---|---|---|
+| 1,000 | 0.53 | 0.65 |
+| 4,000 | 1.81 | 2.17 |
+| 8,000 | 3.58 | 4.37 |
 
-Seconds to run (`cccc run`) a function that stores a pointer and its count `n` times into a checked struct member (`s.p = two; s.n = 2;`):
+Seconds for a function that stores a pointer and its count `n` times into a checked struct member (`s.p = two; s.n = 2;`):
 
-| Stores | Seconds |
-|---|---|
-| 250 | 0.26 |
-| 1,000 | 0.87 |
-| 4,000 | 5.57 |
+| Stores | `cccc run` | Native build (`-c`) |
+|---|---|---|
+| 1,000 | 0.74 | 1.15 |
+| 2,000 | 1.34 | 2.19 |
+| 4,000 | 2.58 | 4.25 |
 
 Seconds to run `while (g[i]) i++;` over an `@ntarray` with no bounds, held in a global:
 
@@ -92,7 +91,7 @@ Seconds to run `while (g[i]) i++;` over an `@ntarray` with no bounds, held in a 
 | 32,000 | 0.15 |
 | 320,000 | 0.25 |
 
-A native build of thousands of checked accesses or stores in one function takes far longer, mostly in the host compiler.
+A function with thousands of locals of its own takes longer to build natively without optimisation, in the host compiler: 16,000 take 8 seconds with Apple clang.
 
 ## Memory
 

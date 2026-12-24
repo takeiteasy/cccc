@@ -125,6 +125,22 @@ const void *__cccc_bounds_end(const void *base, long long count,
     return (const char *)base + bytes;
 }
 
+// An access at `p` through a pointer to `count` elements at `base`: one call
+// unless it fails, when the two above say how.
+[[gnu::weak]]
+void *__cccc_check_count(const void *p, const void *base, long long count,
+                         unsigned long elem, unsigned long size) {
+    // TODO(#402): -2 does not see the builtin write `bytes`, hence the zero.
+    unsigned long bytes = 0, from = (unsigned long)base,
+                  past = (unsigned long)p - from;
+    if (!p || count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
+        from + bytes < from || (unsigned long)p < from || past > bytes ||
+        bytes - past < size)
+        return __cccc_check_bounds(p, base,
+                                   __cccc_bounds_end(base, count, elem), size);
+    return (void *)p;
+}
+
 // The range a plain local took from a checked pointer. `lo > hi` means it
 // holds some other pointer, which is not checked.
 [[gnu::weak]]

@@ -2427,26 +2427,6 @@ static const char *synth_typedef_header_for_name(const char *name,
     return NULL;
 }
 
-// pointer-identity lookup mirroring find_typedef_name_exact's
-// ->origin-chain walk, deliberately *without* its name_visible() gate. That
-// gate answers "would this name resolve inside function X's own scope" --
-// the right question when deciding what to *print*, but the wrong one here:
-// a comptime-spliced typedef's TypeNameRecord.owner_fn can point at whatever
-// scratch/comptime context was current_fn when the splice ran, unrelated to
-// which ordinary function's Type this is being checked against. This is only
-// asking "does *any* recorded typedef, anywhere, identify this exact Type,"
-// which is scope-independent.
-static TypeName *find_typedef_record_any_scope(SerializeContext *ctx,
-                                               Type             *ty) {
-    if (!ctx || !ty)
-        return NULL;
-    for (int hop = 0; ty && hop < 8; ty = ty->origin, hop++)
-        for (int i = 0; i < ctx->typedefs_len; i++)
-            if (ctx->typedefs[i].ty == ty)
-                return &ctx->typedefs[i];
-    return NULL;
-}
-
 // skip the compensating #include when the program already declares
 // its own top-level typedef of the same name, however it's shaped -- type-
 // side analogue of has_colliding_user_decl. An *identical*-shape
@@ -2471,140 +2451,105 @@ static bool has_colliding_user_typedef(SerializeContext *ctx, const char *name,
     return false;
 }
 
-// does `ty` (or anything structurally reachable from it) resolve to
-// one of synth_typedef_headers' names whose alias line is being suppressed
-// -- i.e. reached the program only through the comptime splice described
-// above, with no user #include for serialize_synth_typedef_includes()
-// (below) to piggyback on. Mirrors type_mentions_block()'s PTR/ARRAY/VLA/
-// FUNC traversal shape, plus struct/union member recursion (guarded by
-// `seen`, since unlike type_mentions_block a self-referential struct is a
-// realistic shape to hit here, e.g. a linked-list node with a `size_t`
-// field alongside a `struct node *next`).
-static bool type_needs_synth_typedef_header(SerializeContext *ctx, Type *ty,
-                                            const char *header, TypeVec *seen) {
-    if (!ty)
-        return false;
-    TypeName *tn = find_typedef_record_any_scope(ctx, ty);
-    if (tn && typedef_alias_header_suppressed(ctx, tn)) {
-        const char *want =
-            synth_typedef_header_for_name(tn->name, tn->name_len);
-        if (want && !strcmp(want, header) &&
-            !has_colliding_user_typedef(ctx, tn->name, tn->name_len))
-            return true;
+// The headers of synth_typedef_headers whose names the program uses.
+typedef struct {
+    const char *header[8];
+    int         len;
+    HashMap     types; // the types already looked at
+} SynthHeaders;
+
+// Notes the header `ty`, or anything structurally reachable from it, needs: a
+// synth_typedef_headers name whose alias line is being suppressed, that reached
+// the program only through the comptime splice described above, with no user
+// #include behind it.
+static void note_synth_type(SerializeContext *ctx, Type *ty,
+                            SynthHeaders *found) {
+    for (; ty; ty = ty->base) {
+        long long key = (long long)(intptr_t)ty;
+        if (hashmap_get_int(&found->types, key))
+            return;
+        hashmap_put_int(&found->types, key, ty);
+
+        // Any scope will do: a comptime-spliced typedef's owner can be whatever
+        // function was current when it was spliced.
+        TypeName   *tn   = find_typedef_name_exact_vis(ctx, ty, false);
+        const char *want = tn && typedef_alias_header_suppressed(ctx, tn)
+                               ? synth_typedef_header_for_name(tn->name,
+                                                               tn->name_len)
+                               : NULL;
+        for (int i = 0; want && i < found->len; i++)
+            if (!strcmp(found->header[i], want))
+                want = NULL;
+        if (want && !has_colliding_user_typedef(ctx, tn->name, tn->name_len) &&
+            found->len < (int)(sizeof found->header / sizeof *found->header))
+            found->header[found->len++] = want;
+
+        if (ty->kind == TY_FUNC) {
+            note_synth_type(ctx, ty->return_ty, found);
+            for (Type *p = ty->params; p; p = p->next)
+                note_synth_type(ctx, p, found);
+        }
+        if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+            for (Member *m = type_agg(ty)->members; m; m = m->next)
+                note_synth_type(ctx, m->ty, found);
+        if (ty->kind != TY_PTR && ty->kind != TY_ARRAY && ty->kind != TY_VLA)
+            return;
     }
-    if (ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA)
-        return type_needs_synth_typedef_header(ctx, ty->base, header, seen);
-    if (ty->kind == TY_FUNC) {
-        if (type_needs_synth_typedef_header(ctx, ty->return_ty, header, seen))
-            return true;
-        for (Type *p = ty->params; p; p = p->next)
-            if (type_needs_synth_typedef_header(ctx, p, header, seen))
-                return true;
-        return false;
-    }
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
-        if (type_vec_contains(seen, ty))
-            return false;
-        type_vec_push(seen, ty);
-        for (Member *m = type_agg(ty)->members; m; m = m->next)
-            if (type_needs_synth_typedef_header(ctx, m->ty, header, seen))
-                return true;
-    }
-    return false;
 }
 
 // mirrors collect_node_types's traversal shape (see also
 // node_mentions_block, the same pattern for TY_BLOCK).
-static bool node_needs_synth_typedef_header(SerializeContext *ctx, Node *node,
-                                            const char *header, TypeVec *seen) {
-    if (!node)
-        return false;
-    if (type_needs_synth_typedef_header(ctx, node->ty, header, seen))
-        return true;
-    if (node->var &&
-        type_needs_synth_typedef_header(ctx, node->var->ty, header, seen))
-        return true;
-    if (node->member &&
-        type_needs_synth_typedef_header(ctx, node->member->ty, header, seen))
-        return true;
-    if (node->func_ty &&
-        type_needs_synth_typedef_header(ctx, node->func_ty, header, seen))
-        return true;
-
-    return node_needs_synth_typedef_header(ctx, node->lhs, header, seen) ||
-           node_needs_synth_typedef_header(ctx, node->rhs, header, seen) ||
-           node_needs_synth_typedef_header(ctx, node_ctl(node)->cond, header,
-                                           seen) ||
-           node_needs_synth_typedef_header(ctx, node_ctl(node)->then, header,
-                                           seen) ||
-           node_needs_synth_typedef_header(ctx, node_ctl(node)->els, header,
-                                           seen) ||
-           node_needs_synth_typedef_header(ctx, node_ctl(node)->init, header,
-                                           seen) ||
-           node_needs_synth_typedef_header(ctx, node_ctl(node)->inc, header,
-                                           seen) ||
-           node_needs_synth_typedef_header(ctx, node->body, header, seen) ||
-           node_needs_synth_typedef_header(ctx, node->args, header, seen) ||
-           node_needs_synth_typedef_header(ctx, node->next, header, seen);
-}
-
-// mirrors collect_obj_types's traversal shape.
-static bool obj_needs_synth_typedef_header(SerializeContext *ctx, Obj *obj,
-                                           const char *header, TypeVec *seen) {
-    if (type_needs_synth_typedef_header(ctx, obj->ty, header, seen))
-        return true;
-    if (node_needs_synth_typedef_header(ctx, obj_init(obj)->init_expr, header, seen))
-        return true;
-    for (Obj *param = obj_fn(obj)->params; param; param = param->next)
-        if (type_needs_synth_typedef_header(ctx, param->ty, header, seen))
-            return true;
-    for (Obj *local = obj_fn(obj)->locals; local; local = local->next)
-        if (type_needs_synth_typedef_header(ctx, local->ty, header, seen))
-            return true;
-    return node_needs_synth_typedef_header(ctx, obj_fn(obj)->body, header, seen);
+static void note_synth_node(SerializeContext *ctx, Node *node,
+                            SynthHeaders *found) {
+    for (; node; node = node->next) {
+        note_synth_type(ctx, node->ty, found);
+        if (node->var)
+            note_synth_type(ctx, node->var->ty, found);
+        if (node->member)
+            note_synth_type(ctx, node->member->ty, found);
+        note_synth_type(ctx, node->func_ty, found);
+        note_synth_node(ctx, node->lhs, found);
+        note_synth_node(ctx, node->rhs, found);
+        note_synth_node(ctx, node_ctl(node)->cond, found);
+        note_synth_node(ctx, node_ctl(node)->then, found);
+        note_synth_node(ctx, node_ctl(node)->els, found);
+        note_synth_node(ctx, node_ctl(node)->init, found);
+        note_synth_node(ctx, node_ctl(node)->inc, found);
+        note_synth_node(ctx, node->body, found);
+        note_synth_node(ctx, node->args, found);
+    }
 }
 
 static void serialize_synth_typedef_includes(FILE *f, SerializeContext *ctx,
                                              Obj *prog) {
-    const char *emitted[8];
-    int         emitted_len = 0;
-    bool        any         = false;
+    SynthHeaders found = {0};
+    // A function without a body counts too: a prototype forwarded from a header
+    // can name a suppressed typedef.
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        note_synth_type(ctx, obj->ty, &found);
+        note_synth_node(ctx, obj_init(obj)->init_expr, &found);
+        for (Obj *param = obj_fn(obj)->params; param; param = param->next)
+            note_synth_type(ctx, param->ty, &found);
+        for (Obj *local = obj_fn(obj)->locals; local; local = local->next)
+            note_synth_type(ctx, local->ty, &found);
+        note_synth_node(ctx, obj_fn(obj)->body, &found);
+    }
+    hashmap_deinit(&found.types);
+
+    // In the table's order, whatever order they were found in.
+    const char *last = NULL;
     for (size_t i = 0;
          i < sizeof(synth_typedef_headers) / sizeof(synth_typedef_headers[0]);
          i++) {
-        const char *header  = synth_typedef_headers[i].header;
-        bool        already = false;
-        for (int j = 0; j < emitted_len; j++)
-            if (!strcmp(emitted[j], header)) {
-                already = true;
-                break;
-            }
-        if (already)
+        const char *header = synth_typedef_headers[i].header;
+        if (last && !strcmp(last, header))
             continue;
-
-        bool needed = false;
-        for (Obj *obj = prog; obj && !needed; obj = obj->next) {
-            // a bodiless function *declaration* (e.g. a real SDK
-            // prototype like setattrlistat/getattrlistbulk, forwarded as a
-            // header-supplied declaration under --use-system-headers) still
-            // reaches a native build output and can still reference a suppressed
-            // typedef in its return type or parameters -- don't skip it.
-            // obj_needs_synth_typedef_header()/node_needs_synth_typedef_
-            // header() are already NULL-safe for a NULL obj->body, so there
-            // is nothing unsafe about walking a declaration-only Obj here.
-            TypeVec seen = {0};
-            needed = obj_needs_synth_typedef_header(ctx, obj, header, &seen);
-            free(seen.data);
-        }
-        if (!needed)
-            continue;
-
-        fprintf(f, "#include <%s>\n", header);
-        any = true;
-        if (emitted_len < (int)(sizeof(emitted) / sizeof(emitted[0])))
-            emitted[emitted_len++] = header;
+        last = header;
+        for (int j = 0; j < found.len; j++)
+            if (!strcmp(found.header[j], header))
+                fprintf(f, "#include <%s>\n", header);
     }
-    if (any)
+    if (found.len)
         fprintf(f, "\n");
 }
 

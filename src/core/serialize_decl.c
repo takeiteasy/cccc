@@ -549,6 +549,14 @@ void ensure_global_name_index(VirtualMachine *vm, SerializeContext *ctx) {
 // already re-emitted per owning function by serialize_type_defs_for_owner()
 // and there are normally few of them, so a whole-program index buys nothing
 // there.
+// How many locals and parameters of a function have each name.
+static int count_local_name(HashMap *names, const char *name, int change) {
+    intptr_t n = (intptr_t)hashmap_get(names, name) + change;
+    if (change)
+        hashmap_put(names, name, (void *)n);
+    return (int)n;
+}
+
 static void ensure_file_typedef_name_index(SerializeContext *ctx) {
     if (ctx->built_file_typedef_names)
         return;
@@ -702,6 +710,11 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         ReferencedGlobals referenced_globals       = {0};
         bool              referenced_globals_built = false;
 
+        HashMap local_names = {0};
+        for (Obj *var = obj_fn(fn)->locals; var; var = var->next)
+            if (var->name)
+                count_local_name(&local_names, var->name, 1);
+
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
             // Params are never renamed here -- serialize_function_signature
             // already printed the function's signature (with each param's
@@ -745,6 +758,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             if (var->is_ret_buffer)
                 continue;
 
+            const char *original = var->name;
             if (var->name[0] == '\0')
                 // Compiler-synthesized temporaries (e.g. from ++/--/op=
                 // desugaring) have an empty name; give them one so they can
@@ -783,9 +797,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // the whole list (not only already-finalized entries) is still
             // sound: a later non-param entry that shares var's pre-rename
             // name simply detects the collision itself, against var's new
-            // name, when its own turn comes. Linear scan per local (O(n^2)
-            // in locals), matching this file's existing style; move to a
-            // hashmap if a function with enough locals to matter shows up.
+            // name, when its own turn comes.
             // the hoist above widens var's scope from its original
             // (possibly block-scoped) declaration to the whole function --
             // if var's name collides with a global or file-scope typedef
@@ -810,19 +822,16 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // unconditional: a local literally named after an in-scope
             // typedef always gets the suffix, whether or not the typedef
             // name reappears.
+            count_local_name(&local_names, original, -1);
             bool renamed_again;
             do {
                 renamed_again = false;
-                for (Obj *other = obj_fn(fn)->locals; other; other = other->next) {
-                    if (other == var || strcmp(other->name, var->name) != 0)
-                        continue;
+                if (count_local_name(&local_names, var->name, 0) > 0) {
                     var->name     = arena_format(vm, "%s__cccc_%d", var->name,
                                                  ctx->anon_local_counter++);
                     renamed_again = true;
-                    break;
-                }
-                if (renamed_again)
                     continue;
+                }
 
                 ensure_global_name_index(vm, ctx);
                 if (hashmap_get(&ctx->global_names, var->name)) {
@@ -860,6 +869,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     renamed_again = true;
                 }
             } while (renamed_again);
+            count_local_name(&local_names, var->name, 1);
 
             // a VLA's declaration can't be hoisted here -- its length
             // expression reads a variable (`int n=4; int v[n];`) that must
@@ -933,6 +943,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             fprintf(f, ";\n");
         }
         free(referenced_globals.refs); // no-op if never built
+        hashmap_deinit(&local_names);
 
         // a static (or compound-literal) global deferred here by
         // collect_deferred_static_labels() because its initializer takes

@@ -318,6 +318,12 @@ struct CcScope {
     return false;
 }
 
+// Whether `n` calls the function `name` directly.
+[[cccc::comptime]] bool cc_calls(Node *n, const char *name) {
+    return NodeKind(n) == NK_FUNCALL && NodeKind(NodeLhs(n)) == NK_VAR &&
+           !strcmp(ObjName(NodeVarObj(NodeLhs(n))), name);
+}
+
 [[cccc::comptime]] struct CcDecl cc_target(AttrTarget *target) {
     struct CcDecl d = {AttrTargetType(target), AttrTargetMember(target)};
     // The pointers in an array member, and the arrays a member points at, carry

@@ -408,6 +408,8 @@ TypeName *find_fenv_t_typedef(SerializeContext *ctx, Type *ty);
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var);
 TypeName *find_typedef_name(SerializeContext *ctx, Type *ty);
 TypeName *find_typedef_name_exact(SerializeContext *ctx, Type *ty);
+TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
+                                      bool require_visible);
 TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx,
                                             Type             *ty);
 unsigned __int128 decode_wide_digits(const char *digits, int base);
