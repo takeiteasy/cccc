@@ -188,6 +188,9 @@ struct CcMap {
     return &map->value[at];
 }
 
+// How many functions <cccc/checked/libc.h> has bounds for.
+#define CC_LIBC_ROWS 34
+
 struct CcFn {
     Obj            *fn;
     struct CcCarry *carry;
@@ -220,6 +223,9 @@ struct CcFn {
     Node           *alias_of;  // and what it points at
     Node           *under;     // the row an access being walked goes through
     Obj            *literal;   // the last array literal a region reported
+    // The libc table's rows, and the functions they are for, once looked up.
+    Obj            *libc_row[CC_LIBC_ROWS], *libc_fn[CC_LIBC_ROWS];
+    bool            libc_known[CC_LIBC_ROWS];
 };
 
 // Where a bounds argument's parameter and member names lead.

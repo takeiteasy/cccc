@@ -102,3 +102,46 @@ int main(void) {
 EOF2
 expect_exit 255 "$CCCC" run strings.c
 expect_exit 42 "$CCCC" run --plugin-opt=checked=off strings.c
+
+# A libc function the program defines itself has no built-in bounds, called
+# through a pointer or not; and without checks, a pointer call compares nothing.
+cat >own.c <<'EOF2'
+#include <cccc/checked.h>
+#include <stddef.h>
+void *memcpy(void *d, const void *s, size_t n) { return d; }
+int main(void) {
+    char a[4], b[8] = {0};
+    void *(*copy)(void *, const void *, size_t) = memcpy;
+    return copy(a, b, 8) == a ? 42 : 1;
+}
+EOF2
+expect_exit 42 "$CCCC" run own.c
+cat >pointer.c <<'EOF2'
+#include <cccc/checked.h>
+#include <string.h>
+int main(void) {
+    struct { char a[4], rest[4]; } s;
+    char b[8] = {0};
+    char *(*copy)(char *, const char *, size_t) = strncpy;
+    return copy(s.a, b, 8) == s.a ? 42 : 1;
+}
+EOF2
+expect_exit 255 "$CCCC" run pointer.c
+expect_exit 42 "$CCCC" run --plugin-opt=checked=off pointer.c
+
+# Comparing a pointer with functions the program only declares needs nothing
+# the host's libc may lack, such as memset_explicit.
+cat >declared.c <<'EOF2'
+#include <cccc/checked.h>
+#include <string.h>
+int main(void) {
+    char a[8];
+    void *(*set)(void *, int, size_t) = memset;
+    return set(a, 0, 8) == a ? 42 : 1;
+}
+EOF2
+expect_exit 0 "$CCCC" declared.c -o declared
+expect_exit 42 ./declared
+expect_exit 0 "$CCCC" -c declared.c
+expect_exit 0 "$CC" declared.o -o declared_linked
+expect_exit 42 ./declared_linked

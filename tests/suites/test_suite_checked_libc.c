@@ -660,3 +660,165 @@ TRAPS void test_allocation_initializing_a_local(void) {
     int   n           = 8;
     char *p @array @count(n) = malloc(4);
 }
+
+// ---- Through a pointer -----------------------------------------------------
+
+typedef void *copy_fn(void *, const void *, size_t);
+typedef char *text_fn(char *, const char *);
+
+static void *mine(void *d, const void *s, size_t n) {
+    ((char *)d)[0] = ((const char *)s)[0];
+    return d;
+}
+static char *count_calls(char *d, const char *s) { return d; }
+
+static const struct ops {
+    copy_fn *copy;
+    ssize_t (*get)(int, void *, size_t);
+    void *(*set)(void *, int, size_t);
+    int (*print)(char *, size_t, const char *, ...);
+} ops = {memcpy, read, memset, snprintf};
+
+static copy_fn *copies[]    = {mine, memcpy};
+static copy_fn *global_copy = memcpy;
+
+[[cccc::test]]
+void test_pointer_calls_that_fit(void) {
+    char     a[8], b[16] = "0123456";
+    copy_fn *copy = memcpy;
+    copy(a, b, eight);
+    ops.copy(a, b, eight);
+    ops.set(a, 1, eight);
+    AssertEq(ops.print(a, eight, "%d", 42), 2);
+    copies[1](a, b, eight);
+    (eight == 8 ? memcpy : memmove)(a, b, eight);
+    (*memcpy)(a, b, eight);
+    (&memcpy)(a, b, eight);
+    AssertEq(a[6], '6');
+}
+
+// Another function of the same shape has no such bounds.
+[[cccc::test]]
+void test_pointer_to_another_function(void) {
+    char     a[4], b[16] = "x";
+    copy_fn *copy = mine;
+    copy(a, b, eight);
+    copies[0](a, b, eight);
+    // Nor is its source measured, as `strcpy`'s would be.
+    text_fn *text = count_calls;
+    text(a, (const char *)1);
+}
+
+#define POINTER_TRAPS(name, call)                                              \
+    TRAPS void name(void) {                                                    \
+        char     a[8], b[16] = "0123456789";                                   \
+        copy_fn *copy = memcpy;                                                \
+        text_fn *text = strcpy;                                                \
+        call;                                                                  \
+    }
+
+POINTER_TRAPS(test_pointer_local, copy(a, b, nine))
+POINTER_TRAPS(test_pointer_dereferenced, (*copy)(a, b, nine))
+POINTER_TRAPS(test_pointer_global, global_copy(a, b, nine))
+POINTER_TRAPS(test_pointer_in_array, copies[1](a, b, nine))
+POINTER_TRAPS(test_pointer_in_table, ops.copy(a, b, nine))
+POINTER_TRAPS(test_pointer_to_read, ops.get(-1, a, nine))
+POINTER_TRAPS(test_pointer_to_memset, ops.set(a, 1, nine))
+POINTER_TRAPS(test_pointer_to_snprintf, ops.print(a, nine, "x"))
+POINTER_TRAPS(test_pointer_to_strcpy, text(a, b))
+POINTER_TRAPS(test_chosen_function, (nine == 9 ? memcpy : memmove)(a, b, nine))
+POINTER_TRAPS(test_dereferenced_function, (*memcpy)(a, b, nine))
+POINTER_TRAPS(test_address_of_function, (&memcpy)(a, b, nine))
+
+static void apply(copy_fn *copy, char *d @array @count(room), int room,
+                  const char *s, size_t n) {
+    copy(d, s, n);
+}
+[[cccc::test]]
+void test_pointer_parameter(void) {
+    char a[8], b[16] = {0};
+    apply(memcpy, a, 8, b, eight);
+    apply(mine, a, 8, b, nine);
+}
+TRAPS void test_pointer_parameter_overrun(void) {
+    char a[16], b[16] = {0};
+    apply(memcpy, a, 8, b, nine);
+}
+
+// memcpy may use the whole struct; strncpy, of the same shape, one member.
+[[cccc::test]]
+void test_pointer_whole_object(void) {
+    struct named s;
+    char         b[16] = {0};
+    copy_fn     *copy  = memcpy;
+    copy(s.name, b, sizeof s);
+    AssertEq(s.rest[11], 0);
+}
+TRAPS void test_pointer_one_member(void) {
+    struct named s;
+    char *(*copy)(char *, const char *, size_t) = strncpy;
+    copy(s.name, "x", sizeof s);
+}
+
+// Bounds on the pointer's own type replace the built-in ones.
+[[cccc::test]]
+void test_pointer_declared_bounds(void) {
+    char a[4], b[4] = {0};
+    void *(*set)(void *d @array @byte_count(4), int, size_t n) = memset;
+    set(a, 0, four);
+    ssize_t (*get)(int, void *d @array @byte_count(2), size_t) = read;
+    AssertEq(get(-1, a, eight), -1);
+}
+TRAPS void test_pointer_declared_bounds_win(void) {
+    char a[4];
+    void *(*set)(void *d @array @byte_count(8), int, size_t n) = memset;
+    set(a, 0, four);
+}
+// So do those on a redeclared function, when a pointer reaches it.
+TRAPS void test_pointer_redeclared_bounds(void) {
+    char a[8];
+    void *(*set)(void *, int, size_t) = memset_explicit;
+    set(a, 0, five);
+}
+
+static int picks;
+static copy_fn *pick(void) {
+    picks++;
+    return memcpy;
+}
+[[cccc::test]]
+void test_pointer_evaluated_once(void) {
+    char  a[8], b[8] = "1234567";
+    char *d = a;
+    int   n = 0;
+    pick()(d++, b, (n++, four));
+    AssertEq(picks, 1);
+    AssertEq(n, 1);
+    AssertEq(d - a, 1);
+    AssertEq(a[1], '2');
+}
+[[cccc::test]]
+void test_pointer_null_buffer(void) {
+    AssertEq(ops.print(0, 0, "%d", 42), 2);
+}
+
+struct buffer {
+    char *data @array @count(len);
+    int   len;
+};
+static struct buffer buffer_of(char *data @array @count(len), int len) {
+    return (struct buffer){data, len};
+}
+TRAPS void test_pointer_given_a_checked_member(void) {
+    char          a[16], b[16] = {0};
+    struct buffer s    = buffer_of(a, 8);
+    copy_fn      *copy = memcpy;
+    copy(s.data, b, nine);
+}
+
+static char *@array @count(4) first_four(char *p) { return assume_count(p, 4); }
+TRAPS void test_pointer_given_a_returned_range(void) {
+    char  a[16], b[16] = {0};
+    char *(*copy)(char *, const char *, size_t) = strncpy;
+    copy(first_four(a), b, five);
+}

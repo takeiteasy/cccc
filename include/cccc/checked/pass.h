@@ -52,16 +52,70 @@
            TypeSize(a) == TypeSize(b);
 }
 
-// The libc table's prototype for a call, or NULL: the callee has to be a
-// function the program does not define, of the row's shape.
-[[cccc::comptime]] Obj *cc_libc_row(Node *call) {
-    Node *target = NodeLhs(call);
-    if (NodeKind(target) != NK_VAR)
+[[cccc::comptime]] bool cc_same_shape(Type *a, Type *b) {
+    int n = TypeParamCount(a);
+    if (n != TypeParamCount(b) ||
+        !cc_passes_as(TypeReturnType(a), TypeReturnType(b)))
+        return false;
+    for (int i = 0; i < n; i++)
+        if (!cc_passes_as(TypeParamAt(a, i), TypeParamAt(b, i)))
+            return false;
+    return true;
+}
+
+// A function the libc table has a row for, and which of its parameters are
+// pointers.
+struct CcLibcName {
+    const char *name, *shape;
+};
+
+// Those that treat their buffer as bytes, not as a string, come first.
+[[cccc::comptime]] const struct CcLibcName *cc_libc_name(int i) {
+    static const struct CcLibcName names[CC_LIBC_ROWS] = {
+        {"memcpy", "pp-"},
+        {"memmove", "pp-"},
+        {"memset", "p--"},
+        {"memset_explicit", "p--"},
+        {"wmemcpy", "pp-"},
+        {"wmemmove", "pp-"},
+        {"wmemset", "p--"},
+        {"fread", "p--p"},
+        {"fwrite", "p--p"},
+        {"read", "-p-"},
+        {"write", "-p-"},
+        {"pread", "-p--"},
+        {"pwrite", "-p--"},
+        {"qsort", "p--p"},
+        {"strncpy", "pp-"},
+        {"wcsncpy", "pp-"},
+        {"strxfrm", "pp-"},
+        {"snprintf", "p-p"},
+        {"vsnprintf", "p-p-"},
+        {"swprintf", "p-p"},
+        {"vswprintf", "p-p-"},
+        {"fgets", "p-p"},
+        {"fgetws", "p-p"},
+        {"strftime", "p-pp"},
+        {"mbstowcs", "pp-"},
+        {"wcstombs", "pp-"},
+        {"getcwd", "p-"},
+        {"readlink", "pp-"},
+        {"gethostname", "p-"},
+        {"strcpy", "pp"},
+        {"strcat", "pp"},
+        {"strncat", "pp-"},
+        {"wcscpy", "pp"},
+        {"wcscat", "pp"},
+    };
+    return &names[i];
+}
+
+// The libc table's prototype for `fn`, or NULL: it has to be a function the
+// program does not define, of the row's shape.
+[[cccc::comptime]] Obj *cc_libc_row(Obj *fn, Type *have) {
+    if (!ObjIsFunction(fn) || ObjIsStatic(fn) || FnBody(fn))
         return 0;
-    Obj *callee = NodeVarObj(target);
-    if (!ObjIsFunction(callee) || ObjIsStatic(callee) || FnBody(callee))
-        return 0;
-    const char *prefix = "__cccc_libc_", *name = ObjName(callee);
+    const char *prefix = "__cccc_libc_", *name = ObjName(fn);
     char        full[64];
     int         length = 0;
     while (*prefix)
@@ -70,37 +124,71 @@
         full[length++] = *name++;
     full[length] = 0;
     Obj *row     = *name ? 0 : FindGlobal(full);
-    if (!row)
-        return 0;
-    Type *have = cc_callee(0, call), *want = ObjType(row);
-    if (TypeParamCount(have) != TypeParamCount(want) ||
-        !cc_passes_as(TypeReturnType(have), TypeReturnType(want)))
-        return 0;
-    for (int i = 0; i < TypeParamCount(have); i++)
-        if (!cc_passes_as(TypeParamAt(have, i), TypeParamAt(want, i)))
-            return 0;
-    return row;
+    return row && cc_same_shape(have, ObjType(row)) ? row : 0;
 }
 
 // Whether a libc function treats its buffer as bytes, not as a string.
 [[cccc::comptime]] bool cc_raw_memory(const char *name) {
-    const char *names[14] = {"memcpy",  "memmove", "memset",   "memset_explicit",
-                             "wmemcpy", "wmemmove", "wmemset", "fread",
-                             "fwrite",  "read",     "write",   "pread",
-                             "pwrite",  "qsort"};
     for (int i = 0; i < 14; i++)
-        if (!strcmp(name, names[i]))
+        if (!strcmp(name, cc_libc_name(i)->name))
             return true;
     return false;
 }
 
-// Whether a libc call sets its buffer to zeros.
-[[cccc::comptime]] bool cc_zeroes(Node *call) {
-    const char *name  = ObjName(NodeVarObj(NodeLhs(call)));
-    long        value = 0;
+// Whether a call to the libc function `name` sets its buffer to zeros.
+[[cccc::comptime]] bool cc_zeroes(Node *call, const char *name) {
+    long value = 0;
     return (!strcmp(name, "memset") || !strcmp(name, "memset_explicit") ||
             !strcmp(name, "wmemset")) &&
            cc_constant(CallArgAt(call, 1), &value) && !value;
+}
+
+// A function a call may reach: the one it names, or a libc function that the
+// pointer it goes through is compared with as it runs.
+struct CcCallee {
+    Obj *row; // its prototype in the libc table, or NULL
+    Obj *fn;  // what to compare the pointer with, or NULL
+};
+
+// Finds row `i`, and the function it is for, if this program declares it. Each
+// lookup walks every global, so a function being rewritten does it once.
+[[cccc::comptime]] bool cc_libc_find(struct CcFn *f, int i) {
+    if (!f->libc_known[i]) {
+        Obj *fn          = FindGlobal(cc_libc_name(i)->name);
+        f->libc_known[i] = true;
+        f->libc_fn[i]    = fn;
+        f->libc_row[i]   = fn ? cc_libc_row(fn, ObjType(fn)) : 0;
+    }
+    return f->libc_row[i] != 0;
+}
+
+[[cccc::comptime]] bool cc_libc_shape(Type *type, const char *shape) {
+    int n = TypeParamCount(type);
+    for (int i = 0; i < n; i++)
+        if (!shape[i] ||
+            (shape[i] == 'p') != (TypeKind(TypeParamAt(type, i)) == TK_PTR))
+            return false;
+    return !shape[n];
+}
+
+// Lists what `call` may reach, the declared type itself first, in `to`, which
+// has room for every row. Returns how many.
+[[cccc::comptime]] int cc_callees(struct CcFn *f, Node *call, Type *type,
+                                  struct CcCallee *to) {
+    Obj *named = cc_named_callee(call);
+    bool known = false;
+    to[0]      = (struct CcCallee){named ? cc_libc_row(named, type) : 0, 0};
+    for (int i = 0; !named && !known && i < CallArgCount(call); i++)
+        known = cc_raw_roots(f, CallArgAt(call, i)) ||
+                cc_open_source(f, CallArgAt(call, i));
+    if (!known)
+        return 1;
+    int n = 1;
+    for (int i = 0; i < CC_LIBC_ROWS; i++)
+        if (cc_libc_shape(type, cc_libc_name(i)->shape) &&
+            cc_libc_find(f, i) && cc_same_shape(type, ObjType(f->libc_row[i])))
+            to[n++] = (struct CcCallee){f->libc_row[i], f->libc_fn[i]};
+    return n;
 }
 
 // What an argument is checked against.
@@ -111,16 +199,24 @@ struct CcParam {
     bool          string; // may be given an unbounded string
 };
 
-// The bounds of parameter `i`, the program's own or else libc's, if the
-// argument's range can be known.
+// The bounds of parameter `i` of `callee`, the program's own or else libc's, if
+// the argument's range can be known. `type` is what the call goes through.
 [[cccc::comptime]] struct CcParam cc_parameter(struct CcFn *f, Node *call,
-                                               int i) {
-    Type          *callee = cc_callee(f->fn, call);
-    struct CcParam p      = {{0, 0}, false, false, false};
-    bool           nt     = false;
-    if (i < TypeParamCount(callee))
-        p.d.type = TypeParamAt(callee, i);
-    Obj *row = cc_libc_row(call);
+                                               Type *type,
+                                               struct CcCallee *callee, int i) {
+    struct CcParam p   = {{0, 0}, false, false, false};
+    Obj           *row = callee->row;
+    bool           nt  = false;
+    if (i < TypeParamCount(type))
+        p.d.type = TypeParamAt(type, i);
+    if (callee->fn) {
+        // Bounds on the pointer's type replace libc's, and need no comparison.
+        if (cc_ranged(p.d) || i >= TypeParamCount(ObjType(callee->fn))) {
+            p.d.type = 0;
+            return p;
+        }
+        p.d.type = TypeParamAt(ObjType(callee->fn), i);
+    }
     if (row && !cc_ranged(p.d) && i < TypeParamCount(ObjType(row)))
         p.d.type = TypeParamAt(ObjType(row), i);
     if (!cc_ranged(p.d)) {
@@ -128,8 +224,11 @@ struct CcParam {
         return p;
     }
     if (row) {
-        p.raw  = cc_raw_memory(ObjName(NodeVarObj(NodeLhs(call))));
-        p.ends = !p.raw || TypeIsConst(TypeBase(p.d.type));
+        const char *name = ObjName(row) + 12; // past "__cccc_libc_"
+        p.raw            = cc_raw_memory(name);
+        // Zeroing an ntarray keeps its terminator.
+        p.ends = !p.raw || TypeIsConst(TypeBase(p.d.type)) ||
+                 (!i && cc_zeroes(call, name));
     }
     Node *arg = CallArgAt(call, i);
     p.string  = !cc_open_string(p.d) && cc_open_source(f, arg);
@@ -137,6 +236,44 @@ struct CcParam {
         (p.raw ? !cc_raw_roots(f, arg) : !cc_roots(f, arg, &nt)))
         p.d.type = 0;
     return p;
+}
+
+// The range of an argument, as one kind of parameter sees it: a row or member,
+// or the whole object, with or without an ntarray's terminator.
+struct CcTaken {
+    Node           *lo, *hi, *end;
+    struct CcString string;
+    bool            chars;
+};
+#define CC_TAKES 3
+
+[[cccc::comptime]] int cc_takes(struct CcParam *p) {
+    return !p->raw ? 0 : p->ends ? 1 : 2;
+}
+
+// Fills in taken[kind] for `arg`, whose range is read by `*before`.
+[[cccc::comptime]] void cc_take(struct CcFn *f, Node *arg, int kind,
+                                bool string, struct CcTaken *taken,
+                                Node **before) {
+    struct CcTaken *t = &taken[kind];
+    if (t->lo)
+        return;
+    bool nt = false;
+    for (int i = 0; i < CC_TAKES; i++)
+        // Reading one range may leave a temporary in the argument's place. It
+        // then has the same range as every kind of parameter sees it.
+        if (taken[i].lo && !cc_open_source(f, arg) &&
+            !(kind ? cc_raw_roots(f, arg) : cc_roots(f, arg, &nt))) {
+            *t = taken[i];
+            return;
+        }
+    f->narrow = kind == 2;
+    t->chars  = string && cc_string(f, arg, before, &t->string);
+    cc_capture(f, arg, before, &t->lo, &t->hi, &t->end, kind != 0);
+    t->string.lo  = t->lo;
+    t->string.hi  = t->hi;
+    t->string.end = t->end;
+    f->narrow     = false;
 }
 
 // A callee may shorten a string it can write to, so its scan is not kept.
@@ -160,47 +297,56 @@ struct CcParam {
 // checks; then the call.
 [[cccc::comptime]] void cc_check_call(struct CcFn *f, Node *call) {
     int  n       = CallArgCount(call);
-    bool dynamic = cc_is_dynamic(call), nt = false, checked = dynamic;
+    bool dynamic = cc_is_dynamic(call), nt = false;
     if (dynamic && !cc_roots(f, CallArgAt(call, 0), &nt) &&
         !cc_open_source(f, CallArgAt(call, 0)))
         MacroErrorAt(call, "the pointer given to a dynamic_ cast has no known "
                            "bounds; use assume_");
-    for (int i = 0; i < n; i++)
-        if (cc_parameter(f, call, i).d.type)
-            checked = true;
     if (!f->checks)
         return;
+    Type           *type = cc_callee(f->fn, call);
+    struct CcCallee callee[1 + CC_LIBC_ROWS];
+    int             found = cc_callees(f, call, type, callee), ncallee = 0;
+    struct CcParam *param =
+        __builtin_alloca((found * n + 1) * sizeof *param); // by callee
+    for (int i = 0; i < found; i++) {
+        struct CcParam *of   = &param[ncallee * n];
+        bool            used = dynamic;
+        for (int j = 0; j < n; j++) {
+            of[j] = cc_parameter(f, call, type, &callee[i], j);
+            if (of[j].d.type)
+                used = true;
+        }
+        if (used)
+            callee[ncallee++] = callee[i];
+    }
     Node *forget = cc_forget_passed(f, call); // before the arguments move
-    if (!checked) {
+    if (!ncallee) {
         if (forget)
             ReplaceNode(call, MakeComma(forget, cc_move(call)));
         return;
     }
     if (n > 127)
         MacroErrorAt(call, "too many arguments for parameter bounds");
-    Node          *args[127], *lo[127], *hi[127], *end[127];
-    struct CcParam  param[127];
-    struct CcString string[127];
-    bool            chars[127];
-    Node          *before = 0, *checks = 0;
+    Node           *args[127];
+    Node           *before = 0, *checks = 0, *through = 0;
+    struct CcTaken *taken  = __builtin_alloca(n * CC_TAKES * sizeof *taken);
+    for (int i = 0; i < n * CC_TAKES; i++)
+        taken[i] = (struct CcTaken){0};
+    if (callee[ncallee - 1].fn) {
+        Node *target = NodeLhs(call);
+        through      = MakeLocalVarUnique(MakePointer(type));
+        before       = MakeAssign(through, cc_move(target));
+        ReplaceNode(target, CopyNode(through));
+    }
     for (int i = 0; i < n; i++) {
-        Node *arg = CallArgAt(call, i);
-        lo[i]     = 0;
-        param[i]  = cc_parameter(f, call, i);
-        // Zeroing an ntarray keeps its terminator.
-        if (!i && param[i].raw && cc_zeroes(call))
-            param[i].ends = true;
-        f->narrow = param[i].raw && !param[i].ends;
-        chars[i]  = false;
-        if (param[i].d.type || (dynamic && !i)) {
-            if (param[i].string || (dynamic && !i))
-                chars[i] = cc_string(f, arg, &before, &string[i]);
-            cc_capture(f, arg, &before, &lo[i], &hi[i], &end[i], param[i].raw);
-            string[i].lo  = lo[i];
-            string[i].hi  = hi[i];
-            string[i].end = end[i];
+        for (int j = 0; j < ncallee; j++) {
+            struct CcParam *p = &param[j * n + i];
+            if (p->d.type || (dynamic && !i))
+                cc_take(f, CallArgAt(call, i), cc_takes(p),
+                        p->string || dynamic, &taken[i * CC_TAKES], &before);
         }
-        arg     = CallArgAt(call, i);
+        Node *arg = CallArgAt(call, i);
         // A struct variable stays where it is, as no bounds name it: a va_list
         // cannot be assigned on every host.
         if (NodeKind(arg) == NK_VAR && TypeKind(NodeType(arg)) == TK_STRUCT) {
@@ -211,20 +357,36 @@ struct CcParam {
         before  = cc_then(before, MakeAssign(args[i], cc_move(arg)));
         CallSetArg(call, i, CopyNode(args[i]));
     }
-    struct CcScope scope = {f->fn, 0, args};
-    for (int i = 0; i < n; i++) {
-        struct CcDecl d     = param[i].d;
-        Node         *value = args[i];
-        // A dynamic_ cast claims the bounds of its result.
-        if (dynamic && !i)
-            d.type = TypeReturnType(cc_callee(f->fn, call));
-        if (lo[i] && cc_ranged(d))
-            checks = cc_then(
-                checks,
-                cc_covers(d, &scope, value, lo[i],
-                          param[i].ends ? end[i] : hi[i], end[i],
-                          dynamic && !i, chars[i] ? &string[i] : 0));
+    struct CcScope scope   = {f->fn, 0, args};
+    Node          *matched = 0;
+    for (int j = ncallee - 1; j >= 0; j--) {
+        Node *own = 0;
+        for (int i = 0; i < n; i++) {
+            struct CcParam *p = &param[j * n + i];
+            struct CcTaken *t = &taken[i * CC_TAKES + cc_takes(p)];
+            struct CcDecl   d = p->d;
+            // A dynamic_ cast claims the bounds of its result.
+            if (dynamic && !i)
+                d.type = TypeReturnType(type);
+            if (d.type && t->lo && cc_ranged(d))
+                own = cc_then(own,
+                              cc_covers(d, &scope, args[i], t->lo,
+                                        p->ends ? t->end : t->hi, t->end,
+                                        dynamic && !i,
+                                        t->chars ? &t->string : 0));
+        }
+        // Two names can be one function, as memcpy and memmove are on macOS: the
+        // first in the table is the one that counts.
+        if (own && callee[j].fn)
+            matched = MakeCond(
+                Quote("(void (*)(void))($1) == (void (*)(void))($2)",
+                      CopyNode(through), MakeVarRef(ObjName(callee[j].fn))),
+                own, matched ? matched : Quote("(void)0"));
+        else if (own)
+            checks = own;
     }
+    if (matched)
+        checks = cc_then(checks, matched);
     Node *next = cc_move(call);
     if (forget)
         next = MakeComma(forget, next);

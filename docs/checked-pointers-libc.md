@@ -108,12 +108,12 @@ p[9] = 0;                        // not checked: p is a plain pointer
 
 A null result passes.
 
-A store into a checked variable or member whose bounds name a variable or member is compared **only when a write to it follows** in the same run of statements. This keeps the usual test for failure from trapping:
+A store into a checked variable or member whose bounds name a variable or member is compared **only when a write to it follows** in the same run of statements, a test for null between them included:
 
 ```c
-v->data = malloc(n);             // not compared here
+v->data = malloc(n);
 if (!v->data) return 0;
-v->len = n;
+v->len = n;                      // compared here
 ```
 
 | Form | Compared |
@@ -122,7 +122,24 @@ v->len = n;
 | `char *p @array @count(n) = malloc(4);`, `struct vec v = {malloc(4), n};` | yes |
 | `p = malloc(4);` with `@count(8)` | yes |
 | `p = malloc(4);` with `@count(n)`, `n` not written after | no |
-| `v->data = malloc(4); if (!v->data) return 0; v->len = 8;` | no ([#396](https://github.com/takeiteasy/cccc/issues/396)) |
+| `v->data = malloc(4); if (!v->data) return 0; v->len = 8;` | yes |
+
+## Calls Through Pointers
+
+A call through a function pointer is checked as the libc function it points to. The pointer is compared with the functions of the same shape as the program runs.
+
+```c
+struct ops { void *(*copy)(void *, const void *, size_t); };
+static const struct ops ops = {memcpy};
+
+char a[4], b[16];
+ops.copy(a, b, 8);               // traps
+(*memcpy)(a, b, 8);              // traps
+```
+
+- Another function of the same shape is not checked.
+- Where two libc functions are one, as `memcpy` and `memmove` are in a native macOS build, a pointer to either is checked as the first.
+- Bounds on the pointer's own type replace the built-in ones for that parameter, right or wrong: with `void *(*f)(void *d @array @byte_count(2), const void *, size_t) = memcpy`, only 2 bytes of `d` are compared.
 
 ## Your Own Declarations
 
@@ -141,6 +158,7 @@ A function with a libc name gets no built-in bounds if it is `static`, is define
 | Overrunning one member into the next with a raw memory function | not caught |
 | The source of `strcpy` and the other string functions | not checked for a terminator |
 | `sprintf`, `gets`, `memcmp`, `memchr`, `strncmp` and the source of `strncpy` | not checked |
-| Calls through a pointer to one of these functions | not checked ([#445](https://github.com/takeiteasy/cccc/issues/445)) |
+| A call through a pointer to a function that the program does not declare, as when another library supplies it | not checked |
+| What an allocator called through a pointer returns | no known size ([#452](https://github.com/takeiteasy/cccc/issues/452)) |
 
 With `--plugin-opt=checked=off` none of this is checked.

@@ -1083,14 +1083,24 @@
     }
 }
 
+// The function a call names, as `f`, `*f` or `&f`; NULL if it goes through a
+// pointer.
+[[cccc::comptime]] Obj *cc_named_callee(Node *call) {
+    Node *target = NodeLhs(call);
+    while (NodeKind(target) == NK_DEREF || NodeKind(target) == NK_ADDR)
+        target = NodeLhs(target);
+    if (NodeKind(target) != NK_VAR || !ObjIsFunction(NodeVarObj(target)))
+        return 0;
+    return NodeVarObj(target);
+}
+
 // How an allocator's arguments give the size of what it returns: 1 the first,
 // 2 the product of both, 3 the second. 0 for any other call.
 [[cccc::comptime]] int cc_allocates(Node *root) {
-    if (NodeKind(root) != NK_FUNCALL || NodeKind(NodeLhs(root)) != NK_VAR ||
-        TypeKind(NodeType(root)) != TK_PTR)
+    if (NodeKind(root) != NK_FUNCALL || TypeKind(NodeType(root)) != TK_PTR)
         return 0;
-    Obj *callee = NodeVarObj(NodeLhs(root));
-    if (!ObjIsFunction(callee) || ObjIsStatic(callee) || FnBody(callee))
+    Obj *callee = cc_named_callee(root);
+    if (!callee || ObjIsStatic(callee) || FnBody(callee))
         return 0;
     const char *name = ObjName(callee);
     int         n    = CallArgCount(root);
