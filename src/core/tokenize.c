@@ -832,7 +832,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
                             : vm    ? vm->compiler.warning_errors
                                     : 0;
 
-    if (!vm || !(eff_warnings & mask))
+    if (!vm || vm->compiler.comptime.quiet_splice || !(eff_warnings & mask))
         return;
 
     Token      *site      = diag_site(tok);

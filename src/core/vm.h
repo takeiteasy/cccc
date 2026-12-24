@@ -312,6 +312,9 @@ typedef struct {
         // was found (testing) to wrongly route macro-to-macro calls
         // written inside a Quote() template through the ordinary-call path.
         bool comptime_splice_active;
+        // A declaration is being compiled again for comptime: its warnings,
+        // whatever its tokens' stamps say, come from the ordinary compile.
+        bool quiet_splice;
         Obj *macro_globals; // Globals defined by inline macros (injected into
 } CompilerComptime;
 

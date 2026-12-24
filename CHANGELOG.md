@@ -89,6 +89,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Fixed: a function that comptime code calls printed its warnings again when it was compiled for comptime, and an attribute with a handler was reported as unknown there.
 - Fixed: the REPL split a `#pragma cccc` block (`comptime`, `emit`, `shared`, `suite`, `reader`) into separate entries, and in a `:load`ed file a bare `#pragma cccc comptime` turned what followed into runtime code.
 - Fixed: `#pragma CHECKED_SCOPE` in a `:load`ed file covered only its own line, so the file loaded unchecked.
 - Fixed: a REPL entry whose comptime declarations do not compile was accepted and failed a later line.

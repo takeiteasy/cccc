@@ -2564,6 +2564,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     bool     saved_splice_active = vm->compiler.comptime.comptime_splice_active;
     uint64_t saved_warnings      = vm->compiler.warnings;
     uint64_t saved_werror        = vm->compiler.warning_errors;
+    bool     saved_quiet         = vm->compiler.comptime.quiet_splice;
     int      saved_error_count   = vm->error_count;
     jmp_buf *saved_jmp           = vm->error_jmp_buf;
     jmp_buf  local;
@@ -2594,9 +2595,10 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     // Suppress warnings for the duration -- a spliced header declaration
     // (e.g. -Wredundant-decls on a struct also visible via a shared block) is
     // not something the user can act on from here.
-    vm->compiler.warnings       = 0;
-    vm->compiler.warning_errors = 0;
-    vm->error_jmp_buf           = &local;
+    vm->compiler.warnings              = 0;
+    vm->compiler.warning_errors        = 0;
+    vm->compiler.comptime.quiet_splice = true;
+    vm->error_jmp_buf                  = &local;
 
     bool ok;
     if (setjmp(local) == 0) {
@@ -2610,6 +2612,7 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     vm->error_jmp_buf                   = saved_jmp;
     vm->compiler.warnings               = saved_warnings;
     vm->compiler.warning_errors         = saved_werror;
+    vm->compiler.comptime.quiet_splice  = saved_quiet;
     vm->compiler.in_type_lookahead      = saved_lookahead;
     vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.scope                  = saved_scope;
