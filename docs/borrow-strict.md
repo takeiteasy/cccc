@@ -123,7 +123,7 @@ void append(struct vec *a, struct vec *b);
 }
 ```
 
-A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at all of `v`.
+A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at all of `v` ([#487](https://github.com/takeiteasy/cccc/issues/487)).
 
 ## What It Does Not Prove
 

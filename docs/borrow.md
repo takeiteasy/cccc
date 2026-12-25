@@ -138,14 +138,14 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | It may have been freed or moved before |
 | `free(v)` while `v->data` still owns something | Members are not looked at ([#483](https://github.com/takeiteasy/cccc/issues/483)) |
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
-| Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element |
+| Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
 | A pointer into a struct that a call may free, as after `vec_push(v, 1)` | It might not. `@borrowed` code reports it |
 | A pointer a function returns into its argument, `p = vec_at(v, 0)` | Nothing says that the result points into `v` ([#380](https://github.com/takeiteasy/cccc/issues/380)) |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
-| Anything in a very large function with loops | The function is skipped[^size] |
-| Members and elements past the first 64 in one function | Later ones are not followed |
+| Anything in a very large function with loops | The function is skipped[^size] ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
+| Members and elements past the first 64 in one function | Later ones are not followed ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
 | Two files that declare a function with different marks | Each file goes by its own declaration |
 
 See [what `@borrowed` code cannot prove](borrow-strict.md#what-it-does-not-prove) for how this compares with Rust and safe-c. The run-time detectors [`uaf` and `leaks`](safety-memory.md) cover the paths a program takes in the VM.
