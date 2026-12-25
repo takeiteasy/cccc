@@ -1933,6 +1933,20 @@ static void rows(struct vec m[2][2], int i, int j) {
         absorb(&m[i][0], &m[j][0]);
     absorb(&m[0][0], &m[1][0]);
 }
+
+static void tested_pointers(struct vec *v, int n, int i) {
+    struct vec *a = &v[i];
+    for (int j = 0; j < n; j++) {
+        struct vec *b = &v[j];
+        if (a != b)
+            absorb(a, b);
+        if (a == b)
+            continue;
+        absorb(b, a);
+    }
+    if (a != v)
+        absorb(a, v);
+}
 #pragma cccc borrowed end
 
 static void with_four(void (^use)(struct vec *v)) {
@@ -1978,4 +1992,13 @@ void test_comparing_indexes(void) {
     rows(m, 0, 1);
     AssertEq(m[0][0].n, 2);
     vec_drop(&m[0][0]);
+}
+
+[[cccc::test]]
+void test_comparing_elements(void) {
+    with_four(^(struct vec *v) {
+        tested_pointers(v, 4, 1);
+        AssertEq(v[1].n, 5);
+        AssertEq(v[0].n, 2);
+    });
 }

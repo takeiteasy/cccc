@@ -748,6 +748,37 @@ void rows(struct vec m[3][3], int i, int j, int k) {
 EOF
 check indexes
 
+# The same of two pointers to elements.
+cat > pointers.c <<'EOF'
+#include "owner.h"
+#pragma cccc borrowed begin
+void same(struct vec *v, int i, int j) {
+    struct vec *a = &v[i], *b = &v[j];
+    if (a == b)
+        append(a, b); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void set_after(struct vec *v, int i, int j, int k) {
+    struct vec *a = &v[i], *b = &v[j];
+    if (a != b) {
+        i = k;
+        append(&v[i], b); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    }
+}
+void set_before(struct vec *v, int i, int j, int k) {
+    struct vec *a = &v[i], *b = &v[j];
+    i = k;
+    if (a != b)
+        append(&v[i], b); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void either(struct vec *v, int i, int j, int k) {
+    struct vec *a = &v[i], *b = k ? &v[j] : &v[0];
+    if (a != b)
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+#pragma cccc borrowed end
+EOF
+check pointers
+
 # What a call returned may point into its arguments.
 cat > results.c <<'EOF'
 #include "owner.h"

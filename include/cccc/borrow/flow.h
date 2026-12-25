@@ -77,6 +77,7 @@
 #define CBO_GIVEN   36 // a is returned inside a struct
 #define CBO_ARRAY   37 // a points into an array of structs
 #define CBO_SPENT   38 // the local struct a, or any if -1, goes somewhere unseen
+#define CBO_APART   39 // the pointers a and b are not equal
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1

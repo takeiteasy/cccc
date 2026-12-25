@@ -1738,7 +1738,7 @@
 // Goes to `yes` or `no`, knowing on each which pointer was null.
 [[cccc::comptime]] void cb_cond(struct CbFn *f, Node *n, int yes, int no) {
     int  depth = f->depth, loose = f->nloose;
-    int  slot = CBX_OTHER;
+    int  slot = CBX_OTHER, other = CBX_OTHER;
     bool cut  = false; // only some of the bits are tested
     for (;;) {
         int kind = NodeKind(n);
@@ -1748,10 +1748,10 @@
                           TypeSize(NodeType(n)) < TypeSize(NodeType(NodeLhs(n))));
             n = NodeLhs(n);
         } else if (kind == NK_NOT) {
-            int other = yes;
-            yes       = no;
-            no        = other;
-            n         = NodeLhs(n);
+            int swap = yes;
+            yes      = no;
+            no       = swap;
+            n        = NodeLhs(n);
         } else if (kind == NK_COMMA) {
             cb_value(f, NodeLhs(n));
             n = NodeRhs(n);
@@ -1782,10 +1782,14 @@
             slot = b;
         else if (b == CBX_NULL)
             slot = a;
+        else if (a >= 0 && b >= 0) {
+            slot  = a;
+            other = b;
+        }
         if (kind == NK_EQ) {
-            int other = yes;
-            yes       = no;
-            no        = other;
+            int swap = yes;
+            yes      = no;
+            no       = swap;
         }
     } else
         slot = cb_value(f, n);
@@ -1803,12 +1807,14 @@
     cb_edge(f, f->at, null);
     f->edge[f->nedge - 1].test = -test;
     cb_enter(f, set);
-    if (slot >= 0)
+    if (other >= 0)
+        cb_step(f, CBO_APART, slot, other, n);
+    else if (slot >= 0)
         cb_step(f, CBO_NOTNULL, slot, 0, n);
     cb_settle(f, depth, loose, n);
     cb_edge(f, set, yes);
     cb_enter(f, null);
-    if (slot >= 0)
+    if (slot >= 0 && other < 0)
         cb_step(f, CBO_ISNULL, slot, 0, n);
     cb_settle(f, depth, loose, n);
     cb_edge(f, null, no);

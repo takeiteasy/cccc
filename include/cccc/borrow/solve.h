@@ -757,6 +757,40 @@ struct CbRun {
            !((r->owner[a] | r->owner[b]) & CBW_PAST) && cb_differ(r, x, y);
 }
 
+// The index of the element that `id` is, or, if it is the array that `other` is
+// an element of, of the first. False if nothing says which it is now.
+[[cccc::comptime]] bool cb_index_of(struct CbRun *r, unsigned long id,
+                                    unsigned long other,
+                                    struct CbIndex *index) {
+    *index = (struct CbIndex){-1};
+    if (r->owner[other] == CB_ONE(id))
+        return true;
+    struct CbSlot *s = cb_part_of(r, id);
+    if (!s || !s->element || cb_loose(r, s) || !cb_exact(r->owner[id]))
+        return false;
+    *index = s->index;
+    return r->owner[id] == r->owner[other] || r->owner[id] == CB_ONE(other);
+}
+
+// The pointers `a` and `b` are not equal: if each is one element of the same
+// array, their indexes are not either.
+[[cccc::comptime]] void cb_part_elements(struct CbRun *r, unsigned long a,
+                                         unsigned long b) {
+    if (!r->f->nrow || !cb_exact(a) || !cb_exact(b))
+        return;
+    unsigned long  first = (a >> CB_ID_FIRST) - 1, second = (b >> CB_ID_FIRST) - 1;
+    struct CbIndex x, y;
+    if (!cb_index_of(r, first, second, &x) || !cb_index_of(r, second, first, &y))
+        return;
+    long gap = y.by - x.by, scale = x.var >= 0 ? x.scale : y.scale;
+    int  p = cb_row(r->f, x.var), q = cb_row(r->f, y.var);
+    if (p < 0 || q < 0 || p == q || !scale || gap % scale ||
+        (x.var >= 0 && y.var >= 0 && x.scale != y.scale) ||
+        gap / scale < -CB_FAR || gap / scale > CB_FAR)
+        return;
+    cb_put_gaps(r, p, q, cb_get_gaps(r, p, q) | 1UL << CB_GAP(gap / scale));
+}
+
 // Whether element `id` cannot be the first.
 [[cccc::comptime]] bool cb_not_first(struct CbRun *r, unsigned long id) {
     struct CbSlot *s = &r->f->slot[r->f->origin[id]];
@@ -2121,6 +2155,9 @@ struct CbRun {
         case CBO_NOTNULL:
             if (!r->f->slot[a].lost)
                 cb_not_null(r, a);
+            break;
+        case CBO_APART:
+            cb_part_elements(r, r->slot[a], r->slot[s->b]);
             break;
         case CBO_LOSE:
             cb_give_up(r, r->slot[a]);

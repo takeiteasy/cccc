@@ -191,6 +191,7 @@ void append(struct vec *a @noescape, struct vec *b @noescape);
 | A constant distance | `v[0]` and `v[1]`, `v[i]` and `v[i + 1]` |
 | A test: `!=`, `==`, `<`, `<=`, `>` or `>=` | `if (i == j) continue;`, `while (i < j)`, `if (i > 0)` for `v[0]` and `v[i]` |
 | How one is set from the other | `for (j = i + 1; j < n; j++)`, `last = n - 1` |
+| A test of two pointers to elements | `a = &v[i]; b = &v[j]; if (a != b)` |
 
 This is known until either index is set to something else, and follows `i++` and `i += 2`:
 
