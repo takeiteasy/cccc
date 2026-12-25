@@ -1488,3 +1488,65 @@ void test_stores_to_members(void) {
     o.any.a = strdup("a");
     AssertEq(in_union(&o), 'e');
 }
+
+// ---- Handing on a struct ---------------------------------------------------
+
+struct owner {
+    char *text @owned;
+    union {
+        char *left @owned;
+        char *right @owned;
+    };
+};
+
+static void owner_drop(struct owner *o @owned) {
+    if (!o)
+        return;
+    free(o->text);
+    free(o->left);
+    free(o);
+}
+static void owners_drop(struct owner *o @owned, int n) {
+    while (n--)
+        free(o[n].left);
+    free(o);
+}
+static struct owner *@owned new_owner(void) {
+    struct owner *o = calloc(2, sizeof *o);
+    if (!o)
+        exit(1);
+    o->text  = strdup("t");
+    o->left  = strdup("l");
+    return o;
+}
+
+#pragma cccc borrowed begin
+static void hand_cleared(struct owner *o @owned) {
+    free(o->text);
+    o->text = NULL;
+    owner_drop(o);
+}
+static void hand_set_again(struct owner *o @owned) {
+    free(o->text);
+    o->text = strdup("again");
+    owner_drop(o);
+}
+static void hand_union(struct owner *o @owned) {
+    free(o->left);
+    o->right = NULL;
+    owner_drop(o);
+}
+static void hand_elements(struct owner *o @owned) {
+    for (int i = 0; i < 2; i++)
+        free(o[i].text);
+    owners_drop(o, 2);
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_handing_on_structs(void) {
+    hand_cleared(new_owner());
+    hand_set_again(new_owner());
+    hand_union(new_owner());
+    hand_elements(new_owner());
+}

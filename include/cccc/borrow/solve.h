@@ -189,7 +189,8 @@ struct CbRun {
     }
     if (!name || !*name)
         return cb_path(f, base);
-    snprintf(text, 256, "%s%s%s", cb_path(f, arrow ? NodeLhs(base) : base),
+    const char *from = cb_path(f, arrow ? NodeLhs(base) : base);
+    snprintf(text, 256, *from == '*' ? "(%s)%s%s" : "%s%s%s", from,
              arrow ? "->" : ".", name);
     return text;
 }
@@ -959,14 +960,41 @@ struct CbRun {
     }
 }
 
+// Reports the @owned member `slot` of a struct that is handed on as step `s`
+// says, if the member was freed: whoever takes the struct frees it again.
+[[cccc::comptime]] void cb_check_member(struct CbRun *r, int slot,
+                                        struct CbStep *s) {
+    unsigned long value = r->slot[slot];
+    bool          freed = false, good = value & CB_FLAGS;
+    if (!r->report || s->b != CBR_HAND || r->f->slot[slot].overlaps)
+        return;
+    CB_EACH_ID(id, value) {
+        freed = freed || r->object[id] & CBS_FREED;
+        good  = good || r->object[id] &
+                           ~(unsigned long)(CBS_FREED | CBS_ENDED | CBS_NONE);
+    }
+    if (!freed || (good && !cb_strict(r, s->at)) || !cb_first(r, slot, value))
+        return;
+    bool handed = cb_note_freed(r, value);
+    char *text  = malloc(600);
+    snprintf(text, 600, "%s %s %s, but is handed on%s with %s",
+             cb_name(r, slot), good ? "may have been" : "was",
+             handed ? "handed on" : "freed", handed ? " again" : "",
+             cb_name(r, s->a));
+    cb_report(s->at, "%s", text);
+}
+
 // Handing on block `from` hands on what its @owned members hold.
 [[cccc::comptime]] void cb_hand_members(struct CbRun *r, unsigned long from,
-                                        Node *at) {
+                                        struct CbStep *step) {
+    Node *at = step->at;
     for (int i = 0; i < r->f->nplace; i++) {
         struct CbSlot *s     = &r->f->slot[r->f->place[i]];
         unsigned long  value = r->slot[r->f->place[i]];
-        if (!s->owned || s->base < 0 || !cb_exact(value) ||
-            r->slot[s->base] != CB_ONE(from))
+        if (!s->owned || s->base < 0 || r->slot[s->base] != CB_ONE(from))
+            continue;
+        cb_check_member(r, r->f->place[i], step);
+        if (!cb_exact(value))
             continue;
         unsigned long id = (value >> CB_ID_FIRST) - 1;
         if (id == from || (r->object[id] & ~(unsigned long)CBS_ENDED) != CBS_GONE)
@@ -975,13 +1003,13 @@ struct CbRun {
         r->freed[id]  = at;
         r->handed[id] = true;
         cb_spread(r, id, 0);
-        cb_hand_members(r, id, at);
+        cb_hand_members(r, id, step);
     }
     for (int i = 0; i < r->f->npart; i++) {
         int id = r->f->slot[r->f->part[i]].known;
         if (id != from && r->owner[id] == CB_ONE(from) &&
             !cb_is_element(r, id))
-            cb_hand_members(r, id, at);
+            cb_hand_members(r, id, step);
     }
 }
 
@@ -1043,7 +1071,7 @@ struct CbRun {
         if (!(now & ~(unsigned long)(CBS_NONE | CBS_NULL)))
             continue;
         if (exact && s->b)
-            cb_hand_members(r, id, s->at);
+            cb_hand_members(r, id, s);
         cb_end_twins(r, id, s->at);
         if (cb_is_whole(r, id))
             continue;
@@ -1051,7 +1079,7 @@ struct CbRun {
                             ? (now & CBS_NONE) | CBS_FREED
                             : now | CBS_FREED;
         r->freed[id]  = s->at;
-        r->handed[id] = s->b;
+        r->handed[id] = s->b != CBR_FREE;
         cb_spread(r, id, 0);
     }
     // Freeing null does nothing, but doing it again is wrong for every other
@@ -1062,7 +1090,7 @@ struct CbRun {
         cb_renew(r, s->c);
         r->object[s->c] = CBS_FREED;
         r->freed[s->c]  = s->at;
-        r->handed[s->c] = s->b;
+        r->handed[s->c] = s->b != CBR_FREE;
         *slot = cb_union(*slot & ~(unsigned long)CBV_OTHER, CB_ONE(s->c),
                          r->object);
     }
@@ -1191,8 +1219,8 @@ struct CbRun {
     return false;
 }
 
-// Whether the place `slot` still holds what this call may have freed: it was
-// given another name of that, and not what the place is in.
+// Whether the place `slot` still holds what this call took, or may have freed: it
+// was given another name of that, and not what the place is in.
 [[cccc::comptime]] bool cb_outside(struct CbRun *r, int slot, Node *at) {
     struct CbSlot *s = &r->f->slot[slot];
     unsigned long  value = r->slot[slot];
@@ -1200,7 +1228,8 @@ struct CbRun {
         s->base < 0 || s->global || s->loose_index || !ObjIsLocal(s->start))
         return false;
     CB_EACH_ID(id, value)
-        if (!(r->object[id] & CBS_ENDED) || r->ended[id] != at)
+        if (!(r->object[id] & CBS_ENDED && r->ended[id] == at) &&
+            !(r->object[id] & CBS_FREED && r->handed[id] && r->freed[id] == at))
             return false;
     unsigned long in = r->slot[s->base];
     if (!cb_exact(in))

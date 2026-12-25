@@ -36,6 +36,7 @@
 [[cccc::comptime]] void cb_report(Node *at, const char *format,
                                   const char *name);
 [[cccc::comptime]] int  cb_value(struct CbFn *f, Node *n);
+[[cccc::comptime]] bool cb_param_has(Type *type, int i, const char *name);
 [[cccc::comptime]] void cb_stmt(struct CbFn *f, Node *n);
 [[cccc::comptime]] void cb_cond(struct CbFn *f, Node *n, int yes, int no);
 [[cccc::comptime]] void cb_tie(struct CbFn *f, int id, int kind, int *value,
@@ -445,6 +446,18 @@
     }
 }
 
+[[cccc::comptime]] bool cb_in_union(Node *n) {
+    for (;; n = NodeLhs(n)) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        if (kind == NK_MEMBER && TypeKind(NodeType(NodeLhs(n))) == TK_UNION)
+            return true;
+        if (kind != NK_MEMBER && kind != NK_DEREF && kind != NK_ADD &&
+            kind != NK_SUB)
+            return false;
+    }
+}
+
 // Lists the members that lead to a place: in `s->next->text`, `text` and `next`.
 [[cccc::comptime]] void cb_note_path(struct CbSlot *s) {
     bool stored = true; // the pointer at `n` is read from memory
@@ -510,6 +523,7 @@
     cb_stands_for(f, slot);
     cb_note_indexes(f, slot, n);
     cb_note_path(&f->slot[slot]);
+    f->slot[slot].overlaps = cb_in_union(n);
     if (from >= 0) {
         f->slot[slot].next   = f->slot[from].places;
         f->slot[from].places = slot;
@@ -660,8 +674,39 @@
 
 // ---- Structs ---------------------------------------------------------------
 
-// Notes the pointer members that `n` names.
+// Notes the @owned members of a struct type, and of those inside it.
+[[cccc::comptime]] void cb_note_owned(struct CbFn *f, Type *type) {
+    int count = cb_is_struct(type) ? StructMemberCount(type) : 0;
+    for (int i = 0; i < count; i++) {
+        Member *m = StructMemberAt(type, i);
+        if (cb_is_pointer(MemberType(m)) && !cb_map_get(&f->named, m) &&
+            (MemberHasAttr(m, "owned") ||
+             ParamHasAttr(MemberType(m), "owned")))
+            cb_map_add(&f->named, m, 1);
+        cb_note_owned(f, MemberType(m));
+    }
+}
+
+// Whether the call `n` frees argument `i`, or takes it.
+[[cccc::comptime]] bool cb_takes(Node *n, int i) {
+    const struct CbLibc *row =
+        cb_libc(NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0);
+    if (row)
+        return !i && row->args[0] == 'f' && row->result != 'r';
+    return cb_param_has(cb_function_type(n), i, "owned");
+}
+
+// Notes the pointer members that `n` names, and what is in the structs that it
+// frees.
 [[cccc::comptime]] void cb_note_named(struct CbFn *f, Node *n) {
+    int kind = NodeKind(n);
+    for (int i = 0; (kind == NK_FUNCALL || kind == NK_BLOCK_CALL) &&
+                    i < CallArgCount(n);
+         i++) {
+        Type *type = NodeType(cb_uncast(CallArgAt(n, i)));
+        if (TypeBase(type) && cb_is_struct(TypeBase(type)) && cb_takes(n, i))
+            cb_note_owned(f, TypeBase(type));
+    }
     if (NodeKind(n) == NK_MEMBER && cb_is_pointer(NodeType(n)) &&
         NodeMember(n) && !cb_map_get(&f->named, NodeMember(n)))
         cb_map_add(&f->named, NodeMember(n), 1);
@@ -1153,6 +1198,23 @@
     f->nmade = total;
 }
 
+// The call `n` takes argument `i`: makes a place for each pointer that is
+// @owned in the struct it leads to.
+[[cccc::comptime]] void cb_know_owned(struct CbFn *f, Node *n, int i) {
+    Node *to = cb_led_to(CallArgAt(n, i)), *field[CB_MAX_FIELDS];
+    if (!to || !cb_type_owns(NodeType(to)) || !cb_place_root(f, to))
+        return;
+    bool copying = f->copying;
+    f->copying   = true;
+    int count    = cb_fields(f, NodeType(to), to, field, 0);
+    for (int k = 0; k < count; k++) {
+        int slot = cb_marked(field[k], "owned") ? cb_place(f, field[k]) : -1;
+        if (slot >= 0)
+            cb_step(f, CBO_KNOW, slot, 0, n)->c = f->slot[slot].known;
+    }
+    f->copying = copying;
+}
+
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
     Obj  *fn   = NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0;
     Type *type = cb_function_type(n);
@@ -1259,9 +1321,16 @@
                     how[i] == '-' ? CBP_BORROW : CBP_UNKNOWN, n);
     bool moves = row && row->result == 'r';
     for (int i = 0; i < count; i++)
-        if (value[i] >= 0 && (how[i] == 'h' || (how[i] == 'f' && !moves)))
-            cb_step(f, CBO_RELEASE, value[i], how[i] == 'h', n)->c =
-                cb_object(f);
+        if (value[i] >= 0 && (how[i] == 'h' || (how[i] == 'f' && !moves))) {
+            cb_know_owned(f, n, i);
+            Type *to = how[i] == 'h' ? TypeBase(TypeParamAt(type, i)) : 0;
+            cb_step(f, CBO_RELEASE, value[i],
+                    !to                         ? CBR_FREE
+                    : TypeKind(to) == TK_VOID ? CBR_BLUR
+                                              : CBR_HAND,
+                    n)
+                ->c = cb_object(f);
+        }
     for (int i = 0; i < count; i++)
         for (int j = i + 1; j < count; j++)
             if (value[i] >= 0 && value[j] >= 0 && (changes[i] || changes[j]))

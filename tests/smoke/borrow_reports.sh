@@ -1198,6 +1198,65 @@ void further_in(struct outer *o, char *p) {
 EOF
 check stores
 
+# Handing on a struct hands on what its members own.
+cat > handed.c <<'EOF'
+#include "head.h"
+struct vec { int *data @owned; int n; };
+struct outer { struct vec in; struct vec *far @owned; };
+struct link { struct link *next @owned; char *text @owned; };
+void vec_drop(struct vec *v @owned);
+void outer_drop(struct outer *o @owned);
+void link_drop(struct link *l @owned);
+void pool_put(void *p @owned);
+void member(struct vec *v @owned) {
+    free(v->data);
+    vec_drop(v); // want: 'v->data' was freed, but is handed on with 'v'
+}
+void both_copies(struct vec *v @owned) {
+    struct vec t = *v;
+    vec_drop(&t);
+    vec_drop(v); // want: 'v->data' was handed on, but is handed on again with 'v'
+}
+void rest_of_list(struct link *l @owned) {
+    link_drop(l->next);
+    link_drop(l); // want: 'l->next' was handed on, but is handed on again with 'l'
+}
+void further_in(struct link *l @owned) {
+    free(l->next->text);
+    link_drop(l); // want: 'l->next->text' was freed, but is handed on with 'l'
+}
+void nested(struct outer *o @owned) {
+    free(o->in.data);
+    outer_drop(o); // want: 'o->in.data' was freed, but is handed on with 'o'
+}
+void by_pointer(struct vec **v) {
+    free((*v)->data);
+    vec_drop(*v); // want: '(*v)->data' was freed, but is handed on with '*v'
+}
+void other_name(struct vec *v @owned) {
+    int *p = v->data;
+    free(p);
+    vec_drop(v); // want: 'v->data' was freed, but is handed on with 'v'
+}
+void on_one_path(struct vec *v @owned, int c) {
+    if (c)
+        free(v->data);
+    vec_drop(v);
+}
+void takes_bytes(struct vec *v @owned) {
+    free(v->data);
+    pool_put(v);
+}
+#pragma cccc borrowed begin
+void may_be(struct vec *v @owned, int c) {
+    if (c)
+        free(v->data);
+    vec_drop(v); // want: 'v->data' may have been freed, but is handed on with 'v'
+}
+#pragma cccc borrowed end
+EOF
+check handed
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then

@@ -41,7 +41,7 @@
 #define CBO_ALLOC   3  // a = the new block c, null too if b
 #define CBO_REALLOC 4  // a = the new block c, made from slot b
 #define CBO_EXTERN  5  // a = the block c of someone else: b is CBE_*
-#define CBO_RELEASE 6  // frees a, or hands it to the call if b
+#define CBO_RELEASE 6  // frees a, or hands it to the call: b is CBR_*
 #define CBO_DEREF   7  // reads or writes through a
 #define CBO_PASS    8  // gives a to a call: b is CBP_*
 #define CBO_STORE   9  // puts a in memory: in an @owned place if b
@@ -102,6 +102,11 @@
 // How a call takes a pointer.
 #define CBP_BORROW 0 // it only uses it
 #define CBP_UNKNOWN 1 // nothing says
+
+// What a call does with a pointer it takes.
+#define CBR_FREE 0 // frees what it points to
+#define CBR_HAND 1 // and what that owns
+#define CBR_BLUR 2 // nothing says: it takes a `void *`
 
 // What a new block is. Also how sure an allocator is to make one.
 #define CBA_MADE  0 // made
@@ -179,6 +184,7 @@ struct CbSlot {
     // many, or if anything else in memory does.
     Member *via[CB_MAX_PATH];
     int     nvia;
+    bool    overlaps; // a union leads there
 };
 
 struct CbLocal {
