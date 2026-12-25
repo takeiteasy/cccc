@@ -479,3 +479,173 @@ void test_borrowed_code(void) {
     AssertEq(text[0], 'x');
     free(text);
 }
+
+// ---- What a struct owns ----------------------------------------------------
+
+struct vec {
+    int *data @owned;
+    int  n;
+};
+struct pair {
+    struct vec a, b;
+};
+struct link {
+    struct link *next @owned;
+    char        *text @owned @nullable;
+    char        *label;
+    int          n;
+};
+struct point {
+    int x, y;
+};
+
+static struct vec shelf;
+
+#pragma cccc borrowed begin
+static bool vec_push(struct vec *v, int x) {
+    int *bigger = realloc(v->data, (v->n + 1) * sizeof *bigger);
+    if (!bigger)
+        return false;
+    v->data         = bigger;
+    v->data[v->n++] = x;
+    return true;
+}
+static int vec_sum(const struct vec *v) {
+    int sum = 0;
+    for (int i = 0; i < v->n; i++)
+        sum += v->data[i];
+    return sum;
+}
+static bool vec_equal(const struct vec *a, const struct vec *b) {
+    return vec_sum(a) == vec_sum(b);
+}
+static void vec_append(struct vec *a, const struct vec *b) {
+    for (int i = 0; i < b->n; i++)
+        vec_push(a, b->data[i]);
+}
+static void vec_drop(struct vec *v) {
+    free(v->data);
+    v->data = NULL;
+    v->n    = 0;
+}
+static void swap(struct point *a, struct point *b) {
+    struct point t = *a;
+    *a             = *b;
+    *b             = t;
+}
+static void set_label(struct link *l, char *label) {
+    l->label = label;
+    l->n++;
+}
+
+static int members(void) {
+    struct pair t = {0};
+    vec_push(&t.a, 40);
+    vec_push(&t.b, 1);
+    int *p = t.a.data; // t.b owns something else
+    vec_push(&t.b, 1);
+    vec_append(&t.a, &t.b);
+    int sum = vec_sum(&t.a) * vec_equal(&t.a, &t.a);
+    p       = t.a.data; // read again after the call
+    sum += p[0] - 40;
+    vec_drop(&t.a);
+    vec_drop(&t.b);
+    return sum;
+}
+static int moved_out(struct vec *v) {
+    int *mine @owned = v->data;
+    v->data          = NULL;
+    v->n             = 0;
+    vec_push(v, 1);
+    int first = mine[0];
+    free(mine);
+    return first;
+}
+static int walk(struct link *list) {
+    int sum = 0;
+    for (struct link *l = list; l; l = l->next) {
+        set_label(l, l->label);
+        sum += l->n;
+        if (l->text)
+            sum += l->text[0];
+    }
+    return sum;
+}
+static void drop_links(struct link *l @owned) {
+    while (l) {
+        struct link *next = l->next;
+        free(l->text);
+        free(l);
+        l = next;
+    }
+}
+static struct link *@owned @nullable new_link(struct link *next @owned) {
+    struct link *l = calloc(1, sizeof *l);
+    if (!l) {
+        drop_links(next);
+        return NULL;
+    }
+    l->next = next;
+    return l;
+}
+static int by_pointer(struct vec *v, int (*f)(const struct vec *),
+                      int (^g)(const struct vec *)) {
+    int *p = v->data;
+    return f(v) + g(v) + p[0];
+}
+static int globals(void) {
+    vec_push(&shelf, 42);
+    int *p = shelf.data;
+    printf("%s", ""); // libc leaves it alone
+    int first = p[0];
+    vec_drop(&shelf);
+    return first;
+}
+static int same_point(void) {
+    struct point p = {42, 0};
+    swap(&p, &p);
+    return p.x;
+}
+#pragma cccc borrowed end
+
+static int read_over(FILE *f) {
+    struct vec v = {0}, empty = {0};
+    vec_push(&v, 1);
+    fwrite(&empty, sizeof empty, 1, f);
+    rewind(f);
+    free(v.data);
+    if (fread(&v, sizeof v, 1, f) != 1) // replaces v.data
+        return 1;
+    free(v.data);
+    return v.n;
+}
+
+// Only @borrowed code goes by what a call might free.
+static int reserved(struct vec *v) {
+    int *p = v->data;
+    vec_push(v, 0);
+    v->n--;
+    return p == v->data || v->data[0] == 42;
+}
+
+[[cccc::test]]
+void test_owned_members(void) {
+    AssertEq(members(), 42);
+    AssertEq(globals(), 42);
+    AssertEq(same_point(), 42);
+    struct vec v = {0};
+    AssertTrue(vec_push(&v, 42));
+    AssertTrue(reserved(&v));
+    AssertEq(by_pointer(&v, vec_sum, ^(const struct vec *w) { return w->n; }),
+             85);
+    AssertEq(moved_out(&v), 42);
+    AssertEq(v.data[0], 1);
+    vec_drop(&v);
+    FILE *f = tmpfile();
+    AssertTrue(f != NULL);
+    AssertEq(read_over(f), 0);
+    fclose(f);
+    struct link *list = new_link(new_link(NULL));
+    AssertEq(walk(list), 2);
+    drop_links(list);
+}

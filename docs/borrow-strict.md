@@ -74,6 +74,36 @@ A loop that grows a buffer passes:
 }
 ```
 
+## Calls That May Free
+
+`const` says what a call may do. A call may free or move anything that a non-`const` parameter leads to through `@owned` members, so it ends the pointers read from there:
+
+```c
+struct vec { int *data @owned; int n; };
+void vec_push(struct vec *v, int x);
+int  vec_len(const struct vec *v);
+
+@borrowed int use(struct vec *v) {
+    int *p = v->data;
+    int  n = vec_len(v);    // const: p is still good
+    vec_push(v, n);
+    p[0] = 1;               // error: 'p' may be used after a call that can free it
+    p = v->data;            // read it again
+    return p[0];
+}
+```
+
+| Rule | Example |
+|---|---|
+| Two arguments may not reach the same owner if the call may change it | `append(v, v)`, `grow(v, v->data)` |
+| What a `const` parameter leads to may not be freed, or passed on as non-`const` | `void f(const struct vec *v) { free(v->data); }` |
+| A struct passed by value counts as non-`const` | `consume(*v)` |
+| A pointer read from a global that owns it ends at any call, except to a known libc function | `p = app.name; log_line("x"); p[0]` |
+
+A type with no `@owned` members, however deep, has nothing to free: `swap(&a, &a)` on two points is fine. So are different members of one struct, `append(&s.a, &s.b)`.
+
+A function that only writes elements, such as `vec_set`, can take a `const struct vec *`: C lets it write through `v->data`, and callers keep their pointers.
+
 ## What It Does Not Prove
 
 `@borrowed` code that compiles is not guaranteed free of memory errors. Rust and [safe-c](https://github.com/safe-c-project/safe-c) refuse every construct they have no rule for; this checker does not.
@@ -81,11 +111,13 @@ A loop that grows a buffer passes:
 | Gap | Rust | safe-c |
 |---|---|---|
 | Two files that declare one function differently | Caught | Caught when linking |
-| A pointer into an object that a call frees | Caught | Caught |
-| Two arguments that reach the same object | Caught | Caught |
+| A pointer into an object, when a function returned it: `p = vec_at(v, 0)` | Caught | Caught |
+| A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` | Caught | Caught |
 | A pointer to a local, returned or stored | Caught | Caught |
 | Which element of an array was freed | Caught | Partly |
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
 | Data races | Caught | Caught with its lock annotations |
+
+Some correct code is refused as well, and needs `@unsafe`: `append(&v[i], &v[j])`, because array elements are not told apart, and a member reached through a pointer to it, `a = &s.a; append(a, &s.b)`.
 
 Indexes and lengths are the job of [checked pointers](checked-pointers.md), and races of [`-fthread-safety`](threading.md#race-and-deadlock-checks).

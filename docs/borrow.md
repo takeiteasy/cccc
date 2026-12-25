@@ -72,6 +72,23 @@ void rename(struct person *who) {
 }
 ```
 
+## Pointers into an Object
+
+A pointer read out of a struct is tied to the struct that owns it. It is not to be used once that memory is freed, by name or with its owner:
+
+```c
+struct vec { int *data @owned; int n; };
+void vec_drop(struct vec *v @owned);
+
+int last(struct vec *v @owned) {
+    int *p = v->data;
+    vec_drop(v);           // takes v, and the data with it
+    return p[0];           // error: 'p' is used after it was handed on
+}
+```
+
+`free(v)` frees only `v` itself, so it leaves pointers read from `v->data` alone. A call such as `vec_push(v, 1)` might move the data: only `@borrowed` code [reports a use after it](borrow-strict.md#calls-that-may-free).
+
 ## Pointers It Stops Following
 
 In code outside `@borrowed`, these make a pointer unknown, and nothing more is reported about it:
@@ -98,11 +115,13 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 |---|---|
 | A leak in `main`, or before `exit` | The program is ending |
 | A leak where the path that allocated has joined one that did not, as after `if (p) puts(p);` | The joined paths are not told apart. `@borrowed` code reports it |
-| Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | What it held is not known |
+| Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | It may have been freed or moved before |
+| `free(v)` while `v->data` still owns something | Members are not looked at ([#483](https://github.com/takeiteasy/cccc/issues/483)) |
 | Freeing an array element twice, `free(v[0]); free(v[0]);` | Elements are not followed |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
-| A pointer into a struct whose owner a call frees | The call is not known to free it |
+| A pointer into a struct that a call may free, as after `vec_push(v, 1)` | It might not. `@borrowed` code reports it |
+| A pointer a function returns into its argument, `p = vec_at(v, 0)` | Nothing says that the result points into `v` ([#380](https://github.com/takeiteasy/cccc/issues/380)) |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
 | Anything in a very large function with loops | The function is skipped[^size] |
 | Two files that declare a function with different marks | Each file goes by its own declaration |

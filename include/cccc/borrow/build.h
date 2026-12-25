@@ -53,7 +53,10 @@
 
 // Two ids: the block this step made last, and the one it made before.
 [[cccc::comptime]] int cb_object(struct CbFn *f) {
-    f->nobject += 2;
+    for (int i = 0; i < 2; i++) {
+        CB_GROW(f, origin, nobject, origin_cap);
+        f->origin[f->nobject++] = -1;
+    }
     return f->nobject - 2;
 }
 
@@ -73,6 +76,30 @@
     return slot;
 }
 
+[[cccc::comptime]] void cb_stands_for(struct CbFn *f, int slot) {
+    int id                = cb_object(f);
+    f->slot[slot].known   = id;
+    f->origin[id]         = slot;
+    f->origin[id + 1]     = slot;
+}
+
+// The slot that stands for a struct that owns something, or -1.
+[[cccc::comptime]] int cb_whole(struct CbFn *f, Obj *var) {
+    int known = cb_map_get(&f->wholes, var);
+    if (known)
+        return known - 2;
+    int kind = TypeKind(ObjType(var)), slot = -1;
+    if ((kind == TK_STRUCT || kind == TK_UNION) && cb_type_owns(ObjType(var))) {
+        slot                 = cb_slot(f, var);
+        f->slot[slot].whole  = true;
+        f->slot[slot].fixed  = TypeIsConst(ObjType(var));
+        f->slot[slot].global = !ObjIsLocal(var) && !f->slot[slot].fixed;
+        cb_stands_for(f, slot);
+    }
+    cb_map_add(&f->wholes, var, slot + 2);
+    return slot;
+}
+
 // The slot of a pointer variable, or -1 for what is not followed.
 [[cccc::comptime]] int cb_variable(struct CbFn *f, Obj *var) {
     int known = cb_map_get(&f->vars, var);
@@ -83,8 +110,13 @@
     if (cb_is_pointer(type) && TypeKind(TypeBase(type)) != TK_FUNC &&
         !TypeIsVolatile(type) && !TypeIsAtomic(type) && !ObjIsCaptured(var)) {
         slot = cb_slot(f, var);
-        if (!ObjIsLocal(var))
+        if (!ObjIsLocal(var)) {
             cb_add_place(f, slot);
+            cb_stands_for(f, slot);
+            f->slot[slot].global   = true;
+            f->slot[slot].owned    = ParamHasAttr(type, "owned");
+            f->slot[slot].nullable = ParamHasAttr(type, "nullable");
+        }
     }
     cb_map_add(&f->vars, var, slot + 2);
     return slot;
@@ -118,6 +150,27 @@
     }
 }
 
+[[cccc::comptime]] int cb_place(struct CbFn *f, Node *n);
+
+// The slot of the pointer, or the struct, that a place is read from.
+[[cccc::comptime]] int cb_base(struct CbFn *f, Node *n) {
+    n = cb_uncast(n);
+    while (NodeKind(n) == NK_MEMBER)
+        n = cb_uncast(NodeLhs(n));
+    if (NodeKind(n) == NK_VAR)
+        return cb_whole(f, NodeVarObj(n));
+    Node *from = cb_uncast(NodeLhs(n));
+    return NodeKind(from) == NK_VAR ? cb_variable(f, NodeVarObj(from))
+                                    : cb_place(f, from);
+}
+
+[[cccc::comptime]] bool cb_marked(Node *n, const char *mark) {
+    n = cb_uncast(n);
+    return ParamHasAttr(NodeType(n), mark) ||
+           (NodeKind(n) == NK_MEMBER && NodeMember(n) &&
+            MemberHasAttr(NodeMember(n), mark));
+}
+
 [[cccc::comptime]] int cb_place(struct CbFn *f, Node *n) {
     Type *type = NodeType(n);
     if (!cb_is_pointer(type) || TypeKind(TypeBase(type)) == TK_FUNC ||
@@ -133,9 +186,14 @@
     if (f->nplace >= CB_MAX_PLACES)
         return -1;
     int from           = cb_variable(f, root);
+    int base           = cb_base(f, n);
     int slot           = cb_add_place(f, cb_slot(f, 0));
     f->slot[slot].path = n;
     f->slot[slot].root = from;
+    f->slot[slot].base = base;
+    f->slot[slot].owned    = cb_marked(n, "owned");
+    f->slot[slot].nullable = cb_marked(n, "nullable");
+    cb_stands_for(f, slot);
     if (from >= 0) {
         f->slot[slot].next   = f->slot[from].places;
         f->slot[from].places = slot;
@@ -197,7 +255,8 @@
     if (kind == NK_MEMBER)
         return cb_address(f, NodeLhs(n));
     if (kind == NK_VAR)
-        return CBX_OTHER;
+        return ObjIsFunction(NodeVarObj(n)) ? CBX_OTHER
+                                            : cb_whole(f, NodeVarObj(n));
     return cb_value(f, n);
 }
 
@@ -238,13 +297,10 @@
         return slot;
     }
     bool pointer = cb_is_pointer(NodeType(lhs));
-    if (value >= 0 && pointer) {
-        Node *to = cb_uncast(lhs);
-        cb_step(f, CBO_STORE, value,
-                NodeKind(to) == NK_MEMBER && NodeMember(to) &&
-                    MemberHasAttr(NodeMember(to), "owned"),
-                n);
-    }
+    if (value >= 0 && pointer)
+        cb_step(f, CBO_STORE, value, cb_marked(lhs, "owned"), n);
+    if (slot >= 0)
+        cb_step(f, CBO_EMPTY, slot, 0, n);
     if (slot >= 0 || NodeKind(lhs) != NK_VAR)
         cb_clobber(f, NodeType(lhs), n);
     if (slot >= 0)
@@ -266,6 +322,43 @@
            ParamHasAttr(TypeBase(param), "owned");
 }
 
+// Whether a libc call may write a struct's members through this argument.
+[[cccc::comptime]] bool cb_fills(Type *type, int i, Node *arg) {
+    if (!type || i >= TypeParamCount(type))
+        return false;
+    Type *param = TypeParamAt(type, i);
+    while (NodeKind(arg) == NK_CAST)
+        arg = NodeLhs(arg);
+    Type *from = NodeType(arg);
+    if (TypeKind(param) != TK_PTR || TypeIsConst(TypeBase(param)) || !from ||
+        !TypeBase(from))
+        return false;
+    int kind = TypeKind(TypeBase(from));
+    return kind == TK_STRUCT || kind == TK_UNION;
+}
+
+// Whether two places are different members of one struct.
+[[cccc::comptime]] bool cb_apart(Node *a, Node *b) {
+    a = cb_uncast(a);
+    b = cb_uncast(b);
+    if (NodeKind(a) == NK_ADDR)
+        a = NodeLhs(a);
+    if (NodeKind(b) == NK_ADDR)
+        b = NodeLhs(b);
+    Obj *root = cb_place_root(a);
+    if (!root || cb_place_root(b) != root)
+        return false;
+    for (a = cb_uncast(a); NodeKind(a) != NK_VAR; a = cb_uncast(NodeLhs(a)))
+        for (Node *to = cb_uncast(b);
+             NodeKind(a) == NK_MEMBER && NodeKind(to) != NK_VAR;
+             to = cb_uncast(NodeLhs(to)))
+            if (NodeKind(to) == NK_MEMBER && NodeMember(a) != NodeMember(to) &&
+                TypeKind(NodeType(NodeLhs(a))) == TK_STRUCT &&
+                cb_same_place(NodeLhs(a), NodeLhs(to)))
+                return true;
+    return false;
+}
+
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
     Obj  *fn   = NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0;
     Type *type = cb_function_type(n);
@@ -277,7 +370,8 @@
     int                  count = CallArgCount(n);
     int                 *value = __builtin_alloca((count + 1) * sizeof(int));
     char                *how   = __builtin_alloca(count + 1);
-    bool                 ended = false;
+    bool                *changes = __builtin_alloca(count + 1);
+    bool                 ended = false, filled = false;
     for (int i = 0; i < count; i++) {
         how[i] = 'k';
         if (row) {
@@ -291,8 +385,20 @@
             how[i] = 'o';
         else if (!row && fn && ObjRegion(fn, "borrowed"))
             how[i] = '-';
-        Node *arg = CallArgAt(n, i);
-        if (how[i] == 'o' || how[i] == 'g') {
+        Node *arg  = CallArgAt(n, i);
+        changes[i] = !row && how[i] != 'o' &&
+                     cb_may_change(type && i < TypeParamCount(type)
+                                       ? TypeParamAt(type, i)
+                                       : 0,
+                                   arg);
+        filled     = filled || (row && how[i] == '-' && cb_fills(type, i, arg));
+        if (changes[i] && !cb_is_pointer(NodeType(arg)) &&
+            !cb_is_array(NodeType(arg)) && cb_place_root(arg)) {
+            // A struct by value: what it owns is passed, not the struct.
+            how[i] = 'v';
+            cb_lvalue(f, cb_uncast(arg));
+            value[i] = cb_base(f, arg);
+        } else if (how[i] == 'o' || how[i] == 'g') {
             Node *made = cb_uncast(arg);
             value[i]   = -1;
             if (NodeKind(made) == NK_ADDR) {
@@ -314,7 +420,19 @@
         if (value[i] >= 0 && (how[i] == 'h' || (how[i] == 'f' && !moves)))
             cb_step(f, CBO_RELEASE, value[i], how[i] == 'h', n)->c =
                 cb_object(f);
-    if (!row || row->result == 'a')
+    for (int i = 0; i < count; i++)
+        for (int j = i + 1; j < count; j++)
+            if (value[i] >= 0 && value[j] >= 0 && (changes[i] || changes[j]) &&
+                !cb_apart(CallArgAt(n, i), CallArgAt(n, j)))
+                cb_step(f, CBO_OVERLAP, value[i], value[j], n)->c =
+                    CBC_ARGS(i, j) | (changes[i] ? CBC_FIRST : 0) |
+                    (changes[j] ? CBC_SECOND : 0);
+    for (int i = 0; i < count; i++)
+        if (value[i] >= 0 && changes[i])
+            cb_step(f, CBO_CHANGE, value[i], i, n);
+    if (!row)
+        cb_step(f, CBO_GLOBALS, 0, 0, n);
+    if (!row || row->result == 'a' || filled)
         cb_step(f, CBO_LOSEALL, 0, 0, n);
     for (int i = 0; i < count; i++)
         if (value[i] >= 0 && (how[i] == 'o' || how[i] == 'g')) {
@@ -353,10 +471,14 @@
     }
     if (nullable) {
         int slot                                = cb_temp(f);
-        cb_step(f, CBO_EXTERN, slot, 1, n)->c = cb_object(f);
+        cb_step(f, CBO_EXTERN, slot, CBE_MAYBE, n)->c = cb_object(f);
         return slot;
     }
-    return CBX_OTHER;
+    if (TypeKind(TypeBase(result)) == TK_FUNC)
+        return CBX_OTHER;
+    int slot                                       = cb_temp(f);
+    cb_step(f, CBO_EXTERN, slot, CBE_UNTOLD, n)->c = cb_object(f);
+    return slot;
 }
 
 // A condition whose value is kept: both ways, joined again.
@@ -420,7 +542,11 @@
             if (cb_is_array(NodeType(n)))
                 return cb_address(f, n);
             int slot = cb_lvalue(f, n);
-            return cb_is_pointer(NodeType(n)) ? slot : CBX_OTHER;
+            if (!cb_is_pointer(NodeType(n)))
+                return CBX_OTHER;
+            if (slot >= 0 && f->slot[slot].place)
+                cb_step(f, CBO_KNOW, slot, 0, n)->c = f->slot[slot].known;
+            return slot;
         }
         case NK_ADDR:
             if (!NodeIsRmwAddress(n))
@@ -807,8 +933,13 @@
         if (cb_param_has(type, i, "owned"))
             s = cb_step(f, CBO_ALLOC, slot, nullable ? CBA_MAYBE : CBA_MADE, 0);
         else
-            s = cb_step(f, CBO_EXTERN, slot, nullable, 0);
+            s = cb_step(f, CBO_EXTERN, slot, nullable ? CBE_MAYBE : CBE_GIVEN,
+                        0);
         s->c = cb_object(f);
+        if (TypeIsConst(TypeBase(ObjType(param)))) {
+            f->slot[slot].fixed = true;
+            f->origin[s->c]     = slot;
+        }
     }
     cb_stmt(f, FnBody(fn));
     cb_leave_function(f, 0);

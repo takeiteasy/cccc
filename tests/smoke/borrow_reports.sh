@@ -310,7 +310,7 @@ void lost_block(void) {
 void address(void) {
     char  *p = make_name(); // want: 'p' cannot be followed, since its address is taken
     char **q = &p;
-    free(*q);
+    free(*q); // want: '*q' is not owned here
 }
 long as_integer(void) {
     char *p = make_name();
@@ -338,12 +338,193 @@ void block(void) {
 EOF
 check strict
 
+cat > owner.h <<'EOF'
+#include "head.h"
+struct vec { int *data @owned; int n; };
+struct pair { struct vec a, b; };
+struct ctx {
+    struct vec *v;
+    char *name @owned, *plain;
+    char *opt @owned @nullable;
+};
+struct link { struct link *next @owned; char *text @owned; int n; };
+void vec_push(struct vec *v, int x);
+void vec_drop(struct vec *v @owned);
+void vec_eat(struct vec v);
+void append(struct vec *a, struct vec *b);
+void append_from(struct vec *a, const struct vec *b);
+void grow(struct vec *v, int *from);
+void ctx_reset(struct ctx *c);
+void visit(struct link *l);
+void log_line(const char *s);
+struct app { char *name @owned; } app;
+char *title @owned;
+EOF
+
+cat > members.c <<'EOF'
+#include "owner.h"
+int freed_member(struct vec *v) {
+    int *p = v->data;
+    free(v->data);
+    return p[0]; // want: 'p' is used after it was freed
+}
+int handed_owner(struct vec *v @owned) {
+    int *p = v->data;
+    vec_drop(v);
+    return p[0]; // want: 'p' is used after it was handed on
+}
+int local_struct(void) {
+    struct vec s = {0};
+    vec_push(&s, 1);
+    int *p = s.data;
+    free(s.data);
+    return p[0]; // want: 'p' is used after it was freed
+}
+int global_owner(void) {
+    char *p = title;
+    free(title);
+    title = 0;
+    return p[0]; // want: 'p' is used after it was freed
+}
+int copied_result(void) {
+    char *p = shared, *q = p;
+    free(q);
+    return p[0]; // want: 'p' is used after it was freed
+}
+int taken_out(struct vec *v) {
+    int *mine @owned = v->data;
+    v->data = 0;
+    return mine[0]; // want: 'mine' is not freed before this return
+}
+int only_maybe(struct vec *v) {
+    int *p = v->data;
+    vec_push(v, 1);
+    append(v, v);
+    return p[0];
+}
+EOF
+check members
+
+cat > calls.c <<'EOF'
+#include "owner.h"
+#pragma cccc borrowed begin
+int changed(struct vec *v) {
+    int *p = v->data;
+    vec_push(v, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int through_copy(struct vec *v) {
+    struct vec *w = v;
+    int *p = v->data + 2;
+    vec_push(w, 1);
+    return *p; // want: 'p' may be used after a call that can free it
+}
+int freed_through_copy(struct vec *v) {
+    struct vec *w = v;
+    int *p = v->data;
+    free(w->data);
+    w->data = 0;
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int nested(struct ctx *c) {
+    int *p = c->v->data;
+    ctx_reset(c);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int member_struct(struct pair *t) {
+    int *p = t->a.data;
+    vec_push(&t->a, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int local(void) {
+    struct vec s = {0};
+    vec_push(&s, 1);
+    int *p = s.data;
+    vec_push(&s, 2);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int by_value(struct vec *v) {
+    int *p = v->data;
+    vec_eat(*v);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+void in_loop(struct vec *v) {
+    int *p = v->data;
+    for (int i = 0; i < 3; i++) {
+        p[0]++; // want: 'p' may be used after a call that can free it
+        vec_push(v, i);
+    }
+}
+int one_path(struct vec *v, int c) {
+    int *p = v->data;
+    if (c)
+        vec_push(v, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int by_pointer(struct vec *v, void (*f)(struct vec *)) {
+    int *p = v->data;
+    f(v);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int by_block(struct vec *v, void (^f)(struct vec *)) {
+    int *p = v->data;
+    f(v);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int stored(struct ctx *c) {
+    char *p = make_name();
+    free(c->name);
+    c->name = p;
+    ctx_reset(c);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int owned_node(struct link *l) {
+    struct link *p = l->next;
+    visit(l);
+    return p->n; // want: 'p' may be used after a call that can free it
+}
+int from_global(void) {
+    char *p = app.name;
+    log_line("x");
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+void overlap(struct vec *v, struct ctx *c) {
+    append(v, v); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    append_from(v, v); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    grow(v, v->data); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void const_free(const struct vec *v) {
+    free(v->data); // want: 'v' is const, so what it leads to may not be freed
+}
+void const_change(const struct ctx *c) {
+    vec_push(c->v, 1); // want: 'c' is const, so this call may not change what it leads to
+}
+void cast_away(const struct vec *v) {
+    vec_push((struct vec *)v, 1); // want: 'v' is const, so this call may not change what it leads to
+}
+void unmarked(struct ctx *c) {
+    free(c->plain); // want: 'c->plain' is not owned here
+}
+int nullable_member(struct ctx *c) {
+    return c->opt[0]; // want: 'c->opt' may be null here
+}
+int unproven(struct pair *t) {
+    struct vec *a = &t->a;
+    int *p = a->data;
+    vec_push(&t->b, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+#pragma cccc borrowed end
+EOF
+check calls
+check calls -include cccc/checked.h
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then
     fail "--plugin-opt=borrow=no"
 fi
-printf '#include <stdlib.h>\nint main(void) { int *p = malloc(4); if (!p) return 1; *p = 42; int r = *p; free(p); return r; }\n' > same.c
+printf '#include <stdlib.h>\nstruct s { int *d; };\nint m(struct s *v) { int *p = v->d; free(v->d); v->d = 0; return p != 0; }\nint main(void) { int *p = malloc(4); if (!p) return 1; *p = 42; int r = *p; free(p); return r; }\n' > same.c
 "$CCCC" --emit=lowered -o a.c same.c > /dev/null
 "$CCCC" --plugin=borrow --emit=lowered -o b.c same.c > /dev/null
 cmp a.c b.c
@@ -380,6 +561,19 @@ for next in bad.new:41 good.new:42; do
         fail "reload of ${next%:*}: exit $got"
     }
 done
+
+# A struct completed by a later entry owns what it says there.
+printf '%s\n' '#include <cccc/borrow.h>' \
+    'struct vec; struct ctx { struct vec *v; };' \
+    'void reset(struct ctx *c) { (void)c; }' \
+    '@borrowed int f(struct ctx *c) { reset(c); return 0; }' \
+    'struct vec { int *data @owned; };' \
+    '@borrowed int g(struct ctx *c) { int *p = c->v->data; reset(c); return p[0]; }' \
+    ':quit' | "$CCCC" repl > out.txt 2>&1
+grep -q "'p' may be used after a call that can free it" out.txt || {
+    cat out.txt >&2
+    fail "repl: completed struct"
+}
 
 # The REPL refuses the entry and goes on.
 printf '%s\n' '#include <cccc/borrow.h>' '#include <stdlib.h>' \

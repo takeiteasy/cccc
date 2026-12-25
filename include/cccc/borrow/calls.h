@@ -300,6 +300,105 @@ struct CbLibc {
     return 0;
 }
 
+struct CbTypes {
+    struct CbMap owns; // what cb_type_owns has answered: 1 no, 2 yes
+    struct CbMap open; // the structs that had no members then
+};
+
+[[cccc::comptime]] struct CbTypes *cb_types(void) {
+    static struct CbTypes types;
+    return &types;
+}
+
+// Forgets the answers if a REPL entry has since completed a struct.
+[[cccc::comptime]] void cb_types_begin(void) {
+    struct CbTypes *t     = cb_types();
+    bool            stale = false;
+    for (int i = 0; !stale && t->open.key && i <= t->open.mask; i++)
+        stale = t->open.key[i] &&
+                StructMemberCount((Type *)t->open.key[i]) > 0;
+    if (!stale)
+        return;
+    free(t->owns.key);
+    free(t->owns.value);
+    free(t->open.key);
+    free(t->open.value);
+    memset(t, 0, sizeof *t);
+}
+
+// Whether an object of this type owns something, itself or through what it
+// points to. `const` holds for all that is reached through it. `seen` has the
+// structs already looked at, by their first member.
+[[cccc::comptime]] bool cb_owns(Type *type, struct CbMap *seen) {
+    while (type && (TypeKind(type) == TK_ARRAY || TypeKind(type) == TK_VLA))
+        type = TypeBase(type);
+    if (!type || (TypeKind(type) != TK_STRUCT && TypeKind(type) != TK_UNION))
+        return false;
+    int count = StructMemberCount(type);
+    if (count <= 0) {
+        if (!cb_map_get(&cb_types()->open, type))
+            cb_map_add(&cb_types()->open, type, 1);
+        return false;
+    }
+    if (cb_map_get(seen, StructMemberAt(type, 0)))
+        return false;
+    cb_map_add(seen, StructMemberAt(type, 0), 1);
+    for (int i = 0; i < count; i++) {
+        Member *m     = StructMemberAt(type, i);
+        Type   *inner = MemberType(m);
+        if (MemberHasAttr(m, "owned"))
+            return true;
+        while (inner && TypeKind(inner) == TK_PTR) {
+            inner = TypeBase(inner);
+            if (TypeIsConst(inner))
+                inner = 0;
+        }
+        if (cb_owns(inner, seen))
+            return true;
+    }
+    return false;
+}
+
+[[cccc::comptime]] bool cb_type_owns(Type *type) {
+    while (type && (TypeKind(type) == TK_ARRAY || TypeKind(type) == TK_VLA))
+        type = TypeBase(type);
+    if (!type || (TypeKind(type) != TK_STRUCT && TypeKind(type) != TK_UNION) ||
+        StructMemberCount(type) <= 0)
+        return false;
+    const void *key    = StructMemberAt(type, 0);
+    int         answer = cb_map_get(&cb_types()->owns, key);
+    if (answer)
+        return answer == 2;
+    struct CbMap seen = {0};
+    bool         owns = cb_owns(type, &seen);
+    if (owns)
+        cb_map_add(&cb_types()->owns, key, 2);
+    // What a struct that owns nothing leads to owns nothing either.
+    for (int i = 0; !owns && i <= seen.mask; i++)
+        if (seen.key[i] && !cb_map_get(&cb_types()->owns, seen.key[i]))
+            cb_map_add(&cb_types()->owns, seen.key[i], 1);
+    free(seen.key);
+    free(seen.value);
+    return owns;
+}
+
+// Whether a call may free what an argument owns: `param` is its parameter's
+// type, or NULL when nothing declares one.
+[[cccc::comptime]] bool cb_may_change(Type *param, Node *arg) {
+    while (NodeKind(arg) == NK_CAST)
+        arg = NodeLhs(arg);
+    Type *type = param ? param : NodeType(arg);
+    if (type && TypeKind(type) == TK_PTR &&
+        TypeKind(TypeBase(type)) == TK_VOID && !TypeIsConst(TypeBase(type)))
+        type = NodeType(arg);
+    while (type && TypeKind(type) == TK_PTR) {
+        type = TypeBase(type);
+        if (TypeIsConst(type))
+            return false;
+    }
+    return cb_type_owns(type);
+}
+
 // The function a call names, or NULL for a call through a pointer.
 [[cccc::comptime]] Obj *cb_callee(Node *call) {
     Node *callee = CallCallee(call);

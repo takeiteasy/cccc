@@ -37,7 +37,7 @@
 #define CBO_COPY    2  // a = slot b
 #define CBO_ALLOC   3  // a = the new block c, null too if b
 #define CBO_REALLOC 4  // a = the new block c, made from slot b
-#define CBO_EXTERN  5  // a = the block c of someone else, null too if b
+#define CBO_EXTERN  5  // a = the block c of someone else: b is CBE_*
 #define CBO_RELEASE 6  // frees a, or hands it to the call if b
 #define CBO_DEREF   7  // reads or writes through a
 #define CBO_PASS    8  // gives a to a call: b is CBP_*
@@ -51,6 +51,18 @@
 #define CBO_LOSE    16 // a may have been changed, or handed on, unseen
 #define CBO_LOSEALL 17 // the same for every place
 #define CBO_FORGET  18 // a held a value only within one expression
+#define CBO_KNOW    19 // a, a place, is read: what is not known is block c
+#define CBO_EMPTY   20 // a, a place, is about to be set
+#define CBO_CHANGE  21 // argument b, in a, may lose what it owns to the call
+#define CBO_OVERLAP 22 // arguments a and b may not reach one owner: c is CBC_*
+#define CBO_GLOBALS 23 // the call may change what globals own
+
+// Which of two arguments a call may change, and the number of each.
+#define CBC_FIRST        1
+#define CBC_SECOND       2
+#define CBC_ARGS(i, j)   ((i) << 2 | (j) << 16)
+#define CBC_FIRST_ARG(c) ((c) >> 2 & 0x3fff)
+#define CBC_SECOND_ARG(c) ((c) >> 16)
 
 // The values that are no block, as bits of a slot.
 #define CBV_NULL  1
@@ -65,6 +77,11 @@
 #define CBA_MADE  0 // made
 #define CBA_MAYBE 1 // null if it failed, which a test of the pointer tells
 #define CBA_TOLD  2 // the function's result tells
+
+// Someone else's block.
+#define CBE_GIVEN  0
+#define CBE_MAYBE  1 // or null
+#define CBE_UNTOLD 2 // nothing says whose it is
 
 struct CbStep {
     int   op, a, b, c;
@@ -92,6 +109,12 @@ struct CbSlot {
     int   root; // the slot of the variable the path starts from, or -1
     int   next; // the next place with the same root, or -1
     int   places; // the first place that starts from this one, or -1
+    int   base;   // a place: the slot of the pointer or struct it is read from
+    int   known;  // the block that stands for what it holds, or -1
+    bool  owned, nullable; // as it is declared
+    bool  global; // or in a global
+    bool  fixed;  // points to const, or is a const struct
+    bool  whole;  // not a pointer but a struct: it always holds `known`
     bool  place; // memory others may write to
     bool  lost;  // its address is taken: cannot be followed
     bool  declared;
@@ -135,7 +158,9 @@ struct CbFn {
     Node           *choice;  // the switch being walked
     int             head;    // and the block that chooses
     bool            defaulted;
-    int             nobject;
+    int            *origin; // the place a block was read from, or -1
+    int             nobject, origin_cap;
+    struct CbMap    wholes;
     int            *loose; // hidden variables this expression has set
     int             nloose, loose_cap;
     int            *place; // every place's slot
@@ -239,7 +264,7 @@ struct CbFn {
 
 [[cccc::comptime]] int cb_slot(struct CbFn *f, Obj *var) {
     CB_GROW(f, slot, nslot, slot_cap);
-    f->slot[f->nslot] = (struct CbSlot){var, 0, -1, -1, -1};
+    f->slot[f->nslot] = (struct CbSlot){var, 0, -1, -1, -1, -1, -1};
     return f->nslot++;
 }
 
@@ -319,6 +344,9 @@ struct CbFn {
     free(f->place);
     free(f->alias);
     free(f->target);
+    free(f->origin);
+    free(f->wholes.key);
+    free(f->wholes.value);
     free(f->vars.key);
     free(f->vars.value);
 }

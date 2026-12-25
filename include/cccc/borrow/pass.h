@@ -41,6 +41,7 @@ Token *__cccc_pragma_borrowed(TokCursor *args, Token *body) {
         return;
     struct CbFn f = {0};
     f.strict      = ObjRegion(fn, "borrowed");
+    cb_types_begin();
     cb_build(&f, fn);
     if (!f.opaque)
         cb_solve(&f);

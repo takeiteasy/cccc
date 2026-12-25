@@ -40,6 +40,24 @@ static void drop(struct node *list @owned) {
     return n;
 }
 
+@borrowed static bool set_name(struct node *n, const char *name) {
+    char *copy = strdup(name);
+    if (!copy)
+        return false;
+    free(n->name);
+    n->name = copy;
+    return true;
+}
+
+// The length of the old name.
+@borrowed static size_t replace_name(struct node *n, const char *name) {
+    const char *old    = n->name;
+    size_t      length = strlen(old);
+    if (!set_name(n, name))
+        return 0;
+    return length; // reading `old` here is an error: set_name may free it
+}
+
 int main(void) {
     struct node *list = NULL;
     for (int i = 0; i < 3; i++) {
@@ -50,8 +68,9 @@ int main(void) {
         }
         list = n;
     }
-    size_t n = letters(list);
+    size_t n   = letters(list);
+    size_t old = replace_name(list, "short");
     drop(list);
-    printf("%zu\n", n);
-    return n == 42 ? 42 : 1;
+    printf("%zu %zu\n", n, old);
+    return n == 42 && old == 14 ? 42 : 1;
 }
