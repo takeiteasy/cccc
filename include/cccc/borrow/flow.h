@@ -63,6 +63,7 @@
 #define CBO_OVER    28 // and its scope ends
 #define CBO_HOME    29 // the address of the local whose slot is a is taken
 #define CBO_KEEP    30 // a remembers b, stored in what c holds if that is a slot
+#define CBO_KEPT    31 // the function ends: what was stored stays
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -154,6 +155,7 @@ struct CbSlot {
     bool  lost;  // its address is taken: cannot be followed
     bool  declared;
     bool  shadow; // what was last stored in a place, then what that was in
+    bool  home;   // the second of those
     int   kept;   // a place: its shadow, or 0
 };
 
@@ -228,6 +230,7 @@ struct CbFn {
     int             nalias, alias_cap;
     bool            main, strict, owner;
     bool            proves; // some of it is @borrowed
+    bool            promises; // a parameter is @noescape
     Node           *opaque; // what cannot be followed
 };
 

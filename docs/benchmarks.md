@@ -95,9 +95,9 @@ With the borrow checker (`--plugin=borrow`), seconds to run a program of one fun
 
 | Statements | Without | Borrow checker | Checked pointers |
 |---|---|---|---|
-| 1,000 | 0.02 | 0.14 | 0.44 |
-| 4,000 | 0.07 | 0.32 | 1.46 |
-| 8,000 | 0.12 | 0.56 | 2.85 |
+| 1,000 | 0.02 | 0.16 | 0.45 |
+| 4,000 | 0.07 | 0.37 | 1.49 |
+| 8,000 | 0.13 | 0.60 | 2.92 |
 
 When each group of four statements reads a pointer out of a struct into a local of its own and calls a function that may change the struct, 4,000 statements take 0.55 seconds, and 0.05 without the checker.
 

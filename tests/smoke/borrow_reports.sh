@@ -253,7 +253,7 @@ cat > strict.c <<'EOF'
 int look(const char *p);
 void untold(void) {
     char *p = make_name();
-    keep(p); // want: nothing says whether this call keeps 'p'; declare it in @borrowed code, or the parameter @owned
+    keep(p); // want: nothing says whether this call keeps 'p'; declare it in @borrowed code, or the parameter @noescape or @owned
 }
 void plain_member(struct node *n) {
     n->name = make_name(); // want: this value is owned, but is stored where nothing is declared @owned
@@ -332,7 +332,7 @@ void block(void) {
     keep(a);
     @borrowed {
         char *b = make_name();
-        keep(b); // want: nothing says whether this call keeps 'b'; declare it in @borrowed code, or the parameter @owned
+        keep(b); // want: nothing says whether this call keeps 'b'; declare it in @borrowed code, or the parameter @noescape or @owned
     }
 }
 EOF
@@ -348,15 +348,15 @@ struct ctx {
     char *opt @owned @nullable;
 };
 struct link { struct link *next @owned; char *text @owned; int n; };
-void vec_push(struct vec *v, int x);
+void vec_push(struct vec *v @noescape, int x);
 void vec_drop(struct vec *v @owned);
 void vec_eat(struct vec v);
-void append(struct vec *a, struct vec *b);
-void append_from(struct vec *a, const struct vec *b);
-void grow(struct vec *v, int *from);
-void ctx_reset(struct ctx *c);
-void visit(struct link *l);
-void log_line(const char *s);
+void append(struct vec *a @noescape, struct vec *b @noescape);
+void append_from(struct vec *a @noescape, const struct vec *b @noescape);
+void grow(struct vec *v @noescape, int *from @noescape);
+void ctx_reset(struct ctx *c @noescape);
+void visit(struct link *l @noescape);
+void log_line(const char *s @noescape);
 struct app { char *name @owned; } app;
 char *title @owned;
 EOF
@@ -461,12 +461,12 @@ int one_path(struct vec *v, int c) {
         vec_push(v, 1);
     return p[0]; // want: 'p' may be used after a call that can free it
 }
-int by_pointer(struct vec *v, void (*f)(struct vec *)) {
+int by_pointer(struct vec *v, void (*f)(struct vec *p @noescape)) {
     int *p = v->data;
     f(v);
     return p[0]; // want: 'p' may be used after a call that can free it
 }
-int by_block(struct vec *v, void (^f)(struct vec *)) {
+int by_block(struct vec *v, void (^f)(struct vec *p @noescape)) {
     int *p = v->data;
     f(v);
     return p[0]; // want: 'p' may be used after a call that can free it
@@ -520,8 +520,8 @@ struct grid { struct vec cell[3]; struct vec *rows; };
 struct holder { struct pair t; };
 struct entry { char *key @owned; int n; };
 struct map { struct entry *slot @owned; int cap; };
-int match(struct entry *e, const char *key);
-void put(struct map *m, const char *key);
+int match(struct entry *e @noescape, const char *key @noescape);
+void put(struct map *m @noescape, const char *key @noescape);
 int number(void);
 
 int freed(struct vec *v, int i) {
@@ -715,7 +715,7 @@ struct vec *list_at(const struct list *l, int i);
 int        *either(int *a, int *b);
 void        other(void);
 int freed(struct link *n @owned) {
-    struct link *next = after(n); // want: nothing says whether this call keeps 'n'; declare it in @borrowed code, or the parameter @owned
+    struct link *next = after(n); // want: nothing says whether this call keeps 'n'; declare it in @borrowed code, or the parameter @noescape or @owned
     free(n);
     return next->n; // want: 'next' may be used after a call that can free it
 }
@@ -864,6 +864,100 @@ EOF
 check locals
 check locals -include cccc/checked.h
 
+# What a parameter only borrows is not kept.
+cat > keeps.c <<'EOF'
+#include "owner.h"
+struct item { char *name; struct item *next, *prev; };
+struct items { struct item *head; };
+char *current;
+int  plain(char *p);
+int  promise(char *p @noescape);
+void promised(char *q @noescape) {
+    current = q; // want: this keeps 'q' after the call, which only borrows it
+}
+void both(char *q @owned @noescape) {
+    free(q); // want: a parameter is @owned or @noescape, not both
+}
+int still_ours(void) {
+    char *p = malloc(4);
+    if (!p)
+        return 1;
+    int r = promise(p);
+    return r; // want: 'p' is not freed before this return
+}
+void silent(struct item *n, char *q) {
+    n->name = q;
+    current = q;
+    plain(q);
+}
+#pragma cccc borrowed begin
+void in_object(struct item *n, char *q) {
+    n->name = q; // want: this keeps 'q' after the call, which only borrows it
+}
+void in_global(struct item *n) {
+    current = n->name; // want: this keeps a pointer from 'n' after the call, which only borrows it
+}
+void pushed(struct items *l, struct item *n) {
+    l->head = n; // want: this keeps 'n' after the call, which only borrows it
+}
+struct item *@owned made(char *q) {
+    struct item *n = calloc(1, sizeof *n);
+    if (!n)
+        abort();
+    n->name = q; // want: this keeps 'q' after the call, which only borrows it
+    return n;
+}
+int one_path(char *q, int c) {
+    char *old = current;
+    current   = q; // want: this keeps 'q' after the call, which only borrows it
+    if (c)
+        return 1;
+    current = old;
+    return 0;
+}
+int calls(char *q, struct item *n) {
+    char b[4] = "a";
+    int  sum  = plain(q); // want: nothing says whether this call keeps 'q'; declare it in @borrowed code, or the parameter @noescape or @owned
+    sum += plain(b); // want: nothing says whether this call keeps 'b'; declare it in @borrowed code, or the parameter @noescape or @owned
+    return sum + plain(n->name); // want: nothing says whether this call keeps 'n->name'; declare it in @borrowed code, or the parameter @noescape or @owned
+}
+struct head { int n; };
+struct buf { char *data @owned; };
+struct head *parse(char *b);
+struct head *@from(b) view(char *b);
+char *either(char *a, char *b);
+void refill(struct buf *b);
+struct head *bytes(void) {
+    char b[64];
+    return parse(b); // want: this may return the address of 'b', which ends here
+}
+struct head *bytes_said(void) {
+    char b[64];
+    return view(b); // want: this may return the address of 'b', which ends here
+}
+int bytes_kept(struct buf *b) {
+    struct head *h = parse(b->data);
+    refill(b);
+    return h->n; // want: 'h' may be used after a call that can free it
+}
+void second_lender(struct item *n, char *q) {
+    n->name = either(n->name, q); // want: this keeps a pointer from 'q' after the call, which only borrows it
+}
+void first_lender(struct item *n, char *q) {
+    n->name = either(q, n->name); // want: this keeps a pointer from 'q' after the call, which only borrows it
+}
+void either_object(struct item *a, struct item *b, int c) {
+    struct item *to = c ? a : b;
+    to->name        = a->name; // want: this keeps a pointer from 'a' after the call, which only borrows it
+}
+int by_pointer(char *q, int (*call)(char *p)) {
+    return call(q); // want: nothing says whether this call keeps 'q'; declare it in @borrowed code, or the parameter @noescape or @owned
+}
+#pragma cccc borrowed end
+EOF
+check keeps
+check keeps -include cccc/checked.h
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then
@@ -910,7 +1004,7 @@ done
 # A struct completed by a later entry owns what it says there.
 printf '%s\n' '#include <cccc/borrow.h>' \
     'struct vec; struct ctx { struct vec *v; };' \
-    'void reset(struct ctx *c) { (void)c; }' \
+    'void reset(struct ctx *c @noescape) { (void)c; }' \
     '@borrowed int f(struct ctx *c) { reset(c); return 0; }' \
     'struct vec { int *data @owned; };' \
     '@borrowed int g(struct ctx *c) { int *p = c->v->data; reset(c); return p[0]; }' \

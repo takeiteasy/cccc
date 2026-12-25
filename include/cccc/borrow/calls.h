@@ -383,6 +383,31 @@ struct CbTypes {
     return owns;
 }
 
+// Whether a pointer to `to` may point into memory declared as `type`.
+[[cccc::comptime]] bool cb_type_has(Type *type, Type *to) {
+    bool array = false;
+    for (; TypeKind(type) == TK_ARRAY || TypeKind(type) == TK_VLA;
+         type = TypeBase(type))
+        array = true;
+    while (TypeKind(to) == TK_ARRAY || TypeKind(to) == TK_VLA)
+        to = TypeBase(to);
+    int kind = TypeKind(type), want = TypeKind(to);
+    // Bytes may hold any object, and any object may be read as bytes.
+    if (want == TK_VOID || want == TK_CHAR || (array && kind == TK_CHAR))
+        return true;
+    if (kind != TK_STRUCT && kind != TK_UNION)
+        return kind == want &&
+               (kind != TK_PTR || cb_type_has(TypeBase(type), TypeBase(to)));
+    int count = StructMemberCount(type);
+    if (kind == want && count > 0 && StructMemberCount(to) > 0 &&
+        StructMemberAt(type, 0) == StructMemberAt(to, 0))
+        return true;
+    for (int i = 0; i < count; i++)
+        if (cb_type_has(MemberType(StructMemberAt(type, i)), to))
+            return true;
+    return false;
+}
+
 // Whether a call may free what an argument owns: `param` is its parameter's
 // type, or NULL when nothing declares one.
 [[cccc::comptime]] bool cb_may_change(Type *param, Node *arg) {

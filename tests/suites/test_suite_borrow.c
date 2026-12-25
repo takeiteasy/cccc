@@ -16,7 +16,7 @@ struct node {
 static struct node *kept;
 static char        *text;
 
-static char *@owned copy(const char *s) {
+static char *@owned copy(const char *s @noescape) {
     return strdup(s);
 }
 static void take(char *p @owned) {
@@ -534,7 +534,9 @@ static void swap(struct point *a, struct point *b) {
     *b             = t;
 }
 static void set_label(struct link *l, char *label) {
-    l->label = label;
+    @unsafe {
+        l->label = label;
+    }
     l->n++;
 }
 
@@ -588,8 +590,8 @@ static struct link *@owned @nullable new_link(struct link *next @owned) {
     l->next = next;
     return l;
 }
-static int by_pointer(struct vec *v, int (*f)(const struct vec *),
-                      int (^g)(const struct vec *)) {
+static int by_pointer(struct vec *v, int (*f)(const struct vec * @noescape),
+                      int (^g)(const struct vec * @noescape)) {
     int *p = v->data;
     return f(v) + g(v) + p[0];
 }
@@ -776,8 +778,10 @@ static void map_drop(struct map *m) {
 static void order(struct tree **a, struct tree **b) {
     if ((*a)->kind > (*b)->kind) {
         struct tree *t = *a;
-        *a             = *b;
-        *b             = t;
+        @unsafe {
+            *a = *b;
+            *b = t;
+        }
     }
 }
 static int operands(struct tree *t) {
@@ -1052,4 +1056,124 @@ void test_locals(void) {
     AssertEq(jump(&vm, 0), 21);
     AssertTrue(!vm.jump);
     AssertEq(views(), 42);
+}
+
+// ---- What is kept ----------------------------------------------------------
+
+struct ring {
+    struct ring *next, *prev;
+    const char  *name;
+};
+
+static int size_of(const char *s @noescape) {
+    return (int)strlen(s);
+}
+static const char *current;
+
+#pragma cccc borrowed begin
+static void ring_start(struct ring *r) {
+    r->next = r;
+    r->prev = r;
+}
+static void ring_unlink(struct ring *r) {
+    r->prev->next = r->next;
+    r->next->prev = r->prev;
+}
+static void ring_add(struct ring *r, struct ring *more) {
+    @unsafe {
+        more->next    = r->next;
+        more->prev    = r;
+        r->next->prev = more;
+        r->next       = more;
+    }
+}
+static int with_current(const char *name, int (*use)(const char *s @noescape)) {
+    const char *old = current;
+    current         = name;
+    int n           = use(current) + size_of(name);
+    current         = old;
+    return n;
+}
+static int on_stack(const char *name) {
+    struct ring r = {0}, *at = &r;
+    ring_start(at);
+    at->name = name;
+    return size_of(r.name);
+}
+static int not_returned(const char *name) {
+    struct ring *r = calloc(1, sizeof *r);
+    if (!r)
+        return -1;
+    r->name = name;
+    int n   = size_of(r->name);
+    free(r);
+    return n;
+}
+#pragma cccc borrowed end
+
+static int owned_still(void) {
+    char *p = copy("abcd");
+    int   n = p ? size_of(p) : -1;
+    free(p);
+    return n;
+}
+
+[[cccc::test]]
+void test_kept(void) {
+    struct ring a, b;
+    ring_start(&a);
+    ring_add(&a, &b);
+    AssertTrue(a.next == &b && b.prev == &a);
+    ring_unlink(&b);
+    AssertTrue(a.next == &a);
+    AssertEq(with_current("abc", size_of), 6);
+    AssertTrue(!current);
+    AssertEq(on_stack("ab"), 2);
+    AssertEq(not_returned("abc"), 3);
+    AssertEq(owned_still(), 4);
+}
+
+// ---- Loops -----------------------------------------------------------------
+
+#pragma cccc borrowed begin
+static const char *longer(const char *a, const char *b) {
+    return strlen(a) >= strlen(b) ? a : b;
+}
+static int in_some_rounds(const char *s, int n) {
+    int sum = 0;
+    for (int i = 0; i < n; i++) {
+        if (i & 1) {
+            char b[8] = "abcd";
+            sum += (int)strlen(i & 2 ? longer(b, b) : s);
+            continue;
+        }
+        sum++;
+    }
+    return sum;
+}
+static int chained(int n) {
+    struct ring last = {0};
+    int         sum  = 0;
+    for (int i = 0; i < n; i++) {
+        struct ring head = {0}, *at = &head;
+        for (int j = 0; j < n; j++)
+            at = at->next = &last;
+        sum += at == &last;
+    }
+    return sum;
+}
+static void same_object(struct ring *r) {
+    struct ring *to = r->next ? r->next : r;
+    to->name        = longer(r->name, "");
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_rounds(void) {
+    AssertEq(in_some_rounds("ab", 4), 1 + 2 + 1 + 4);
+    AssertEq(chained(3), 3);
+    struct ring r = {0};
+    r.name        = "x";
+    same_object(&r);
+    AssertStrEq(r.name, "x");
 }

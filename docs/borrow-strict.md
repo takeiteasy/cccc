@@ -36,7 +36,7 @@ A pragma covers its own file, not the headers it includes.
 |---|---|---|
 | A bug on some paths | Not reported | Error, worded "may be" |
 | A plain pointer parameter or result | Says nothing | Only borrowed: not freed, not kept |
-| Passing an owned pointer to a function that says nothing | The pointer becomes unknown | Error |
+| Passing a pointer to a function that says nothing | An owned pointer becomes unknown | [Error](borrow-lifetimes.md#what-a-function-may-keep), unless the parameter is `@noescape` |
 | A pointer from `malloc` or marked `@nullable`, used before a null test | Not reported | Error |
 
 A function's declaration counts as `@borrowed` if it is written in a `@borrowed` stretch, so put a header's declarations between the pragmas:
@@ -54,6 +54,7 @@ void keep_name(char *name @owned);     // takes it
 |---|---|
 | Freeing or handing on a pointer that is not owned | `void f(char *p) { free(p); }` |
 | Returning an owned pointer from a function whose result is not `@owned` | `char *f(void) { return make_name(); }` |
+| [Keeping a pointer](borrow-lifetimes.md#what-a-function-may-keep) that was only lent | `void f(struct node *n, char *name) { n->name = name; }` |
 | Storing an owned pointer where nothing is `@owned` | `n->name = make_name();` |
 | Using a pointer that may be null, freed or unset | `p = malloc(8); p[0] = 1;` |
 | `p = realloc(p, n)` | If it fails, the old block is lost. Use a second pointer |
@@ -80,8 +81,8 @@ A loop that grows a buffer passes:
 
 ```c
 struct vec { int *data @owned; int n; };
-void vec_push(struct vec *v, int x);
-int  vec_len(const struct vec *v);
+void vec_push(struct vec *v @noescape, int x);
+int  vec_len(const struct vec *v @noescape);
 
 @borrowed int use(struct vec *v) {
     int *p = v->data;
@@ -111,8 +112,8 @@ Two [array elements](borrow.md#array-elements) are different when their indexes 
 
 ```c
 struct vec { int *data @owned; int n; };
-void vec_push(struct vec *v, int x);
-void append(struct vec *a, struct vec *b);
+void vec_push(struct vec *v @noescape, int x);
+void append(struct vec *a @noescape, struct vec *b @noescape);
 
 @borrowed int join(struct vec *v, int i, int j) {
     append(&v[0], &v[1]);
@@ -133,7 +134,7 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 | Gap | Rust | safe-c |
 |---|---|---|
 | Two files that declare one function differently | Caught | Caught when linking |
-| A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` | Caught | Caught |
+| A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` ([#488](https://github.com/takeiteasy/cccc/issues/488)) | Caught | Caught |
 | An element read after a loop freed it: `for (...) free(v[i].data); v[0].data[0]` | Caught | Partly |
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
 | Data races | Caught | Caught with its lock annotations |

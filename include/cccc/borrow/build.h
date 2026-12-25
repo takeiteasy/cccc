@@ -575,6 +575,7 @@
         shadow      = cb_slot(f, 0);
         int home    = cb_slot(f, 0);
         f->slot[shadow].shadow = f->slot[home].shadow = true;
+        f->slot[home].home     = true;
         f->nshadow++;
         if (slot >= 0)
             f->slot[slot].kept = shadow;
@@ -619,9 +620,12 @@
     bool pointer = cb_is_pointer(NodeType(lhs));
     if (value >= 0 && pointer)
         cb_step(f, CBO_STORE, value, cb_marked(lhs, "owned"), n);
-    if (pointer && (slot >= 0 || value >= 0) && cb_proven(f, n) &&
-        cb_outlives(to))
+    bool followed = cb_proven(f, n) ||
+                    (f->promises && !NodeRegion(n, "unsafe"));
+    if (pointer && followed && (slot >= 0 || value >= 0) && cb_outlives(to))
         cb_keep(f, slot, value, through, n);
+    else if (slot >= 0 && f->slot[slot].kept)
+        cb_keep(f, slot, CBX_OTHER, through, n);
     if (slot >= 0)
         cb_step(f, CBO_EMPTY, slot, 0, n);
     if (slot >= 0 || NodeKind(lhs) != NK_VAR)
@@ -667,6 +671,31 @@
         if (NodeParamIndex(cb_uncast(ParamAttrArg(result, "from", k))) == i)
             return true;
     return false;
+}
+
+// Whether an object of this type holds no pointer.
+[[cccc::comptime]] bool cb_leads_nowhere(Type *type) {
+    while (cb_is_array(type))
+        type = TypeBase(type);
+    int kind = TypeKind(type), count = 0;
+    if (kind == TK_STRUCT || kind == TK_UNION) {
+        count = StructMemberCount(type);
+        if (count <= 0)
+            return false;
+    }
+    for (int i = 0; i < count; i++)
+        if (!cb_leads_nowhere(MemberType(StructMemberAt(type, i))))
+            return false;
+    return kind != TK_PTR && kind != TK_VOID && kind != TK_FUNC &&
+           kind != TK_BLOCK;
+}
+
+// Whether a result of type `to` may point into, or be reached from, what an
+// argument of type `from` points to.
+[[cccc::comptime]] bool cb_may_reach(Type *from, Type *to) {
+    return !TypeBase(from) || !cb_leads_nowhere(TypeBase(from)) ||
+           TypeKind(TypeBase(from)) == TK_CHAR ||
+           cb_type_has(TypeBase(from), TypeBase(to));
 }
 
 // Reports an argument of `@from` that is no pointer parameter.
@@ -722,11 +751,15 @@
                 ended = !row->args[i];
             how[i] = ended || !row->args[0] ? '-' : row->args[i];
         }
-        if (cb_param_has(type, i, "owned"))
+        if (cb_param_has(type, i, "owned")) {
             how[i] = 'h';
+            if (cb_param_has(type, i, "noescape"))
+                cb_report(n, "a parameter is %s", "@owned or @noescape, not both");
+        }
         else if (cb_param_makes(type, i))
             how[i] = 'o';
-        else if (!row && fn && ObjRegion(fn, "borrowed"))
+        else if (!row && (cb_param_has(type, i, "noescape") ||
+                          (fn && ObjRegion(fn, "borrowed"))))
             how[i] = '-';
         Node *arg  = CallArgAt(n, i);
         changes[i] = !row && how[i] != 'o' &&
@@ -818,6 +851,8 @@
         if (value[i] < 0 || ties == CBT_NONE ||
             !strchr("-kv", how[i]) ||
             (ties == CBT_INSIDE && i != (row->result == 'j')) ||
+            (ties == CBT_INTO &&
+             !cb_may_reach(NodeType(cb_uncast(CallArgAt(n, i))), result)) ||
             (ties == CBT_SAID && !cb_says_from(returned, i)))
             continue;
         from[i] = value[i];
@@ -1230,6 +1265,8 @@
 }
 
 [[cccc::comptime]] void cb_leave_function(struct CbFn *f, Node *at) {
+    if (f->nshadow)
+        cb_step(f, CBO_KEPT, 0, 0, at);
     // What `main` holds at the end lasts as long as the program.
     if (!f->main)
         cb_leave(f, f->inside, -1, at);
@@ -1346,6 +1383,7 @@
         Obj *param  = FnParamAt(fn, i);
         int  slot   = cb_variable(f, param);
         f->given[i] = -1;
+        f->promises = f->promises || cb_param_has(type, i, "noescape");
         cb_begin(f, param, 0);
         if (slot < 0)
             continue;
@@ -1353,6 +1391,9 @@
         cb_declare(f, slot);
         bool           nullable = cb_param_has(type, i, "nullable");
         struct CbStep *s;
+        if (cb_param_has(type, i, "owned") && cb_param_has(type, i, "noescape"))
+            cb_report(FnBody(fn), "a parameter is %s",
+                      "@owned or @noescape, not both");
         if (cb_param_has(type, i, "owned"))
             s = cb_step(f, CBO_ALLOC, slot, nullable ? CBA_MAYBE : CBA_MADE, 0);
         else

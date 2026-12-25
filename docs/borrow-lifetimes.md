@@ -1,6 +1,6 @@
 # Borrowed Pointers and Their Lifetimes
 
-How the [borrow checker](borrow.md) follows a pointer that a function returned, or one to a local.
+How the [borrow checker](borrow.md) follows a pointer that a function returned, one to a local, and one that a function was lent.
 
 ```c
 #include <cccc/borrow.h>
@@ -38,7 +38,7 @@ int first(struct vec *v @owned) {
 | `int *@from(v) f(...)` | `v`, or something it owns |
 | `int *@from(a, b) f(...)` | Either of them |
 | `const char *@from() f(...)` | None of the arguments, such as a string literal or memory from an arena |
-| No mark | Any pointer argument. Only `@borrowed` code goes by this |
+| No mark | Any pointer argument [whose type allows it](#limitations). Only `@borrowed` code goes by this |
 | `@owned` | Nothing: it is the caller's |
 | `strchr`, `strstr`, `memchr`, `bsearch`, `strtok` and other libc functions | The argument they search |
 
@@ -70,6 +70,7 @@ int use(struct vec *v) {
 |---|---|
 | Declare accessors with a `const` parameter, `vec_at(const struct vec *v, int i)` | Otherwise the next `vec_at` ends the pointer from the last one |
 | Mark functions that allocate from an arena `@from()` | Otherwise each `node_new(arena)` ends the nodes before it |
+| Mark lookups with what they search, `struct node *@from(l) find(struct list *l, const char *key)` | Otherwise the result may point into `key`, and storing it in `l` keeps `key` |
 
 The mark is checked where the function is defined: returning a pointer into a parameter that `@from` leaves out is an error.
 
@@ -115,10 +116,47 @@ struct vm { int *jump; };
 }
 ```
 
+## What a Function May Keep
+
+In `@borrowed` code a plain pointer parameter is only lent. Storing it where it outlives the call is an error, and so is passing it, or a local's address, to a function that does not say what it does with it:
+
+```c
+struct item { const char *name; };
+int measure(const char *s);
+
+@borrowed int set(struct item *it, const char *name) {
+    it->name = name;        // error: this keeps 'name' after the call, which only borrows it
+    return measure(name);   // error: nothing says whether this call keeps 'name'; declare it in @borrowed code, or the parameter @noescape or @owned
+}
+```
+
+`@noescape` on a parameter says that the call does not keep it. Where the function is defined, storing it is an error in plain code too; passing it on is checked only in `@borrowed` code. It also works in the type of a callback:
+
+```c
+int measure(const char *s @noescape);
+
+@borrowed int both(const char *s, int (*use)(const char *s @noescape)) {
+    return measure(s) + use(s);
+}
+```
+
+| Case | Allowed in `@borrowed` code |
+|---|---|
+| Storing it in a local, or in an object freed before the function returns | Yes |
+| Storing it and putting the old value back on every path | Yes |
+| Storing a pointer from an object back into the same object, `l->head = l->head->next` | Yes |
+| Keeping it on purpose, `parser->text = text` | With `@unsafe`, or as an `@owned` parameter ([#489](https://github.com/takeiteasy/cccc/issues/489)) |
+| Storing it in an out-parameter, `*rest = text + 1` | With `@unsafe`; or return it |
+| Swapping two borrowed pointers, `*a = *b` | With `@unsafe` |
+
+libc functions need no marks.
+
 ## Limitations
 
 | Not reported | Why |
 |---|---|
 | A result that points into a global | The call does not show it |
+| An unmarked result that points into an argument of an unrelated type, such as a `struct a *` into a local `struct b` | The types say it points elsewhere. `char` and `void` pointers count as any type, and `@from` always counts |
 | A local's address stored in a global or an object, outside `@borrowed` code | It may be set again in time |
-| A local's address inside a struct that is copied or returned, `n->view = (struct view){&x};` | Only pointers stored by themselves are followed |
+| A local's address or a lent pointer inside a struct that is copied or returned, `*n = (struct item){.name = name};` | Only pointers stored by themselves are followed ([#488](https://github.com/takeiteasy/cccc/issues/488)) |
+| A pointer put in a struct and read back after a call that got the struct, `t.name = b->data; use(&t); refill(b); t.name[0]` | The call may have changed it |

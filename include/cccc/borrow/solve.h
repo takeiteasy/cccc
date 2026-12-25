@@ -255,34 +255,12 @@ struct CbRun {
     return r->f->origin[id] == CBT_STACK || cb_local_of(r, id, 0);
 }
 
-// Whether a pointer to `to` may point into memory declared as `type`.
-[[cccc::comptime]] bool cb_type_has(Type *type, Type *to) {
-    while (cb_is_array(type))
-        type = TypeBase(type);
-    while (cb_is_array(to))
-        to = TypeBase(to);
-    int kind = TypeKind(type), want = TypeKind(to);
-    if (want == TK_VOID)
-        return true;
-    if (kind != TK_STRUCT && kind != TK_UNION)
-        return kind == want &&
-               (kind != TK_PTR || cb_type_has(TypeBase(type), TypeBase(to)));
-    int count = StructMemberCount(type);
-    if (kind == want && count > 0 && StructMemberCount(to) > 0 &&
-        StructMemberAt(type, 0) == StructMemberAt(to, 0))
-        return true;
-    for (int i = 0; i < count; i++)
-        if (cb_type_has(MemberType(StructMemberAt(type, i)), to))
-            return true;
-    return false;
-}
-
 // Whether the result `id` of a call may point into block `in`, a local's
 // memory or part of it.
 [[cccc::comptime]] bool cb_may_fit(struct CbRun *r, unsigned long id,
                                    unsigned long in) {
     Obj *var = cb_local_of(r, in, 0);
-    return !var || !r->made[id] ||
+    return !var || !r->made[id] || r->f->origin[id] != CBT_INTO ||
            cb_type_has(ObjType(var), TypeBase(NodeType(r->made[id])));
 }
 
@@ -667,6 +645,16 @@ struct CbRun {
     return false;
 }
 
+// The parameter that only borrows block `id`, or -1.
+[[cccc::comptime]] int cb_given(struct CbRun *r, unsigned long id) {
+    // What `main` was given lasts as long as the program.
+    int count = r->f->main ? 0 : FnParamCount(r->f->fn);
+    for (int i = 0; i < count; i++)
+        if (r->f->given[i] == id)
+            return cb_param_has(ObjType(r->f->fn), i, "owned") ? -1 : i;
+    return -1;
+}
+
 // The first block of a kind among `id`'s owners, their owners and so on, or -1.
 [[cccc::comptime]] int cb_find_owner(struct CbRun *r, unsigned long id,
                                      int kind, unsigned long value) {
@@ -695,6 +683,24 @@ struct CbRun {
             return found;
     }
     return -1;
+}
+
+[[cccc::comptime]] unsigned long cb_find_lent(struct CbRun *r,
+                                              unsigned long id) {
+    unsigned long out = cb_given(r, id) >= 0 ? CB_ONE(id) : 0;
+    CB_EACH_ID(from, r->owner[id]) {
+        if (r->seen[from] == r->search)
+            continue;
+        r->seen[from] = r->search;
+        out           = cb_union(out, cb_find_lent(r, from), 0);
+    }
+    return out;
+}
+
+// The borrowed parameters' blocks that `id` is one of, or may be found in.
+[[cccc::comptime]] unsigned long cb_lent(struct CbRun *r, unsigned long id) {
+    r->search++;
+    return cb_find_lent(r, id);
 }
 
 [[cccc::comptime]] bool cb_reaches(struct CbRun *r, unsigned long id,
@@ -735,10 +741,11 @@ struct CbRun {
             (r->f->origin[i] == CBT_SAID && r->handed[id]))
             cb_judge_part(r, i);
         else if (r->object[id] & CBS_OVER) {
-            if (cb_may_fit(r, i, id))
+            if (!cb_held(r, i, -1))
+                r->object[i] = CBS_NONE;
+            else if (cb_may_fit(r, i, id))
                 r->object[i] |= CBS_OVER;
-        }
-        else {
+        } else {
             r->object[i] |= CBS_ENDED;
             r->ended[i] = r->freed[id];
         }
@@ -1078,6 +1085,24 @@ struct CbRun {
     }
 }
 
+// In @borrowed code, reports an argument that this call may keep.
+[[cccc::comptime]] void cb_check_pass(struct CbRun *r, int slot, Node *at) {
+    const char *text = "nothing says whether this call keeps %s; declare it in "
+                       "@borrowed code, or the parameter @noescape or @owned";
+    unsigned long value = r->slot[slot];
+    cb_untold(r, slot, value, at, text);
+    if (!r->report || !cb_strict(r, at))
+        return;
+    CB_EACH_ID(id, cb_outer(r, value))
+        if (r->object[id] & (CBS_OURS | CBS_MOVED))
+            return;
+    CB_EACH_ID(id, value)
+        if (cb_on_stack(r, id) || cb_lent(r, id)) {
+            cb_report(at, text, cb_name(r, slot));
+            return;
+        }
+}
+
 // Reports a result that points to a local.
 [[cccc::comptime]] void cb_check_local(struct CbRun *r, int slot, Node *at) {
     unsigned long value = r->slot[slot];
@@ -1112,10 +1137,79 @@ struct CbRun {
     if (slot < 0)
         return;
     int id = r->f->slot[slot].known;
-    if (r->object[id] & CBS_OVER)
+    if (r->object[id] & CBS_OVER) {
+        // What was stored in the one before that is gone with it.
+        for (int i = 0; r->f->nshadow && i < r->f->nslot; i++) {
+            if (!r->f->slot[i].home || !cb_holds(r->slot[i], id + 1))
+                continue;
+            unsigned long out = r->slot[i] & CB_FLAGS;
+            CB_EACH_ID(at, r->slot[i])
+                if (at != id + 1)
+                    out = cb_union(out, CB_ONE(at), 0);
+            r->slot[i] = out ? out : CBV_UNSET;
+        }
         cb_renew(r, id);
+    }
     r->object[id] = CBS_GONE;
     r->slot[slot] = CB_ONE(id);
+}
+
+// Whether block `id` may be there after the function: it is not gone, and not a
+// local.
+[[cccc::comptime]] bool cb_stays(struct CbRun *r, unsigned long id) {
+    return r->object[id] & (CBS_OURS | CBS_GONE | CBS_MOVED) &&
+           !cb_on_stack(r, id);
+}
+
+// The same for what a pointer was stored in.
+[[cccc::comptime]] bool cb_outlasts(struct CbRun *r, unsigned long in) {
+    if (in & CBV_OTHER)
+        return true;
+    CB_EACH_ID(to, in)
+        if (cb_stays(r, to))
+            return true;
+    return false;
+}
+
+// A parameter that lent block `id`, now stored in `in`, or -1. In the object it
+// came from it lasts as long as it did.
+[[cccc::comptime]] int cb_kept_from(struct CbRun *r, unsigned long id,
+                                    unsigned long in) {
+    CB_EACH_ID(lent, cb_lent(r, id)) {
+        if (in & CBV_OTHER)
+            return cb_given(r, lent);
+        CB_EACH_ID(to, in)
+            if (cb_stays(r, to) && !cb_holds(cb_lent(r, to), lent))
+                return cb_given(r, lent);
+    }
+    return -1;
+}
+
+// The function ends: reports the borrowed pointers it has stored.
+[[cccc::comptime]] void cb_do_kept(struct CbRun *r) {
+    for (int i = 0; i < r->f->nslot; i++) {
+        if (!r->f->slot[i].shadow)
+            continue;
+        unsigned long stored = r->slot[i], in = r->slot[i + 1];
+        Node         *at = r->kept[i++];
+        if (r->told[i] || !cb_outlasts(r, in))
+            continue;
+        CB_EACH_ID(id, stored) {
+            int param = cb_kept_from(r, id, in);
+            if (param < 0 ||
+                !(cb_strict(r, at) ||
+                  cb_param_has(ObjType(r->f->fn), param, "noescape")))
+                continue;
+            r->told[i] = true;
+            char *text = malloc(600);
+            snprintf(text, 600, "%s'%s'",
+                     cb_given(r, id) < 0 ? "a pointer from " : "",
+                     ObjName(FnParamAt(r->f->fn, param)));
+            cb_report(at, "this keeps %s after the call, which only borrows it",
+                      text);
+            break;
+        }
+    }
 }
 
 // The scope of local `number` ends.
@@ -1131,15 +1225,8 @@ struct CbRun {
             continue;
         unsigned long stored = r->slot[i], in = r->slot[i + 1];
         Node         *at = r->kept[i++];
-        if (!cb_holds(cb_outer(r, stored), id) || r->told[i])
-            continue;
-        // What it was stored in may be gone, or end with this function.
-        bool outlives = in <= CB_FLAGS || in & CBV_OTHER;
-        CB_EACH_ID(to, in)
-            outlives = outlives ||
-                       (r->object[to] & (CBS_OURS | CBS_GONE | CBS_MOVED) &&
-                        !cb_on_stack(r, to));
-        if (!outlives)
+        if (!cb_holds(cb_outer(r, stored), id) || r->told[i] ||
+            !cb_strict(r, at) || !cb_outlasts(r, in))
             continue;
         r->told[i] = true;
         cb_report(at,
@@ -1152,7 +1239,7 @@ struct CbRun {
 [[cccc::comptime]] void cb_do_keep(struct CbRun *r, struct CbStep *s) {
     unsigned long value = s->b >= 0 ? r->slot[s->b] : 0, out = 0;
     CB_EACH_ID(id, value)
-        if (cb_on_stack(r, id))
+        if (cb_on_stack(r, id) || cb_lent(r, id))
             out = cb_union(out, CB_ONE(id), 0);
     r->slot[s->a]     = out ? out : CBV_OTHER;
     r->slot[s->a + 1] = s->c >= 0 ? r->slot[s->c] : CBV_OTHER;
@@ -1227,6 +1314,10 @@ struct CbRun {
             break;
         case CBO_KEEP:
             cb_do_keep(r, s);
+            break;
+        case CBO_KEPT:
+            if (r->report)
+                cb_do_kept(r);
             break;
         case CBO_INDEX:
             cb_reindex(r, a, s->at);
@@ -1311,11 +1402,12 @@ struct CbRun {
                 cb_use(r, a, CBU_PASS, s->at);
             if (s->b != CBP_UNKNOWN)
                 break;
-            cb_untold(r, a, r->slot[a], s->at,
-                      NodeKind(s->at) == NK_FUNCALL
-                          ? "nothing says whether this call keeps %s; declare "
-                            "it in @borrowed code, or the parameter @owned"
-                          : "%s cannot be followed from here");
+            if (NodeKind(s->at) != NK_FUNCALL &&
+                NodeKind(s->at) != NK_BLOCK_CALL)
+                cb_untold(r, a, r->slot[a], s->at,
+                          "%s cannot be followed from here");
+            else
+                cb_check_pass(r, a, s->at);
             cb_give_up(r, r->slot[a]);
             break;
         case CBO_RETURN:
@@ -1471,7 +1563,8 @@ struct CbRun {
     in[0]                 = calloc(total + 1, sizeof(unsigned long));
     for (int i = 0; i < f->nslot; i++) {
         struct CbSlot *s = &f->slot[i];
-        in[0][i]         = s->whole ? CB_ONE(s->known) : CBV_OTHER;
+        // What nothing was stored in yet is none.
+        in[0][i] = s->whole ? CB_ONE(s->known) : s->home ? CBV_UNSET : CBV_OTHER;
         if (s->whole)
             in[0][f->nslot + s->known] = CBS_GONE;
     }

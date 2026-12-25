@@ -237,6 +237,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 | [borrow.md](docs/borrow.md) | Use after free, double free and leaks found when compiling |
+| [borrow-lifetimes.md](docs/borrow-lifetimes.md) | Pointers that calls return or keep, and pointers to locals |
 | [borrow-strict.md](docs/borrow-strict.md) | `@borrowed` code, and what it does not prove |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](docs/checked-pointers-arrays.md) | Checked arrays, their rows and terminators |

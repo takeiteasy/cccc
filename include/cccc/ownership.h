@@ -25,6 +25,7 @@
  * |---|---|
  * | `@owned` | this pointer has to be freed, or handed on |
  * | `@nullable` | this pointer may be null |
+ * | `@noescape` | this parameter is not kept after the call |
  * | `@from(v)` | this result points into the argument `v`, or what it owns |
  * | `@unsafe` | a function or block whose rules cannot be proven |
  *
@@ -58,6 +59,16 @@
 [[cccc::comptime(attribute("nullable"))]] void
 __cccc_nullable(AttrTarget *target) {
     __cccc_need_pointer(target, "nullable");
+}
+
+[[cccc::comptime(attribute("noescape"))]] void
+__cccc_noescape(AttrTarget *target) {
+    __cccc_need_pointer(target, "noescape");
+    if (AttrTargetKind(target) != ATTR_TARGET_PARAM) {
+        const char *name = AttrTargetName(target);
+        MacroErrorAt(0, "'%s': @noescape is for parameters",
+                     name ? name : "(unnamed)");
+    }
 }
 
 // `@from()` points into none of the arguments.

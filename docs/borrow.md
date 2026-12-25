@@ -64,6 +64,7 @@ struct person { char *name @owned; };            // the struct has to free it
 | | The target of a pointer parameter | The call stores an owned pointer there |
 | | A member or local | What is stored there is owned by it |
 | `@nullable` | Any of these | May be null |
+| `@noescape` | A parameter | The call [does not keep it](borrow-lifetimes.md#what-a-function-may-keep) |
 | `@from(v)` | A result | It [points into the argument `v`](borrow-lifetimes.md), or something `v` owns |
 
 ```c
