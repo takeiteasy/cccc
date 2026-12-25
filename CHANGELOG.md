@@ -13,6 +13,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `@unsafe` on a function or block also lifts the rules of checked regions; run-time bounds checks stay.
 - Analysis passes (`PASS_ANALYSIS`) read every function as written, before any function pass changes it. See [docs/macros-passes.md](docs/macros-passes.md).
 - Comptime helpers: `MacroReportAt` reports an error and goes on, `MacroNoteAt` adds a note to the next report, and `ObjIsLocal`, `ObjCleanup`, `NodeIsDeclGroup`, `NodeDeclCount`, `NodeDeclAt` and `CallIsNoreturn` read declarations and calls.
+- The arguments of an attribute on a function can name its parameters, before the function or after its parameter list. `FnHasAttr`, `FnAttrArgCount` and `FnAttrArg` read the attributes of a function. See [docs/macros-attributes.md](docs/macros-attributes.md#function-attributes).
 
 ### Changed
 

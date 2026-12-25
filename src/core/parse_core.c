@@ -689,7 +689,9 @@ bool has_unhandled_attrs(CustomAttrUse *list) {
     return false;
 }
 
-static void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use) {
+void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use) {
+    int saved                    = vm->compiler.defer_attr_args;
+    vm->compiler.defer_attr_args = 0;
     for (; use; use = use->next) {
         if (!use->args_tok)
             continue;
@@ -697,17 +699,15 @@ static void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use) {
         use->args_tok = NULL;
         parse_custom_attr_args(vm, use->tok, args, &use->args, &use->arg_count);
     }
+    vm->compiler.defer_attr_args = saved;
 }
 
 // Parses the arguments queued on every pointer and array level of `ty`, and on
 // its return type, in the current scope.
 void resolve_type_attr_args(VirtualMachine *vm, Type *ty) {
-    int saved                    = vm->compiler.defer_attr_args;
-    vm->compiler.defer_attr_args = 0;
     for (; ty; ty = ty->kind == TY_FUNC || ty->kind == TY_BLOCK ? ty->return_ty
                                                                 : ty->base)
         resolve_attr_args(vm, type_attrs(ty)->custom_attrs);
-    vm->compiler.defer_attr_args = saved;
 }
 
 static void declare_member_names(VirtualMachine *vm, Member *m) {
@@ -774,10 +774,7 @@ void resolve_member_attr_args(VirtualMachine *vm, Member *members) {
         return;
     enter_scope(vm);
     declare_member_names(vm, members);
-    int saved                    = vm->compiler.defer_attr_args;
-    vm->compiler.defer_attr_args = 0;
     resolve_queued_args(vm, members);
-    vm->compiler.defer_attr_args = saved;
     leave_scope(vm);
 }
 
@@ -800,8 +797,20 @@ Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
     vm->compiler.defer_attr_args += defer;
     Type *ty = declarator(vm, rest, tok, basety, dn);
     vm->compiler.defer_attr_args -= defer;
+    // A function's own wait for run_fn_custom_attrs.
     if (ty->kind == TY_FUNC)
-        resolve_type_attr_args(vm, ty);
+        resolve_type_attr_args(vm, ty->return_ty);
+    return ty;
+}
+
+// The specifiers of a declaration. The arguments of its attributes stay queued
+// for the caller, because a function's may name its parameters.
+Type *object_declspec(VirtualMachine *vm, Token **rest, Token *tok,
+                      VarAttr *attr) {
+    vm->compiler.defer_attr_args++;
+    Type *ty = declspec(vm, rest, tok, attr);
+    vm->compiler.defer_attr_args--;
+    resolve_type_attr_args(vm, ty);
     return ty;
 }
 
@@ -1234,6 +1243,63 @@ void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty) {
     vm->compiler.draining_attrs = true;
     run_declared_attrs(vm, fn, decl_ty);
     vm->compiler.draining_attrs = false;
+}
+
+// Parses the arguments queued on a function's own attributes, which may name its
+// parameters.
+static void resolve_fn_attr_args(VirtualMachine *vm, Type *fn_ty,
+                                 CustomAttrUse *own, CustomAttrUse *after) {
+    if (!has_queued_args(own) && !has_queued_args(after))
+        return;
+    enter_scope(vm);
+    int index = 0;
+    for (Type *p = fn_ty->params; p; p = p->next, index++) {
+        if (!p->param_name)
+            continue;
+        Obj *var = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));
+        memset(var, 0, sizeof(Obj));
+        var->ty             = p;
+        var->align          = p->align;
+        var->is_local       = true;
+        var->is_proto_param = true;
+        var->offset         = index;
+        var->name =
+            arena_strndup(vm, p->param_name->loc, p->param_name->len);
+        push_scope(vm, p->param_name->loc, p->param_name->len)->var = var;
+    }
+    resolve_attr_args(vm, own);
+    resolve_attr_args(vm, after);
+    leave_scope(vm);
+}
+
+// Keeps the uses in `from` that `fn` does not have, for comptime readers.
+static void keep_fn_attrs(VirtualMachine *vm, Obj *fn, CustomAttrUse *from) {
+    for (CustomAttrUse *use = from; use; use = use->next) {
+        CustomAttrUse *have = obj_fn(fn)->custom_attrs;
+        while (have && (strcmp(have->name, use->name) ||
+                        !attr_use_equal(vm, have, use)))
+            have = have->next;
+        if (have)
+            continue;
+        CustomAttrUse *copy =
+            arena_alloc(&vm->compiler.parser_arena, sizeof(CustomAttrUse));
+        *copy      = *use;
+        copy->next = NULL;
+        append_custom_attr_list(&obj_fn_mut(vm, fn)->custom_attrs, copy);
+    }
+}
+
+// Runs the handlers of every attribute on a declaration of `fn`: on its
+// parameters, its result and itself.
+void run_fn_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
+                         VarAttr *attr) {
+    CustomAttrUse *after = type_attrs(decl_ty)->custom_attrs;
+    resolve_fn_attr_args(vm, decl_ty, attr->custom_attrs, after);
+    keep_fn_attrs(vm, fn, attr->custom_attrs);
+    keep_fn_attrs(vm, fn, after);
+    run_param_custom_attrs(vm, fn, decl_ty);
+    run_decl_custom_attrs(vm, decl_ty, attr, ATTR_TARGET_FUNCTION, fn->name,
+                          fn->ty, fn, fn->tok);
 }
 
 // Queues the region handlers of a function declaration: of the function, its

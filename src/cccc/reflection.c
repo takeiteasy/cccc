@@ -1996,6 +1996,26 @@ Node *__builtin_ast_param_array_bound(Type *p) {
     return p && p->kind == TY_PTR ? type_arr(p)->param_bound : NULL;
 }
 
+static CustomAttrUse *fn_attrs(Obj *fn) {
+    return fn && fn->is_function ? obj_fn(fn)->custom_attrs : NULL;
+}
+
+CC_BUILTIN(__builtin_ast_function_has_attr, 2);
+int __builtin_ast_function_has_attr(Obj *fn, const char *name) {
+    return attr_list_find(fn_attrs(fn), name) != NULL;
+}
+
+CC_BUILTIN(__builtin_ast_function_attr_arg_count, 2);
+int __builtin_ast_function_attr_arg_count(Obj *fn, const char *name) {
+    CustomAttrUse *use = attr_list_find(fn_attrs(fn), name);
+    return use ? use->arg_count : -1;
+}
+
+CC_BUILTIN(__builtin_ast_function_attr_arg, 3);
+Node *__builtin_ast_function_attr_arg(Obj *fn, const char *name, int index) {
+    return attr_use_arg(attr_list_find(fn_attrs(fn), name), index);
+}
+
 CC_BUILTIN(__builtin_ast_param_attr_count, 1);
 int __builtin_ast_param_attr_count(Type *p) {
     return attr_list_count(param_attrs(p));

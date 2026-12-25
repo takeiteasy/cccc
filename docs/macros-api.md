@@ -122,7 +122,7 @@ that receives it.
 | `MakeUnary(op, operand)` | Unary expression |
 | `MakeCast(expr, ty)` | Cast expression |
 | `MakeAssign(target, value)` | Assignment expression |
-| `MakeMember(obj, name)` | Struct/union member expression |
+| `MakeMember(obj, name)` | Struct/union member expression, with its type |
 | `MakeSubscript(arr, idx)` | Array subscript expression (`arr[idx]`) |
 | `CompoundLiteral(ty, ...)` | Positional compound literal; stack-local in function scope, static global outside `WithFn` |
 | `InitArray(elem_ty, ...)` | Array compound literal with explicit element type; length inferred from argument count |

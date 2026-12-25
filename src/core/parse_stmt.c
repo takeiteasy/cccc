@@ -534,18 +534,21 @@ static Node *wrap_for_cleanup_scope(VirtualMachine *vm, Node *loop) {
 static Token *block_declaration(VirtualMachine *vm, Token *tok, Node **cur) {
     Token  *start  = tok;
     VarAttr attr   = {};
-    Type   *basety = declspec(vm, &tok, tok, &attr);
+    Type   *basety = object_declspec(vm, &tok, tok, &attr);
     if (equal(tok, ";"))
         warn_empty_declaration(vm, start, tok, basety, &attr);
 
     Node *before = *cur;
+    bool  lone   = !attr.is_typedef && is_lone_function(vm, tok, basety);
+    if (!lone)
+        resolve_attr_args(vm, attr.custom_attrs);
     if (attr.is_typedef) {
         if (has_custom_attrs(basety, &attr))
             error_tok(vm, tok,
                       "custom attributes are only supported on file-scope "
                       "declarations");
         tok = parse_typedef(vm, tok, basety, &attr, cur);
-    } else if (is_lone_function(vm, tok, basety)) {
+    } else if (lone) {
         tok = function(vm, tok, basety, &attr);
     } else if (attr.is_extern) {
         tok = global_variable(vm, tok, basety, &attr);

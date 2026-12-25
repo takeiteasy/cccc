@@ -204,6 +204,25 @@ On the members of a struct declared inside a function, handlers run after the
 enclosing function, as they do for its locals. Handlers do not run on
 declarations in comptime code.
 
+## Function attributes
+
+The arguments of an attribute on a function can name its parameters. It goes before the function or after its parameter list:
+
+```c
+@points(to) struct view make(int *from, int *to);
+struct view make(int *from, int *to) @points(to);
+```
+
+| Helper | Description |
+|---|---|
+| `FnHasAttr(fn, "name")` | 1 if a declaration of the function carries the attribute |
+| `FnAttrArgCount(fn, "name")` | Argument count of the first use, `-1` if absent |
+| `FnAttrArg(fn, "name", i)` | Argument `i` of the first use as a `Node *`, or `NULL`. `NodeParamIndex` says which parameter it names |
+
+`fn` is the function's `Obj *`. An attribute after the `*` of a pointer result is on the result instead: read it with `ParamHasAttr(TypeReturnType(ty), "name")`.
+
+When one declaration declares several functions, an attribute before them applies to all of them, and its arguments cannot name parameters.
+
 ## Parameter attributes
 
 A custom attribute can sit on a parameter of a function or a function type,

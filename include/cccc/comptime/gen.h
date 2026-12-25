@@ -115,6 +115,21 @@ Node *__builtin_ast_param_array_bound(Type *p);
  */
 Node *__builtin_ast_param_attr_arg(Type *p, const char *name, int index);
 
+/*! @brief Return 1 if a declaration of the function carries the custom
+ * attribute `name`.
+ */
+int __builtin_ast_function_has_attr(Obj *fn, const char *name);
+
+/*! @brief Return the argument count of the function's first use of `name`, or
+ * -1 when absent.
+ */
+int __builtin_ast_function_attr_arg_count(Obj *fn, const char *name);
+
+/*! @brief Return argument `index` of the function's first use of `name`, or
+ * NULL.
+ */
+Node *__builtin_ast_function_attr_arg(Obj *fn, const char *name, int index);
+
 /*! @brief Return the number of custom attribute uses on the parameter.
  */
 int __builtin_ast_param_attr_count(Type *p);
@@ -563,6 +578,26 @@ void __builtin_ast_pop_fn(void);
  * @param p The parameter type. @param name Attribute name. @param i Argument
  * index. */
 #define ParamAttrArg(p, name, i) __builtin_ast_param_attr_arg(p, name, i)
+
+/*! @def FnHasAttr
+ * @brief Return 1 if a declaration of the function carries the custom attribute
+ * `name`. One after the `*` of a pointer result is on the result instead: use
+ * ParamHasAttr(TypeReturnType(...), name).
+ * @param fn The function object. @param name `"name"` for a `cccc` attribute,
+ * else `"ns::name"`. */
+#define FnHasAttr(fn, name) __builtin_ast_function_has_attr(fn, name)
+
+/*! @def FnAttrArgCount
+ * @brief Return the argument count of the first use of `name`, or -1 if absent.
+ * @param fn The function object. @param name Attribute name. */
+#define FnAttrArgCount(fn, name) __builtin_ast_function_attr_arg_count(fn, name)
+
+/*! @def FnAttrArg
+ * @brief Return argument `i` of the first use of `name` as an expression node.
+ * It can name the function's parameters: see NodeParamIndex.
+ * @param fn The function object. @param name Attribute name. @param i Argument
+ * index. */
+#define FnAttrArg(fn, name, i) __builtin_ast_function_attr_arg(fn, name, i)
 
 /*! @def ParamAttrCount
  * @brief Return the number of custom attribute uses on the parameter.

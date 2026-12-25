@@ -775,9 +775,7 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
     merge_fn_align(vm, fn, dn.tok, ty, attr);
-    run_param_custom_attrs(vm, fn, ty);
-    run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
-                          fn, fn->tok);
+    run_fn_custom_attrs(vm, fn, ty, attr);
     region_function(vm, fn, ty, dn.tok);
 }
 
@@ -965,7 +963,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                   "constexpr is only supported for object definitions");
 
     DeclName dn;
-    Type    *ty = declarator(vm, &tok, tok, basety, &dn);
+    Type    *ty = object_declarator(vm, &tok, tok, basety, &dn, true);
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
@@ -1147,9 +1145,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     cc_bind_operators(vm, fn, attr);
 
     if (consume(vm, &tok, tok, ";")) {
-        run_param_custom_attrs(vm, fn, ty);
-        run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name,
-                              fn->ty, fn, fn->tok);
+        run_fn_custom_attrs(vm, fn, ty, attr);
         region_function(vm, fn, ty, dn.tok);
         return tok;
     }
@@ -1531,9 +1527,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         vm->compiler.current_fn = NULL;
     }
 
-    run_param_custom_attrs(vm, fn, ty);
-    run_decl_custom_attrs(vm, ty, attr, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
-                          fn, fn->tok);
+    run_fn_custom_attrs(vm, fn, ty, attr);
     region_function(vm, fn, ty, dn.tok);
 
     return tok;
@@ -2497,19 +2491,20 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
         cc_apply_region_attrs(vm, tok);
         VarAttr attr   = {};
         attr.decl_start = tok;
-        Type   *basety = declspec(vm, &tok, tok, &attr);
+        Type   *basety = object_declspec(vm, &tok, tok, &attr);
         if (equal(tok, ";"))
             warn_empty_declaration(vm, attr.decl_start, tok, basety, &attr);
+
+        // Function
+        if (!attr.is_typedef && is_lone_function(vm, tok, basety)) {
+            tok = function(vm, tok, basety, &attr);
+            continue;
+        }
+        resolve_attr_args(vm, attr.custom_attrs);
 
         // Typedef
         if (attr.is_typedef) {
             tok = parse_typedef(vm, tok, basety, &attr, NULL);
-            continue;
-        }
-
-        // Function
-        if (is_lone_function(vm, tok, basety)) {
-            tok = function(vm, tok, basety, &attr);
             continue;
         }
 

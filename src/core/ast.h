@@ -1154,6 +1154,8 @@ typedef struct ObjFn {
     Token    *gen_site; // file-scope comptime call that generated this Obj
     int       gen_input;   // index of the input whose call generated this Obj
     Token    *attr_origin; // the attribute use whose handler generated this Obj
+    // The custom attributes written on any declaration of the function itself.
+    struct CustomAttrUse *custom_attrs;
     // Hot reload (REPL / cc_redefine_function): a redefinition is a fresh Obj
     // whose reload_of is the Obj it replaces. The oldest Obj stays the
     // canonical entry; its ENT3 is overwritten with a JMP to the newest body.

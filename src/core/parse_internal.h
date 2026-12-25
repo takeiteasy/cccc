@@ -381,6 +381,9 @@ Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                             const char *what, const char *name);
 Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
+void run_fn_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
+                         VarAttr *attr);
+void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use);
 void run_fn_type_attrs(VirtualMachine *vm);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);
 Token *asm_label(VirtualMachine *vm, Token *tok, char **label);
@@ -427,6 +430,8 @@ typedef struct {
 // `dn` (optional) receives the declared name; it is never stored on `ty`.
 Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn);
+Type *object_declspec(VirtualMachine *vm, Token **rest, Token *tok,
+                      VarAttr *attr);
 Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
                         Type *basety, DeclName *dn, bool defer);
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr);
