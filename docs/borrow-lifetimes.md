@@ -1,6 +1,6 @@
 # Borrowed Pointers and Their Lifetimes
 
-How the [borrow checker](borrow.md) follows a pointer that a function returned.
+How the [borrow checker](borrow.md) follows a pointer that a function returned, or one to a local.
 
 ```c
 #include <cccc/borrow.h>
@@ -79,8 +79,46 @@ The mark is checked where the function is defined: returning a pointer into a pa
 }
 ```
 
+## Pointers to Locals
+
+A local's memory ends with its scope. Returning its address, or using it later, is an error everywhere:
+
+```c
+int *counter(void) {
+    int n = 1;
+    return &n;              // error: this returns the address of 'n', which ends here
+}
+int last(int n) {
+    int *p = NULL;
+    for (int i = 0; i < n; i++) {
+        int x = i;
+        p = &x;
+    }
+    return p ? *p : 0;      // error: 'p' points to 'x', whose scope has ended
+}
+```
+
+Arrays, parameters, compound literals and `alloca` count as locals. A `static` local does not end.
+
+In `@borrowed` code, a local's address may be stored outside the function only until the local ends. Put the old value back on every path:
+
+```c
+struct vm { int *jump; };
+
+@borrowed int run(struct vm *vm, int fail) {
+    int here = 0, *old = vm->jump;
+    vm->jump = &here;       // error: this keeps the address of 'here', whose scope ends before it is set again
+    if (fail)
+        return 1;           // this path forgets to
+    vm->jump = old;
+    return 0;
+}
+```
+
 ## Limitations
 
 | Not reported | Why |
 |---|---|
 | A result that points into a global | The call does not show it |
+| A local's address stored in a global or an object, outside `@borrowed` code | It may be set again in time |
+| A local's address inside a struct that is copied or returned, `n->view = (struct view){&x};` | Only pointers stored by themselves are followed |

@@ -758,6 +758,112 @@ printf '#include <cccc/borrow.h>\nint *@from(w) f(int *v);\n' > name.c
 "$CCCC" --emit=lowered -o out.c name.c 2> err && fail "@from(w) compiled"
 grep -q "undefined variable 'w'" err || { cat err >&2; fail "@from(w)"; }
 
+# A pointer to a local ends with the local's scope.
+cat > locals.c <<'EOF'
+#include "owner.h"
+struct vm { int *jump; };
+int *shared_int;
+int *returned(void) {
+    int x = 1;
+    return &x; // want: this returns the address of 'x', which ends here
+}
+int *copied(void) {
+    int x = 1, *p = &x;
+    return p; // want: this returns the address of 'x', which ends here
+}
+int *parameter(int k) {
+    return &k; // want: this returns the address of 'k', which ends here
+}
+char *through_libc(void) {
+    char b[4];
+    char *p = strcpy(b, "abc");
+    return strchr(p, 'b'); // want: this returns the address of 'b', which ends here
+}
+int *literal(void) {
+    return (int[]){1, 2}; // want: this returns the address of a compound literal, which ends here
+}
+void *stack(void) {
+    void *p = __builtin_alloca(4);
+    return p; // want: this returns the address of a local, which ends here
+}
+int *member(void) {
+    struct { int a, b; } s = {1, 2};
+    return &s.b; // want: this returns the address of 's', which ends here
+}
+struct vec *owning(void) {
+    struct vec v = {0};
+    return &v; // want: this returns the address of 'v', which ends here
+}
+int inner(int c) {
+    int *p;
+    {
+        int x = c;
+        p = &x;
+    }
+    return *p; // want: 'p' points to 'x', whose scope has ended
+}
+int inner_array(int n) {
+    int *p;
+    {
+        int v[n];
+        v[1] = 1;
+        p    = v + 1;
+    }
+    return p[0]; // want: 'p' points to 'v', whose scope has ended
+}
+int last_time(int n) {
+    int *p = 0, sum = 0;
+    for (int i = 0; i < n; i++) {
+        if (p)
+            sum += *p; // want: 'p' points to 'x', whose scope has ended
+        int x = i;
+        p     = &x;
+    }
+    return sum;
+}
+void silent(int c, int *q) {
+    int x = 1, *p = q;
+    if (c)
+        p = &x;
+    shared_int = p;
+    log_line("");
+}
+#pragma cccc borrowed begin
+int *id(int *p);
+void stored(void) {
+    int x      = 1;
+    shared_int = &x; // want: this keeps the address of 'x', whose scope ends before it is set again
+    log_line("");
+}
+int not_reset(struct vm *vm, int c) {
+    int x = 1, *old = vm->jump;
+    vm->jump = &x; // want: this keeps the address of 'x', whose scope ends before it is set again
+    if (c)
+        return 1;
+    vm->jump = old;
+    return 0;
+}
+int *maybe(int c, int *q) {
+    int x = 1;
+    return c ? &x : q; // want: this may return the address of 'x', which ends here
+}
+int *by_call(void) {
+    int x = 1;
+    return id(&x); // want: this may return the address of 'x', which ends here
+}
+int some_paths(int c) {
+    int y = 1, *p = &y;
+    if (c) {
+        int x = 2;
+        p     = &x;
+    }
+    return *p; // want: 'p' may point to 'x', whose scope has ended
+}
+#pragma cccc borrowed end
+EOF
+check locals
+check locals -include cccc/checked.h
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then

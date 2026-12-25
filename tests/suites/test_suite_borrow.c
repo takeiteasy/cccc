@@ -949,3 +949,107 @@ void test_results(void) {
     AssertEq(from_arena(&a), 42);
     free(a.room);
 }
+
+// ---- Pointers to locals ----------------------------------------------------
+
+struct vm {
+    int *jump;
+};
+struct view {
+    const int *at;
+};
+
+static char *digit(int n) {
+    static char text[2];
+    text[0] = '0' + n;
+    return text;
+}
+static const char *word(int n) {
+    const char *s    = n ? "one" : "none";
+    char        b[4] = "two";
+    if (n == 2)
+        s = b;
+    return s[0] == 't' ? "copied" : "kept";
+}
+static int each_time(int n) {
+    int sum = 0;
+    for (int i = 0; i < n; i++) {
+        int x = i, *p = &x;
+        if (i == 3)
+            continue;
+        sum += *p;
+    }
+    return sum;
+}
+static int once_more(int n) {
+again:;
+    int x = n, *p = &x;
+    if (--*p > 0) {
+        n--;
+        goto again;
+    }
+    return *p + 42;
+}
+static int past(int k) {
+    int x = 0;
+    switch (k) {
+        case 1: {
+            int *p = &x;
+            *p     = 42;
+        }
+        default:
+            break;
+    }
+    return x;
+}
+
+#pragma cccc borrowed begin
+static void set(int *out) {
+    *out = 21;
+}
+static int out_parameter(void) {
+    int x, y;
+    set(&x);
+    set(&y);
+    return x + y;
+}
+static int jump(struct vm *vm, int fail) {
+    int here = 0, *old = vm->jump;
+    vm->jump = &here;
+    set(vm->jump);
+    if (fail) {
+        vm->jump = old;
+        return -1;
+    }
+    vm->jump = old;
+    return here;
+}
+static int views(void) {
+    int          x = 40, y = 2;
+    struct view  a = {&x}, b = {0}, *at = &b;
+    struct view *made = malloc(sizeof *made);
+    at->at            = &y;
+    if (!made)
+        return -1;
+    made->at = &x;
+    int sum  = *made->at + *b.at;
+    free(made);
+    return a.at == &x ? sum : -1;
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_locals(void) {
+    AssertEq(digit(4)[0], '4');
+    AssertStrEq(word(2), "copied");
+    AssertStrEq(word(1), "kept");
+    AssertEq(each_time(5), 0 + 1 + 2 + 4);
+    AssertEq(once_more(3), 42);
+    AssertEq(past(1), 42);
+    AssertEq(out_parameter(), 42);
+    struct vm vm = {0};
+    AssertEq(jump(&vm, 1), -1);
+    AssertEq(jump(&vm, 0), 21);
+    AssertTrue(!vm.jump);
+    AssertEq(views(), 42);
+}

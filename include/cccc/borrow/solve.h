@@ -39,6 +39,7 @@
 #define CBS_MOVED 32 // freed if the realloc whose result is untested worked
 #define CBS_NULL  64 // its allocator returned null
 #define CBS_ENDED 128 // a call may have freed it with what owns it
+#define CBS_OVER  256 // a local whose scope has ended
 
 #define CBS_OURS (CBS_FRESH | CBS_LIVE)
 
@@ -63,6 +64,7 @@ struct CbRun {
     unsigned long *owner; // for each block, the blocks it was found in
     unsigned long *moved; // the untested realloc's block + 1, or 0
     Node         **made, **freed, **ended;
+    Node         **kept; // by shadow slot: the store it remembers
     int           *seen, search; // blocks this search has looked at
     bool          *handed;
     bool          *vague; // nothing says whether it was made, or whose it is
@@ -132,6 +134,7 @@ struct CbRun {
 [[cccc::comptime]] bool cb_held(struct CbRun *r, unsigned long id, int but) {
     for (int i = 0; i < r->f->nslot; i++)
         if (r->slot[i] > CB_FLAGS && i != but && !r->f->slot[i].part &&
+            !r->f->slot[i].shadow &&
             (cb_holds(r->slot[i], id) ||
              (r->f->npart && cb_holds(cb_outer(r, r->slot[i]), id))))
             return true;
@@ -231,6 +234,89 @@ struct CbRun {
     return first;
 }
 
+// The local whose memory block `id` is, or is in, or NULL.
+[[cccc::comptime]] Obj *cb_local_of(struct CbRun *r, unsigned long id,
+                                    int depth) {
+    int from = r->f->origin[id];
+    if (from >= 0 && r->f->slot[from].whole)
+        return ObjIsLocal(r->f->slot[from].var) ? r->f->slot[from].var : 0;
+    if (depth == CB_MAX_INSIDE ||
+        !(from == CBT_INSIDE || (from >= 0 && r->f->slot[from].part)))
+        return 0;
+    CB_EACH_ID(in, r->owner[id]) {
+        Obj *var = cb_local_of(r, in, depth + 1);
+        if (var)
+            return var;
+    }
+    return 0;
+}
+
+[[cccc::comptime]] bool cb_on_stack(struct CbRun *r, unsigned long id) {
+    return r->f->origin[id] == CBT_STACK || cb_local_of(r, id, 0);
+}
+
+// Whether a pointer to `to` may point into memory declared as `type`.
+[[cccc::comptime]] bool cb_type_has(Type *type, Type *to) {
+    while (cb_is_array(type))
+        type = TypeBase(type);
+    while (cb_is_array(to))
+        to = TypeBase(to);
+    int kind = TypeKind(type), want = TypeKind(to);
+    if (want == TK_VOID)
+        return true;
+    if (kind != TK_STRUCT && kind != TK_UNION)
+        return kind == want &&
+               (kind != TK_PTR || cb_type_has(TypeBase(type), TypeBase(to)));
+    int count = StructMemberCount(type);
+    if (kind == want && count > 0 && StructMemberCount(to) > 0 &&
+        StructMemberAt(type, 0) == StructMemberAt(to, 0))
+        return true;
+    for (int i = 0; i < count; i++)
+        if (cb_type_has(MemberType(StructMemberAt(type, i)), to))
+            return true;
+    return false;
+}
+
+// Whether the result `id` of a call may point into block `in`, a local's
+// memory or part of it.
+[[cccc::comptime]] bool cb_may_fit(struct CbRun *r, unsigned long id,
+                                   unsigned long in) {
+    Obj *var = cb_local_of(r, in, 0);
+    return !var || !r->made[id] ||
+           cb_type_has(ObjType(var), TypeBase(NodeType(r->made[id])));
+}
+
+[[cccc::comptime]] const char *cb_local_name(Obj *var) {
+    if (!var || ObjIsCompoundLiteral(var))
+        return var ? "a compound literal" : "a local";
+    char *text = malloc(256);
+    snprintf(text, 256, "'%s'", ObjName(var));
+    return text;
+}
+
+// Reports `slot`, which points to a local that has ended.
+[[cccc::comptime]] void cb_report_over(struct CbRun *r, int slot, bool certain,
+                                       Node *at) {
+    Obj *var = 0;
+    for (int pass = 0; pass < 2 && !var; pass++)
+        CB_EACH_ID(id, r->slot[slot]) {
+            if (!(r->object[id] & CBS_OVER))
+                continue;
+            if (!pass)
+                var = cb_local_of(r, id, 0);
+            else
+                CB_EACH_ID(in, r->owner[id])
+                    if (r->object[in] & CBS_OVER)
+                        var = cb_local_of(r, in, 0);
+            if (var)
+                break;
+        }
+    char *text = malloc(600);
+    snprintf(text, 600, "%s %s to %s, whose scope has ended", cb_name(r, slot),
+             certain ? "points" : "may point", cb_local_name(var));
+    cb_report(at, "%s", text);
+}
+
 #define CBU_DEREF 0 // read or written through
 #define CBU_PASS  1 // handed over as it is, which null may be
 #define CBU_FREE  2
@@ -239,7 +325,7 @@ struct CbRun {
 // @borrowed code, if any is.
 [[cccc::comptime]] void cb_use(struct CbRun *r, int slot, int use, Node *at) {
     unsigned long value = r->slot[slot];
-    bool good = value & CBV_OTHER, freed = false, ended = false,
+    bool good = value & CBV_OTHER, freed = false, ended = false, over = false,
          null = value & CBV_NULL,
          unset = value & CBV_UNSET;
     CB_EACH_ID(id, value) {
@@ -250,6 +336,8 @@ struct CbRun {
             freed = true;
         if (s & CBS_ENDED)
             ended = true;
+        if (s & CBS_OVER)
+            over = true;
         if (s & (CBS_NULL | CBS_FRESH))
             null = true;
     }
@@ -257,7 +345,7 @@ struct CbRun {
         good = good || null;
         null = false;
     }
-    if (!freed && !null && !unset && !ended)
+    if (!freed && !null && !unset && !ended && !over)
         return;
     if (good && !cb_strict(r, at))
         return;
@@ -278,6 +366,8 @@ struct CbRun {
                       good ? "%s may be used after it was freed"
                            : "%s is used after it was freed",
                       name);
+    } else if (over) {
+        cb_report_over(r, slot, !good, at);
     } else if (ended) {
         CB_EACH_ID(id, value)
             if (r->object[id] & CBS_ENDED) {
@@ -543,7 +633,7 @@ struct CbRun {
 
 // Whether block `id` came from a call that was given what it may point into.
 [[cccc::comptime]] bool cb_is_result(struct CbRun *r, unsigned long id) {
-    return r->f->origin[id] <= CBT_INTO;
+    return r->f->origin[id] <= CBT_INTO && r->f->origin[id] != CBT_STACK;
 }
 
 [[cccc::comptime]] bool cb_alike(Type *a, Type *b) {
@@ -628,8 +718,8 @@ struct CbRun {
             r->handed[id] = r->handed[in];
             r->ended[id]  = r->ended[in];
         }
-        state |= s & (CBS_FREED | CBS_MOVED | CBS_ENDED);
-        if (s & (CBS_OURS | CBS_GONE) || !(s & CBS_FREED))
+        state |= s & (CBS_FREED | CBS_MOVED | CBS_ENDED | CBS_OVER);
+        if (s & (CBS_OURS | CBS_GONE) || !(s & (CBS_FREED | CBS_OVER)))
             state |= CBS_GONE;
     }
     r->object[id] = state;
@@ -644,6 +734,10 @@ struct CbRun {
         if (r->f->origin[i] == CBT_INSIDE ||
             (r->f->origin[i] == CBT_SAID && r->handed[id]))
             cb_judge_part(r, i);
+        else if (r->object[id] & CBS_OVER) {
+            if (cb_may_fit(r, i, id))
+                r->object[i] |= CBS_OVER;
+        }
         else {
             r->object[i] |= CBS_ENDED;
             r->ended[i] = r->freed[id];
@@ -654,7 +748,7 @@ struct CbRun {
 // Block `id` was freed, or may have been: so were the parts in it.
 [[cccc::comptime]] void cb_spread(struct CbRun *r, unsigned long id,
                                   int depth) {
-    if (r->f->nresult && r->object[id] & (CBS_FREED | CBS_MOVED))
+    if (r->f->nresult && r->object[id] & (CBS_FREED | CBS_MOVED | CBS_OVER))
         cb_end_results(r, id);
     for (int i = 0; i < r->f->npart && depth < CB_MAX_INSIDE; i++) {
         int known = r->f->slot[r->f->part[i]].known;
@@ -984,6 +1078,87 @@ struct CbRun {
     }
 }
 
+// Reports a result that points to a local.
+[[cccc::comptime]] void cb_check_local(struct CbRun *r, int slot, Node *at) {
+    unsigned long value = r->slot[slot];
+    bool          certain = !(value & CB_FLAGS), local = false;
+    Obj          *var = 0;
+    CB_EACH_ID(id, value) {
+        if (cb_on_stack(r, id) && !(r->object[id] & CBS_OVER)) {
+            local = true;
+            var   = var ? var : cb_local_of(r, id, 0);
+            continue;
+        }
+        certain = false;
+        if (cb_is_result(r, id))
+            CB_EACH_ID(in, r->owner[id])
+                if (cb_on_stack(r, in) && cb_may_fit(r, id, in)) {
+                    local = true;
+                    var   = var ? var : cb_local_of(r, in, 0);
+                }
+    }
+    if (!local || (!certain && !cb_strict(r, at)))
+        return;
+    cb_report(at,
+              certain ? "this returns the address of %s, which ends here"
+                      : "this may return the address of %s, which ends here",
+              cb_local_name(var));
+}
+
+// Local `number` is declared: what still points to it from before, as in a
+// loop, points to the one that ended.
+[[cccc::comptime]] void cb_do_begin(struct CbRun *r, int number) {
+    int slot = r->f->local[number].slot;
+    if (slot < 0)
+        return;
+    int id = r->f->slot[slot].known;
+    if (r->object[id] & CBS_OVER)
+        cb_renew(r, id);
+    r->object[id] = CBS_GONE;
+    r->slot[slot] = CB_ONE(id);
+}
+
+// The scope of local `number` ends.
+[[cccc::comptime]] void cb_do_over(struct CbRun *r, int number) {
+    int slot = r->f->local[number].slot;
+    if (slot < 0)
+        return;
+    unsigned long id = r->f->slot[slot].known;
+    r->object[id]    = CBS_OVER;
+    cb_spread(r, id, 0);
+    for (int i = 0; r->report && r->f->nshadow && i < r->f->nslot; i++) {
+        if (!r->f->slot[i].shadow)
+            continue;
+        unsigned long stored = r->slot[i], in = r->slot[i + 1];
+        Node         *at = r->kept[i++];
+        if (!cb_holds(cb_outer(r, stored), id) || r->told[i])
+            continue;
+        // What it was stored in may be gone, or end with this function.
+        bool outlives = in <= CB_FLAGS || in & CBV_OTHER;
+        CB_EACH_ID(to, in)
+            outlives = outlives ||
+                       (r->object[to] & (CBS_OURS | CBS_GONE | CBS_MOVED) &&
+                        !cb_on_stack(r, to));
+        if (!outlives)
+            continue;
+        r->told[i] = true;
+        cb_report(at,
+                  "this keeps the address of %s, whose scope ends before it is "
+                  "set again",
+                  cb_local_name(r->f->local[number].var));
+    }
+}
+
+[[cccc::comptime]] void cb_do_keep(struct CbRun *r, struct CbStep *s) {
+    unsigned long value = s->b >= 0 ? r->slot[s->b] : 0, out = 0;
+    CB_EACH_ID(id, value)
+        if (cb_on_stack(r, id))
+            out = cb_union(out, CB_ONE(id), 0);
+    r->slot[s->a]     = out ? out : CBV_OTHER;
+    r->slot[s->a + 1] = s->c >= 0 ? r->slot[s->c] : CBV_OTHER;
+    r->kept[s->a]     = s->at;
+}
+
 // In @borrowed code, `@from` has to name every parameter a result points into.
 [[cccc::comptime]] void cb_check_from(struct CbRun *r, int slot, Node *at) {
     Type *result = TypeReturnType(ObjType(r->f->fn));
@@ -1040,6 +1215,18 @@ struct CbRun {
                 break;
             r->owner[s->c] =
                 cb_union(r->owner[s->c], cb_as_owner(r->slot[s->b]), 0);
+            break;
+        case CBO_BEGIN:
+            cb_do_begin(r, a);
+            break;
+        case CBO_OVER:
+            cb_do_over(r, a);
+            break;
+        case CBO_HOME:
+            r->object[r->f->slot[a].known] = CBS_GONE;
+            break;
+        case CBO_KEEP:
+            cb_do_keep(r, s);
             break;
         case CBO_INDEX:
             cb_reindex(r, a, s->at);
@@ -1133,8 +1320,10 @@ struct CbRun {
             break;
         case CBO_RETURN:
         case CBO_STORE:
-            if (r->report && s->op == CBO_RETURN)
+            if (r->report && s->op == CBO_RETURN) {
                 cb_check_from(r, a, s->at);
+                cb_check_local(r, a, s->at);
+            }
             if (r->report && (s->op == CBO_RETURN || s->b))
                 cb_use(r, a, CBU_PASS, s->at);
             if (!s->b)
@@ -1274,6 +1463,7 @@ struct CbRun {
     r.made                = calloc(f->nobject + 1, sizeof *r.made);
     r.freed               = calloc(f->nobject + 1, sizeof *r.freed);
     r.ended               = calloc(f->nobject + 1, sizeof *r.ended);
+    r.kept                = calloc(f->nslot + 1, sizeof *r.kept);
     r.seen                = calloc(f->nobject + 1, sizeof *r.seen);
     r.handed              = calloc(f->nobject + 1, 1);
     r.vague               = calloc(f->nobject + 1, 1);
@@ -1285,6 +1475,10 @@ struct CbRun {
         if (s->whole)
             in[0][f->nslot + s->known] = CBS_GONE;
     }
+    // Until its declaration a local is none.
+    for (int i = 0; i < f->nlocal; i++)
+        if (f->local[i].slot >= 0)
+            in[0][f->nslot + f->slot[f->local[i].slot].known] = CBS_NONE;
     dirty[0]   = true;
     bool again = true;
     r.report   = !loops;
@@ -1331,6 +1525,7 @@ struct CbRun {
     free(r.made);
     free(r.freed);
     free(r.ended);
+    free(r.kept);
     free(r.seen);
     free(r.handed);
     free(r.vague);

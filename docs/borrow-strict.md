@@ -134,7 +134,6 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 |---|---|---|
 | Two files that declare one function differently | Caught | Caught when linking |
 | A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` | Caught | Caught |
-| A pointer to a local, returned or stored | Caught | Caught |
 | An element read after a loop freed it: `for (...) free(v[i].data); v[0].data[0]` | Caught | Partly |
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
 | Data races | Caught | Caught with its lock annotations |

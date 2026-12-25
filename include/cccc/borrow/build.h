@@ -87,6 +87,25 @@
     f->origin[id + 1]     = slot;
 }
 
+// Follows the memory of a local from here to the end of the scope.
+[[cccc::comptime]] int cb_begin(struct CbFn *f, Obj *var, Node *at) {
+    CB_GROW(f, local, nlocal, local_cap);
+    f->local[f->nlocal] = (struct CbLocal){var, -1};
+    cb_map_add(&f->locals, var, f->nlocal + 1);
+    cb_declare(f, -f->nlocal - 1);
+    cb_step(f, CBO_BEGIN, f->nlocal, 0, at);
+    return f->nlocal++;
+}
+
+// The place in `local` of a variable whose memory ends with a scope, or -1.
+[[cccc::comptime]] int cb_local(struct CbFn *f, Obj *var) {
+    int known = cb_map_get(&f->locals, var);
+    if (known)
+        return known - 1;
+    return ObjIsCompoundLiteral(var) && ObjIsLocal(var) ? cb_begin(f, var, 0)
+                                                        : -1;
+}
+
 // The slot that stands for a struct that owns something, or an array, or -1.
 [[cccc::comptime]] int cb_whole(struct CbFn *f, Obj *var) {
     int known = cb_map_get(&f->wholes, var);
@@ -103,8 +122,28 @@
         f->slot[slot].fixed  = TypeIsConst(ObjType(var));
         f->slot[slot].global = !ObjIsLocal(var) && !f->slot[slot].fixed;
         cb_stands_for(f, slot);
+        int local = cb_local(f, var);
+        if (local >= 0)
+            f->local[local].slot = slot;
     }
     cb_map_add(&f->wholes, var, slot + 2);
+    return slot;
+}
+
+// The slot that stands for a local's memory, or -1.
+[[cccc::comptime]] int cb_home(struct CbFn *f, Obj *var, Node *at) {
+    int slot = cb_whole(f, var), local = -1;
+    if (slot >= 0 || f->keep)
+        local = cb_local(f, var);
+    if (local < 0)
+        return slot;
+    if (slot < 0 && (slot = f->local[local].slot) < 0) {
+        slot                 = cb_slot(f, var);
+        f->slot[slot].whole  = true;
+        f->local[local].slot = slot;
+        cb_stands_for(f, slot);
+    }
+    cb_step(f, CBO_HOME, slot, 0, at);
     return slot;
 }
 
@@ -450,8 +489,11 @@
             return cb_lvalue(f, target);
         Node *address = cb_uncast(NodeLhs(n));
         kind          = NodeKind(address);
+        bool keep     = f->keep;
+        f->keep       = false;
         int from      = kind == NK_ADD || kind == NK_SUB ? cb_sum(f, address)
                                                          : cb_value(f, address);
+        f->keep       = keep;
         if (from >= 0)
             cb_step(f, CBO_DEREF, from, 0, n);
         f->through = from;
@@ -474,7 +516,7 @@
     }
     if (kind == NK_VAR)
         return ObjIsFunction(NodeVarObj(n)) ? CBX_OTHER
-                                            : cb_whole(f, NodeVarObj(n));
+                                            : cb_home(f, NodeVarObj(n), n);
     return cb_value(f, n);
 }
 
@@ -499,6 +541,47 @@
         cb_step(f, CBO_LOSEALL, 0, 0, at);
 }
 
+// Whether code marked @borrowed, and not @unsafe, has `n`.
+[[cccc::comptime]] bool cb_proven(struct CbFn *f, Node *n) {
+    return (f->strict || NodeRegion(n, "borrowed")) && !NodeRegion(n, "unsafe");
+}
+
+// Whether the lvalue `n` is in memory that may outlive this call.
+[[cccc::comptime]] bool cb_outlives(Node *n) {
+    for (;;) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        if (kind == NK_VAR)
+            return !ObjIsLocal(NodeVarObj(n));
+        if (kind == NK_DEREF) {
+            n = cb_uncast(NodeLhs(n));
+            while (NodeKind(n) == NK_ADD || NodeKind(n) == NK_SUB)
+                n = cb_uncast(NodeLhs(n));
+            if (!cb_is_array(NodeType(n)))
+                return true;
+        } else if (kind == NK_MEMBER)
+            n = NodeLhs(n);
+        else
+            return true;
+    }
+}
+
+// Remembers that `value` was stored in the place `slot`, or -1, whatever calls
+// may do to it. `through` is the slot that leads there, or -1.
+[[cccc::comptime]] void cb_keep(struct CbFn *f, int slot, int value,
+                                int through, Node *n) {
+    int shadow = slot >= 0 ? f->slot[slot].kept : 0;
+    if (!shadow) {
+        shadow      = cb_slot(f, 0);
+        int home    = cb_slot(f, 0);
+        f->slot[shadow].shadow = f->slot[home].shadow = true;
+        f->nshadow++;
+        if (slot >= 0)
+            f->slot[slot].kept = shadow;
+    }
+    cb_step(f, CBO_KEEP, shadow, value, n)->c = through;
+}
+
 [[cccc::comptime]] int cb_assign(struct CbFn *f, Node *n) {
     Node *lhs = NodeLhs(n), *rhs = NodeRhs(n);
     Node *from = cb_uncast(rhs);
@@ -512,9 +595,14 @@
     if (NodeKind(to) == NK_DEREF && f->nalias && cb_alias(f, NodeLhs(to)))
         to = cb_uncast(cb_alias(f, NodeLhs(to)));
     f->moving = NodeKind(to) == NK_VAR ? NodeVarObj(to) : 0;
+    bool keep = f->keep;
+    f->keep   = cb_is_pointer(NodeType(lhs));
     int value = cb_value(f, rhs);
     f->moving = moving;
-    int slot  = cb_lvalue(f, lhs);
+    f->keep   = false;
+    f->through = CBX_OTHER;
+    int slot   = cb_lvalue(f, lhs), through = f->through;
+    f->keep    = keep;
     if (NodeKind(to) == NK_VAR && !cb_is_pointer(NodeType(to))) {
         int index = cb_index_var(f, NodeVarObj(to));
         if (index >= 0)
@@ -531,6 +619,9 @@
     bool pointer = cb_is_pointer(NodeType(lhs));
     if (value >= 0 && pointer)
         cb_step(f, CBO_STORE, value, cb_marked(lhs, "owned"), n);
+    if (pointer && (slot >= 0 || value >= 0) && cb_proven(f, n) &&
+        cb_outlives(to))
+        cb_keep(f, slot, value, through, n);
     if (slot >= 0)
         cb_step(f, CBO_EMPTY, slot, 0, n);
     if (slot >= 0 || NodeKind(lhs) != NK_VAR)
@@ -612,6 +703,8 @@
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
     Obj  *fn   = NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0;
     Type *type = cb_function_type(n);
+    bool keep = f->keep, proven = cb_proven(f, n);
+    f->keep   = false;
     if (!fn)
         cb_value(f, CallCallee(n));
     else if (cb_returns_twice(fn))
@@ -646,6 +739,11 @@
     }
     for (int i = 0; i < count; i++) {
         Node *arg = CallArgAt(n, i);
+        // Where the call may keep a local's address, or return it.
+        f->keep = row ? (proven && how[i] == 'k') ||
+                            (keep && (row->result == 'j' ? i == 1
+                                      : strchr("ai", row->result) && !i))
+                      : proven;
         if (changes[i] && !cb_is_pointer(NodeType(arg)) &&
             !cb_is_array(NodeType(arg)) && cb_place_root(f, arg)) {
             // A struct by value: what it owns is passed, not the struct.
@@ -679,6 +777,7 @@
                 value[i] = cb_settled(f, part, n);
         }
     }
+    f->keep = keep;
     for (int i = 0; i < count; i++)
         if (value[i] >= 0 && (how[i] == '-' || how[i] == 'k'))
             cb_step(f, CBO_PASS, value[i],
@@ -769,6 +868,8 @@
     cb_step(f, CBO_EXTERN, slot, nullable ? CBE_MAYBE : CBE_UNTOLD, n)->c = id;
     if (ties != CBT_NONE)
         cb_tie(f, slot, id, ties, from, count, n);
+    if (fn && !strcmp(ObjName(fn), "__builtin_alloca"))
+        f->origin[id] = f->origin[id + 1] = CBT_STACK;
     return slot;
 }
 
@@ -1028,8 +1129,11 @@
 // ---- Statements ------------------------------------------------------------
 
 [[cccc::comptime]] void cb_full(struct CbFn *f, Node *n) {
-    int depth = f->depth, loose = f->nloose;
+    int  depth = f->depth, loose = f->nloose;
+    bool keep  = f->keep;
+    f->keep    = false;
     cb_value(f, n);
+    f->keep = keep;
     cb_settle(f, depth, loose, n);
     f->depth  = depth;
     f->nloose = loose;
@@ -1042,6 +1146,7 @@
         Obj *var = NodeDeclAt(n, i);
         if (!ObjIsLocal(var))
             continue;
+        cb_begin(f, var, n);
         int slot = cb_variable(f, var);
         if (slot < 0)
             continue;
@@ -1207,7 +1312,9 @@
         }
         case NK_RETURN: {
             int depth = f->depth, loose = f->nloose;
+            f->keep   = NodeLhs(n) && cb_is_pointer(NodeType(NodeLhs(n)));
             int value = cb_value(f, NodeLhs(n));
+            f->keep   = false;
             if (value >= 0 && NodeLhs(n) &&
                 cb_is_pointer(NodeType(NodeLhs(n))))
                 cb_step(f, CBO_RETURN, value, f->owner, n);
@@ -1239,6 +1346,7 @@
         Obj *param  = FnParamAt(fn, i);
         int  slot   = cb_variable(f, param);
         f->given[i] = -1;
+        cb_begin(f, param, 0);
         if (slot < 0)
             continue;
         f->slot[slot].declared = true;

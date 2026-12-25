@@ -40,6 +40,7 @@ Once one input includes the header, every input given in the same command is che
 | Dropping a result | `strdup("x");` |
 | Use of a pointer that is null | `if (!p) return *p;` |
 | Use of a pointer that was never set | `int *p; return *p;` |
+| Use of a local's address after its scope ended, or returning it | `int x; return &x;` |
 | Use of the old pointer after a `realloc` that worked | `q = realloc(p, 8); if (q) p[0];` |
 
 A bug is certain when every path that reaches the line has it. Each `return` is judged by itself, so a leak on one early return is reported even if the others are fine.
@@ -143,7 +144,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
 | Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
-| A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
+| A pointer to a local that is [stored somewhere](borrow-lifetimes.md#pointers-to-locals) longer than the local lasts | It may be set again in time. [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
 | A pointer into a struct that a call may free, as after `vec_push(v, 1)` | It might not. `@borrowed` code reports it |
 | A pointer an unmarked function returns into its argument, `p = vec_at(v, 0)` | It might not point there. [`@from(v)`](borrow-lifetimes.md) says so |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |

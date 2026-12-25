@@ -59,6 +59,10 @@
 #define CBO_PART    24 // a = the address of the part a, inside what b holds
 #define CBO_INDEX   25 // the index variable a changes
 #define CBO_TIE     26 // a, a result, may point into argument b
+#define CBO_BEGIN   27 // the local a, in CbFn.local, is declared
+#define CBO_OVER    28 // and its scope ends
+#define CBO_HOME    29 // the address of the local whose slot is a is taken
+#define CBO_KEEP    30 // a remembers b, stored in what c holds if that is a slot
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -68,11 +72,12 @@
 #define CBC_SECOND_ARG(c) ((c) >> 16)
 
 // What CbFn.origin says of a block that no place holds. A result of a call has
-// one of the last three.
+// one of the next three.
 #define CBT_NONE   -1
 #define CBT_INTO   -2 // it may point into the arguments, or what they own
 #define CBT_SAID   -3 // the same, and its declaration says so
 #define CBT_INSIDE -4 // into their own memory
+#define CBT_STACK  -5 // `alloca` made it
 
 // The values that are no block, as bits of a slot.
 #define CBV_NULL  1
@@ -148,6 +153,13 @@ struct CbSlot {
     struct CbIndex index;
     bool  lost;  // its address is taken: cannot be followed
     bool  declared;
+    bool  shadow; // what was last stored in a place, then what that was in
+    int   kept;   // a place: its shadow, or 0
+};
+
+struct CbLocal {
+    Obj *var;
+    int  slot; // that stands for its memory, or -1
 };
 
 struct CbJump {
@@ -182,6 +194,11 @@ struct CbFn {
     int            *temp; // free temporaries' slots, reused by depth
     int             ntemp, temp_cap, depth;
     struct CbMap    vars;
+    struct CbMap    locals; // variables, by their place in `local` + 1
+    struct CbLocal *local;
+    int             nlocal, local_cap;
+    int             nshadow;
+    bool            keep; // the address being taken goes somewhere
     int             at;      // the block being filled
     int             inside;  // the innermost scope
     int             brk, brk_scope, cont, cont_scope;
@@ -339,8 +356,8 @@ struct CbFn {
     return outer;
 }
 
-// The scope's variables are a list threaded through `scoped`: pairs of a slot
-// and the index of the one declared before it.
+// The scope's variables are a list threaded through `scoped`: pairs of a slot,
+// or -1 less a place in `local`, and the index of the one declared before it.
 [[cccc::comptime]] void cb_declare(struct CbFn *f, int slot) {
     if (f->nscoped + 2 > f->scoped_cap) {
         f->scoped_cap = f->scoped_cap * 2 + 16;
@@ -357,6 +374,10 @@ struct CbFn {
     for (int s = from; s != to && s >= 0; s = f->scope[s].parent)
         for (int i = f->scope[s].first; i >= 0; i = f->scoped[i + 1]) {
             int  slot = f->scoped[i];
+            if (slot < 0) {
+                cb_step(f, CBO_OVER, -slot - 1, 0, at);
+                continue;
+            }
             Obj *var  = f->slot[slot].var;
             if (var && ObjCleanup(var))
                 cb_step(f, CBO_LOSE, slot, 0, at);
@@ -396,6 +417,9 @@ struct CbFn {
     free(f->part);
     free(f->wholes.key);
     free(f->wholes.value);
+    free(f->local);
+    free(f->locals.key);
+    free(f->locals.value);
     free(f->vars.key);
     free(f->vars.value);
 }
