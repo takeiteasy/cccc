@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-25
+
+A borrow checker arrives as a library: include `<cccc/borrow.h>` and use after free, double free and leaks are compile errors, with nothing added at run time. `<cccc/safec.h>` lets code written with safe-c's pointer marks use it together with checked pointers.
+
 ### Added
 
 - A borrow checker. With `#include <cccc/borrow.h>` or `--plugin=borrow`, use after free, double free, leaks and null or unset pointers are compile errors, on paths that never run too. `@owned` and `@nullable` say who frees a pointer. Code marked `@borrowed` is refused where it cannot be proven, and `@unsafe` lifts that. Pointers read out of a struct end when their owner is freed, and in `@borrowed` code when a call may free it: `const` parameters say that it does not. Array elements are followed while their index stays the same. Two of them are told apart by a constant distance, by a test such as `if (i != j)` or `while (i < j)`, and by loops such as `for (j = i + 1; ...)`. Storing to one element leaves what is known of a different one, so freeing that twice is still reported. A pointer that a function returned is tied to its arguments: `@from(v)` on the result names them. Freeing a struct, or leaving a local one, while its `@owned` members still hold something is an error, and so is handing on a struct whose member was already freed. A copy of a struct shares what the original points to, and a struct that a function returned is followed like a pointer. A pointer to a local ends with the local's scope. `@borrowed` code may not keep a pointer it was only lent, and `@noescape` promises that a call does not. `--plugin-opt=borrow=warn` reports warnings. See [docs/borrow.md](docs/borrow.md).
