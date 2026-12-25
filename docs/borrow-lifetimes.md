@@ -148,6 +148,8 @@ int measure(const char *s @noescape);
 | Keeping it on purpose, `parser->text = text` | With `@unsafe`, or as an `@owned` parameter ([#489](https://github.com/takeiteasy/cccc/issues/489)) |
 | Storing it in an out-parameter, `*rest = text + 1` | With `@unsafe`; or return it |
 | Swapping two borrowed pointers, `*a = *b` | With `@unsafe` |
+| Copying or swapping two borrowed structs, `*a = *b` | Yes |
+| Storing it inside a struct, `*it = (struct item){.name = name}` | As when it is stored by itself |
 
 libc functions need no marks.
 
@@ -158,5 +160,5 @@ libc functions need no marks.
 | A result that points into a global | The call does not show it |
 | An unmarked result that points into an argument of an unrelated type, such as a `struct a *` into a local `struct b` | The types say it points elsewhere. `char` and `void` pointers count as any type, and `@from` always counts |
 | A local's address stored in a global or an object, outside `@borrowed` code | It may be set again in time |
-| A local's address or a lent pointer inside a struct that is copied or returned, `*n = (struct item){.name = name};` | Only pointers stored by themselves are followed ([#488](https://github.com/takeiteasy/cccc/issues/488)) |
+| A local's address or a lent pointer inside a struct that a function returns or is passed | Only structs that are assigned are followed ([#488](https://github.com/takeiteasy/cccc/issues/488)) |
 | A pointer put in a struct and read back after a call that got the struct, `t.name = b->data; use(&t); refill(b); t.name[0]` | The call may have changed it |

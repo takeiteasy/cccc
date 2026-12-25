@@ -106,6 +106,39 @@ A type with no `@owned` members, however deep, has nothing to free: `swap(&a, &a
 
 A function that only writes elements, such as `vec_set`, can take a `const struct vec *`: C lets it write through `v->data`, and callers keep their pointers.
 
+## Copies
+
+A struct and its copy own the same memory, so a call that is given one may free what the other holds:
+
+```c
+struct vec { int *data @owned; int n; };
+void vec_push(struct vec *v @noescape, int x);
+
+@borrowed int stale(struct vec *v) {
+    struct vec t = *v;
+    vec_push(v, 1);
+    return t.data[0];       // error: 't.data' may be used after a call that can free it
+}
+@borrowed int moved(struct vec *v) {
+    struct vec t = *v;
+    vec_push(&t, 1);
+    *v = t;                 // v has the new data
+    return v->data[0];
+}
+```
+
+To take the data out of a struct, clear the struct with an assignment. The checker cannot see that a function such as `vec_init(v)` only clears it:
+
+```c
+struct vec { int *data @owned; int n; };
+
+@borrowed void empty(struct vec *v) {
+    struct vec old = *v;
+    *v = (struct vec){0};
+    free(old.data);
+}
+```
+
 ## Elements
 
 Two [array elements](borrow.md#array-elements) are different when their indexes differ by a constant. Otherwise they may be the same:
@@ -134,7 +167,8 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 | Gap | Rust | safe-c |
 |---|---|---|
 | Two files that declare one function differently | Caught | Caught when linking |
-| A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` ([#488](https://github.com/takeiteasy/cccc/issues/488)) | Caught | Caught |
+| Two structs that own the same memory for the caller, after `*a = *b` | Caught | Caught |
+| A copy put back after a call that may have freed what it holds: `saved = *s; parse(s); *s = saved;`. Using `s->data` in the same function is an error | Caught | Caught |
 | An element read after a loop freed it: `for (...) free(v[i].data); v[0].data[0]` | Caught | Partly |
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
 | Data races | Caught | Caught with its lock annotations |

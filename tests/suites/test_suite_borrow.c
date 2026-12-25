@@ -1177,3 +1177,168 @@ void test_rounds(void) {
     same_object(&r);
     AssertStrEq(r.name, "x");
 }
+
+// ---- Copies of a struct ----------------------------------------------------
+
+struct buf {
+    char *p;
+    int   n;
+};
+struct ints {
+    int *data @owned;
+    int  n;
+};
+union either {
+    char *a, *b;
+};
+
+static struct buf new_buf(const char *s) {
+    return (struct buf){strdup(s), (int)strlen(s)};
+}
+static void refill(struct buf *b) {
+    b->p = strdup("new");
+}
+static int free_nodes(struct node *n) {
+    int sum = 0;
+    while (n) {
+        struct node t = *n;
+        free(n);
+        sum += t.name[0] - '0';
+        n = t.next;
+    }
+    return sum;
+}
+static int each(struct buf *v, int n) {
+    struct buf t;
+    int        sum = 0;
+    for (int i = 0; i < n; i++) {
+        t = v[i];
+        sum += t.n;
+        free(t.p);
+    }
+    return sum;
+}
+static int given_address(void) {
+    struct buf t = {0}, *at = &t;
+    refill(&t);
+    int n = (int)strlen(t.p);
+    free(t.p);
+    *at = new_buf("ab");
+    n += (int)strlen(t.p);
+    free(t.p);
+    char **p = &t.p;
+    *p       = strdup("c");
+    n += (int)strlen(t.p);
+    free(t.p);
+    return n;
+}
+static int through_libc(void) {
+    struct buf t = {0};
+    strtol("12x", &t.p, 10);
+    int  n = t.p[0] == 'x';
+    char bytes[sizeof t];
+    struct buf from = {bytes, 5};
+    memcpy(bytes, &from, sizeof from);
+    t.p = NULL;
+    memcpy(&t, bytes, sizeof t);
+    return n + (t.p == bytes) + t.n;
+}
+static int overlapping(char *q) {
+    union either u;
+    u.a = malloc(3);
+    free(u.a);
+    u.b = q;
+    return u.a[0];
+}
+static int grow_copy(struct buf *b) {
+    struct buf t = *b;
+    char      *q = realloc(t.p, 16);
+    if (!q)
+        return -1;
+    t.p = q;
+    *b  = t;
+    return b->p[0];
+}
+static char partly(struct buf *b, int again) {
+    char *q = strchr(b->p, 'a'), *was = b->p;
+    if (again)
+        refill(b);
+    free(b->p);
+    char c = again ? q[0] : 'a';
+    if (again)
+        free(was);
+    return c;
+}
+
+#pragma cccc borrowed begin
+static void push_int(struct ints *v, int x) {
+    v->n += x;
+}
+static int total(struct ints v) {
+    return v.n;
+}
+static void swap_ints(struct ints *a, struct ints *b) {
+    struct ints t = *a;
+    *a           = *b;
+    *b           = t;
+}
+static void restore(struct ints *v) {
+    struct ints saved = *v;
+    push_int(v, 5);
+    *v = saved;
+}
+static int work_on_copy(struct ints *v) {
+    struct ints t = *v;
+    push_int(&t, 1);
+    *v = t;
+    return v->data[0];
+}
+static int by_value(struct ints *v) {
+    struct ints t = *v;
+    int        n = total(t);
+    return n + t.data[0];
+}
+static int take_out(struct ints *v) {
+    struct ints old = *v;
+    *v             = (struct ints){0};
+    push_int(v, 1);
+    int first = old.data ? old.data[0] : 0;
+    free(old.data);
+    return first;
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_copies(void) {
+    struct node *a = malloc(sizeof *a), *b = malloc(sizeof *b);
+    *a = (struct node){b, "1"};
+    *b = (struct node){NULL, "2"};
+    AssertEq(free_nodes(a), 3);
+    struct buf v[2] = {new_buf("ab"), new_buf("cde")};
+    AssertEq(each(v, 2), 5);
+    AssertEq(given_address(), 3 + 2 + 1);
+    AssertEq(through_libc(), 1 + 1 + 5);
+    AssertEq(overlapping("z"), 'z');
+    struct buf g = new_buf("abc");
+    AssertEq(grow_copy(&g), 'a');
+    AssertEq(partly(&g, 1), 'a');
+    g = new_buf("abc");
+    AssertEq(partly(&g, 0), 'a');
+}
+
+[[cccc::test]]
+void test_owning_copies(void) {
+    struct ints x = {malloc(4), 1}, y = {malloc(4), 2};
+    AssertTrue(x.data && y.data);
+    x.data[0] = 10;
+    y.data[0] = 20;
+    swap_ints(&x, &y);
+    AssertEq(x.data[0] + x.n, 22);
+    restore(&x);
+    AssertEq(x.n, 2);
+    AssertEq(work_on_copy(&x), 20);
+    AssertEq(by_value(&x), 23);
+    AssertEq(take_out(&x), 20);
+    AssertEq(take_out(&y), 10);
+    AssertTrue(!x.data && x.n == 1);
+}

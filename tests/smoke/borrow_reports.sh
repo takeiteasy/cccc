@@ -958,6 +958,139 @@ EOF
 check keeps
 check keeps -include cccc/checked.h
 
+cat > copies.c <<'EOF'
+#include "head.h"
+struct vec { int *data @owned; int n; };
+struct buf { char *p; int n; };
+struct deep { struct vec v; struct { char *anon; }; };
+struct item { const char *name; int *at; };
+extern struct item gi;
+void init(struct buf *b);
+void unseen(void);
+void both(struct vec *v) {
+    struct vec t = *v;
+    free(t.data);
+    free(v->data); // want: 'v->data' is freed twice
+}
+int original_freed(struct vec *v) {
+    struct vec t = *v;
+    free(v->data);
+    return t.data[0]; // want: 't.data' is used after it was freed
+}
+void by_member(struct vec *v) {
+    struct vec t;
+    t.data = v->data;
+    free(t.data);
+    free(v->data); // want: 'v->data' is freed twice
+}
+void two_locals(void) {
+    struct vec a;
+    a.data       = malloc(8);
+    struct vec b = a;
+    free(a.data);
+    free(b.data); // want: 'b.data' is freed twice
+}
+void unmarked(struct buf *b) {
+    struct buf t, u;
+    t = u = *b;
+    free(t.p);
+    free(u.p); // want: 'u.p' is freed twice
+}
+void nested(struct deep *d) {
+    struct deep t = *d;
+    struct vec  v = d->v;
+    free(t.anon);
+    free(d->anon); // want: 'd->anon' is freed twice
+    free(t.v.data);
+    free(v.data); // want: 'v.data' is freed twice
+}
+void element(struct buf *v, int i) {
+    struct buf t = v[i];
+    free(t.p);
+    free(v[i].p); // want: 'v[i].p' is freed twice
+}
+void in_loop(struct buf *v, int n) {
+    for (int i = 0; i < n; i++) {
+        struct buf t = v[i];
+        free(t.p);
+        free(v[i].p); // want: 'v[i].p' is freed twice
+    }
+}
+void after_loop(struct buf *b) {
+    for (int i = 0; i < b->n; i++)
+        b->p[i] = 0;
+    struct buf t = *b;
+    free(t.p);
+    free(b->p); // want: 'b->p' is freed twice
+}
+void moved_bytes(struct buf *b) {
+    struct buf t;
+    memcpy(&t, b, sizeof t);
+    free(t.p);
+    free(b->p); // want: 'b->p' is freed twice
+}
+void either(struct buf *a, int c) {
+    struct buf t = c ? *a : a[0];
+    free(t.p);
+    free(t.p); // want: 't.p' is freed twice
+}
+void literal(struct buf *b) {
+    struct buf t = {b->p};
+    free(t.p);
+    free(b->p); // want: 'b->p' is freed twice
+}
+int across_a_call(void) {
+    struct buf t;
+    t.p = malloc(4);
+    free(t.p);
+    unseen();
+    return t.p[0]; // want: 't.p' is used after it was freed
+}
+int zeros(void) {
+    struct buf t = {0};
+    unseen();
+    return t.p[0]; // want: 't.p' is null here
+}
+void elements(struct vec *v, int i) {
+    v[i] = v[i + 1];
+    free(v[i].data);
+    free(v[i + 1].data); // want: 'v[i + 1].data' is freed twice
+}
+#pragma cccc borrowed begin
+void push(struct vec *v, int x);
+int stale(struct vec *v) {
+    struct vec t = *v;
+    push(v, 1);
+    return t.data[0]; // want: 't.data' may be used after a call that can free it
+}
+int stale_original(struct vec *v) {
+    struct vec t = *v;
+    push(&t, 1);
+    return v->data[0]; // want: 'v->data' may be used after a call that can free it
+}
+int put_back(struct vec *v) {
+    struct vec t = *v;
+    push(v, 1);
+    *v = t;
+    return v->data[0]; // want: 'v->data' may be used after a call that can free it
+}
+void keeps(struct item *n, const char *name) {
+    *n = (struct item){.name = name}; // want: this keeps 'name' after the call, which only borrows it
+}
+void keeps_later(struct item *n, const char *name) {
+    struct item t = {0};
+    t.name        = name;
+    *n            = t; // want: this keeps 'name' after the call, which only borrows it
+}
+void keeps_local(void) {
+    int x = 1;
+    gi    = (struct item){.at = &x}; // want: this keeps the address of 'x', whose scope ends before it is set again
+}
+#pragma cccc borrowed end
+EOF
+check copies
+check copies -include cccc/checked.h
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then

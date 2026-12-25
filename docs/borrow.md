@@ -114,6 +114,32 @@ void drop(char **names, int i) {
 
 Once the index changes, the checker forgets which element was freed, so a loop such as `for (i = 0; i < n; i++) free(v[i].data);` is fine. A pointer read from an element before stays tied to it.
 
+## Copies of a Struct
+
+A copy of a struct holds the same pointers, so freeing one is freeing the other:
+
+```c
+struct vec { int *data @owned; int n; };
+
+void drop_both(struct vec *v) {
+    struct vec t = *v;
+    free(t.data);
+    free(v->data);         // error: 'v->data' is freed twice
+}
+```
+
+| Copy | Followed |
+|---|---|
+| `t = *v`, `t = v[i]`, `t = c ? *a : *b`, `(struct vec){p, 1}`, a member that is a struct | Yes |
+| `memcpy(&t, v, sizeof t)` between the same struct type | Yes |
+| `t.data = v->data` | Yes |
+| An array of pointers inside the struct | No |
+| A struct that a function returned ([#488](https://github.com/takeiteasy/cccc/issues/488)) | No |
+
+`t = (struct vec){0}` makes every pointer in `t` null. Making a copy never counts as using the pointers in it.
+
+A local struct keeps what is known about it across calls, unless a call is given its address.
+
 ## Pointers It Stops Following
 
 In code outside `@borrowed`, these make a pointer unknown, and nothing more is reported about it:
@@ -121,7 +147,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | Case | Example |
 |---|---|
 | It is passed to a function that does not say what it does with it | `store(p);` |
-| It is stored in a global, a member or an array | `list->head = p;` |
+| It is stored in a global, an array, or a struct that is not a local | `list->head = p;` |
 | Its address is taken, or a block or nested function uses it | `&p` |
 | It is converted to an integer | `(uintptr_t)p` |
 
@@ -143,6 +169,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | It may have been freed or moved before |
 | `free(v)` while `v->data` still owns something | Members are not looked at ([#483](https://github.com/takeiteasy/cccc/issues/483)) |
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
+| Freeing both after `v[i] = v[j]`, when nothing relates `i` and `j` | They may be the same element, so storing to one makes the other unknown |
 | Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that is [stored somewhere](borrow-lifetimes.md#pointers-to-locals) longer than the local lasts | It may be set again in time. [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
@@ -150,7 +177,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | A pointer an unmarked function returns into its argument, `p = vec_at(v, 0)` | It might not point there. [`@from(v)`](borrow-lifetimes.md) says so |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
 | Anything in a very large function with loops | The function is skipped[^size] ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
-| Members and elements past the first 64 in one function | Later ones are not followed ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
+| Members and elements past the first 64 in one function, or 16 pointers in one copied struct | Later ones are not followed ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
 | Two files that declare a function with different marks | Each file goes by its own declaration |
 
 See [what `@borrowed` code cannot prove](borrow-strict.md#what-it-does-not-prove) for how this compares with Rust and safe-c. The run-time detectors [`uaf` and `leaks`](safety-memory.md) cover the paths a program takes in the VM.

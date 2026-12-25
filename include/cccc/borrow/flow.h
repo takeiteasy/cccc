@@ -49,7 +49,7 @@
 #define CBO_NOTNULL 14 // only another value gets here
 #define CBO_OWN     15 // a is declared @owned, whoever made it
 #define CBO_LOSE    16 // a may have been changed, or handed on, unseen
-#define CBO_LOSEALL 17 // the same for every place
+#define CBO_LOSEALL 17 // the same for every place: by a store to b - 1, if any
 #define CBO_FORGET  18 // a held a value only within one expression
 #define CBO_KNOW    19 // a, a place, is read: what is not known is block c
 #define CBO_EMPTY   20 // a, a place, is about to be set
@@ -58,12 +58,17 @@
 #define CBO_GLOBALS 23 // the call may change what globals own
 #define CBO_PART    24 // a = the address of the part a, inside what b holds
 #define CBO_INDEX   25 // the index variable a changes
-#define CBO_TIE     26 // a, a result, may point into argument b
+#define CBO_TIE     26 // block c, a result, may point into argument b, read
+                       // from slot a
 #define CBO_BEGIN   27 // the local a, in CbFn.local, is declared
 #define CBO_OVER    28 // and its scope ends
 #define CBO_HOME    29 // the address of the local whose slot is a is taken
 #define CBO_KEEP    30 // a remembers b, stored in what c holds if that is a slot
 #define CBO_KEPT    31 // the function ends: what was stored stays
+#define CBO_KEEPALL 32 // CBO_KEEP, by the copy of a whole struct
+#define CBO_WIPE    33 // the struct `at` is stored as a whole
+#define CBO_ZERO    34 // the local a is filled with zeros
+#define CBO_LENT    35 // a call may have written to the local a
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -79,6 +84,11 @@
 #define CBT_SAID   -3 // the same, and its declaration says so
 #define CBT_INSIDE -4 // into their own memory
 #define CBT_STACK  -5 // `alloca` made it
+
+// What becomes of an address that is being taken.
+#define CBH_OUT  0 // it may be kept
+#define CBH_LENT 1 // it is given to a call that does not keep it
+#define CBH_USED 2 // it is read or written through right there
 
 // The values that are no block, as bits of a slot.
 #define CBV_NULL  1
@@ -157,11 +167,17 @@ struct CbSlot {
     bool  shadow; // what was last stored in a place, then what that was in
     bool  home;   // the second of those
     int   kept;   // a place: its shadow, or 0
+    int   copy;   // a temporary: the slot it was read from + 1, or 0
+    int   beside; // the next place whose path starts from the same local, or -1
+    bool  plain;  // a place: only members lead there, and no union
+    bool  own;    // and only this function can reach it
 };
 
 struct CbLocal {
     Obj *var;
     int  slot; // that stands for its memory, or -1
+    int  places; // the first place whose path starts from it, or -1
+    bool out;    // something may have kept its address
 };
 
 struct CbJump {
@@ -201,6 +217,14 @@ struct CbFn {
     int             nlocal, local_cap;
     int             nshadow;
     bool            keep; // the address being taken goes somewhere
+    int             holder; // CBH_*, for that address
+    int            *lent; // locals lent to the call being built
+    int             nlent, lent_cap;
+    struct CbMap    named; // the pointer members the function names
+    struct CbMap    shares; // by struct: what cb_shares answered
+    bool            copying; // a place is made for a copy
+    int             ncopied; // places made like that
+    int             ncopied_part;
     int             at;      // the block being filled
     int             inside;  // the innermost scope
     int             brk, brk_scope, cont, cont_scope;
@@ -327,7 +351,7 @@ struct CbFn {
 [[cccc::comptime]] int cb_slot(struct CbFn *f, Obj *var) {
     CB_GROW(f, slot, nslot, slot_cap);
     f->slot[f->nslot] = (struct CbSlot){.var = var, .root = -1, .next = -1, .places = -1,
-                                         .base = -1, .known = -1};
+                                         .base = -1, .known = -1, .beside = -1};
     return f->nslot++;
 }
 
@@ -338,6 +362,7 @@ struct CbFn {
         int slot            = cb_slot(f, 0);
         f->temp[f->ntemp++] = slot;
     }
+    f->slot[f->temp[f->depth]].copy = 0;
     return f->temp[f->depth++];
 }
 
@@ -421,6 +446,11 @@ struct CbFn {
     free(f->wholes.key);
     free(f->wholes.value);
     free(f->local);
+    free(f->lent);
+    free(f->named.key);
+    free(f->named.value);
+    free(f->shares.key);
+    free(f->shares.value);
     free(f->locals.key);
     free(f->locals.value);
     free(f->vars.key);

@@ -2363,6 +2363,8 @@ Node *__builtin_ast_unary(NodeKind op, Node *operand) {
 
     Node *node = alloc_node(vm, op);
     node->lhs  = operand;
+    if (op == ND_DEREF)
+        add_type(vm, node);
     return node;
 }
 
@@ -2788,6 +2790,7 @@ static Node *member_lookup(VirtualMachine *vm, Node *obj, const char *name) {
     Node *node   = alloc_node(vm, ND_MEMBER);
     node->lhs    = obj;
     node->member = mem;
+    add_type(vm, node);
     return node;
 }
 
