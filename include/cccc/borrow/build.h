@@ -1366,10 +1366,10 @@
         // Where the call may keep a local's address, or return it.
         f->keep = row ? (proven && how[i] == 'k') ||
                             (keep && (row->result == 'j' ? i == 1
-                                      : strchr("ai", row->result) && !i))
+                                      : strchr("asi", row->result) && !i))
                       : proven;
         // An address that the result may hold goes where that goes.
-        bool back = row ? strchr("ai", row->result) ? !i
+        bool back = row ? strchr("asi", row->result) ? !i
                           : row->result == 'j' && i == 1
                         : cb_is_pointer(NodeType(n)) || cb_is_struct(NodeType(n));
         f->holder = how[i] != '-' || (back && holder == CBH_OUT) ? CBH_OUT
@@ -1515,7 +1515,7 @@
         cb_make_fields(f, n, ties, from, count);
     if (!cb_is_pointer(result))
         return CBX_OTHER;
-    if (row && row->result == 'a')
+    if (row && strchr("as", row->result))
         return count ? value[0] : CBX_OTHER;
     if (owned || (row && (row->result == 'o' || moves))) {
         int            slot = cb_temp(f);

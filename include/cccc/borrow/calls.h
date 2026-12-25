@@ -30,8 +30,8 @@
 // What the libc functions that take or make pointers do with them.
 //
 // `result`: 'o' an owner or null, 'r' the first argument moved, 'a' the first
-// argument, 'i' a pointer inside the first argument's memory, 'j' inside the
-// second's, '-' none of these.
+// argument, 's' the same but nothing is written, 'i' a pointer inside the first
+// argument's memory, 'j' inside the second's, '-' none of these.
 // `args`, one letter each: 'f' frees it, 'k' keeps it, 'o' makes the pointer it
 // leads to an owner, 'g' may do so with the one there, '-' only uses it, as
 // every argument past the last letter.
@@ -41,10 +41,15 @@ struct CbLibc {
     const char *args;
 };
 
-#define CB_LIBC_ROWS 238
+#define CB_LIBC_ROWS 242
 
 [[cccc::comptime]] const struct CbLibc *cb_libc(Obj *fn) {
     static const struct CbLibc rows[CB_LIBC_ROWS] = {
+        // The bounds casts of <cccc/checked.h>, which have a body.
+        {"__cccc_assume_bytes", 's', "-"},
+        {"__cccc_assume_range", 's', "-"},
+        {"__cccc_dyn_bytes", 's', "-"},
+        {"__cccc_dyn_range", 's', "-"},
         {"access", '-', ""},
         {"aligned_alloc", 'o', "--"},
         {"asprintf", '-', "o-"},
@@ -284,9 +289,11 @@ struct CbLibc {
         {"wmemset", 'a', "---"},
         {"write", '-', ""},
     };
-    if (!fn || ObjIsStatic(fn) || ObjIsDefinition(fn))
+    if (!fn || ObjIsStatic(fn))
         return 0;
     const char *name = ObjName(fn);
+    if (ObjIsDefinition(fn) && strncmp(name, "__cccc_", 7))
+        return 0;
     int         low = 0, high = CB_LIBC_ROWS - 1;
     while (low <= high) {
         int middle = (low + high) / 2;

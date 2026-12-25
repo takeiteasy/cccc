@@ -1612,6 +1612,43 @@ printf '#include <stdlib.h>\nstruct s { int *d; };\nint m(struct s *v) { int *p 
 "$CCCC" --plugin=borrow --emit=lowered -o b.c same.c > /dev/null
 cmp a.c b.c
 
+# A bounds cast is the pointer it is given.
+cat > casts.c <<'EOF'
+#include <cccc/checked.h>
+#include "head.h"
+struct vec { int *data @owned @array @count(n); int n; };
+int after_free(int *p @array @count(4)) {
+    int *q @array @count(2) = dynamic_count(p, 2);
+    free(p);
+    return q[0]; // want: 'q' is used after it was freed
+}
+int lost(int n) {
+    int *p @array @count(n) = assume_count((int *)malloc(n * sizeof *p), n);
+    if (!p)
+        return 0;
+    return p[0]; // want: 'p' is not freed before this return
+}
+@borrowed int replaced(struct vec *v) {
+    int *q @array @count(2) = dynamic_bounds(v->data, v->data, v->data + 2);
+    free(v->data);
+    v->data = 0;
+    v->n = 0;
+    return q[0]; // want: 'q' is used after it was freed
+}
+@borrowed int narrowed(int n) {
+    int *p @array @count(n) = malloc(n * sizeof *p);
+    int *q @array @count(2) = assume_byte_count(dynamic_count(p, 2), 8);
+    if (!q) {
+        free(p);
+        return 0;
+    }
+    int first = q[0] = 1;
+    free(p);
+    return first;
+}
+EOF
+check casts
+
 # Two inputs share one pass.
 printf '#include <cccc/borrow.h>\n#include <stdlib.h>\nvoid f(char *p) { free(p); free(p); }\n' > one.c
 printf '#include <cccc/borrow.h>\n#include <stdlib.h>\nvoid g(char *q) { free(q); free(q); }\nint main(void) { return 42; }\n' > two.c

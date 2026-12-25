@@ -212,6 +212,17 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | `@unsafe { ... }` | Errors that need a proof are lifted, in `@borrowed` and `@checked` code. A certain bug is still an error, and run-time bounds checks stay |
 | `@unsafe` on a function | Its body is not checked for ownership. Its callers go by its declaration |
 
+## With checked pointers
+
+Both libraries work in one file, in either include order. A bounds cast such as
+`dynamic_count(p, 2)` or `assume_count(p, 2)` is still the same pointer:
+
+```c
+int *q = assume_count(p, 2);
+free(p);
+return q[0];               // error: 'q' is used after it was freed
+```
+
 ## Limitations
 
 | Not reported | Why |
