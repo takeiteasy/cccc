@@ -2655,8 +2655,16 @@ static void *libc_handle(void) {
     return NULL;
 #else
     static void *libc;
-    if (!libc)
-        libc = dlopen(find_libc(), RTLD_LAZY);
+    if (!libc) {
+        const char *path = find_libc();
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+        // Finds MSan's allocators first; its free() rejects libc's own blocks.
+        path = NULL;
+#endif
+#endif
+        libc = dlopen(path, RTLD_LAZY);
+    }
     return libc;
 #endif
 }
