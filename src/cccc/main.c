@@ -807,6 +807,7 @@ static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
 static const char *bundled_plugin(const char *name) {
     return !strcmp(name, "checked")  ? "cccc/checked.h"
            : !strcmp(name, "borrow") ? "cccc/borrow.h"
+           : !strcmp(name, "safec")  ? "cccc/safec.h"
                                      : NULL;
 }
 

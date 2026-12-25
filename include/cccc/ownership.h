@@ -47,7 +47,8 @@
                      AttrTargetName(target), attribute);
     Type       *type = AttrTargetType(target);
     const char *name = AttrTargetName(target);
-    if (!type || TypeKind(type) != TK_PTR)
+    if (!type || (TypeKind(type) != TK_PTR &&
+                  (TypeKind(type) != TK_BLOCK || strcmp(attribute, "nullable"))))
         MacroErrorAt(0, "'%s': @%s needs a pointer",
                      name ? name : "(unnamed)", attribute);
 }

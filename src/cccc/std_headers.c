@@ -21,6 +21,7 @@ EMBED_DECL(std_checked_pass_h, "include/cccc/checked/pass.h");
 EMBED_DECL(std_checked_regions_h, "include/cccc/checked/regions.h");
 EMBED_DECL(std_ownership_h, "include/cccc/ownership.h");
 EMBED_DECL(std_borrow_h, "include/cccc/borrow.h");
+EMBED_DECL(std_safec_h, "include/cccc/safec.h");
 EMBED_DECL(std_borrow_flow_h, "include/cccc/borrow/flow.h");
 EMBED_DECL(std_borrow_calls_h, "include/cccc/borrow/calls.h");
 EMBED_DECL(std_borrow_build_h, "include/cccc/borrow/build.h");
@@ -42,6 +43,7 @@ void cccc_register_private_headers(void) {
     cc_register_private_header("cccc/building.h", std_building_h);
     cc_register_library_header("cccc/ownership.h", std_ownership_h);
     cc_register_library_header("cccc/borrow.h", std_borrow_h);
+    cc_register_library_header("cccc/safec.h", std_safec_h);
     cc_register_library_header("cccc/borrow/flow.h", std_borrow_flow_h);
     cc_register_library_header("cccc/borrow/calls.h", std_borrow_calls_h);
     cc_register_library_header("cccc/borrow/build.h", std_borrow_build_h);

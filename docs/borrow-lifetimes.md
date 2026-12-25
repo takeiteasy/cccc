@@ -175,6 +175,35 @@ int measure(const char *s @noescape);
 
 libc functions need no marks.
 
+## Pools
+
+An allocator marked `@from(pool)` ties its blocks to the pool, so using one
+after the pool is freed is an error in plain code too:
+
+```c
+struct pool;
+struct pool *@owned pool_new(void);
+void pool_free(struct pool *p @owned);
+void *@from(p) pool_alloc(struct pool *p, size_t size);
+
+int use(void) {
+    struct pool *p = pool_new();
+    int         *a = pool_alloc(p, sizeof *a);
+    pool_free(p);
+    return *a;             // error: 'a' is used after it was handed on
+}
+```
+
+Two things about pools cannot be said:
+
+- **A function that ends every block but keeps the pool**, such as
+  `pool_reset(p)`. A block used after it is not reported when `struct pool` is
+  only declared.
+- **An allocator that keeps earlier blocks.** When `struct pool` is defined and
+  has `@owned` members, `@borrowed` code takes a second `pool_alloc(p, n)` as
+  able to free the first block. Declare the struct without defining it there, or
+  use `@unsafe`.
+
 ## Limitations
 
 | Not reported | Why |

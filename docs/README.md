@@ -66,6 +66,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [checked-pointers-interfaces.md](checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
 | [checked-pointers-libc.md](checked-pointers-libc.md) | libc calls checked without annotation; sizes from allocators |
 | [checked-pointers-regions.md](checked-pointers-regions.md) | Regions where only checked pointers and arrays are allowed |
+| [safec.md](safec.md) | safe-c's marks, `__counted_by(n)`, `_Owned` and others, checked by cccc |
 
 **Reference**
 

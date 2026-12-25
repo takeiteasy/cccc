@@ -2583,6 +2583,14 @@ Node *__builtin_ast_expr_stmt(Node *expr) {
 // Macro Diagnostics
 // ============================================================================
 
+// The running comptime call as the user wrote it, outside any `#define`.
+static Token *written_call(VirtualMachine *vm) {
+    Token *tok = vm->compiler.comptime.macro_call_tok;
+    while (tok->origin && !tok->from_arg)
+        tok = tok->origin;
+    return tok;
+}
+
 // `tok` carrying the notes MacroNoteAt left, for the report made at it.
 static Token *take_notes(VirtualMachine *vm, Token *tok) {
     ExpansionFrame *notes = vm ? cc_tooling(vm)->notes : NULL;
@@ -2664,7 +2672,10 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
-    if (node && node->tok) {
+    if (!node && vm && vm->compiler.comptime.macro_call_tok) {
+        warn_tok(vm, take_notes(vm, written_call(vm)), CCCC_WARN_CCCC_MACRO, "%s",
+                 buf);
+    } else if (node && node->tok) {
         warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_CCCC_MACRO, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_CCCC_MACRO)) {
         bool as_error =
@@ -2687,7 +2698,10 @@ void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
-    if (node && node->tok) {
+    if (!node && vm && vm->compiler.comptime.macro_call_tok) {
+        warn_tok(vm, take_notes(vm, written_call(vm)), CCCC_WARN_ATTRIBUTES, "%s",
+                 buf);
+    } else if (node && node->tok) {
         warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_ATTRIBUTES, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_ATTRIBUTES)) {
         bool as_error =

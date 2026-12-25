@@ -223,6 +223,8 @@ free(p);
 return q[0];               // error: 'q' is used after it was freed
 ```
 
+[`<cccc/safec.h>`](safec.md) includes both and adds safe-c's marks.
+
 ## Limitations
 
 | Not reported | Why |

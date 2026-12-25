@@ -10,6 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Added
 
 - A borrow checker. With `#include <cccc/borrow.h>` or `--plugin=borrow`, use after free, double free, leaks and null or unset pointers are compile errors, on paths that never run too. `@owned` and `@nullable` say who frees a pointer. Code marked `@borrowed` is refused where it cannot be proven, and `@unsafe` lifts that. Pointers read out of a struct end when their owner is freed, and in `@borrowed` code when a call may free it: `const` parameters say that it does not. Array elements are followed while their index stays the same. Two of them are told apart by a constant distance, by a test such as `if (i != j)` or `while (i < j)`, and by loops such as `for (j = i + 1; ...)`. Storing to one element leaves what is known of a different one, so freeing that twice is still reported. A pointer that a function returned is tied to its arguments: `@from(v)` on the result names them. Freeing a struct, or leaving a local one, while its `@owned` members still hold something is an error, and so is handing on a struct whose member was already freed. A copy of a struct shares what the original points to, and a struct that a function returned is followed like a pointer. A pointer to a local ends with the local's scope. `@borrowed` code may not keep a pointer it was only lent, and `@noescape` promises that a call does not. `--plugin-opt=borrow=warn` reports warnings. See [docs/borrow.md](docs/borrow.md).
+- `<cccc/safec.h>` (or `--plugin=safec`) gives [safe-c](https://github.com/safe-c-project/safe-c)'s pointer marks a meaning: `__counted_by(n)`, `__ended_by(end)`, `_Owned`, `_Nullable`, `_Take` and others are checked by checked pointers and the borrow checker. Marks without a match warn once each. See [docs/safec.md](docs/safec.md).
 - `@unsafe` on a function or block also lifts the rules of checked regions; run-time bounds checks stay.
 - Analysis passes (`PASS_ANALYSIS`) read every function as written, before any function pass changes it. See [docs/macros-passes.md](docs/macros-passes.md).
 - Comptime helpers: `MacroReportAt` reports an error and goes on, `MacroNoteAt` adds a note to the next report, and `ObjIsLocal`, `ObjCleanup`, `NodeIsDeclGroup`, `NodeDeclCount`, `NodeDeclAt` and `CallIsNoreturn` read declarations and calls.
@@ -22,6 +23,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `MacroUserWarningAt` and `MacroWarningAt` without a node report where the comptime call is written, instead of no place.
 - `NodeType` of a node built with `MakeMember` or `MakeUnary(NK_DEREF, ...)` is its type, not `NULL`.
 
 ## [0.39.0] - 2026-12-24
