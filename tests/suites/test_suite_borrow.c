@@ -853,3 +853,99 @@ void test_pointer_to_member(void) {
     AssertEq(operands(&t), 2);
     AssertEq(t.kind, 1);
 }
+
+// ---- What calls return -----------------------------------------------------
+
+struct step {
+    struct step *next @owned;
+    int          k;
+};
+struct arena {
+    int *room @owned;
+    int  used;
+};
+
+static struct step *after(struct step *n) {
+    return n->next;
+}
+static int free_steps(struct step *n @owned) {
+    int sum = 0;
+    while (n) {
+        struct step *next = after(n);
+        sum += n->k;
+        free(n);
+        n = next;
+    }
+    return sum;
+}
+static int words(char *line) {
+    int n = 0;
+    for (char *w = strtok(line, " "); w; w = strtok(NULL, " "))
+        n++;
+    return n;
+}
+static int suffix(const char *path) {
+    char *s = strdup(path);
+    if (!s)
+        return -1;
+    char *dot = strrchr(s, '.');
+    int   c   = dot ? dot[1] : 0;
+    free(s);
+    return c;
+}
+
+#pragma cccc borrowed begin
+static int *vec_at(const struct vec *v, int i) {
+    return v->data + i;
+}
+static const char *@from() kind(const struct vec *v) {
+    return v->n ? "full" : "empty";
+}
+static int *@from() room(struct arena *a, int n) {
+    int *p = a->room + a->used;
+    a->used += n;
+    @unsafe {
+        return p;
+    }
+}
+static int *@from(a) larger(int *a, const int *b) {
+    return *a > *b ? a : a + 1;
+}
+static int through_calls(struct vec *v, struct vec *w) {
+    const char *k = kind(v);
+    int        *a = vec_at(v, 0), *b = larger(v->data, w->data);
+    vec_push(w, 1);
+    int sum = *a + *b;
+    vec_push(v, 5);
+    a = vec_at(v, 0);
+    return sum + *a + (k[0] == 'f');
+}
+static int from_arena(struct arena *a) {
+    int *p = room(a, 1), *q = room(a, 1);
+    *p     = 20;
+    *q     = 22;
+    return *p + *q;
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_results(void) {
+    struct step *n = calloc(1, sizeof *n);
+    n->k           = 20;
+    n->next        = calloc(1, sizeof *n);
+    n->next->k     = 22;
+    AssertEq(free_steps(n), 42);
+    char line[] = "a bc d";
+    AssertEq(words(line), 3);
+    AssertEq(suffix("a.c"), 'c');
+    struct vec v = {0}, w = {0};
+    vec_push(&v, 3);
+    vec_push(&v, 4);
+    vec_push(&w, 1);
+    AssertEq(through_calls(&v, &w), 3 + 3 + 3 + 1);
+    vec_drop(&v);
+    vec_drop(&w);
+    struct arena a = {calloc(4, sizeof(int))};
+    AssertEq(from_arena(&a), 42);
+    free(a.room);
+}

@@ -63,6 +63,7 @@ struct person { char *name @owned; };            // the struct has to free it
 | | The target of a pointer parameter | The call stores an owned pointer there |
 | | A member or local | What is stored there is owned by it |
 | `@nullable` | Any of these | May be null |
+| `@from(v)` | A result | It [points into the argument `v`](borrow-lifetimes.md), or something `v` owns |
 
 ```c
 void rename(struct person *who) {
@@ -88,6 +89,8 @@ int last(struct vec *v @owned) {
 ```
 
 `free(v)` frees only `v` itself, so it leaves pointers read from `v->data` alone. A call such as `vec_push(v, 1)` might move the data: only `@borrowed` code [reports a use after it](borrow-strict.md#calls-that-may-free).
+
+A pointer that a function returned can be tied to an argument too: see [Borrowed Pointers and Their Lifetimes](borrow-lifetimes.md).
 
 ## Array Elements
 
@@ -142,7 +145,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
 | A pointer into a struct that a call may free, as after `vec_push(v, 1)` | It might not. `@borrowed` code reports it |
-| A pointer a function returns into its argument, `p = vec_at(v, 0)` | Nothing says that the result points into `v` ([#380](https://github.com/takeiteasy/cccc/issues/380)) |
+| A pointer an unmarked function returns into its argument, `p = vec_at(v, 0)` | It might not point there. [`@from(v)`](borrow-lifetimes.md) says so |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
 | Anything in a very large function with loops | The function is skipped[^size] ([#486](https://github.com/takeiteasy/cccc/issues/486)) |
 | Members and elements past the first 64 in one function | Later ones are not followed ([#486](https://github.com/takeiteasy/cccc/issues/486)) |

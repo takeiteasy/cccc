@@ -541,6 +541,42 @@ struct CbRun {
     return false;
 }
 
+// Whether block `id` came from a call that was given what it may point into.
+[[cccc::comptime]] bool cb_is_result(struct CbRun *r, unsigned long id) {
+    return r->f->origin[id] <= CBT_INTO;
+}
+
+[[cccc::comptime]] bool cb_alike(Type *a, Type *b) {
+    a = TypeBase(a);
+    b = TypeBase(b);
+    if (TypeKind(a) != TypeKind(b))
+        return TypeKind(a) == TK_VOID || TypeKind(b) == TK_VOID;
+    return (TypeKind(a) != TK_STRUCT && TypeKind(a) != TK_UNION) ||
+           StructMemberCount(a) <= 0 || StructMemberCount(b) <= 0 ||
+           StructMemberAt(a, 0) == StructMemberAt(b, 0);
+}
+
+// Whether two blocks that are no parts, read from memory or returned by calls,
+// may be the same one.
+[[cccc::comptime]] bool cb_same_read(struct CbRun *r, unsigned long a,
+                                     unsigned long b) {
+    // In a list, the next node is not the one it was read from.
+    if (a == b || cb_holds(r->owner[a], b) || cb_holds(r->owner[b], a))
+        return a == b;
+    if (cb_part_of(r, a) || cb_part_of(r, b))
+        return false;
+    if (!cb_is_result(r, a) || !cb_is_result(r, b))
+        return r->f->origin[a] >= 0 && r->f->origin[b] >= 0 &&
+               cb_may_be(r, a, b, 0);
+    if (!cb_alike(NodeType(r->made[a]), NodeType(r->made[b])))
+        return false;
+    CB_EACH_ID(in, r->owner[a])
+        CB_EACH_ID(also, r->owner[b])
+            if (cb_may_be(r, in, also, 0) || cb_same_read(r, in, also))
+                return true;
+    return false;
+}
+
 // The first block of a kind among `id`'s owners, their owners and so on, or -1.
 [[cccc::comptime]] int cb_find_owner(struct CbRun *r, unsigned long id,
                                      int kind, unsigned long value) {
@@ -550,8 +586,9 @@ struct CbRun {
         r->seen[from] = r->search;
         int origin    = r->f->origin[from];
         if (kind == CBF_ANY) {
-            if (cb_holds(value, from))
-                return from;
+            CB_EACH_ID(at, value)
+                if (cb_same_read(r, from, at))
+                    return from;
             if (r->f->npart)
                 CB_EACH_ID(at, value)
                     if (cb_part_of(r, at) &&
@@ -598,9 +635,27 @@ struct CbRun {
     r->object[id] = state;
 }
 
+// Block `id` was freed, or may have been: so were the results that point into
+// its own memory, or, if it was handed on, into what it owned.
+[[cccc::comptime]] void cb_end_results(struct CbRun *r, unsigned long id) {
+    for (int i = 0; i < r->f->nobject; i++) {
+        if (!cb_is_result(r, i) || !r->object[i] || !cb_holds(r->owner[i], id))
+            continue;
+        if (r->f->origin[i] == CBT_INSIDE ||
+            (r->f->origin[i] == CBT_SAID && r->handed[id]))
+            cb_judge_part(r, i);
+        else {
+            r->object[i] |= CBS_ENDED;
+            r->ended[i] = r->freed[id];
+        }
+    }
+}
+
 // Block `id` was freed, or may have been: so were the parts in it.
 [[cccc::comptime]] void cb_spread(struct CbRun *r, unsigned long id,
                                   int depth) {
+    if (r->f->nresult && r->object[id] & (CBS_FREED | CBS_MOVED))
+        cb_end_results(r, id);
     for (int i = 0; i < r->f->npart && depth < CB_MAX_INSIDE; i++) {
         int known = r->f->slot[r->f->part[i]].known;
         for (int part = known; part < known + 2; part++)
@@ -756,7 +811,8 @@ struct CbRun {
     unsigned long a = r->slot[s->a], b = r->slot[s->b];
     bool          meet = false;
     CB_EACH_ID(id, a) {
-        meet = meet || cb_holds(b, id);
+        CB_EACH_ID(at, b)
+            meet = meet || cb_same_read(r, id, at);
         meet = meet || (s->c & CBC_SECOND && cb_meets(r, id, b));
     }
     if (s->c & CBC_FIRST)
@@ -928,6 +984,26 @@ struct CbRun {
     }
 }
 
+// In @borrowed code, `@from` has to name every parameter a result points into.
+[[cccc::comptime]] void cb_check_from(struct CbRun *r, int slot, Node *at) {
+    Type *result = TypeReturnType(ObjType(r->f->fn));
+    if (!ParamHasAttr(result, "from") || ParamHasAttr(result, "owned") ||
+        !cb_strict(r, at))
+        return;
+    for (int i = 0; i < FnParamCount(r->f->fn); i++) {
+        int given = r->f->given[i];
+        if (given < 0 || cb_says_from(result, i))
+            continue;
+        CB_EACH_ID(id, r->slot[slot])
+            if (id == given || cb_reaches(r, id, CB_ONE(given))) {
+                cb_report(at,
+                          "this may point into '%s', which @from does not name",
+                          ObjName(FnParamAt(r->f->fn, i)));
+                return;
+            }
+    }
+}
+
 [[cccc::comptime]] void cb_do(struct CbRun *r, struct CbStep *s) {
     int a = s->a;
     switch (s->op) {
@@ -959,17 +1035,26 @@ struct CbRun {
         case CBO_PART:
             cb_do_part(r, s);
             break;
+        case CBO_TIE:
+            if (!r->f->proves && r->f->origin[s->c] == CBT_INTO)
+                break;
+            r->owner[s->c] =
+                cb_union(r->owner[s->c], cb_as_owner(r->slot[s->b]), 0);
+            break;
         case CBO_INDEX:
             cb_reindex(r, a, s->at);
             break;
+        // What a call may do is only told in @borrowed code.
         case CBO_CHANGE:
-            cb_change(r, s);
+            if (r->f->proves)
+                cb_change(r, s);
             break;
         case CBO_OVERLAP:
             cb_overlap(r, s);
             break;
         case CBO_GLOBALS:
-            cb_globals(r, s->at);
+            if (r->f->proves)
+                cb_globals(r, s->at);
             break;
         case CBO_EMPTY:
             CB_EACH_ID(id, r->slot[a])
@@ -1048,6 +1133,8 @@ struct CbRun {
             break;
         case CBO_RETURN:
         case CBO_STORE:
+            if (r->report && s->op == CBO_RETURN)
+                cb_check_from(r, a, s->at);
             if (r->report && (s->op == CBO_RETURN || s->b))
                 cb_use(r, a, CBU_PASS, s->at);
             if (!s->b)

@@ -33,9 +33,13 @@
 
 #define CB_MAX_PLACES 64
 
+[[cccc::comptime]] void cb_report(Node *at, const char *format,
+                                  const char *name);
 [[cccc::comptime]] int  cb_value(struct CbFn *f, Node *n);
 [[cccc::comptime]] void cb_stmt(struct CbFn *f, Node *n);
 [[cccc::comptime]] void cb_cond(struct CbFn *f, Node *n, int yes, int no);
+[[cccc::comptime]] void cb_tie(struct CbFn *f, int slot, int id, int kind,
+                               int *value, int count, Node *n);
 
 [[cccc::comptime]] bool cb_is_pointer(Type *type) {
     return type && TypeKind(type) == TK_PTR;
@@ -55,7 +59,7 @@
 [[cccc::comptime]] int cb_object(struct CbFn *f) {
     for (int i = 0; i < 2; i++) {
         CB_GROW(f, origin, nobject, origin_cap);
-        f->origin[f->nobject++] = -1;
+        f->origin[f->nobject++] = CBT_NONE;
     }
     return f->nobject - 2;
 }
@@ -450,6 +454,7 @@
                                                          : cb_value(f, address);
         if (from >= 0)
             cb_step(f, CBO_DEREF, from, 0, n);
+        f->through = from;
         cb_enter_part(f, n, false);
         return cb_place(f, n);
     }
@@ -564,6 +569,46 @@
     return kind == TK_STRUCT || kind == TK_UNION;
 }
 
+// Whether `@from` on this result names parameter `i`.
+[[cccc::comptime]] bool cb_says_from(Type *result, int i) {
+    int count = ParamAttrArgCount(result, "from");
+    for (int k = 0; k < count; k++)
+        if (NodeParamIndex(cb_uncast(ParamAttrArg(result, "from", k))) == i)
+            return true;
+    return false;
+}
+
+// Reports an argument of `@from` that is no pointer parameter.
+[[cccc::comptime]] void cb_check_names(Type *type, Node *at) {
+    Type *result = TypeReturnType(type);
+    int   count  = ParamAttrArgCount(result, "from");
+    for (int k = 0; k < count; k++) {
+        int i = NodeParamIndex(cb_uncast(ParamAttrArg(result, "from", k)));
+        if (i >= 0 && i < TypeParamCount(type) &&
+            (cb_is_pointer(TypeParamAt(type, i)) ||
+             cb_is_array(TypeParamAt(type, i))))
+            continue;
+        cb_report(at, "@from takes %s", "the names of pointer parameters");
+        return;
+    }
+}
+
+// Ties the result in `slot`, block `id`, to what the arguments in `value` hold.
+// An argument left out is CBX_OTHER.
+[[cccc::comptime]] void cb_tie(struct CbFn *f, int slot, int id, int kind,
+                               int *value, int count, Node *n) {
+    bool tied = false;
+    for (int i = 0; i < count; i++)
+        if (value[i] >= 0) {
+            cb_step(f, CBO_TIE, slot, value[i], n)->c = id;
+            tied                                      = true;
+        }
+    if (!tied)
+        return;
+    f->origin[id] = f->origin[id + 1] = kind;
+    f->nresult++;
+}
+
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
     Obj  *fn   = NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0;
     Type *type = cb_function_type(n);
@@ -652,6 +697,37 @@
     for (int i = 0; i < count; i++)
         if (value[i] >= 0 && changes[i])
             cb_step(f, CBO_CHANGE, value[i], i, n);
+    Type *result   = NodeType(n);
+    Type *returned = type ? TypeReturnType(type) : 0;
+    bool  nullable = returned && ParamHasAttr(returned, "nullable");
+    bool  owned    = returned && ParamHasAttr(returned, "owned");
+    int   ties     = CBT_NONE;
+    if (cb_is_pointer(result) && !owned && !CallIsNoreturn(n) &&
+        TypeKind(TypeBase(result)) != TK_FUNC) {
+        if (row)
+            ties = row->result == 'i' || row->result == 'j' ? CBT_INSIDE
+                                                            : CBT_NONE;
+        else if (returned && ParamHasAttr(returned, "from")) {
+            ties = CBT_SAID;
+            cb_check_names(type, n);
+        } else
+            ties = CBT_INTO;
+    }
+    int *from = __builtin_alloca((count + 1) * sizeof(int));
+    for (int i = 0; i < count; i++) {
+        from[i] = CBX_OTHER;
+        if (value[i] < 0 || ties == CBT_NONE ||
+            !strchr("-kv", how[i]) ||
+            (ties == CBT_INSIDE && i != (row->result == 'j')) ||
+            (ties == CBT_SAID && !cb_says_from(returned, i)))
+            continue;
+        from[i] = value[i];
+        if (f->slot[value[i]].place) {
+            // The call makes the place unknown.
+            from[i] = cb_temp(f);
+            cb_step(f, CBO_COPY, from[i], value[i], n);
+        }
+    }
     if (!row)
         cb_step(f, CBO_GLOBALS, 0, 0, n);
     if (!row || row->result == 'a' || filled)
@@ -672,14 +748,10 @@
         cb_cut(f);
         return CBX_OTHER;
     }
-    Type *result = NodeType(n);
     if (!cb_is_pointer(result))
         return CBX_OTHER;
     if (row && row->result == 'a')
         return count ? value[0] : CBX_OTHER;
-    Type *returned = type ? TypeReturnType(type) : 0;
-    bool  nullable = returned && ParamHasAttr(returned, "nullable");
-    bool  owned    = returned && ParamHasAttr(returned, "owned");
     if (owned || (row && (row->result == 'o' || moves))) {
         int            slot = cb_temp(f);
         struct CbStep *s;
@@ -691,15 +763,12 @@
         s->c = cb_object(f);
         return slot;
     }
-    if (nullable) {
-        int slot                                = cb_temp(f);
-        cb_step(f, CBO_EXTERN, slot, CBE_MAYBE, n)->c = cb_object(f);
-        return slot;
-    }
-    if (TypeKind(TypeBase(result)) == TK_FUNC)
+    if (!nullable && TypeKind(TypeBase(result)) == TK_FUNC)
         return CBX_OTHER;
-    int slot                                       = cb_temp(f);
-    cb_step(f, CBO_EXTERN, slot, CBE_UNTOLD, n)->c = cb_object(f);
+    int slot = cb_temp(f), id = cb_object(f);
+    cb_step(f, CBO_EXTERN, slot, nullable ? CBE_MAYBE : CBE_UNTOLD, n)->c = id;
+    if (ties != CBT_NONE)
+        cb_tie(f, slot, id, ties, from, count, n);
     return slot;
 }
 
@@ -771,9 +840,18 @@
         case NK_DEREF: {
             if (cb_is_array(NodeType(n)))
                 return cb_address(f, n);
-            int slot = cb_lvalue(f, n);
+            f->through = CBX_OTHER;
+            int slot = cb_lvalue(f, n), through = f->through;
             if (!cb_is_pointer(NodeType(n)))
                 return CBX_OTHER;
+            if (slot < 0 && through >= 0 && !cb_place_root(f, n)) {
+                // Read through what a call returned.
+                int id = cb_object(f);
+                slot   = cb_temp(f);
+                cb_step(f, CBO_EXTERN, slot, CBE_UNTOLD, n)->c = id;
+                cb_tie(f, slot, id, CBT_INTO, &through, 1, n);
+                return slot;
+            }
             if (slot >= 0 && f->slot[slot].place)
                 cb_step(f, CBO_KNOW, slot, 0, n)->c = f->slot[slot].known;
             return slot >= 0 ? cb_settled(f, slot, n) : slot;
@@ -1054,6 +1132,7 @@
 }
 
 [[cccc::comptime]] void cb_stmt(struct CbFn *f, Node *n) {
+    f->proves = f->proves || NodeRegion(n, "borrowed");
     switch (NodeKind(n)) {
         case NK_BLOCK: {
             if (NodeIsDeclGroup(n)) {
@@ -1147,15 +1226,19 @@
 
 [[cccc::comptime]] void cb_build(struct CbFn *f, Obj *fn) {
     f->fn     = fn;
+    f->proves = f->strict;
     f->inside = -1;
     f->main   = !strcmp(ObjName(fn), "main");
     f->owner  = ParamHasAttr(TypeReturnType(ObjType(fn)), "owned");
     cb_enter(f, cb_block(f));
     cb_open_scope(f);
     Type *type = ObjType(fn);
+    cb_check_names(type, FnBody(fn));
+    f->given   = malloc((FnParamCount(fn) + 1) * sizeof *f->given);
     for (int i = 0; i < FnParamCount(fn); i++) {
-        Obj *param = FnParamAt(fn, i);
-        int  slot  = cb_variable(f, param);
+        Obj *param  = FnParamAt(fn, i);
+        int  slot   = cb_variable(f, param);
+        f->given[i] = -1;
         if (slot < 0)
             continue;
         f->slot[slot].declared = true;
@@ -1167,7 +1250,8 @@
         else
             s = cb_step(f, CBO_EXTERN, slot, nullable ? CBE_MAYBE : CBE_GIVEN,
                         0);
-        s->c = cb_object(f);
+        s->c        = cb_object(f);
+        f->given[i] = s->c;
         if (TypeIsConst(TypeBase(ObjType(param)))) {
             f->slot[slot].fixed = true;
             f->origin[s->c]     = slot;

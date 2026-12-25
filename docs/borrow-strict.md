@@ -98,6 +98,7 @@ int  vec_len(const struct vec *v);
 | Two arguments may not reach the same owner if the call may change it | `append(v, v)`, `grow(v, v->data)` |
 | What a `const` parameter leads to may not be freed, or passed on as non-`const` | `void f(const struct vec *v) { free(v->data); }` |
 | A struct passed by value counts as non-`const` | `consume(*v)` |
+| What a function returned [may point into any pointer argument](borrow-lifetimes.md), unless `@from` says otherwise | `p = vec_at(v, 0); vec_push(v, 1); p[0]` |
 | A pointer read from a global that owns it ends at any call, except to a known libc function | `p = app.name; log_line("x"); p[0]` |
 
 A type with no `@owned` members, however deep, has nothing to free: `swap(&a, &a)` on two points is fine. So are different members of one struct, `append(&s.a, &s.b)`, by name or through a pointer to one.
@@ -132,7 +133,6 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 | Gap | Rust | safe-c |
 |---|---|---|
 | Two files that declare one function differently | Caught | Caught when linking |
-| A pointer into an object, when a function returned it: `p = vec_at(v, 0)` | Caught | Caught |
 | A pointer into a copy of a struct, `t = *v; vec_push(v, 1); t.data[0]` | Caught | Caught |
 | A pointer to a local, returned or stored | Caught | Caught |
 | An element read after a loop freed it: `for (...) free(v[i].data); v[0].data[0]` | Caught | Partly |

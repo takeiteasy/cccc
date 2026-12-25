@@ -58,6 +58,7 @@
 #define CBO_GLOBALS 23 // the call may change what globals own
 #define CBO_PART    24 // a = the address of the part a, inside what b holds
 #define CBO_INDEX   25 // the index variable a changes
+#define CBO_TIE     26 // a, a result, may point into argument b
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -65,6 +66,13 @@
 #define CBC_ARGS(i, j)   ((i) << 2 | (j) << 16)
 #define CBC_FIRST_ARG(c) ((c) >> 2 & 0x3fff)
 #define CBC_SECOND_ARG(c) ((c) >> 16)
+
+// What CbFn.origin says of a block that no place holds. A result of a call has
+// one of the last three.
+#define CBT_NONE   -1
+#define CBT_INTO   -2 // it may point into the arguments, or what they own
+#define CBT_SAID   -3 // the same, and its declaration says so
+#define CBT_INSIDE -4 // into their own memory
 
 // The values that are no block, as bits of a slot.
 #define CBV_NULL  1
@@ -180,8 +188,10 @@ struct CbFn {
     Node           *choice;  // the switch being walked
     int             head;    // and the block that chooses
     bool            defaulted;
-    int            *origin; // the place a block was read from, or -1
+    int            *origin; // the place a block was read from, or CBT_*
     int             nobject, origin_cap;
+    int             nresult; // blocks tied to arguments
+    int            *given;   // by parameter: its block, or -1
     struct CbMap    wholes;
     struct CbMap    indexes; // variables, by their place in `index` + 1
     struct CbIndexVar *index;
@@ -191,6 +201,7 @@ struct CbFn {
     int            *part; // every part's slot
     int             npart, part_cap;
     Obj            *moving; // the pointer being assigned
+    int             through; // what the last lvalue was read through, or -1
     int            *loose; // hidden variables this expression has set
     int             nloose, loose_cap;
     int            *place; // every place's slot
@@ -199,6 +210,7 @@ struct CbFn {
     Node          **target; // what each stands for
     int             nalias, alias_cap;
     bool            main, strict, owner;
+    bool            proves; // some of it is @borrowed
     Node           *opaque; // what cannot be followed
 };
 
@@ -376,6 +388,7 @@ struct CbFn {
     free(f->alias);
     free(f->target);
     free(f->origin);
+    free(f->given);
     free(f->indexes.key);
     free(f->indexes.value);
     free(f->index);

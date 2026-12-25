@@ -25,6 +25,7 @@
  * |---|---|
  * | `@owned` | this pointer has to be freed, or handed on |
  * | `@nullable` | this pointer may be null |
+ * | `@from(v)` | this result points into the argument `v`, or what it owns |
  * | `@unsafe` | a function or block whose rules cannot be proven |
  *
  * <cccc/checked.h> and <cccc/borrow.h> include it.
@@ -57,6 +58,16 @@
 [[cccc::comptime(attribute("nullable"))]] void
 __cccc_nullable(AttrTarget *target) {
     __cccc_need_pointer(target, "nullable");
+}
+
+// `@from()` points into none of the arguments.
+[[cccc::comptime(attribute("from"))]] void __cccc_from(AttrTarget *target, ...) {
+    __cccc_need_pointer(target, "from");
+    if (AttrTargetKind(target) != ATTR_TARGET_RETURN) {
+        const char *name = AttrTargetName(target);
+        MacroErrorAt(0, "'%s': @from is for a function's result",
+                     name ? name : "(unnamed)");
+    }
 }
 
 [[cccc::comptime(region("unsafe", "unsafe"))]] void

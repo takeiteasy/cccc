@@ -655,6 +655,109 @@ EOF
 check elements
 check elements -include cccc/checked.h
 
+# What a call returned may point into its arguments.
+cat > results.c <<'EOF'
+#include "owner.h"
+struct list { struct vec *all @owned; int n; };
+int order(const void *a, const void *b);
+int *@from(v) said(struct vec *v, int i);
+int *@from(b) second(int *a, int *b);
+struct link *after(struct link *n);
+void vec_take(struct vec *v @owned);
+int in_text(void) {
+    char *s = strdup("a=b");
+    if (!s)
+        return 1;
+    char *p = strchr(s, '=');
+    free(s);
+    return p ? p[1] : 0; // want: 'p' is used after it was freed
+}
+int in_key(void) {
+    int  *all = calloc(4, sizeof *all), key = 0;
+    int  *at  = bsearch(&key, all, 4, sizeof *all, order);
+    free(all);
+    return at[0]; // want: 'at' is used after it was freed
+}
+int moved_text(void) {
+    char *s = strdup("a");
+    if (!s)
+        return 1;
+    char *p = strchr(s, 'a'), *t = realloc(s, 9);
+    if (!t) {
+        free(s);
+        return 0;
+    }
+    int c = p[0]; // want: 'p' is used after it was freed
+    free(t);
+    return c;
+}
+int handed(struct vec *v @owned) {
+    int *p = said(v, 0);
+    vec_take(v);
+    return p[0]; // want: 'p' is used after it was handed on
+}
+int by_pointer(struct vec *v @owned, int *@from(v) (*get)(struct vec *v)) {
+    int *p = get(v);
+    vec_take(v);
+    return p[0]; // want: 'p' is used after it was handed on
+}
+int silent(struct link *n @owned) {
+    struct link *next = after(n);
+    free(n);
+    return next ? next->n : 0;
+}
+int *@from(n) no_pointer(int *a, int n) {
+    return a + n; // want: @from takes the names of pointer parameters
+}
+#pragma cccc borrowed begin
+int        *vec_at(struct vec *v, int i);
+struct vec *list_at(const struct list *l, int i);
+int        *either(int *a, int *b);
+void        other(void);
+int freed(struct link *n @owned) {
+    struct link *next = after(n); // want: nothing says whether this call keeps 'n'; declare it in @borrowed code, or the parameter @owned
+    free(n);
+    return next->n; // want: 'next' may be used after a call that can free it
+}
+int grown(struct vec *v) {
+    int *p = vec_at(v, 0);
+    vec_push(v, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int through_two(struct vec *v, struct vec *w) {
+    int *p = either(v->data, w->data);
+    vec_push(w, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int read_again(struct ctx *c) {
+    int *p = c->v->data, *q = vec_at(c->v, 0);
+    other();
+    vec_push(c->v, 1);
+    int n = p[0]; // want: 'p' may be used after a call that can free it
+    return n + q[0]; // want: 'q' may be used after a call that can free it
+}
+int through_a_call(struct list *l) {
+    int *p = list_at(l, 0)->data;
+    vec_push(list_at(l, 0), 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+void two_results(struct list *l) {
+    append(list_at(l, 0), list_at(l, 1)); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+int *@from(a) wrong(int *a, int *b) {
+    return b; // want: this may point into 'b', which @from does not name
+}
+const int *@from() none(struct vec *v) {
+    return v->data; // want: this may point into 'v', which @from does not name
+}
+#pragma cccc borrowed end
+EOF
+check results
+check results -include cccc/checked.h
+printf '#include <cccc/borrow.h>\nint *@from(w) f(int *v);\n' > name.c
+"$CCCC" --emit=lowered -o out.c name.c 2> err && fail "@from(w) compiled"
+grep -q "undefined variable 'w'" err || { cat err >&2; fail "@from(w)"; }
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then
