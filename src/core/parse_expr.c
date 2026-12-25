@@ -1720,6 +1720,7 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
         node->validate_after_expansion = false;
         call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
     }
+    check_condition_operands(vm, node);
     if (!is_dependent(node->ty))
         return node;
     Node  *l = node->lhs, *r = node->rhs, *out;

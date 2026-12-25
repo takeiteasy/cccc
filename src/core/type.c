@@ -1942,6 +1942,46 @@ static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty) {
     return result;
 }
 
+static void require_condition(VirtualMachine *vm, Node *node, Token *tok) {
+    require_value(vm, node);
+    if (node->ty && is_aggregate(node->ty))
+        error_tok(vm, tok, "expected a scalar, not a value of type '%s'",
+                  type_spelling_for_diag(vm, node->ty));
+}
+
+static void require_switch_value(VirtualMachine *vm, Node *node, Token *tok) {
+    require_value(vm, node);
+    if (node->ty && !is_integer(node->ty) && !is_dependent(node->ty) &&
+        !is_error_type(node->ty))
+        error_tok(vm, tok, "switch needs an integer, not a value of type '%s'",
+                  type_spelling_for_diag(vm, node->ty));
+}
+
+void check_condition_operands(VirtualMachine *vm, Node *node) {
+    Node *cond = node_ctl(node)->cond;
+    switch (node->kind) {
+        case ND_NOT:
+        case ND_LOGAND:
+        case ND_LOGOR:
+            require_condition(vm, node->lhs, node->tok);
+            if (node->rhs)
+                require_condition(vm, node->rhs, node->tok);
+            return;
+        case ND_COND:
+        case ND_IF:
+        case ND_FOR:
+        case ND_DO:
+            if (cond)
+                require_condition(vm, cond, node->tok);
+            return;
+        case ND_SWITCH:
+            require_switch_value(vm, cond, node->tok);
+            return;
+        default:
+            return;
+    }
+}
+
 bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
                                 Token *tok, AggrConv conv) {
     if (aggregate_compatible(vm, value, to))
@@ -2064,6 +2104,7 @@ void add_type(VirtualMachine *vm, Node *node) {
         return;
     }
 
+    check_condition_operands(vm, node);
     if (lower_float16_operands(vm, node))
         return;
 
@@ -2213,9 +2254,6 @@ void add_type(VirtualMachine *vm, Node *node) {
         case ND_NOT:
         case ND_LOGOR:
         case ND_LOGAND:
-            require_value(vm, node->lhs);
-            if (node->rhs)
-                require_value(vm, node->rhs);
             node->ty = ty_int;
             return;
         case ND_BITNOT:
@@ -2237,7 +2275,6 @@ void add_type(VirtualMachine *vm, Node *node) {
             }
             return;
         case ND_COND: {
-            require_value(vm, node_ctl(node)->cond);
             Type *t = node_ctl(node)->then->ty;
             Type *e = node_ctl(node)->els->ty;
             bool t_ptr = (t->base != NULL) || t->kind == TY_FUNC;

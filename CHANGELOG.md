@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Changed
+
+- **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
+
 ## [0.40.0] - 2026-12-25
 
 A borrow checker arrives as a library: include `<cccc/borrow.h>` and use after free, double free and leaks are compile errors, with nothing added at run time. `<cccc/safec.h>` lets code written with safe-c's pointer marks use it together with checked pointers.

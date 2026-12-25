@@ -293,6 +293,9 @@ Node *cc_unary_bitnot(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok);
 void require_complete_value(VirtualMachine *vm, Node *node);
 void require_value(VirtualMachine *vm, Node *node);
+// Refuses a void, struct, union or vector operand of a condition, `!`, `&&` or
+// `||`, and a `switch` on anything but an integer.
+void check_condition_operands(VirtualMachine *vm, Node *node);
 // Matches __builtin_<libm name>[f|l]; sets *row (table index) and *variant
 // (0 double, 1 float, 2 long double), returns the argument count or 0.
 int libm_builtin_lookup(const char *name, int len, int *row, int *variant);

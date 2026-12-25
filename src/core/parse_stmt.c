@@ -762,7 +762,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = new_node(vm, ND_IF, tok);
         tok        = skip(vm, tok->next, "(");
         node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
-        require_value(vm, node_ctl(node)->cond);
+        check_condition_operands(vm, node);
         add_type(vm, node_ctl(node)->cond);
         tok        = skip(vm, tok, ")");
 
@@ -824,7 +824,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node = new_node(vm, ND_SWITCH, tok);
         tok        = skip(vm, tok->next, "(");
         node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
-        require_value(vm, node_ctl(node)->cond);
+        check_condition_operands(vm, node);
         cc_reject_dependent(vm, node_ctl(node)->cond);
         tok        = skip(vm, tok, ")");
 
@@ -1055,7 +1055,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         if (!equal(tok, ";")) {
             node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
-            require_value(vm, node_ctl(node)->cond);
+            check_condition_operands(vm, node);
         }
         tok = skip(vm, tok, ";");
 
@@ -1094,7 +1094,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node             = new_node(vm, ND_FOR, tok);
         tok                    = skip(vm, tok->next, "(");
         node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
-        require_value(vm, node_ctl(node)->cond);
+        check_condition_operands(vm, node);
         tok                    = skip(vm, tok, ")");
 
         char *brk              = vm->compiler.brk_label;
@@ -1148,7 +1148,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         tok                             = skip(vm, tok, "while");
         tok                             = skip(vm, tok, "(");
         node_ctl_mut(vm, node)->cond    = expr(vm, &tok, tok);
-        require_value(vm, node_ctl(node)->cond);
+        check_condition_operands(vm, node);
         tok                             = skip(vm, tok, ")");
         *rest                           = skip(vm, tok, ";");
         return node;
