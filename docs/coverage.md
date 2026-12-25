@@ -123,7 +123,7 @@ pre-standard uses, or `-Werror=pedantic` to reject them.
 | `_Static_assert` (and `static_assert` via `<assert.h>`) | ✓ | At file, block and struct/union member scope; a member assertion adds no member. The message is optional (a `-Wpedantic` warning before C23) |
 | `_Noreturn` | ✓ | Accepted via keyword, `__attribute__((noreturn))`, and `[[noreturn]]`; emits BTRAP after calls; warns on returns |
 | `_Thread_local` | ✓ | TLS segment; each thread receives a private copy from the template |
-| `_Atomic` types | ~ | Parser emits `-Wignored-features`; direct access to `_Atomic`-qualified variables uses plain load/store. [^n10] |
+| `_Atomic` types | ~ | Parser emits `-Wignored-features`; direct access to `_Atomic`-qualified variables uses plain load/store. [Layout](types.md#_atomic-layout) follows the system compiler. [^n10] |
 | Anonymous structs and unions | ✓ | With `-fms-extensions`, a tagged or typedef-name struct or union with no member name is also a member; without it the declaration adds nothing and warns ([types.md](types.md#unnamed-struct-members)) |
 | `char16_t` / `char32_t` types | ✓ | Provided by `<uchar.h>` |
 | `u8`, `u`, `U` string and character literal prefixes | ✓ | See C99 row; support predates formal C11 adoption |

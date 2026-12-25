@@ -1972,7 +1972,7 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     t1->is_const    = false;
     t1->is_volatile = false;
     t1->is_restrict = false;
-    t1->is_atomic   = false;
+    clear_atomic(t1);
     // These strips are the lvalue conversion of the controlling expression
     // (C23 6.7.11p3): the top-level cvr qualifiers AND `_Atomic` are dropped
     // before any arm is matched. Since the arm match compares

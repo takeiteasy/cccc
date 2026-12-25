@@ -835,7 +835,7 @@ static Node *peel_atomic_respell_cast(Node *addr) {
            addr->ty->kind == TY_PTR && addr->ty->base && addr->lhs->ty &&
            addr->lhs->ty->kind == TY_PTR && addr->lhs->ty->base) {
         Type *to = addr->ty->base, *from = addr->lhs->ty->base;
-        if (to->kind != from->kind || to->size != from->size ||
+        if (to->kind != from->kind || to->size != atomic_value(from)->size ||
             to->is_unsigned != from->is_unsigned ||
             to->is_const != from->is_const ||
             to->is_volatile != from->is_volatile)
@@ -851,25 +851,62 @@ void note_wide_atomic(VirtualMachine *vm, Type *ty) {
         vm->compiler.wide_atomics = true;
 }
 
-// The object at `addr` as an _Atomic lvalue, for the types the host's
-// __atomic_*_n builtins do not take. A plain access to it is seq_cst.
-void serialize_atomic_object(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
-                             Node *addr) {
-    Type *base     = addr->ty->base;
+// Atomic access for the types the host's __atomic_*_n builtins do not take. An
+// object declared _Atomic is read and assigned plainly, which is seq_cst. Any
+// other keeps its own size and alignment, which an _Atomic lvalue would not.
+static Node *declared_atomic(VirtualMachine *vm, Node *addr) {
     Node *declared = peel_atomic_respell_cast(addr);
-    if (declared->ty->base->is_atomic &&
-        is_compatible(unqualified(vm, declared->ty->base),
-                      unqualified(vm, base))) {
+    Type *base     = declared->ty->base;
+    return base->is_atomic && is_compatible(unqualified(vm, base),
+                                            unqualified(vm, addr->ty->base))
+               ? declared
+               : NULL;
+}
+
+static void serialize_atomic_temp(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Type *obj) {
+    fprintf(f, "__extension__ ({ ");
+    serialize_type_decl(f, ctx, unqualified(vm, obj), "__cccc_atomic_v");
+}
+
+void serialize_atomic_object_load(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Node *node) {
+    Node *declared = declared_atomic(vm, node->lhs);
+    if (declared) {
+        note_wide_atomic(vm, declared->ty->base);
         fprintf(f, "(*(");
         serialize_expr(f, vm, ctx, declared, 0);
-    } else {
-        fprintf(f, "(*(_Atomic __typeof__(*(");
-        serialize_expr(f, vm, ctx, addr, 0);
-        fprintf(f, ")) *)(");
-        serialize_expr(f, vm, ctx, addr, 0);
+        fprintf(f, "))");
+        return;
     }
-    fprintf(f, "))");
-    note_wide_atomic(vm, base);
+    vm->compiler.wide_atomics = true;
+    serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
+    fprintf(f, "; __atomic_load(");
+    serialize_expr(f, vm, ctx, node->lhs, 2);
+    fprintf(f, ", &__cccc_atomic_v, %s); __cccc_atomic_v; })",
+            atomic_mo_name(node->atomic_mo, 0));
+}
+
+void serialize_atomic_object_store(FILE *f, VirtualMachine *vm,
+                                   SerializeContext *ctx, Node *node) {
+    Node *declared = declared_atomic(vm, node->lhs);
+    if (declared) {
+        note_wide_atomic(vm, declared->ty->base);
+        fprintf(f, "(*(");
+        serialize_expr(f, vm, ctx, declared, 0);
+        fprintf(f, ") = ");
+        serialize_expr(f, vm, ctx, node->rhs, 2);
+        fprintf(f, ")");
+        return;
+    }
+    vm->compiler.wide_atomics = true;
+    serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
+    fprintf(f, " = ");
+    serialize_expr(f, vm, ctx, node->rhs, 2);
+    fprintf(f, "; __atomic_store(");
+    serialize_expr(f, vm, ctx, node->lhs, 2);
+    fprintf(f, ", &__cccc_atomic_v, %s); __cccc_atomic_v; })",
+            atomic_mo_name(node->atomic_mo, 1));
 }
 
 void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
@@ -881,8 +918,8 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         return;
     }
     Type pointee      = *addr->ty->base;
-    pointee.is_atomic = false;
-    pointee.origin    = NULL;
+    clear_atomic(&pointee);
+    pointee.origin = NULL;
     fprintf(f, "(");
     serialize_type(f, ctx, &pointee);
     fprintf(f, " *)");
@@ -1146,7 +1183,7 @@ static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
             pointee             = *ty->base;
             pointee.is_const    = false;
             pointee.is_volatile = false;
-            pointee.is_atomic   = false;
+            clear_atomic(&pointee);
             pointee.origin      = NULL;
             base                = &pointee;
         }
@@ -2570,12 +2607,15 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 if (ptr_alias && ptr_alias->from_include &&
                     !path_basename_is(ptr_alias->file_path, "setjmp.h"))
                     fprintf(f, "%.*s *", ptr_alias->name_len, ptr_alias->name);
+                else if (dst && dst->is_atomic && dst->kind == TY_PTR)
+                    // clang crashes on a cast to an _Atomic pointer.
+                    serialize_type(f, ctx, (Type *)atomic_value(dst));
                 else if (dst && dst->is_atomic && dst->kind != TY_PTR) {
                     // The value of a cast is an rvalue; clang keeps the
                     // _Atomic on `(_Atomic T)e` and then rejects
                     // `load != (_Atomic T)e`.
                     Type unqualified      = *dst;
-                    unqualified.is_atomic = false;
+                    clear_atomic(&unqualified);
                     unqualified.origin    = NULL;
                     serialize_type(f, ctx, &unqualified);
                 } else
@@ -3025,7 +3065,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_atomic_addr(f, vm, ctx, node->lhs);
                 fprintf(f, ", %s)", atomic_mo_name(node->atomic_mo, 0));
             } else {
-                serialize_atomic_object(f, vm, ctx, node->lhs);
+                serialize_atomic_object_load(f, vm, ctx, node);
             }
             break;
 
@@ -3047,15 +3087,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ", __cccc_astore_v, %s); __cccc_astore_v; })",
                         atomic_mo_name(node->atomic_mo, 1));
             } else {
-                fprintf(f, "(");
-                serialize_atomic_object(f, vm, ctx, node->lhs);
-                fprintf(f, " = ");
-                //(b): rhs sits after `=` inside one shared enclosing
-                // paren, not its own -- an unparenthesized top-level ND_COMMA
-                // here would bind looser than `=` and change which value the
-                // whole parenthesized expression yields.
-                serialize_expr(f, vm, ctx, node->rhs, 2);
-                fprintf(f, ")");
+                serialize_atomic_object_store(f, vm, ctx, node);
             }
             break;
 

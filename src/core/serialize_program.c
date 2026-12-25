@@ -6754,6 +6754,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
 
     serialize_init_dispatchers(f, vm, &ctx, prog, generated_only,
                                no_emit_tests);
+    serialize_atomic_guards(f, &ctx);
 
     serialize_type_stats_report(
         &ctx);                    // no-op unless CCCC_TYPE_STATS set

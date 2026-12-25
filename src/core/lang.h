@@ -265,6 +265,11 @@ int attr_output_home(const char *name, size_t len);
 
 bool is_flonum(Type *ty);
 bool is_struct_or_union(Type *ty);
+// Setting and clearing `is_atomic` also changes the layout. atomic_value() is
+// the type of the value inside an _Atomic object, or `ty` itself.
+void set_atomic(Type *ty);
+void clear_atomic(Type *ty);
+const Type *atomic_value(const Type *ty);
 // Whether an atomic access to `ty` is one integer load, store, exchange or
 // compare-exchange.
 bool atomic_in_register(Type *ty);

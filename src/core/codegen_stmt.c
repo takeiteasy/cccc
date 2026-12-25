@@ -538,7 +538,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
                     // in REG_A2 REG_A0 already has dest from RETBUF, but we
                     // saved it to r_dest
                     emit_mov3(vm, REG_A1, r_src); // src = struct address
-                    emit_li3(vm, REG_A2, node->lhs->ty->size); // count
+                    emit_li3(vm, REG_A2, atomic_value(node->lhs->ty)->size); // count
                     emit_mov3(vm, REG_A0, r_dest); // dest = buffer address
                     emit(vm, MCPY);
                     emit_mem_shadow(vm, CHKT3_MODE_MCPY);

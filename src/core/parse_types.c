@@ -747,8 +747,8 @@ declspec_done:
     }
 
     if (is_atomic) {
-        ty            = copy_type(vm, ty);
-        ty->is_atomic = true;
+        ty = copy_type(vm, ty);
+        set_atomic(ty);
     }
 
     if (is_const) {
@@ -2174,7 +2174,7 @@ static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
     ty->is_const    = false;
     ty->is_volatile = false;
     ty->is_restrict = false;
-    ty->is_atomic   = false;
+    clear_atomic(ty);
     return ty;
 }
 
@@ -3146,7 +3146,8 @@ static Type *mode_type(VirtualMachine *vm, Type *ty, Token *mode) {
     Type *result        = copy_type(vm, base);
     result->is_const    = ty->is_const;
     result->is_volatile = ty->is_volatile;
-    result->is_atomic   = ty->is_atomic;
+    if (ty->is_atomic)
+        set_atomic(result);
     return result;
 }
 

@@ -2675,7 +2675,8 @@ bool type_needs_reloc_patch(Type *ty) {
 // The byte arrays are never named by an access, so each gets a unique name:
 // two anonymous opaque members of one aggregate share its scope. Pointer slots
 // split the bytes into runs; the first member carries the alignment.
-static void serialize_opaque_members(FILE *f, Type *ty) {
+static void serialize_opaque_members(FILE *f, const Type *obj) {
+    Type       *ty = (Type *)atomic_value(obj);
     static int  seq;
     OpaqueSlots slots    = opaque_pointer_slots(ty);
     char        attr[64] = "";
@@ -2696,6 +2697,16 @@ static void serialize_opaque_members(FILE *f, Type *ty) {
         cur = end + 8;
     }
     free(slots.off);
+}
+
+// gcc before 16 aligns an array of _Atomic structs as the plain struct. The
+// alignment to state for one, or 0.
+int atomic_array_align(const Type *ty) {
+    if (ty->kind != TY_ARRAY || ty->is_vector)
+        return 0;
+    while (ty->kind == TY_ARRAY && !ty->is_vector)
+        ty = ty->base;
+    return ty->align > atomic_value(ty)->align ? ty->align : 0;
 }
 
 // packed/aligned(N) were retained on Type (is_packed, align)
@@ -2746,7 +2757,8 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
         }
         int emit_align = ty->is_packed
                              ? (m->explicit_align > 1 ? m->explicit_align : 0)
-                             : (m->align > m->ty->align ? m->align : 0);
+                             : (m->align > m->ty->align ? m->align
+                                                         : atomic_array_align(m->ty));
         // gcc rejects _Alignas(N)/alignas(N) on a bit-field outright
         // ("alignment specified for bit-field") -- struct_members()
         // (parse_types.c) already enforces that at parse time, so a
@@ -2808,6 +2820,8 @@ static void serialize_alias_flags(FILE *f, Type *ty, bool with_align) {
 // already contributed" test, without duplicating struct_decl's offset
 // bookkeeping: emit aligned(N) iff ty->align exceeds it, packed or not.
 static void serialize_aggregate_attrs(FILE *f, Type *ty) {
+    // `ty` may be an _Atomic use of the type being defined.
+    ty = (Type *)atomic_value(ty);
     if (type_needs_opaque_storage(ty))
         return; // serialize_opaque_members carries the alignment
     int natural = 1;
@@ -2868,6 +2882,26 @@ static bool is_host_divergent_atomic_flag_alias(Type *ty, TypeName *alias) {
     return ty && ty->kind == TY_BOOL && ty->is_atomic && alias &&
            alias->name_len == 11 &&
            strncmp(alias->name, "atomic_flag", 11) == 0;
+}
+
+// gcc and clang agree on an _Atomic object of 1, 2, 4, 8, 16 or more bytes.
+static void note_atomic_guard(SerializeContext *ctx, Type *ty) {
+    const Type *value = atomic_value(ty);
+    int         size  = value->size;
+    if (value == ty || size > 16 || (size && !(size & (size - 1))))
+        return;
+    for (int i = 0; i < ctx->atomic_guards_len; i++)
+        if (atomic_value(ctx->atomic_guards[i]) == value)
+            return;
+    if (ctx->atomic_guards_len == ctx->atomic_guards_cap) {
+        ctx->atomic_guards_cap = ctx->atomic_guards_cap * 2 + 4;
+        ctx->atomic_guards =
+            realloc(ctx->atomic_guards,
+                    ctx->atomic_guards_cap * sizeof(*ctx->atomic_guards));
+        if (!ctx->atomic_guards)
+            error("out of memory");
+    }
+    ctx->atomic_guards[ctx->atomic_guards_len++] = ty;
 }
 
 // Serialize type to string
@@ -2953,7 +2987,12 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
             // `atomic_bool`, whose host spelling agrees with CCCC's, is
             // deliberately left alone).
             if (!is_host_divergent_atomic_flag_alias(ty, alias)) {
-                fprintf(f, "%.*s", alias->name_len, alias->name);
+                // `typedef int T; _Atomic T x;`: the alias is not atomic.
+                bool wrap = ty->is_atomic && alias->ty && !alias->ty->is_atomic;
+                fprintf(f, wrap ? "_Atomic(%.*s)" : "%.*s", alias->name_len,
+                        alias->name);
+                if (wrap)
+                    note_wide_atomic(ctx->vm, ty);
                 return;
             }
             fprintf(f, "_Atomic ");
@@ -2971,8 +3010,18 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
     // are above: an atomic *pointer* (`int *_Atomic p`) is spelled in
     // declarator position by serialize_type_decl()'s TY_PTR branch instead.
     if (ty->is_atomic && !suppress_ptr_qual && !printed_atomic_via_alias) {
-        fprintf(f, "_Atomic ");
         note_wide_atomic(ctx->vm, ty);
+        note_atomic_guard(ctx, ty);
+        // gcc spaces the elements of `_Atomic T a[2]` by the plain layout when
+        // T is a struct, and those of `_Atomic(T) a[2]` correctly.
+        Type *value = (Type *)atomic_value(ty);
+        if (is_struct_or_union(ty) && value != ty) {
+            fprintf(f, "_Atomic(");
+            serialize_type(f, ctx, value);
+            fprintf(f, ")");
+            return;
+        }
+        fprintf(f, "_Atomic ");
     }
 
     switch (ty->kind) {
@@ -4034,6 +4083,22 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
     return false;
 }
 
+void serialize_atomic_guards(FILE *f, SerializeContext *ctx) {
+    // Spelling a type may note another one.
+    for (int i = 0; i < ctx->atomic_guards_len; i++) {
+        Type       *obj    = ctx->atomic_guards[i];
+        const char *ops[] = {"sizeof", "_Alignof"};
+        int         want[] = {obj->size, obj->align};
+        for (int k = 0; k < 2; k++) {
+            fprintf(f, "_Static_assert(%s(", ops[k]);
+            serialize_type(f, ctx, obj);
+            fprintf(f, ") == %d, \"cccc/host layout disagreement: _Atomic\");\n",
+                    want[k]);
+        }
+    }
+    free(ctx->atomic_guards);
+}
+
 // emits `_Static_assert(sizeof(<spelling>) == N,...)`,
 // `_Static_assert(_Alignof(<spelling>) == N, ...)`, and (for a struct/union,
 // one per named non-bitfield member) `_Static_assert(__builtin_offsetof(
@@ -4065,6 +4130,8 @@ static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
     if (type_layout_is_host_owned(ctx, ty, 0) ||
         type_contains_compiler_owned_layout(ctx, ty, 0))
         return;
+    // The definition is always spelled without _Atomic.
+    const Type *named = atomic_value(ty);
 
     char spelling[320];
     if (tag)
@@ -4089,13 +4156,13 @@ static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
     print_indent_level(f, indent);
     snprintf(msg, sizeof(msg), "cccc/host layout disagreement: %s", spelling);
     fprintf(f, "_Static_assert(sizeof(%s) == %lld, ", spelling,
-            (long long)ty->size);
+            (long long)named->size);
     serialize_string_n(f, msg, (int)strlen(msg));
     fprintf(f, ");\n");
 
     print_indent_level(f, indent);
     fprintf(f, "_Static_assert(_Alignof(%s) == %lld, ", spelling,
-            (long long)ty->align);
+            (long long)named->align);
     serialize_string_n(f, msg, (int)strlen(msg));
     fprintf(f, ");\n");
 

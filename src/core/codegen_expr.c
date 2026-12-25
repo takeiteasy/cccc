@@ -2798,7 +2798,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (addr_has_call)
                 emit_pop3(vm, r_val);
             Type *base_ty = node->lhs->ty->base;
-            int   sz      = base_ty->size;
+            int   sz      = atomic_value(base_ty)->size;
             if (is_struct_or_union(base_ty)) {
                 if (vm->flags & CCCC_POINTER_CHECKS) {
                     emit_rr(vm, CHKP3, r_addr, 0);

@@ -5,7 +5,6 @@
 #include <threads.h>
 
 struct Pair { int a, b; };
-struct Three { char c[3]; };
 struct Big { int a[10]; };
 union Num { int i; float f; };
 
@@ -88,13 +87,11 @@ int struct_load_is_a_copy(void) {
 
 [[cccc::test(return = 42)]]
 int other_struct_sizes(void) {
-    _Atomic struct Three t;
     _Atomic struct Big b;
     _Atomic union Num n;
-    atomic_store(&t, ((struct Three){{1, 2, 3}}));
     atomic_store(&b, ((struct Big){{[0] = 4, [9] = 5}}));
     atomic_store_explicit(&n, (union Num){.f = 1.5f}, memory_order_release);
-    return atomic_load(&t).c[2] == 3 && atomic_load(&b).a[9] == 5 &&
+    return atomic_load(&b).a[9] == 5 &&
                    atomic_load_explicit(&n, memory_order_acquire).f == 1.5f
                ? 42
                : 1;

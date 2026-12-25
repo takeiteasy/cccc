@@ -169,6 +169,31 @@ function `q` is an error (`redeclared as a different kind of symbol`).
 `_Generic` arm selection ignores a top-level `_Atomic` on the controlling
 expression, as both compilers do.
 
+### `_Atomic` layout
+
+An `_Atomic` object can be larger or more strictly aligned than its plain type.
+The layout is that of the platform's system compiler: clang on macOS, gcc on
+Linux.
+
+| size of the plain type | macOS | Linux |
+|---|---|---|
+| 1, 2, 4, 8, 16 | alignment raised to the size | the same |
+| 3, 5–7, 9–15 | padded to 4, 8 or 16 bytes and aligned to that | unchanged |
+| more than 16 | unchanged | unchanged |
+
+```c
+typedef struct { int a, b; } I2;       // size 8, alignment 4
+_Static_assert(_Alignof(_Atomic I2) == 8);
+```
+
+A native build with the other compiler (`CCCC_NATIVE_CC=gcc` on macOS) stops
+with `cccc/host layout disagreement` when the program uses one of the sizes in
+the second row.
+
+**Limitation:** with clang, a native build refuses a brace initializer for a
+local `_Atomic` struct ([#496](https://github.com/takeiteasy/cccc/issues/496)).
+Assign a plain struct instead.
+
 ### Inferred declarations
 
 `auto` (C23) and GNU `__auto_type` infer a variable's type from its

@@ -327,6 +327,10 @@ typedef struct {
         const char *new_name;
     } *header_renames;
     int header_renames_len;
+    // _Atomic types whose layout differs between hosts.
+    Type **atomic_guards;
+    int    atomic_guards_len;
+    int    atomic_guards_cap;
 } SerializeContext;
 
 // ========== Cross-file forward declarations ==========
@@ -338,8 +342,12 @@ typedef struct {
 
 bool atomic_serializable_pointee(Node *addr);
 void note_wide_atomic(VirtualMachine *vm, Type *ty);
-void serialize_atomic_object(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
-                             Node *addr);
+void serialize_atomic_object_load(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Node *node);
+void serialize_atomic_object_store(FILE *f, VirtualMachine *vm,
+                                   SerializeContext *ctx, Node *node);
+void serialize_atomic_guards(FILE *f, SerializeContext *ctx);
+int  atomic_array_align(const Type *ty);
 
 // The __ATOMIC_* name for a node's atomic_mo, weakened or raised to an order
 // the builtin accepts (kind: 0 load, 1 store, 2 read-modify-write).

@@ -1507,6 +1507,13 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         }
     }
 
+    // clang takes no brace initializer for an _Atomic struct or union.
+    if (ty->is_atomic && is_struct_or_union(ty)) {
+        fprintf(f, "(");
+        serialize_type(f, ctx, unqualified(vm, ty));
+        fprintf(f, ")");
+    }
+
     switch (ty->kind) {
         case TY_ARRAY:
             if (ty->base->kind == TY_CHAR &&
@@ -1778,6 +1785,8 @@ void serialize_alignas_if_needed(FILE *f, Obj *var) {
         fprintf(f, "__attribute__((__aligned__(%d))) ", var->align);
     else if (var->align > var->ty->align)
         fprintf(f, "_Alignas(%d) ", var->align);
+    else if (atomic_array_align(var->ty))
+        fprintf(f, "_Alignas(%d) ", atomic_array_align(var->ty));
 }
 
 // Stores the relocations serialize_opaque_init left as zero bytes. Priority 101

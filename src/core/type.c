@@ -631,6 +631,43 @@ Type *copy_type(VirtualMachine *vm, Type *ty) {
     return ret;
 }
 
+// An _Atomic object's layout follows the platform's system compiler. Both raise
+// the alignment of a 1, 2, 4, 8 or 16-byte object to its size; clang also pads
+// any other object below 16 bytes to the next of those.
+static void apply_atomic_layout(Type *ty) {
+    if (ty->size < 0 || ty->size > 16 ||
+        (ty->kind == TY_ARRAY && !ty->is_vector) || ty->kind == TY_VLA ||
+        ty->kind == TY_VOID || ty->kind == TY_FUNC)
+        return;
+    int size = 1;
+    while (size < ty->size)
+        size *= 2;
+#if defined(__APPLE__)
+    ty->size = size;
+#endif
+    if (ty->size == size && ty->align < size)
+        ty->align = size;
+}
+
+void set_atomic(Type *ty) {
+    ty->is_atomic = true;
+    apply_atomic_layout(ty);
+}
+
+const Type *atomic_value(const Type *ty) {
+    const Type *plain = ty;
+    while (plain->is_atomic && plain->origin)
+        plain = plain->origin;
+    return !plain->is_atomic && plain->kind == ty->kind ? plain : ty;
+}
+
+void clear_atomic(Type *ty) {
+    const Type *plain = atomic_value(ty);
+    ty->is_atomic     = false;
+    ty->size          = plain->size;
+    ty->align         = plain->align;
+}
+
 // Gives the copies made while `ty` was incomplete (`const struct S`) its
 // layout. Their qualifiers and attributes stay.
 // TODO(#295): linear in the pending copies per completed tag, index them by origin
@@ -651,6 +688,8 @@ void complete_type_copies(VirtualMachine *vm, Type *ty) {
         copy->is_flexible = ty->is_flexible;
         copy->is_packed   = ty->is_packed;
         copy->pack_align  = ty->pack_align;
+        if (copy->is_atomic)
+            apply_atomic_layout(copy);
         TypeAgg *agg        = type_agg_mut(vm, copy);
         agg->members        = type_agg(ty)->members;
         agg->member_asserts = type_agg(ty)->member_asserts;
@@ -666,7 +705,7 @@ Type *unqualified(VirtualMachine *vm, Type *ty) {
         ty->is_const    = false;
         ty->is_volatile = false;
         ty->is_restrict = false;
-        ty->is_atomic   = false;
+        clear_atomic(ty);
     }
     return ty;
 }

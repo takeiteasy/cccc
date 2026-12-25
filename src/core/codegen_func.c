@@ -354,7 +354,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
         emit_rr(vm, LDR_D, r_src, r_src);         // caller's object address
         emit_lea3_aligned(vm, REG_A0, copy_off, copy_align_log); // copy dest
         emit_mov3(vm, REG_A1, r_src);             // copy src
-        emit_li3(vm, REG_A2, param->ty->size);    // copy count
+        emit_li3(vm, REG_A2, atomic_value(param->ty)->size); // copy count
         emit(vm, MCPY);                           // clobbers A0-A2
         emit_mem_shadow(vm, CHKT3_MODE_MCPY);
         free_temp_reg(r_src);

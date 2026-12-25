@@ -641,15 +641,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 serialize_expr(f, vm, ctx, node->rhs, 2);
                 fprintf(f, ", %s);\n", atomic_mo_name(node->atomic_mo, 1));
             } else {
-                serialize_atomic_object(f, vm, ctx, node->lhs);
-                fprintf(f, " = ");
-                //(b): `= rhs;` here is not wrapped in any enclosing
-                // parens (unlike the expression-position ND_ASTORE case) -- an
-                // unparenthesized top-level ND_COMMA in rhs would bind looser
-                // than `=`, assigning the comma's *first* operand instead of
-                // its value (the last operand), a silent wrong-answer bug, not
-                // merely a compile error.
-                serialize_expr(f, vm, ctx, node->rhs, 2);
+                serialize_atomic_object_store(f, vm, ctx, node);
                 fprintf(f, ";\n");
             }
             break;
