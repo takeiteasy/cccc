@@ -215,7 +215,7 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | The old members of a cleared struct, `old = *v; *v = (struct vec){0};` with `old.data` never freed | It may still be in use elsewhere |
 | `@owned` members of a struct that a function returned by value | Nothing says that they were set |
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
-| Freeing both after `v[i] = v[j]`, when nothing relates `i` and `j` | They may be the same element, so storing to one makes the other unknown |
+| Freeing `v[i]` twice with a store to another element in between | A store to one element makes the others unknown |
 | Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that is [stored somewhere](borrow-lifetimes.md#pointers-to-locals) longer than the local lasts | It may be set again in time. [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |

@@ -655,6 +655,99 @@ EOF
 check elements
 check elements -include cccc/checked.h
 
+# What is known of two indexes ends when one changes, or where paths meet.
+cat > indexes.c <<'EOF'
+#include "owner.h"
+void set(int *i @noescape);
+#pragma cccc borrowed begin
+void or_same(struct vec *v, int i, int j) {
+    if (i <= j)
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void same(struct vec *v, int i, int j) {
+    if (i == j)
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void set_again(struct vec *v, int i, int j, int k) {
+    if (i != j) {
+        j = k;
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    }
+}
+void stepped(struct vec *v, int i, int j) {
+    if (i != j) {
+        j++;
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    }
+}
+void one_path(struct vec *v, int i, int j, int c) {
+    if (c && i == j)
+        return;
+    append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void address_taken(struct vec *v, int i, int j) {
+    if (i != j) {
+        set(&j);
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    }
+}
+void offset(struct vec *v, int i, int j) {
+    if (i != j)
+        append(&v[i + 1], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void from_itself(struct vec *v, int n) {
+    for (int i = 0; i < n; i++)
+        for (int j = i; j < n; j++)
+            append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void catches_up(struct vec *v, int n) {
+    int i = 0, j = 20;
+    while (n--) {
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+        i++;
+    }
+}
+void found(struct vec *v, int n, int i) {
+    int j = 0;
+    for (; j < n; j++)
+        if (j == i)
+            break;
+    append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void low_bits(struct vec *v, int i, int j) {
+    if ((char)i == (char)j)
+        append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    if ((char)i)
+        return;
+    append(&v[0], &v[i]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void fraction(struct vec *v, int i) {
+    if (i > 0.5)
+        return;
+    append(&v[0], &v[i]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void wraps(struct vec *v, unsigned i, unsigned j) {
+    if (i - 1 < j)
+        return;
+    append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void element_moved(struct vec *v, int i, int j) {
+    struct vec *a = &v[i];
+    i = j + 1;
+    append(a, &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void not_combined(struct vec *v, int i, int j, int k) {
+    if (i < j && j < k)
+        append(&v[i], &v[k]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void rows(struct vec m[3][3], int i, int j, int k) {
+    append(&m[i][k], &m[j][0]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    append(&m[1][i], &m[1][j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+#pragma cccc borrowed end
+EOF
+check indexes
+
 # What a call returned may point into its arguments.
 cat > results.c <<'EOF'
 #include "owner.h"

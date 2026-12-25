@@ -236,6 +236,67 @@
         index->some = true;
 }
 
+[[cccc::comptime]] bool cb_is_integer(Type *type) {
+    int kind = TypeKind(type);
+    return kind == TK_CHAR || kind == TK_SHORT || kind == TK_INT ||
+           kind == TK_LONG || kind == TK_ENUM;
+}
+
+// Reads `n` as an index variable, or -1, plus `by`. `j--` is `(j = j - 1) + 1`.
+[[cccc::comptime]] bool cb_operand(struct CbFn *f, Node *n, int *var, long *by,
+                                   bool *weak) {
+    *var = -1;
+    *by  = 0;
+    long value;
+    for (;;) {
+        int kind = NodeKind(n);
+        if (!cb_is_integer(NodeType(n)))
+            return false;
+        if (cb_constant(n, &value)) {
+            *by += value;
+            return true;
+        }
+        if (kind == NK_CAST) {
+            Type *from = NodeType(NodeLhs(n));
+            if (!cb_is_integer(from) || TypeSize(NodeType(n)) < TypeSize(from))
+                return false;
+            *weak = *weak ||
+                    (TypeIsUnsigned(NodeType(n)) && !TypeIsUnsigned(from));
+            n = NodeLhs(n);
+        } else if ((kind == NK_ADD || kind == NK_SUB) &&
+                   cb_constant(NodeRhs(n), &value)) {
+            *by += kind == NK_SUB ? -value : value;
+            n = NodeLhs(n);
+        } else if (kind == NK_ADD && cb_constant(NodeLhs(n), &value)) {
+            *by += value;
+            n = NodeRhs(n);
+        } else if (kind == NK_ASSIGN && NodeKind(NodeLhs(n)) == NK_VAR)
+            n = NodeLhs(n);
+        else
+            return kind == NK_VAR &&
+                   (*var = cb_index_var(f, NodeVarObj(n))) >= 0;
+    }
+}
+
+// Notes the condition `n` if it compares indexes. Returns its number + 1, or 0.
+[[cccc::comptime]] int cb_note_test(struct CbFn *f, Node *n) {
+    int           kind = NodeKind(n);
+    bool          both = kind == NK_EQ || kind == NK_NE || kind == NK_LT ||
+                kind == NK_LE;
+    struct CbTest test = {both && kind != NK_EQ ? kind : NK_NE, -1, -1};
+    long          x, y = 0;
+    if (!cb_operand(f, both ? NodeLhs(n) : n, &test.x, &x, &test.weak) ||
+        (both && !cb_operand(f, NodeRhs(n), &test.y, &y, &test.weak)) ||
+        test.x == test.y)
+        return 0;
+    test.by   = y - x;
+    test.weak = test.weak || (both && TypeIsUnsigned(NodeType(NodeLhs(n))) &&
+                              (x < 0 || y < 0));
+    CB_GROW(f, test, ntest, test_cap);
+    f->test[f->ntest++] = test;
+    return f->ntest;
+}
+
 // The pointer or array that a pointer expression counts from.
 [[cccc::comptime]] Node *cb_element(struct CbFn *f, Node *n,
                                     struct CbIndex *index) {
@@ -1016,6 +1077,16 @@
            cb_shares(f, NodeType(to));
 }
 
+// Index variable `index` is set to `value`.
+[[cccc::comptime]] void cb_index_set(struct CbFn *f, int index, Node *value,
+                                     Node *at) {
+    int  from;
+    long by;
+    bool weak  = false;
+    bool known = cb_operand(f, value, &from, &by, &weak) && by == (int)by;
+    cb_step(f, CBO_INDEX, index, known ? from + 2 : 0, at)->c = known ? by : 0;
+}
+
 [[cccc::comptime]] int cb_assign(struct CbFn *f, Node *n) {
     Node *lhs = NodeLhs(n), *rhs = NodeRhs(n);
     Node *from = cb_uncast(rhs);
@@ -1048,7 +1119,7 @@
     if (NodeKind(to) == NK_VAR && !cb_is_pointer(NodeType(to))) {
         int index = cb_index_var(f, NodeVarObj(to));
         if (index >= 0)
-            cb_step(f, CBO_INDEX, index, 0, n);
+            cb_index_set(f, index, rhs, n);
     }
     if (slot >= 0 && !f->slot[slot].place) {
         cb_put(f, slot, value, n);
@@ -1666,12 +1737,15 @@
 
 // Goes to `yes` or `no`, knowing on each which pointer was null.
 [[cccc::comptime]] void cb_cond(struct CbFn *f, Node *n, int yes, int no) {
-    int depth = f->depth, loose = f->nloose;
-    int slot = CBX_OTHER;
+    int  depth = f->depth, loose = f->nloose;
+    int  slot = CBX_OTHER;
+    bool cut  = false; // only some of the bits are tested
     for (;;) {
         int kind = NodeKind(n);
         if (kind == NK_CAST && (TypeKind(NodeType(n)) == TK_BOOL ||
                                 !cb_is_pointer(NodeType(NodeLhs(n))))) {
+            cut = cut || (TypeKind(NodeType(n)) != TK_BOOL &&
+                          TypeSize(NodeType(n)) < TypeSize(NodeType(NodeLhs(n))));
             n = NodeLhs(n);
         } else if (kind == NK_NOT) {
             int other = yes;
@@ -1715,14 +1789,19 @@
         }
     } else
         slot = cb_value(f, n);
+    int test = slot < 0 && !cut ? cb_note_test(f, n) : 0;
     if (slot < 0 && f->depth == depth && f->nloose == loose) {
         cb_edge(f, f->at, yes);
+        f->edge[f->nedge - 1].test = test;
         cb_edge(f, f->at, no);
+        f->edge[f->nedge - 1].test = -test;
         return;
     }
     int set = cb_block(f), null = cb_block(f);
     cb_edge(f, f->at, set);
+    f->edge[f->nedge - 1].test = test;
     cb_edge(f, f->at, null);
+    f->edge[f->nedge - 1].test = -test;
     cb_enter(f, set);
     if (slot >= 0)
         cb_step(f, CBO_NOTNULL, slot, 0, n);

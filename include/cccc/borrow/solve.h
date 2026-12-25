@@ -27,6 +27,7 @@
 #pragma cccc comptime
 #endif
 #include <cccc/reflection.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -71,6 +72,7 @@ struct CbRun {
     unsigned long *slot, *object;
     unsigned long *owner; // for each block, the blocks it was found in
     unsigned long *moved; // the untested realloc's block + 1, or 0
+    unsigned long *apart; // for each two rows, what they do not differ by
     unsigned long  changed; // what this call was given to change
     Node         **made, **freed, **ended;
     Node         **kept; // by shadow slot: the store it remembers
@@ -154,6 +156,165 @@ struct CbRun {
              (r->f->npart && cb_holds(cb_outer(r, r->slot[i]), id))))
             return true;
     return false;
+}
+
+// ---- Indexes ---------------------------------------------------------------
+
+// What two index variables, or one and nothing, do not differ by is a set: a
+// bit for each difference from -CB_FAR to CB_FAR, one below them for all that
+// is less and one above for all that is more. With every bit set, no path gets
+// here.
+#define CB_FAR      15
+#define CB_ROWS     9 // index variables that are compared, and one for constants
+#define CB_GAP(by)                                                             \
+    ((by) < -CB_FAR ? 0 : (by) > CB_FAR ? 2 * CB_FAR + 2 : (by) + CB_FAR + 1)
+#define CB_GAPS     (2 * CB_FAR + 3)
+#define CB_ALL_GAPS ((1UL << CB_GAPS) - 1)
+
+// `set` for a first variable that is larger by `by`.
+[[cccc::comptime]] unsigned long cb_move_gaps(unsigned long set, long by) {
+    if (!set || set == CB_ALL_GAPS || !by)
+        return set;
+    if (by < -CB_GAPS || by > CB_GAPS)
+        by = by < 0 ? -CB_GAPS : CB_GAPS;
+    unsigned long out = 0;
+    for (int at = 0; at < CB_GAPS; at++) {
+        long from = at - by, low = from, high = from;
+        // All of what the ends stand for has to be ruled out.
+        if (at == 0)
+            low = 0;
+        else if (at == CB_GAPS - 1)
+            high = CB_GAPS - 1;
+        low       = low < 0 ? 0 : low >= CB_GAPS ? CB_GAPS - 1 : low;
+        high      = high < 0 ? 0 : high >= CB_GAPS ? CB_GAPS - 1 : high;
+        bool none = true;
+        for (long k = low; k <= high; k++)
+            none = none && set >> k & 1;
+        out |= (unsigned long)none << at;
+    }
+    return out;
+}
+
+[[cccc::comptime]] unsigned long *cb_gaps(struct CbRun *r, int a, int b) {
+    return a > b ? &r->apart[a * (a - 1) / 2 + b]
+                 : &r->apart[b * (b - 1) / 2 + a];
+}
+
+// The same set for the two variables the other way round.
+[[cccc::comptime]] unsigned long cb_turn_gaps(unsigned long set) {
+    if (!set || set == CB_ALL_GAPS)
+        return set;
+    unsigned long out = 0;
+    for (int at = 0; at < CB_GAPS; at++)
+        out |= (set >> at & 1) << (CB_GAPS - 1 - at);
+    return out;
+}
+
+// What row `a` less row `b` is not.
+[[cccc::comptime]] unsigned long cb_get_gaps(struct CbRun *r, int a, int b) {
+    if (a == b)
+        return CB_ALL_GAPS & ~(1UL << CB_GAP(0));
+    unsigned long set = *cb_gaps(r, a, b);
+    return a > b ? set : cb_turn_gaps(set);
+}
+
+[[cccc::comptime]] void cb_put_gaps(struct CbRun *r, int a, int b,
+                                    unsigned long set) {
+    *cb_gaps(r, a, b) = a > b ? set : cb_turn_gaps(set);
+}
+
+// The row of an index variable, of constants if it is -1, or -1.
+[[cccc::comptime]] int cb_row(struct CbFn *f, int var) {
+    return !f->nrow ? -1 : var < 0 ? 0 : f->index[var].row - 1;
+}
+
+// Index variable `s->a` is set.
+[[cccc::comptime]] void cb_move_index(struct CbRun *r, struct CbStep *s) {
+    int row = cb_row(r->f, s->a), from = s->b ? cb_row(r->f, s->b - 2) : -1;
+    if (row < 0)
+        return;
+    for (int i = 0; i < r->f->nrow; i++)
+        if (i != row)
+            cb_put_gaps(r, row, i,
+                        from < 0 ? 0
+                                 : cb_move_gaps(cb_get_gaps(r, from, i), s->c));
+}
+
+// What the test of edge `e` rules out. Sets `*word` to where that is kept, if
+// anything is.
+[[cccc::comptime]] unsigned long cb_ruled_out(struct CbRun *r, struct CbEdge *e,
+                                              unsigned long **word) {
+    struct CbTest *t = &r->f->test[abs(e->test) - 1];
+    int            a = cb_row(r->f, t->x), b = cb_row(r->f, t->y), op = t->op;
+    if (a < 0 || b < 0 || a == b)
+        return 0;
+    bool holds = e->test > 0;
+    // Of two numbers in another order, one is still not the other.
+    if (t->weak && op != NK_NE) {
+        if (holds != (op == NK_LT))
+            return 0;
+        op    = NK_NE;
+        holds = true;
+    }
+    unsigned long out = 0;
+    int           far = CB_FAR + 1;
+    for (long by = -far; by <= far; by++) {
+        // An end stands for all beyond it.
+        long less = by == -far ? LONG_MIN / 2 : by,
+             more = by == far ? LONG_MAX / 2 : by;
+        bool may;
+        if (op == NK_NE)
+            may = holds ? less != more || by != t->by
+                        : less <= t->by && t->by <= more;
+        else {
+            long limit = op == NK_LT ? t->by - 1 : t->by;
+            may        = holds ? less <= limit : more > limit;
+        }
+        if (!may)
+            out |= 1UL << CB_GAP(by);
+    }
+    *word = cb_gaps(r, a, b);
+    return a > b ? out : cb_turn_gaps(out);
+}
+
+// Whether `x` and `y`, which choose elements of one array, are never the same.
+[[cccc::comptime]] bool cb_differ(struct CbRun *r, struct CbIndex *x,
+                                  struct CbIndex *y) {
+    long gap = y->by - x->by, scale = x->var >= 0 ? x->scale : y->scale,
+         size = x->size > y->size ? x->size : y->size;
+    if (x->var == y->var)
+        return (x->var < 0 || x->scale == y->scale) && gap &&
+               (gap < 0 ? -gap : gap) >= size;
+    int a = cb_row(r->f, x->var), b = cb_row(r->f, y->var);
+    if (a < 0 || b < 0 || (y->var >= 0 && y->scale != scale) || scale <= 0 ||
+        scale < size || gap % scale)
+        return false;
+    return cb_get_gaps(r, a, b) >> CB_GAP(gap / scale) & 1;
+}
+
+// Gives rows to the index variables that choose elements, and to those they are
+// set from.
+[[cccc::comptime]] void cb_choose_rows(struct CbFn *f) {
+    bool any = false;
+    for (int i = 0; i < f->nslot && !any; i++)
+        any = f->slot[i].element && f->slot[i].index.var >= 0;
+    if (!any)
+        return;
+    f->nrow = 1;
+    for (int i = 0; i < f->nindex && f->nrow < CB_ROWS; i++)
+        if (f->index[i].used && !f->index[i].lost)
+            f->index[i].row = ++f->nrow;
+    for (int count = 0; count != f->nrow;) {
+        count = f->nrow;
+        for (int i = 0; i < f->nstep && f->nrow < CB_ROWS; i++) {
+            struct CbStep *s = &f->step[i];
+            if (s->op != CBO_INDEX || s->b < 2 || !f->index[s->a].row)
+                continue;
+            struct CbIndexVar *from = &f->index[s->b - 2];
+            if (!from->row && !from->lost)
+                from->row = ++f->nrow;
+        }
+    }
 }
 
 // ---- Reports ---------------------------------------------------------------
@@ -592,18 +753,17 @@ struct CbRun {
     struct CbSlot  *s = &r->f->slot[r->f->origin[a]],
                    *t = &r->f->slot[r->f->origin[b]];
     struct CbIndex *x = &s->index, *y = &t->index;
-    if (cb_loose(r, s) || cb_loose(r, t) || x->var != y->var ||
-        (r->owner[a] | r->owner[b]) & CBW_PAST ||
-        (x->var >= 0 && x->scale != y->scale))
-        return false;
-    long gap = x->by < y->by ? y->by - x->by : x->by - y->by;
-    return gap && gap >= x->size && gap >= y->size;
+    return !cb_loose(r, s) && !cb_loose(r, t) &&
+           !((r->owner[a] | r->owner[b]) & CBW_PAST) && cb_differ(r, x, y);
 }
 
 // Whether element `id` cannot be the first.
 [[cccc::comptime]] bool cb_not_first(struct CbRun *r, unsigned long id) {
     struct CbSlot *s = &r->f->slot[r->f->origin[id]];
-    return s->index.var < 0 && !s->index.some && s->index.by;
+    struct CbIndex first = {-1, .size = s->index.size};
+    return !cb_loose(r, s) && !(r->owner[id] & CBW_PAST) &&
+           (s->index.var < 0 ? s->index.by != 0
+                             : cb_differ(r, &s->index, &first));
 }
 
 [[cccc::comptime]] bool cb_is_element(struct CbRun *r, unsigned long id) {
@@ -632,6 +792,15 @@ struct CbRun {
     if (s->element) {
         if (cb_other_element(r, a, b))
             return false;
+        // A row can only be what an element is the first of.
+        if (s->index.size != t->index.size) {
+            bool          row = s->index.size > t->index.size;
+            unsigned long whole = row ? a : b, first = row ? b : a;
+            CB_EACH_ID(in, cb_not_first(r, first) ? 0 : r->owner[first])
+                if (cb_may_be(r, whole, in, depth + 1))
+                    return true;
+            return false;
+        }
     } else {
         Node *x = cb_uncast(s->path), *y = cb_uncast(t->path);
         if (NodeMember(x) != NodeMember(y) &&
@@ -1807,6 +1976,7 @@ struct CbRun {
             break;
         case CBO_INDEX:
             cb_reindex(r, a, s->at);
+            cb_move_index(r, s);
             break;
         // What a call may do is only told in @borrowed code.
         case CBO_CHANGE:
@@ -1974,11 +2144,13 @@ struct CbRun {
 
 // ---- The fixpoint ----------------------------------------------------------
 
-// Adds `from` to `into`, and returns whether that changed it.
+// Adds `from` to `into`, and returns whether that changed it. `back` is for an
+// edge back to the start of a loop.
 [[cccc::comptime]] bool cb_join(struct CbFn *f, unsigned long *into,
-                                unsigned long *from) {
-    int blocks = f->nslot + f->nobject, total = blocks + f->nobject;
-    if (!memcmp(into, from, (total + 1) * sizeof *into))
+                                unsigned long *from, bool back) {
+    int blocks = f->nslot + f->nobject, total = blocks + f->nobject,
+        end    = total + 1 + f->nrow * (f->nrow - 1) / 2;
+    if (!memcmp(into, from, end * sizeof *into))
         return false;
     bool           changed = false;
     unsigned long *object  = into + f->nslot;
@@ -2007,6 +2179,24 @@ struct CbRun {
     if (into[total] != from[total] && into[total]) {
         into[total] = 0;
         changed     = true;
+    }
+    for (int i = total + 1; i < end; i++) {
+        unsigned long both = into[i] & from[i], may = CB_ALL_GAPS & ~into[i],
+                      more = into[i] & ~both;
+        if (!more)
+            continue;
+        // What grows in a loop may grow to anything.
+        if (back && may) {
+            unsigned long below = (may & -may) - 1, upto = may;
+            for (int by = 1; by < CB_GAPS; by *= 2)
+                upto |= upto >> by;
+            if (more & below)
+                both &= ~below;
+            if (more & ~upto)
+                both &= upto;
+        }
+        into[i] = both;
+        changed = true;
     }
     return changed;
 }
@@ -2044,10 +2234,12 @@ struct CbRun {
 }
 
 [[cccc::comptime]] void cb_solve(struct CbFn *f) {
-    int  held = f->nslot + f->nobject, total = held + f->nobject;
-    long bytes = (total + 1) * sizeof(unsigned long);
     if (!f->nslot || f->nobject >= CB_ID_MASK)
         return;
+    cb_choose_rows(f);
+    int  held = f->nslot + f->nobject, total = held + f->nobject,
+         end   = total + 1 + f->nrow * (f->nrow - 1) / 2;
+    long bytes = end * sizeof(unsigned long);
     int  *order = malloc((f->nblock + 1) * sizeof *order);
     int   count = cb_order(f, order);
     // Without loops one walk does it all, and needs only the states ahead.
@@ -2058,18 +2250,19 @@ struct CbRun {
     for (int k = 0; k < count && !loops; k++)
         for (int e = f->block[order[k]].edge; e >= 0; e = f->edge[e].next)
             loops = loops || place[f->edge[e].to] <= k;
-    free(place);
     if (loops && (long)count * (held + 1) > CB_MAX_STATE) {
         if (f->strict)
             cb_report(FnBody(f->fn), "%s is too large to check",
                       ObjName(f->fn));
         free(order);
+        free(place);
         return;
     }
     unsigned long **in    = calloc(f->nblock, sizeof *in);
     bool           *dirty = calloc(f->nblock, 1);
     unsigned long  *now   = malloc(bytes);
-    struct CbRun    r     = {f, now, now + f->nslot, now + held, now + total};
+    struct CbRun    r     = {f, now, now + f->nslot, now + held, now + total,
+                             now + total + 1};
     r.made                = calloc(f->nobject + 1, sizeof *r.made);
     r.freed               = calloc(f->nobject + 1, sizeof *r.freed);
     r.ended               = calloc(f->nobject + 1, sizeof *r.ended);
@@ -2081,7 +2274,7 @@ struct CbRun {
     r.tied                = calloc(f->nslot + 1, sizeof *r.tied);
     r.vague               = calloc(f->nobject + 1, 1);
     r.told                = calloc(total + 1, 1);
-    in[0]                 = calloc(total + 1, sizeof(unsigned long));
+    in[0]                 = calloc(end, sizeof(unsigned long));
     for (int i = 0; i < f->nslot; i++) {
         struct CbSlot *s = &f->slot[i];
         // What nothing was stored in yet is none.
@@ -2116,11 +2309,23 @@ struct CbRun {
             if (r.dead || (loops && r.report))
                 continue;
             for (int e = f->block[block].edge; e >= 0; e = f->edge[e].next) {
-                int to = f->edge[e].to;
-                if (!in[to]) {
+                int            to   = f->edge[e].to;
+                unsigned long *word = 0, was = 0;
+                if (f->nrow && f->edge[e].test) {
+                    unsigned long out = cb_ruled_out(&r, &f->edge[e], &word);
+                    was               = word ? *word : 0;
+                    if (word)
+                        *word |= out;
+                }
+                bool changed = !in[to];
+                if (changed) {
                     in[to] = malloc(bytes);
                     memcpy(in[to], now, bytes);
-                } else if (!cb_join(f, in[to], now))
+                } else
+                    changed = cb_join(f, in[to], now, place[to] <= k);
+                if (word)
+                    *word = was;
+                if (!changed)
                     continue;
                 dirty[to] = true;
                 again     = true;
@@ -2136,6 +2341,7 @@ struct CbRun {
     free(dirty);
     free(now);
     free(order);
+    free(place);
     free(r.made);
     free(r.freed);
     free(r.ended);

@@ -167,7 +167,7 @@ struct vec { int *data @owned; int n; };
 
 ## Elements
 
-Two [array elements](borrow.md#array-elements) are different when their indexes differ by a constant. Otherwise they may be the same:
+Two [array elements](borrow.md#array-elements) may be the same unless their indexes are known to differ:
 
 ```c
 struct vec { int *data @owned; int n; };
@@ -178,11 +178,39 @@ void append(struct vec *a @noescape, struct vec *b @noescape);
     append(&v[0], &v[1]);
     append(&v[i], &v[i + 1]);
     append(&v[i], &v[j]);   // error: arguments 1 and 2 reach the same owner, and this call may change it
+    if (i != j)
+        append(&v[i], &v[j]);
     int *p = v[i].data;
     vec_push(&v[j], 1);
     return p[0];            // error: 'p' may be used after a call that can free it
 }
 ```
+
+| Tells two indexes apart | Example |
+|---|---|
+| A constant distance | `v[0]` and `v[1]`, `v[i]` and `v[i + 1]` |
+| A test: `!=`, `==`, `<`, `<=`, `>` or `>=` | `if (i == j) continue;`, `while (i < j)`, `if (i > 0)` for `v[0]` and `v[i]` |
+| How one is set from the other | `for (j = i + 1; j < n; j++)`, `last = n - 1` |
+
+This is known until either index is set to something else, and follows `i++` and `i += 2`:
+
+```c
+struct vec { int *data @owned; int n; };
+void append(struct vec *a @noescape, struct vec *b @noescape);
+
+@borrowed void join_pairs(struct vec *v, int n) {
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            append(&v[i], &v[j]);
+}
+```
+
+These say nothing, so code that relies on them needs `@unsafe`:
+
+- a test kept in a variable: `bool other = i != j; if (other) ...`
+- an index that is not a local integer, such as `s->n - 1`: copy it to a local first
+- two tests combined: `if (i < j && j < k)` says nothing about `i` and `k`
+- a distance that a loop varies, such as `i` catching up with a `j` that started at 20
 
 A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at all of `v` ([#487](https://github.com/takeiteasy/cccc/issues/487)).
 
@@ -199,7 +227,5 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
 | What a struct still owns after a call that may change it, as in `vec_push(&v, 1);` and no free ([#490](https://github.com/takeiteasy/cccc/issues/490)) | Caught | Caught |
 | Data races | Caught | Caught with its lock annotations |
-
-Some correct code is refused as well, and needs `@unsafe`: `if (i != j) append(&v[i], &v[j]);`, because the test is not remembered ([#485](https://github.com/takeiteasy/cccc/issues/485)).
 
 Indexes and lengths are the job of [checked pointers](checked-pointers.md), and races of [`-fthread-safety`](threading.md#race-and-deadlock-checks).

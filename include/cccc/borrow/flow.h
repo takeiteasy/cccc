@@ -61,7 +61,8 @@
 #define CBO_OVERLAP 22 // arguments a and b may not reach one owner: c is CBC_*
 #define CBO_GLOBALS 23 // the call may change what globals own
 #define CBO_PART    24 // a = the address of the part a, inside what b holds
-#define CBO_INDEX   25 // the index variable a changes
+#define CBO_INDEX   25 // the index variable a changes: to variable b - 2 plus c,
+                       // to c alone if b is 1, or to nothing known if it is 0
 #define CBO_TIE     26 // block c, a result, may point into argument b, read
                        // from slot a
 #define CBO_BEGIN   27 // the local a, in CbFn.local, is declared
@@ -139,6 +140,15 @@ struct CbBlock {
 
 struct CbEdge {
     int to, next;
+    int test; // the place in CbFn.test + 1 of what holds here, or its negative
+              // for what does not
+};
+
+// `x - y op by`, of index variables. Either is -1 for nothing.
+struct CbTest {
+    int  op, x, y;
+    long by;
+    bool weak; // the order may be another one than that of the numbers
 };
 
 // A scope of the source, for the variables a jump leaves behind.
@@ -159,6 +169,7 @@ struct CbIndexVar {
     Obj *var;
     bool used; // an element is chosen by it
     bool lost; // its address is taken
+    int  row;  // in CbRun.apart + 1, or 0
 };
 
 struct CbSlot {
@@ -267,6 +278,9 @@ struct CbFn {
     struct CbMap    indexes; // variables, by their place in `index` + 1
     struct CbIndexVar *index;
     int             nindex, index_cap;
+    struct CbTest  *test;
+    int             ntest, test_cap;
+    int             nrow; // index variables that are compared, and constants
     struct CbStep  *use; // slot `b` has index variable `a` on its path
     int             nuse, use_cap;
     int            *part; // every part's slot
@@ -347,7 +361,7 @@ struct CbFn {
 
 [[cccc::comptime]] void cb_edge(struct CbFn *f, int from, int to) {
     CB_GROW(f, edge, nedge, edge_cap);
-    f->edge[f->nedge]   = (struct CbEdge){to, f->block[from].edge};
+    f->edge[f->nedge]   = (struct CbEdge){to, f->block[from].edge, 0};
     f->block[from].edge = f->nedge++;
 }
 
@@ -471,6 +485,7 @@ struct CbFn {
     free(f->indexes.key);
     free(f->indexes.value);
     free(f->index);
+    free(f->test);
     free(f->use);
     free(f->part);
     free(f->wholes.key);

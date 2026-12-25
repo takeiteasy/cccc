@@ -2,6 +2,7 @@
 // What it reports is in tests/smoke/borrow_reports.sh.
 #include <cccc/borrow.h>
 #include <cccc/testing.h>
+#include <assert.h>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1840,4 +1841,141 @@ void test_moving_structs_out(void) {
     AssertEq(w.a[0] + w.r[0], 'a' + 'r');
     free(w.a);
     free(w.r);
+}
+
+// ---- Tests between indexes --------------------------------------------------
+
+#pragma cccc borrowed begin
+static void absorb(struct vec *to @noescape, const struct vec *from @noescape) {
+    vec_push(to, from->n);
+}
+static void tested(struct vec *v, int i, int j) {
+    if (i != j)
+        absorb(&v[i], &v[j]);
+    if (i > j || i < j)
+        absorb(&v[i], &v[j]);
+    if (i + 1 < j)
+        absorb(&v[i + 1], &v[j]);
+    if (i == j)
+        return;
+    absorb(&v[i], &v[j]);
+}
+static void asserted(struct vec *v, int i, int j) {
+    assert(i != j);
+    absorb(&v[i], &v[j]);
+}
+static void pairs(struct vec *v, int n) {
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            absorb(&v[i], &v[j]);
+    for (size_t i = 0; i < (size_t)n; i++)
+        for (size_t j = i; j-- > 0;)
+            absorb(&v[i], &v[j]);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) {
+            if (i == j)
+                continue;
+            absorb(&v[i], &v[j]);
+        }
+}
+static void triples(struct vec *v, int n) {
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            for (int k = j + 1; k < n; k++)
+                absorb(&v[i], &v[k]);
+}
+static void from_both_ends(struct vec *v, int n) {
+    int i = 0, j = n - 1;
+    while (i < j) {
+        absorb(&v[i], &v[j]);
+        i++;
+        j--;
+    }
+}
+static void with_first(struct vec *v, int n, int m) {
+    for (int i = 1; i < n; i++) {
+        absorb(&v[0], &v[i]);
+        absorb(v, &v[i]);
+    }
+    if (m)
+        absorb(&v[0], &v[m]);
+    for (int i = 0; i < n; i++)
+        if (i > 0)
+            absorb(&v[0], &v[i]);
+}
+static int held_index(struct vec *v, int n, int i) {
+    struct vec *a = &v[i];
+    int        *p = v[i].data;
+    for (int j = 0; j < n; j++)
+        if (j != i)
+            absorb(&v[j], a);
+    return p[0];
+}
+static void keep_last(struct vec *v, int n, int i) {
+    int last = n - 1;
+    if (i < last)
+        absorb(&v[i], &v[last]);
+    if (i < n - 1)
+        absorb(&v[i], &v[n - 1]);
+}
+static int compact(struct vec *v, int n) {
+    int to = 0;
+    for (int i = 0; i < n; i++)
+        if (vec_sum(&v[i]) > 0) {
+            if (to != i)
+                absorb(&v[to], &v[i]);
+            to++;
+        }
+    return to;
+}
+static void rows(struct vec m[2][2], int i, int j) {
+    if (i != j)
+        absorb(&m[i][0], &m[j][0]);
+    absorb(&m[0][0], &m[1][0]);
+}
+#pragma cccc borrowed end
+
+static void with_four(void (^use)(struct vec *v)) {
+    struct vec v[4] = {0};
+    for (int i = 0; i < 4; i++)
+        vec_push(&v[i], i + 1);
+    use(v);
+    for (int i = 0; i < 4; i++)
+        vec_drop(&v[i]);
+}
+
+[[cccc::test]]
+void test_comparing_indexes(void) {
+    with_four(^(struct vec *v) {
+        tested(v, 0, 2);
+        AssertEq(v[0].n, 4);
+        AssertEq(v[1].n, 2);
+        tested(v, 3, 3);
+        AssertEq(v[3].n, 1);
+        asserted(v, 3, 2);
+        AssertEq(v[3].n, 2);
+    });
+    with_four(^(struct vec *v) {
+        pairs(v, 4);
+        AssertEq(v[0].n, 7);
+        AssertEq(v[3].n, 7);
+        triples(v, 4);
+        AssertEq(v[0].n, 10);
+        from_both_ends(v, 4);
+        AssertEq(v[1].n, 9);
+        with_first(v, 4, 2);
+        AssertEq(v[0].n, 21);
+    });
+    with_four(^(struct vec *v) {
+        AssertEq(held_index(v, 4, 1), 2);
+        AssertEq(v[1].n, 1);
+        keep_last(v, 4, 3);
+        keep_last(v, 4, 0);
+        AssertEq(v[0].n, 4);
+        AssertEq(compact(v, 4), 4);
+    });
+    static struct vec m[2][2];
+    rows(m, 0, 1);
+    AssertEq(m[0][0].n, 2);
+    vec_drop(&m[0][0]);
 }
