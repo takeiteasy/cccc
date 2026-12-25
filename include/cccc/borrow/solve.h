@@ -1234,18 +1234,31 @@ struct CbRun {
     *owner = cb_union(*owner, cb_as_owner(into), 0);
 }
 
-[[cccc::comptime]] void cb_lose_all(struct CbRun *r, struct CbStep *s) {
-    int by = s->b - 1;
+// Whether a store to the place `by` leaves what the place `slot` holds alone:
+// another member is stored to than those that lead there.
+[[cccc::comptime]] bool cb_spared(struct CbRun *r, int slot, int by) {
+    struct CbSlot *s = &r->f->slot[slot];
+    if (by < 0 || !r->f->slot[by].nvia || !s->nvia)
+        return false;
+    for (int i = 0; i < s->nvia; i++)
+        if (s->via[i] == r->f->slot[by].via[0])
+            return false;
+    return true;
+}
+
+// Every place may have changed: by a store to the place `by`, if any.
+[[cccc::comptime]] void cb_lose_all(struct CbRun *r, int by, Node *at) {
     if (by >= 0 && r->f->slot[by].own) {
         for (int i = r->f->nplace - 1; i >= 0; i--)
             if (cb_through(r, r->f->place[i], by))
-                cb_lose(r, r->f->place[i], s->at);
+                cb_lose(r, r->f->place[i], at);
         return;
     }
     for (int i = 0; i < r->f->nplace; i++) {
         int slot = r->f->place[i];
-        if (!r->f->slot[slot].own && !cb_outside(r, slot, s->at))
-            cb_lose(r, slot, s->at);
+        if (!r->f->slot[slot].own && !cb_spared(r, slot, by) &&
+            !cb_outside(r, slot, at))
+            cb_lose(r, slot, at);
     }
     r->changed = 0;
 }
@@ -1254,7 +1267,7 @@ struct CbRun {
 [[cccc::comptime]] void cb_wipe(struct CbRun *r, struct CbStep *s) {
     bool own = s->b && s->a >= 0 && !r->f->local[s->a].out;
     if (!own)
-        cb_lose_all(r, s);
+        cb_lose_all(r, -1, s->at);
     if (s->a < 0)
         return;
     for (int i = r->f->local[s->a].places; i >= 0; i = r->f->slot[i].beside)
@@ -1657,7 +1670,7 @@ struct CbRun {
             cb_set(r, a, CBV_OTHER, s->at, CBL_SILENT);
             break;
         case CBO_LOSEALL:
-            cb_lose_all(r, s);
+            cb_lose_all(r, s->b - 1, s->at);
             break;
         case CBO_WIPE:
             cb_wipe(r, s);

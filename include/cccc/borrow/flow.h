@@ -30,6 +30,7 @@
 #include <stdlib.h>
 
 #define CB_MAX_FIELDS 16 // pointers followed in one struct
+#define CB_MAX_PATH   6  // members on a path that stores are compared with
 
 // ---- Steps -----------------------------------------------------------------
 
@@ -174,6 +175,10 @@ struct CbSlot {
     int   beside; // the next place whose path starts from the same local, or -1
     bool  plain;  // a place: only members lead there, and no union
     bool  own;    // and only this function can reach it
+    // The members that lead to a place, itself first. None if there are too
+    // many, or if anything else in memory does.
+    Member *via[CB_MAX_PATH];
+    int     nvia;
 };
 
 struct CbLocal {

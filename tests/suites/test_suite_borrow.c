@@ -1435,3 +1435,56 @@ void test_struct_results(void) {
     AssertEq(viewed_again(&v), 5);
     AssertEq(fixed().p[1], 4);
 }
+
+// ---- Stores to members -----------------------------------------------------
+
+struct two {
+    char *a, *b;
+};
+struct outer {
+    struct two  *in;
+    union either any;
+};
+
+static int set_again(struct two *t, struct two *same) {
+    free(t->a);
+    same->a = strdup("b");
+    int n   = t->a[0];
+    free(t->a);
+    return n;
+}
+static int through_pointer(struct two *t, char **at) {
+    free(t->a);
+    *at   = strdup("c");
+    int n = t->a[0];
+    free(t->a);
+    return n;
+}
+static int leads_elsewhere(struct outer *o, struct two *next) {
+    free(o->in->a);
+    o->in = next;
+    int n = o->in->a[0];
+    free(o->in->a);
+    return n;
+}
+static int in_union(struct outer *o) {
+    free(o->any.a);
+    o->any.b = strdup("e");
+    int n    = o->any.a[0];
+    free(o->any.a);
+    return n;
+}
+
+[[cccc::test]]
+void test_stores_to_members(void) {
+    struct two t = {strdup("a")};
+    AssertEq(set_again(&t, &t), 'b');
+    t.a = strdup("a");
+    AssertEq(through_pointer(&t, &t.a), 'c');
+    struct two   next = {strdup("d")};
+    struct outer o    = {&t};
+    t.a = strdup("a");
+    AssertEq(leads_elsewhere(&o, &next), 'd');
+    o.any.a = strdup("a");
+    AssertEq(in_union(&o), 'e');
+}

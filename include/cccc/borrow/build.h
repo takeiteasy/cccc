@@ -445,6 +445,41 @@
     }
 }
 
+// Lists the members that lead to a place: in `s->next->text`, `text` and `next`.
+[[cccc::comptime]] void cb_note_path(struct CbSlot *s) {
+    bool stored = true; // the pointer at `n` is read from memory
+    int  count  = 0;
+    for (Node *n = s->path;; n = NodeLhs(n)) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        if (kind == NK_VAR)
+            break;
+        if (kind == NK_MEMBER) {
+            if (count == CB_MAX_PATH || !NodeMember(n) ||
+                TypeKind(NodeType(NodeLhs(n))) == TK_UNION)
+                return;
+            if (stored)
+                s->via[count++] = NodeMember(n);
+            stored = false;
+        } else if (kind == NK_DEREF && !stored) {
+            n = cb_uncast(NodeLhs(n));
+            while ((NodeKind(n) == NK_ADD || NodeKind(n) == NK_SUB))
+                n = cb_uncast(NodeLhs(n));
+            stored = true;
+            // The loop goes on to what is under this.
+            if (NodeKind(n) == NK_VAR)
+                break;
+            if (NodeKind(n) != NK_MEMBER || count == CB_MAX_PATH ||
+                TypeKind(NodeType(NodeLhs(n))) == TK_UNION)
+                return;
+            s->via[count++] = NodeMember(n);
+            stored          = false;
+        } else
+            return;
+    }
+    s->nvia = count;
+}
+
 [[cccc::comptime]] int cb_place(struct CbFn *f, Node *n) {
     Type *type = NodeType(n);
     if (!cb_is_pointer(type) || TypeKind(TypeBase(type)) == TK_FUNC ||
@@ -474,6 +509,7 @@
     f->slot[slot].nullable = cb_marked(n, "nullable");
     cb_stands_for(f, slot);
     cb_note_indexes(f, slot, n);
+    cb_note_path(&f->slot[slot]);
     if (from >= 0) {
         f->slot[slot].next   = f->slot[from].places;
         f->slot[from].places = slot;

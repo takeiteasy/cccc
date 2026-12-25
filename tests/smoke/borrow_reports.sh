@@ -1175,6 +1175,29 @@ check struct_results
 check struct_results -include cccc/checked.h
 check copies -include cccc/checked.h
 
+# A store to one member leaves the others alone.
+cat > stores.c <<'EOF'
+#include "head.h"
+struct two { char *a; char *b; int n; };
+struct outer { struct two *in; struct two part; };
+void same_struct(struct two *t) {
+    free(t->a);
+    t->b = NULL;
+    free(t->a); // want: 't->a' is freed twice
+}
+void other_struct(struct two *t, struct two *u) {
+    free(t->a);
+    u->b = NULL;
+    free(t->a); // want: 't->a' is freed twice
+}
+void further_in(struct outer *o, char *p) {
+    free(o->in->a);
+    o->part.b = p;
+    free(o->in->a); // want: 'o->in->a' is freed twice
+}
+EOF
+check stores
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then
