@@ -491,6 +491,19 @@ static void view_caret_padding(VirtualMachine *vm, LineView v, char *loc,
     caret_padding(vm, v.from, (int)(loc - v.from), pad + n, cap - n);
 }
 
+bool cc_print_warning(VirtualMachine *vm, const char *text) {
+    HashMap *shown = &vm->compiler.shown_warnings;
+    intptr_t left  = (intptr_t)hashmap_get(shown, text);
+    if (left > 0) {
+        hashmap_put(shown, text, (void *)(left - 1));
+        return false;
+    }
+    fputs(text, stderr);
+    if (vm->compiler.warning_record)
+        fwrite(text, 1, strlen(text) + 1, vm->compiler.warning_record);
+    return true;
+}
+
 //               ^ error: <message here>
 static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input,
                            int line_no, char *loc, const char *kind,
@@ -522,17 +535,20 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
         va_copy(ap2, ap);
         vsnprintf(plain_msg, sizeof(plain_msg), fmt, ap2);
         va_end(ap2);
-        fprintf(stderr, "{\"severity\":\"%s\",\"file\":\"", kind);
-        print_escaped_string_fp(stderr, filename);
-        fprintf(stderr, "\",\"line\":%d,\"column\":%d,\"message\":\"", line_no,
+        char  *json = NULL;
+        size_t size = 0;
+        FILE  *out  = open_memstream(&json, &size);
+        fprintf(out, "{\"severity\":\"%s\",\"file\":\"", kind);
+        print_escaped_string_fp(out, filename);
+        fprintf(out, "\",\"line\":%d,\"column\":%d,\"message\":\"", line_no,
                 col_no);
-        print_escaped_string_fp(stderr, plain_msg);
+        print_escaped_string_fp(out, plain_msg);
         if (warn_name)
-            fprintf(stderr, "\",\"option\":\"-W%s\"", warn_name);
+            fprintf(out, "\",\"option\":\"-W%s\"", warn_name);
         else
-            fprintf(stderr, "\",\"option\":null");
+            fprintf(out, "\",\"option\":null");
         if (chain) {
-            fprintf(stderr, ",\"notes\":[");
+            fprintf(out, ",\"notes\":[");
             int total = 0;
             for (ExpansionFrame *fr = chain; fr; fr = fr->parent)
                 total++;
@@ -540,25 +556,31 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
             for (ExpansionFrame *fr = chain; fr && i < EXPANSION_NOTE_DEPTH_CAP;
                  fr                 = fr->parent, i++) {
                 if (i)
-                    fprintf(stderr, ",");
+                    fprintf(out, ",");
                 char  *note_msg = format_expansion_frame(vm, fr);
                 Token *site     = frame_site(fr);
-                fprintf(stderr, "{\"file\":\"");
-                print_escaped_string_fp(stderr, site && cc_tok_file(site)
+                fprintf(out, "{\"file\":\"");
+                print_escaped_string_fp(out, site && cc_tok_file(site)
                                                     ? cc_tok_file(site)
                                                     : "?");
-                fprintf(stderr, "\",\"line\":%d,\"column\":%d,\"message\":\"",
+                fprintf(out, "\",\"line\":%d,\"column\":%d,\"message\":\"",
                         site ? cc_tok_line(site) : 0,
                         site ? tok_col_no(site) : 0);
-                print_escaped_string_fp(stderr, note_msg);
-                fprintf(stderr, "\"}");
+                print_escaped_string_fp(out, note_msg);
+                fprintf(out, "\"}");
             }
-            fprintf(stderr, "]");
+            fprintf(out, "]");
             if (total > EXPANSION_NOTE_DEPTH_CAP)
-                fprintf(stderr, ",\"notes_truncated\":%d",
+                fprintf(out, ",\"notes_truncated\":%d",
                         total - EXPANSION_NOTE_DEPTH_CAP);
         }
-        fprintf(stderr, "}\n");
+        fprintf(out, "}\n");
+        fclose(out);
+        if (strcmp(kind, "warning") == 0)
+            cc_print_warning(vm, json);
+        else
+            fputs(json, stderr);
+        free(json);
         vm->error_message = NULL;
         return;
     }
@@ -899,7 +921,7 @@ void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
     // now (verror_at will have stored it in error_message without printing)
     if (vm->error_jmp_buf && !vm->collect_errors && !is_error &&
         vm->error_message) {
-        fprintf(stderr, "%s", vm->error_message);
+        cc_print_warning(vm, vm->error_message);
         vm->error_message = NULL;
         vm->pending_notes = NULL;
     }
@@ -958,7 +980,7 @@ void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,
 
     if (vm->error_jmp_buf && !vm->collect_errors && !is_error &&
         vm->error_message) {
-        fprintf(stderr, "%s", vm->error_message);
+        cc_print_warning(vm, vm->error_message);
         vm->error_message = NULL;
     }
 
@@ -3100,18 +3122,23 @@ void cc_print_all_errors(VirtualMachine *vm) {
     int           error_num   = 0;
     int           warning_num = 0;
 
-    while (err) {
-        fprintf(stderr, "%s", err->message);
+    for (; err; err = err->next) {
+        char  *text = NULL;
+        size_t size = 0;
+        FILE  *out  = open_memstream(&text, &size);
+        fputs(err->message, out);
         // expansion-backtrace notes, innermost first; not counted in
         // the error/warning tally below.
         for (CompileError *note = err->notes; note; note = note->next)
-            fprintf(stderr, "%s", note->message);
+            fputs(note->message, out);
+        fclose(out);
         if (err->severity == 0) {
+            fputs(text, stderr);
             error_num++;
-        } else {
+        } else if (cc_print_warning(vm, text)) {
             warning_num++;
         }
-        err = err->next;
+        free(text);
     }
 
     // Print summary (suppressed in JSON mode)

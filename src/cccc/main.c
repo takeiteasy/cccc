@@ -825,6 +825,20 @@ static char *resolve_plugin(const char *name, const char **dirs, int ndirs) {
     return NULL;
 }
 
+// The warnings the --testing guard's child printed; this compile skips them.
+static void load_shown_warnings(VirtualMachine *vm, FILE *record) {
+    HashMap *shown = &vm->compiler.shown_warnings;
+    char    *text  = NULL;
+    size_t   cap   = 0;
+    rewind(record);
+    while (getdelim(&text, &cap, '\0', record) > 0) {
+        intptr_t times = (intptr_t)hashmap_get(shown, text);
+        hashmap_put(shown, text, (void *)(times + 1));
+    }
+    free(text);
+    fclose(record);
+}
+
 int main(int argc, const char *argv[]) {
     /* Initialise and install libbacktrace crash handler as early as possible
      * so that any fault during parse/codegen/VM produces a symbolic host
@@ -933,6 +947,7 @@ int main(int argc, const char *argv[]) {
     bool ms_extensions          = false;
     int         testing_mode  = 0; // the suite runs now (--testing alone, or the guard's child)
     bool        testing_flag  = false; // --testing
+    FILE       *warning_record = NULL; // what the --testing guard printed
     const char *test_only_opt = NULL; // last test-only option on the command line
     // --testing[=vm|native]: bare -t/--testing defaults to VM (today's
     // behaviour, unchanged); =native drives a serialized-harness a native build
@@ -1588,6 +1603,12 @@ int main(int argc, const char *argv[]) {
                             "another mode\n");
             usage(argv[0], 1);
         } else {
+            // Unbuffered: the suite's own forks must not write it again.
+            warning_record = tmpfile();
+            if (warning_record) {
+                setvbuf(warning_record, NULL, _IONBF, 0);
+                fcntl(fileno(warning_record), F_SETFD, FD_CLOEXEC);
+            }
             fflush(stdout);
             fflush(stderr);
             pid_t pid = fork();
@@ -1992,6 +2013,10 @@ int main(int argc, const char *argv[]) {
                           : testing_mode ? "__CCCC_TEST_MODE__"
                                          : NULL);
     vm.compiler.diagnostic_json = output_json;
+    if (warning_record && testing_mode)
+        vm.compiler.warning_record = warning_record;
+    else if (warning_record)
+        load_shown_warnings(&vm, warning_record);
     vm.disable_all_ffi          = disable_all_ffi;
     cc_tooling(&vm)->comptime_allow           = comptime_allow_mask;
     if (sandbox) {

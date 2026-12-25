@@ -478,6 +478,12 @@ typedef struct Compiler {
     // no separate teardown beyond hashmap_deinit_borrowed is required.
     HashMap command_line_inputs;
 
+    // For a second compile of the same files (cc_print_warning): each warning
+    // printed is also written to `warning_record`, NUL-terminated, when set.
+    // `shown_warnings` maps the text of those already shown to how many times.
+    FILE   *warning_record;
+    HashMap shown_warnings;
+
     bool    at_bol;    // True if at beginning of line
     bool    has_space; // True if follows a space character
     int     file_no; // Next real-input file index (indexes input_files); was a

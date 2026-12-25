@@ -20,6 +20,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `typedef int T; _Atomic T x;` keeps `_Atomic` in a native build. It was emitted as a plain `T`, so reading and assigning `x` was not atomic there.
 - `__atomic_store_n` on a plain struct of 3, 5–7 or 9–15 bytes wrote past it in a native build with clang.
 - A global `_Atomic` struct with a brace initializer compiles in a native build with clang.
+- `--testing` with another mode (`run`, `debug`, `-o`, ...) shows each compiler warning once instead of twice.
 - `-Wreturn-type` follows control flow. Functions ending in a call to a `noreturn` function, an endless loop, a complete `switch`, a `goto` or a comptime call that expands to a `return` no longer warn, and those returning a struct compile.
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 

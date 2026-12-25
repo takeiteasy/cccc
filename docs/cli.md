@@ -36,7 +36,7 @@ cccc build --testing build.c -j8  # run the script's tests, then the build
 
 A bare `cccc --testing` with `-o`, `-c`, `-S` or `--emit` gates that output too (`cccc --testing app.c -o app`); `compile --testing` is the plain spelling.
 
-The tests are the ones in the command's own inputs; the exit status of a failed gate is the suite's. A file with no tests is an error. `--native` runs the native harness (`cccc --testing --native suite.c`); with `-o` and no `-c`/`-S`/`--emit` the `-o` names that harness. Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
+The tests are the ones in the command's own inputs; the exit status of a failed gate is the suite's. A file with no tests is an error. The input is compiled once for the suite and once for the command; a warning both give is shown once. `--native` runs the native harness (`cccc --testing --native suite.c`); with `-o` and no `-c`/`-S`/`--emit` the `-o` names that harness. Inside a build script, `TestStep` makes a target depend on tests ([build-steps.md](build-steps.md#test-steps)).
 
 ## Output of a bare compile
 

@@ -25,6 +25,9 @@ bool error_tok_recover(VirtualMachine *vm, Token *tok, char *fmt, ...)
 void cc_stop_after_errors(VirtualMachine *vm, int before);
 void warn_at(VirtualMachine *vm, char *loc, CCCCWarning category, char *fmt,
              ...) __attribute__((cold, format(printf, 4, 5)));
+// Prints a warning's full text, unless an earlier compile of the same files
+// showed it. Returns whether it was printed.
+bool cc_print_warning(VirtualMachine *vm, const char *text);
 void warn_tok(VirtualMachine *vm, Token *tok, CCCCWarning category, char *fmt,
               ...) __attribute__((cold, format(printf, 4, 5)));
 const char *cccc_warning_name(CCCCWarning warning);

@@ -1828,6 +1828,7 @@ void cc_destroy(VirtualMachine *vm) {
     // Free command_line_inputs HashMap (investigation) -- borrowed
     // keys (main.c's input_files[] strings), so _borrowed is correct here.
     hashmap_deinit_borrowed(&vm->compiler.command_line_inputs);
+    hashmap_deinit(&vm->compiler.shown_warnings);
 
     // Free dynamic patch tables
     if (vm->compiler.call_patches)

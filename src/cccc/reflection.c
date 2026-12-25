@@ -2680,7 +2680,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
         if (as_error)
             builtin_error(vm, "%s", buf);
         else
-            fprintf(stderr, "warning: %s [-Wcccc-macro]\n", buf);
+            cc_print_warning(vm, arena_format(vm, "warning: %s [-Wcccc-macro]\n", buf));
     }
 }
 
@@ -2706,7 +2706,7 @@ void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...) {
         if (as_error)
             builtin_error(vm, "%s", buf);
         else
-            fprintf(stderr, "warning: %s\n", buf);
+            cc_print_warning(vm, arena_format(vm, "warning: %s\n", buf));
     }
 }
 
