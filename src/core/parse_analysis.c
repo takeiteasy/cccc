@@ -2819,7 +2819,7 @@ static bool nn_expr_is_null(VirtualMachine *vm, Node *expr) {
 // true when every reachable return statement in `node`'s subtree is
 // provably null via nn_expr_is_null() -- the "for all" counterpart to
 // nn_returns_null_walk()'s "there exists" search. Soundness relies on
-// append_implicit_return() having already materialized a real `return
+// cc_check_function_end() having already materialized a real `return
 // (T)0;` node for any pointer-returning function that could otherwise fall
 // off the end, so every live path through the function is guaranteed to hit
 // an actual ND_RETURN by the time this runs -- there's no separate
@@ -2895,7 +2895,8 @@ void check_may_return_null_summaries(VirtualMachine *vm) {
                 fn->may_return_null = true;
                 changed             = true;
             }
-            if (!fn->always_returns_null &&
+            if (!fn->always_returns_null && fn->may_return_null &&
+                !obj_fn(fn)->unchecked_end &&
                 nn_all_returns_null_walk(vm, obj_fn(fn)->body)) {
                 fn->always_returns_null = true;
                 fn->may_return_null     = true;

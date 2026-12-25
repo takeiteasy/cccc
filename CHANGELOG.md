@@ -12,12 +12,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
 - **`_Atomic` objects have the system compiler's size and alignment.** An `_Atomic` struct, union or `_Complex` of 2, 4, 8 or 16 bytes is aligned to its size, and on macOS one of 3, 5–7 or 9–15 bytes is padded to the next of those. A native build stopped with a layout error on such a member and used a wrong `sizeof` elsewhere. Building with a compiler that disagrees is now an error for any use of the type.
 - **Accessing a member of an `_Atomic` struct or union is an error**, as in clang. C leaves it undefined, and a native build with clang gave wrong values without a message. Copy the struct to a plain one first; `sizeof l.a` and `typeof(l.a)` still work.
+- A function returning a struct whose end can be reached gives a `-Wreturn-type` warning and returns zeros, like a scalar one. It was an error.
+- `-Wreturn-type` warns about a `noreturn` function that can return.
 
 ### Fixed
 
 - `typedef int T; _Atomic T x;` keeps `_Atomic` in a native build. It was emitted as a plain `T`, so reading and assigning `x` was not atomic there.
 - `__atomic_store_n` on a plain struct of 3, 5–7 or 9–15 bytes wrote past it in a native build with clang.
 - A global `_Atomic` struct with a brace initializer compiles in a native build with clang.
+- `-Wreturn-type` follows control flow. Functions ending in a call to a `noreturn` function, an endless loop, a complete `switch`, a `goto` or a comptime call that expands to a `return` no longer warn, and those returning a struct compile.
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 
 ## [0.40.0] - 2026-12-25

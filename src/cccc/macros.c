@@ -3729,6 +3729,7 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
             vm->compiler.locals     = obj_fn(fn)->locals;
             obj_fn_mut(vm, fn)->body                = transform_node(vm, obj_fn(fn)->body, 0, false);
             cc_resolve_body_label_refs(vm, fn);
+            cc_check_expanded_function_end(vm, fn);
             obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
         }
         cc_flush_deferred_unused_labels(vm);
@@ -6764,6 +6765,7 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
         // bind any `goto host_label` / `&&host_label` a Quote template
         // spliced into this body left as a free reference.
         cc_resolve_body_label_refs(vm, fn);
+        cc_check_expanded_function_end(vm, fn);
 
         // Flush new locals (created by quote templates) back into fn->locals.
         obj_fn_mut(vm, fn)->locals = vm->compiler.locals;

@@ -1151,6 +1151,9 @@ typedef struct ObjFn {
                                 address in the text segment. */
     long long code_end_addr; // Address after function code in text segment
     Token    *def_begin, *def_end; // source span of a file-scope definition
+    // The closing brace, while the check for reaching it waits for comptime
+    // calls in the body to expand.
+    Token *unchecked_end;
     Token    *gen_site; // file-scope comptime call that generated this Obj
     int       gen_input;   // index of the input whose call generated this Obj
     Token    *attr_origin; // the attribute use whose handler generated this Obj

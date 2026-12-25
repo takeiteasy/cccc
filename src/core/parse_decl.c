@@ -798,71 +798,6 @@ static void mark_live(VirtualMachine *vm, Obj *var) {
     }
 }
 
-static bool statement_terminates(Node *node) {
-    if (!node)
-        return false;
-
-    switch (node->kind) {
-        case ND_RETURN:
-            return true;
-        case ND_BLOCK: {
-            Node *last = node->body;
-            if (!last)
-                return false;
-            while (last->next)
-                last = last->next;
-            return statement_terminates(last);
-        }
-        case ND_IF:
-            return node_ctl(node)->els &&
-                   statement_terminates(node_ctl(node)->then) &&
-                   statement_terminates(node_ctl(node)->els);
-        case ND_LABEL:
-            // A named label statement (`DONE: return ...;`) terminates iff
-            // the statement it labels does -- reachable only via `goto`, but
-            // whatever reaches it still can't fall off the end past it. Was
-            // unhandled (fell to `default`), a false-positive "control
-            // reaches end" for the common `for (;;) { ...; goto DONE; }
-            // DONE: return ...;` shape (e.g. src/cccc/build_shell.c's
-            // read_word()) whenever the return type is a struct/union, since
-            // that path is a hard error rather than a warning.
-            return statement_terminates(node->lhs);
-        default:
-            return false;
-    }
-}
-
-static void append_implicit_return(VirtualMachine *vm, Obj *fn, Token *tok) {
-    Type *ty = fn->ty->return_ty;
-
-    // Noreturn functions must not fall off the end
-    if (fn->is_noreturn) {
-        if (ty->kind != TY_VOID)
-            warn_tok(vm, tok, CCCC_WARN_RETURN_TYPE,
-                     "noreturn function should not return a value");
-        return;
-    }
-
-    if (ty->kind == TY_VOID || strcmp(fn->name, "main") == 0 ||
-        statement_terminates(obj_fn(fn)->body))
-        return;
-
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
-        error_tok(vm, tok,
-                  "control reaches end of non-void aggregate function");
-
-    warn_tok(vm, tok, CCCC_WARN_RETURN_TYPE,
-             "control reaches end of non-void function");
-
-    Node *ret  = new_node(vm, ND_RETURN, tok);
-    ret->lhs   = new_cast(vm, new_num(vm, 0, tok), ty);
-
-    Node **cur = &obj_fn_mut(vm, fn)->body->body;
-    while (*cur)
-        cur = &(*cur)->next;
-    *cur = ret;
-}
-
 static bool is_plain_signed_int(Type *ty) {
     return ty && ty->kind == TY_INT && !ty->base && !ty->is_unsigned;
 }
@@ -1388,11 +1323,11 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
         if (setjmp(neg_jmp_buf) == 0) {
             obj_fn_mut(vm, fn)->body = compound_stmt(vm, &tok, tok, &close_brace);
-            append_implicit_return(vm, fn, close_brace ? close_brace : dn.tok);
-            obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
-            leave_scope(vm);
             // Diagnostics here are rolled back below; nothing to defer.
             resolve_goto_labels(vm, /*defer_unused=*/false);
+            cc_check_function_end(vm, fn, close_brace ? close_brace : dn.tok);
+            obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
+            leave_scope(vm);
             resolve_objsize_queries(vm, obj_fn(fn)->body);
             mark_addr_escapes(obj_fn(fn)->body, fn);
             // check_nonnull_flow runs post-parse now -- see the
@@ -1494,14 +1429,14 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     } else {
         obj_fn_mut(vm, fn)->body = compound_stmt(vm, &tok, tok, &close_brace);
         prepend_stmts(obj_fn(fn)->body, param_vla_inits);
-        append_implicit_return(vm, fn, close_brace ? close_brace : dn.tok);
         if (!is_nested) {
             obj_fn_mut(vm, fn)->def_begin = attr->decl_start;
             obj_fn_mut(vm, fn)->def_end   = close_brace;
         }
+        resolve_goto_labels(vm, vm->compiler.comptime.macro_fns != NULL);
+        cc_check_function_end(vm, fn, close_brace ? close_brace : dn.tok);
         obj_fn_mut(vm, fn)->locals = vm->compiler.locals;
         leave_scope(vm);
-        resolve_goto_labels(vm, vm->compiler.comptime.macro_fns != NULL);
         resolve_objsize_queries(vm, obj_fn(fn)->body);
         mark_addr_escapes(obj_fn(fn)->body, fn);
         // mark this nested function's captures on whichever enclosing

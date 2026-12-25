@@ -618,6 +618,9 @@ Token *skip_to_stmt_end(VirtualMachine *vm, Token *tok);
 Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
                           char **out_msg, int *out_msg_len);
 int static_branch_value(VirtualMachine *vm, Node *cond);
+// Warns when control can reach the end `tok` of fn's body, and appends a
+// `return` of zero there.
+void cc_check_function_end(VirtualMachine *vm, Obj *fn, Token *tok);
 Node *stmt(VirtualMachine *vm, Token **rest, Token *tok);
 Node *to_assign(VirtualMachine *vm, Node *binary);
 Node *to_assign_post(VirtualMachine *vm, Node *binary);

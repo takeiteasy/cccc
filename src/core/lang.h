@@ -291,6 +291,7 @@ Node *cc_find_dependent_call(Node *node);
 // `val` of an ND_CAST to ty_comptime: unary `+` when zero.
 enum { CC_OPEN_PROMOTE = 1, CC_OPEN_FLOATING };
 Node *cc_retype(VirtualMachine *vm, Node *node);
+bool cc_call_is_noreturn(VirtualMachine *vm, Node *call);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_unary_deref(VirtualMachine *vm, Node *operand, Token *tok);

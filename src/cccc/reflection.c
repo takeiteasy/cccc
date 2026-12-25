@@ -1290,12 +1290,7 @@ bool __builtin_ast_call_is_noreturn(Node *call) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!call || (call->kind != ND_FUNCALL && call->kind != ND_BLOCK_CALL))
         return false;
-    if (call->func_ty && call->func_ty->is_noreturn)
-        return true;
-    Node *callee = __builtin_ast_call_callee(call);
-    Obj  *fn     = callee && callee->kind == ND_VAR ? callee->var : NULL;
-    return fn && (fn->is_noreturn || fn == vm->compiler.builtin_longjmp ||
-                  fn == vm->compiler.builtin__longjmp);
+    return cc_call_is_noreturn(vm, call);
 }
 
 CC_BUILTIN(__builtin_ast_function_parent, 1);

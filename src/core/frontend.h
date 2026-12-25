@@ -69,6 +69,13 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
 void cc_resolve_body_label_refs(VirtualMachine *vm, Obj *fn);
 
 /*!
+ @function cc_check_expanded_function_end
+ @abstract Runs the -Wreturn-type check of a function whose body held comptime
+           calls when it was parsed. Call it once they are expanded.
+*/
+void cc_check_expanded_function_end(VirtualMachine *vm, Obj *fn);
+
+/*!
  @brief Emit the -Wunused "unused label" warnings deferred by
              resolve_goto_labels().
  @details When comptime macros are present, a host label's only goto may be

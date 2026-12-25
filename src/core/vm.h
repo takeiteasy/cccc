@@ -1293,6 +1293,8 @@ struct VirtualMachine {
     // Error handling (setjmp/longjmp for exception-like behavior)
     jmp_buf
          *error_jmp_buf; // Jump buffer for error handling (NULL = use exit())
+    bool  error_recovers; // error_jmp_buf resumes the compile, so callbacks
+                          // in progress carry on
     char *error_message; // Last error message (when using longjmp)
     char *error_text;    // Its bare message, moved into CompileError.text
     CompileError *pending_notes; // expansion-backtrace notes for the

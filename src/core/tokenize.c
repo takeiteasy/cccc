@@ -639,7 +639,8 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
 
 // Frames of a guest callback the error interrupted are abandoned.
 static _Noreturn void jump_to_error_handler(VirtualMachine *vm) {
-    cccc_callback_chains_abandon();
+    if (!vm->error_recovers)
+        cccc_callback_chains_abandon();
     longjmp(*vm->error_jmp_buf, 1);
 }
 

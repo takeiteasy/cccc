@@ -86,7 +86,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `unused` | A | Unused variables and similar |
 | `implicit-function-declaration` | A | A call has no visible declaration[^implicit] |
 | `implicit-int` | A | Implicit `int` |
-| `return-type` | A | Missing or mismatched return |
+| `return-type` | A | Missing or mismatched return, or a `noreturn` function that can return[^return] |
 | `shadow` | A E | A declaration shadows another |
 | `format` | A | Format string problems in `printf`/`scanf`-family calls ([attributes-format.md](attributes-format.md)) |
 | `conversion` | A E | Narrowing integer conversion; umbrella for the next two |
@@ -148,6 +148,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 
 Accepted, but nothing reports them: `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
+[^return]: Control reaching the end counts, not the last statement: a function may end in a call to a `noreturn` function, an endless loop, a `switch` with a `default`, or a `goto`. Constant conditions such as `while (1)` are followed. A `switch` that names every enumerator needs no `default`. Where the end can be reached, the function returns 0, or a struct of zeros. A body holding comptime calls is checked once they are expanded.
 [^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under a native build it is always a hard error, because the guessed signature is never emitted into the generated C.
 
 [^multichar]: A plain constant is read as bytes, first byte highest: `'ab'` is `0x6162`, and a UTF-8 `'é'` is two bytes, `0xc3a9`. Past four bytes the last four are kept and the constant also warns as too long. More than one character in a `u8`, `u`, `U` or `L` constant is an error.
