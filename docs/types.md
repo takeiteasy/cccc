@@ -190,9 +190,20 @@ A native build with the other compiler (`CCCC_NATIVE_CC=gcc` on macOS) stops
 with `cccc/host layout disagreement` when the program uses one of the sizes in
 the second row.
 
-**Limitation:** with clang, a native build refuses a brace initializer for a
-local `_Atomic` struct ([#496](https://github.com/takeiteasy/cccc/issues/496)).
-Assign a plain struct instead.
+### Members of an `_Atomic` struct
+
+An `_Atomic` struct or union is read and assigned whole. Accessing one of its
+members is an error, as in clang; copy it to a plain one first:
+
+```c
+_Atomic I2 l = {5, 6};
+l.a = 1;               // error
+I2 v = l;              // fine
+v.a = 1;
+l = v;
+```
+
+`sizeof l.a` and `typeof(l.a)` are allowed, since they access nothing.
 
 ### Inferred declarations
 

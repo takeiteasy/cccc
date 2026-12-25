@@ -2835,6 +2835,10 @@ Node *__builtin_ast_member(Node *obj, const char *name) {
         return NULL;
     reflect_require(vm, obj, "MakeMember: object");
     reflect_require(vm, name, "MakeMember: member name");
+    add_type(vm, obj);
+    if (obj->ty && obj->ty->is_atomic)
+        reflect_link_error(vm, "MakeMember: a member of an _Atomic struct or "
+                               "union cannot be accessed");
     Node *node = member_lookup(vm, obj, name);
     if (!node)
         reflect_link_error(vm, "MakeMember: object is not a struct or union "

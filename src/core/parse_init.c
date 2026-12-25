@@ -1625,6 +1625,37 @@ static Node *create_lvar_init(VirtualMachine *vm, Initializer *init, Type *ty,
     return create_lvar_init_value(vm, init, ty, desg, over, tok);
 }
 
+static Node *new_memzero(VirtualMachine *vm, Obj *var, Token *tok) {
+    Node *node = new_node(vm, ND_MEMZERO, tok);
+    node->var  = var;
+    return node;
+}
+
+// The members of an _Atomic struct or union cannot be stored one by one, so
+// its value is built in a plain local and assigned whole.
+static Node *create_atomic_init(VirtualMachine *vm, Initializer *init, Type *ty,
+                                InitDesg *desg, bool over, Token *tok) {
+    Obj     *plain      = new_lvar(vm, "", 0, unqualified(vm, ty));
+    InitDesg plain_desg = {NULL, 0, NULL, plain};
+    Node    *members    = create_member_inits(vm, init, plain->ty, &plain_desg,
+                                              over || init->expr, tok);
+    Node    *lhs        = init_desg_expr(vm, desg, tok);
+    if (members->kind == ND_NULL_EXPR)
+        return init->expr ? new_binary(vm, ND_ASSIGN, lhs, init->expr, tok)
+                          : members;
+
+    Node *start = init->expr ? init->expr
+                  : over     ? init_desg_expr(vm, desg, tok)
+                             : NULL;
+    start = start ? new_binary(vm, ND_ASSIGN, new_var_node(vm, plain, tok),
+                               start, tok)
+                  : new_memzero(vm, plain, tok);
+    Node *store = new_binary(vm, ND_ASSIGN, lhs, new_var_node(vm, plain, tok),
+                             tok);
+    return new_binary(vm, ND_COMMA, start,
+                      new_binary(vm, ND_COMMA, members, store, tok), tok);
+}
+
 static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
                                     Type *ty, InitDesg *desg, bool over,
                                     Token *tok) {
@@ -1683,6 +1714,9 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
         free(items);
         return node;
     }
+
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && ty->is_atomic)
+        return create_atomic_init(vm, init, ty, desg, over, tok);
 
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !init->expr)
         return create_member_inits(vm, init, ty, desg, over, tok);
@@ -1838,6 +1872,12 @@ Node *node_expand_init_splice(VirtualMachine *vm, Node *splice, Node *chain) {
         tail   = next;
     }
 
+    // The nodes around the splice may be typed already, and add_type() stops
+    // at those.
+    Obj *saved                    = vm->compiler.initializing_var;
+    vm->compiler.initializing_var = var;
+    add_type(vm, result);
+    vm->compiler.initializing_var = saved;
     return result;
 }
 
@@ -1921,9 +1961,11 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
     if (splice_idx < 0)
         return false;
 
-    Node *node         = new_node(vm, ND_MEMZERO, tok);
-    node->var          = var;
+    Obj *object = var;
+    if (ty->is_atomic)
+        var = new_lvar(vm, "", 0, unqualified(vm, ty));
 
+    Node    *node      = new_memzero(vm, var, tok);
     InitDesg base_desg = {NULL, 0, NULL, var};
     for (int i = 0; i < splice_idx; i++) {
         Initializer *child = init->children[i];
@@ -1954,6 +1996,12 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
     splice->init_inferred_array = inferred_array;
 
     *out                        = new_binary(vm, ND_COMMA, node, splice, tok);
+    if (object != var)
+        *out = new_binary(vm, ND_COMMA, *out,
+                          new_binary(vm, ND_ASSIGN,
+                                     new_var_node(vm, object, tok),
+                                     new_var_node(vm, var, tok), tok),
+                          tok);
     return true;
 }
 
@@ -2003,9 +2051,7 @@ Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     if (!is_aggregate)
         return rhs;
 
-    Node *lhs = new_node(vm, ND_MEMZERO, tok);
-    lhs->var  = var;
-    return new_binary(vm, ND_COMMA, lhs, rhs, tok);
+    return new_binary(vm, ND_COMMA, new_memzero(vm, var, tok), rhs, tok);
 }
 
 static uint64_t read_buf(char *buf, int sz) {

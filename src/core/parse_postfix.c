@@ -612,6 +612,16 @@ Obj *cc_declare_runtime_extern(VirtualMachine *vm, Obj *ext) {
     return declare_runtime_extern(vm, ext)->var;
 }
 
+// C leaves the access undefined, and clang drops it.
+static void refuse_atomic_member(VirtualMachine *vm, Token *tok, Type *ty) {
+    const char *kind = ty && ty->kind == TY_UNION ? "union" : "struct";
+    const char *what = "a member of an _Atomic %s cannot be accessed; copy the "
+                       "%s to a plain one first";
+    if (!vm->collect_errors ||
+        !error_tok_recover(vm, tok, (char *)what, kind, kind))
+        error_tok(vm, tok, (char *)what, kind, kind);
+}
+
 // Create a node representing a struct member access, such as foo.bar
 // where foo is a struct and bar is a member name.
 //
@@ -652,6 +662,7 @@ Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok) {
         error_tok(vm, node->tok, "not a struct nor a union");
     }
 
+    bool atomic = node->ty->is_atomic;
     Type *ty = node->ty;
 
     // A qualified copy (e.g. "const struct S *") made while the tag S was
@@ -677,10 +688,13 @@ Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok) {
             }
             error_tok(vm, tok, what, tok->len, tok->loc);
         }
+        if (atomic && !vm->compiler.unevaluated)
+            refuse_atomic_member(vm, tok, node->ty);
         node         = new_unary(vm, ND_MEMBER, node, tok);
         node->member = mem;
         if (mem->name)
             break;
+        atomic = mem->ty->is_atomic;
         ty = mem->ty;
     }
     return node;
