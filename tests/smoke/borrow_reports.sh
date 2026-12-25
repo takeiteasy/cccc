@@ -1089,6 +1089,90 @@ void keeps_local(void) {
 #pragma cccc borrowed end
 EOF
 check copies
+cat > struct_results.c <<'EOF'
+#include "head.h"
+struct vec { int *data @owned; int n; };
+struct view { int *p; int n; };
+struct named { struct view v; const char *name; };
+struct view plain_view(struct vec *v);
+struct view on_stack(void) {
+    int x[3] = {1};
+    return (struct view){x, 3}; // want: this returns the address of 'x', which ends here
+}
+struct view set_later(void) {
+    int         x = 1;
+    struct view w;
+    w.p = &x;
+    w.n = 1;
+    return w; // want: this returns the address of 'x', which ends here
+}
+int freed(struct vec *v) {
+    struct view w = plain_view(v);
+    free(w.p);
+    return w.p[0]; // want: 'w.p' is used after it was freed
+}
+int searched(char *text) {
+    while (*text == ' ')
+        text++;
+    char *at = strchr(text, '=');
+    if (!at)
+        return 0;
+    free(text);
+    return at[0]; // want: 'at' is used after it was freed
+}
+int chosen(char *a, char *b, int first) {
+    char *text = first ? a : b, *at = strchr(text, 'x');
+    a = b = NULL;
+    free(text);
+    return at[0]; // want: 'at' is used after it was freed
+}
+#pragma cccc borrowed begin
+void push(struct vec *v, int x);
+struct view view(struct vec *v);
+@from(v) struct view of(struct vec *v, struct vec *w);
+struct view after(struct vec *v, struct vec *w) @from(w);
+struct named both(struct vec *v, const char *name);
+int initialized(struct vec *v) {
+    struct view w = view(v);
+    push(v, 1);
+    return w.p[0]; // want: 'w.p' may be used after a call that can free it
+}
+int by_member(struct vec *v) {
+    int *p = view(v).p;
+    push(v, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int nested(struct vec *v, const char *s) {
+    struct named w = both(v, s);
+    push(v, 1);
+    return w.v.p[0]; // want: 'w.v.p' may be used after a call that can free it
+}
+int before_mark(struct vec *v, struct vec *w) {
+    struct view a = of(v, w);
+    push(w, 1);
+    int n = a.p[0];
+    push(v, 1);
+    return n + a.p[0]; // want: 'a.p' may be used after a call that can free it
+}
+int after_mark(struct vec *v, struct vec *w) {
+    struct view a = after(v, w);
+    push(v, 1);
+    int n = a.p[0];
+    push(w, 1);
+    return n + a.p[0]; // want: 'a.p' may be used after a call that can free it
+}
+@from(v) struct view undeclared(struct vec *v, struct vec *w) {
+    push(v, 1);
+    return (struct view){w->data, 1}; // want: this may point into 'w', which @from does not name
+}
+struct view of_local(void) {
+    struct vec v = {0};
+    return view(&v); // want: this may return the address of 'v', which ends here
+}
+#pragma cccc borrowed end
+EOF
+check struct_results
+check struct_results -include cccc/checked.h
 check copies -include cccc/checked.h
 
 # The option takes two values, and the checker leaves the program alone.

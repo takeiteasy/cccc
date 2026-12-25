@@ -29,6 +29,8 @@
 #include <cccc/reflection.h>
 #include <stdlib.h>
 
+#define CB_MAX_FIELDS 16 // pointers followed in one struct
+
 // ---- Steps -----------------------------------------------------------------
 
 // What one step does. `a` is the slot it is about.
@@ -69,6 +71,7 @@
 #define CBO_WIPE    33 // the struct `at` is stored as a whole
 #define CBO_ZERO    34 // the local a is filled with zeros
 #define CBO_LENT    35 // a call may have written to the local a
+#define CBO_GIVEN   36 // a is returned inside a struct
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -220,11 +223,14 @@ struct CbFn {
     int             holder; // CBH_*, for that address
     int            *lent; // locals lent to the call being built
     int             nlent, lent_cap;
-    struct CbMap    named; // the pointer members the function names
+    struct CbMap    named; // the pointer members the function names or returns
+    bool            noted;
     struct CbMap    shares; // by struct: what cb_shares answered
     bool            copying; // a place is made for a copy
     int             ncopied; // places made like that
     int             ncopied_part;
+    // What holds the pointers in the struct the last call returned.
+    int             made[CB_MAX_FIELDS], nmade;
     int             at;      // the block being filled
     int             inside;  // the innermost scope
     int             brk, brk_scope, cont, cont_scope;

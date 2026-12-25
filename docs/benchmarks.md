@@ -95,11 +95,11 @@ With the borrow checker (`--plugin=borrow`), seconds to run a program of one fun
 
 | Statements | Without | Borrow checker | Checked pointers |
 |---|---|---|---|
-| 1,000 | 0.02 | 0.16 | 0.45 |
-| 4,000 | 0.07 | 0.37 | 1.49 |
-| 8,000 | 0.13 | 0.60 | 2.92 |
+| 1,000 | 0.02 | 0.18 | 0.44 |
+| 4,000 | 0.07 | 0.38 | 1.43 |
+| 8,000 | 0.13 | 0.64 | 2.81 |
 
-When each group of four statements reads a pointer out of a struct into a local of its own and calls a function that may change the struct, 4,000 statements take 0.55 seconds, and 0.05 without the checker.
+When each group of four statements reads a pointer out of a struct into a local of its own and calls a function that may change the struct, 4,000 statements take 0.55 seconds, and 0.05 without the checker. When most of them copy a struct with two pointers, as in a swap, 1,500 lines take 0.50 seconds, and 0.05 without.
 
 A function with thousands of locals of its own takes longer to build natively without optimisation, in the host compiler: 16,000 take 8 seconds with Apple clang.
 

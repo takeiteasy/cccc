@@ -65,7 +65,7 @@ struct person { char *name @owned; };            // the struct has to free it
 | | A member or local | What is stored there is owned by it |
 | `@nullable` | Any of these | May be null |
 | `@noescape` | A parameter | The call [does not keep it](borrow-lifetimes.md#what-a-function-may-keep) |
-| `@from(v)` | A result | It [points into the argument `v`](borrow-lifetimes.md), or something `v` owns |
+| `@from(v)` | A result, or a function that returns a struct | It [points into the argument `v`](borrow-lifetimes.md), or something `v` owns |
 
 ```c
 void rename(struct person *who) {
@@ -134,7 +134,7 @@ void drop_both(struct vec *v) {
 | `memcpy(&t, v, sizeof t)` between the same struct type | Yes |
 | `t.data = v->data` | Yes |
 | An array of pointers inside the struct | No |
-| A struct that a function returned ([#488](https://github.com/takeiteasy/cccc/issues/488)) | No |
+| A struct that a function returned | [Like a pointer it returned](borrow-lifetimes.md#structs) |
 
 `t = (struct vec){0}` makes every pointer in `t` null. Making a copy never counts as using the pointers in it.
 

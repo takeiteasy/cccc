@@ -1136,6 +1136,19 @@ struct CbRun {
         }
 }
 
+// Whether an @owned member found in block `in` holds block `id`: `in` owns it
+// for that, and not because it points there.
+[[cccc::comptime]] bool cb_stored_in(struct CbRun *r, unsigned long id,
+                                     unsigned long in) {
+    for (int i = 0; i < r->f->nplace; i++) {
+        struct CbSlot *s = &r->f->slot[r->f->place[i]];
+        if (s->owned && s->base >= 0 && cb_holds(r->slot[r->f->place[i]], id) &&
+            cb_holds(cb_as_owner(r->slot[s->base]), in))
+            return true;
+    }
+    return false;
+}
+
 // Reports a result that points to a local.
 [[cccc::comptime]] void cb_check_local(struct CbRun *r, int slot, Node *at) {
     unsigned long value = r->slot[slot];
@@ -1150,7 +1163,8 @@ struct CbRun {
         certain = false;
         if (cb_is_result(r, id))
             CB_EACH_ID(in, r->owner[id])
-                if (cb_on_stack(r, in) && cb_may_fit(r, id, in)) {
+                if (cb_on_stack(r, in) && cb_may_fit(r, id, in) &&
+                    !cb_stored_in(r, id, in)) {
                     local = true;
                     var   = var ? var : cb_local_of(r, in, 0);
                 }
@@ -1404,12 +1418,12 @@ struct CbRun {
 // In @borrowed code, `@from` has to name every parameter a result points into.
 [[cccc::comptime]] void cb_check_from(struct CbRun *r, int slot, Node *at) {
     Type *result = TypeReturnType(ObjType(r->f->fn));
-    if (!ParamHasAttr(result, "from") || ParamHasAttr(result, "owned") ||
+    if (cb_from_count(result, r->f->fn) < 0 || ParamHasAttr(result, "owned") ||
         !cb_strict(r, at))
         return;
     for (int i = 0; i < FnParamCount(r->f->fn); i++) {
         int given = r->f->given[i];
-        if (given < 0 || cb_says_from(result, i))
+        if (given < 0 || cb_says_from(result, r->f->fn, i))
             continue;
         CB_EACH_ID(id, r->slot[slot])
             if (id == given || cb_reaches(r, id, CB_ONE(given))) {
@@ -1602,6 +1616,12 @@ struct CbRun {
             else
                 cb_check_pass(r, a, s->at);
             cb_give_up(r, r->slot[a]);
+            break;
+        case CBO_GIVEN:
+            if (r->report) {
+                cb_check_from(r, a, s->at);
+                cb_check_local(r, a, s->at);
+            }
             break;
         case CBO_RETURN:
         case CBO_STORE:

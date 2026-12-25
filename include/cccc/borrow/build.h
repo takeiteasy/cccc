@@ -32,7 +32,6 @@
 #define CBX_NULL  -2
 
 #define CB_MAX_PLACES 64 // and as many made by copies
-#define CB_MAX_FIELDS 16 // pointers followed in one struct
 
 [[cccc::comptime]] void cb_report(Node *at, const char *format,
                                   const char *name);
@@ -636,6 +635,18 @@
             cb_note_named(f, kid[i]);
 }
 
+// Notes every pointer member of the struct a function returns, which leave it
+// unnamed.
+[[cccc::comptime]] void cb_note_returned(struct CbFn *f, Type *type) {
+    int count = cb_is_struct(type) ? StructMemberCount(type) : 0;
+    for (int i = 0; i < count; i++) {
+        Member *m = StructMemberAt(type, i);
+        if (cb_is_pointer(MemberType(m)) && !cb_map_get(&f->named, m))
+            cb_map_add(&f->named, m, 1);
+        cb_note_returned(f, MemberType(m));
+    }
+}
+
 // Whether a struct of this type has a pointer member that is followed.
 [[cccc::comptime]] bool cb_shares(struct CbFn *f, Type *type) {
     int count = StructMemberCount(type);
@@ -645,8 +656,11 @@
     int         answer = cb_map_get(&f->shares, key);
     if (answer)
         return answer == 2;
-    if (!f->named.count)
+    if (!f->noted) {
+        f->noted = true;
         cb_note_named(f, FnBody(f->fn));
+        cb_note_returned(f, TypeReturnType(ObjType(f->fn)));
+    }
     bool shares = false;
     for (int i = 0; i < count && !shares; i++) {
         Member *m = StructMemberAt(type, i);
@@ -678,7 +692,7 @@
             field[found++] = inner;
             continue;
         }
-        if (inner != n)
+        if (inner != n && cb_place_root(f, inner))
             cb_enter_part(f, inner, false);
         found = cb_fields(f, of, inner, field, found);
     }
@@ -747,13 +761,48 @@
             value[i] = shared[i];
         return count;
     }
+    f->nmade = 0;
     cb_value(f, n);
+    if (kind == NK_FUNCALL || kind == NK_BLOCK_CALL) {
+        for (int i = 0; i < f->nmade; i++)
+            value[i] = f->made[i];
+        return f->nmade;
+    }
     if (kind == NK_ASSIGN)
         n = cb_uncast(NodeLhs(n));
     kind = NodeKind(n);
     return kind == NK_VAR || kind == NK_MEMBER || kind == NK_DEREF
                ? cb_read_fields(f, n, value, n)
                : 0;
+}
+
+// What the member `n` is read from when that is a value, such as `f()` in
+// `f().v.data`, or NULL.
+[[cccc::comptime]] Node *cb_read_from(Node *n) {
+    while (NodeKind(n) == NK_MEMBER)
+        n = cb_uncast(NodeLhs(n));
+    int kind = NodeKind(n);
+    return kind == NK_VAR || kind == NK_DEREF || !cb_is_struct(NodeType(n)) ? 0
+                                                                           : n;
+}
+
+// Reads the pointer member `n` of the struct value `whole`.
+[[cccc::comptime]] int cb_member_of(struct CbFn *f, Node *n, Node *whole) {
+    Node *field[CB_MAX_FIELDS];
+    int   value[CB_MAX_FIELDS];
+    int   count = cb_struct_value(f, whole, value);
+    int   found = count ? cb_fields(f, NodeType(whole), whole, field, 0) : 0;
+    for (int i = 0; i < found && i < count; i++) {
+        Node *a = n, *b = field[i];
+        while (NodeKind(a) == NK_MEMBER && NodeKind(b) == NK_MEMBER &&
+               NodeMember(a) == NodeMember(b)) {
+            a = cb_uncast(NodeLhs(a));
+            b = cb_uncast(NodeLhs(b));
+        }
+        if (NodeKind(a) != NK_MEMBER && NodeKind(b) != NK_MEMBER)
+            return value[i];
+    }
+    return CBX_OTHER;
 }
 
 // The memory that `value` was read from still holds it once it is stored
@@ -956,11 +1005,25 @@
            (cb_is_struct(TypeBase(from)) || cb_is_pointer(TypeBase(from)));
 }
 
+// The arguments of `@from` on this result, of `fn` if that is known: their
+// number, or -1 without the mark, and each of them. A struct result has the
+// mark on the function.
+[[cccc::comptime]] int cb_from_count(Type *result, Obj *fn) {
+    if (!cb_is_struct(result))
+        return ParamAttrArgCount(result, "from");
+    return fn ? FnAttrArgCount(fn, "from") : -1;
+}
+[[cccc::comptime]] int cb_from_param(Type *result, Obj *fn, int k) {
+    return NodeParamIndex(cb_uncast(cb_is_struct(result)
+                                        ? FnAttrArg(fn, "from", k)
+                                        : ParamAttrArg(result, "from", k)));
+}
+
 // Whether `@from` on this result names parameter `i`.
-[[cccc::comptime]] bool cb_says_from(Type *result, int i) {
-    int count = ParamAttrArgCount(result, "from");
+[[cccc::comptime]] bool cb_says_from(Type *result, Obj *fn, int i) {
+    int count = cb_from_count(result, fn);
     for (int k = 0; k < count; k++)
-        if (NodeParamIndex(cb_uncast(ParamAttrArg(result, "from", k))) == i)
+        if (cb_from_param(result, fn, k) == i)
             return true;
     return false;
 }
@@ -991,11 +1054,11 @@
 }
 
 // Reports an argument of `@from` that is no pointer parameter.
-[[cccc::comptime]] void cb_check_names(Type *type, Node *at) {
+[[cccc::comptime]] void cb_check_names(Type *type, Obj *fn, Node *at) {
     Type *result = TypeReturnType(type);
-    int   count  = ParamAttrArgCount(result, "from");
+    int   count  = cb_from_count(result, fn);
     for (int k = 0; k < count; k++) {
-        int i = NodeParamIndex(cb_uncast(ParamAttrArg(result, "from", k)));
+        int i = cb_from_param(result, fn, k);
         if (i >= 0 && i < TypeParamCount(type) &&
             (cb_is_pointer(TypeParamAt(type, i)) ||
              cb_is_array(TypeParamAt(type, i))))
@@ -1019,6 +1082,39 @@
         return;
     f->origin[id] = f->origin[id + 1] = kind;
     f->nresult++;
+}
+
+// Makes a block for each pointer in the struct that the call `n` returned. The
+// arguments, in `value`, are tied to them as `kind` says.
+[[cccc::comptime]] void cb_make_fields(struct CbFn *f, Node *n, int kind,
+                                       int *value, int count) {
+    Node *field[CB_MAX_FIELDS];
+    int   made[CB_MAX_FIELDS];
+    int   total = cb_fields(f, NodeType(n), n, field, 0);
+    int  *into  = __builtin_alloca((count + 1) * sizeof(int));
+    for (int i = 0; i < total; i++) {
+        Type *type = NodeType(field[i]);
+        made[i]    = CBX_OTHER;
+        // An owner is the caller's now, and made of nothing it had.
+        if (TypeKind(TypeBase(type)) == TK_FUNC || cb_marked(field[i], "owned"))
+            continue;
+        int id  = cb_object(f);
+        made[i] = cb_temp(f);
+        cb_step(f, CBO_EXTERN, made[i],
+                cb_marked(field[i], "nullable") ? CBE_MAYBE : CBE_UNTOLD, n)
+            ->c = id;
+        for (int k = 0; k < count; k++)
+            into[k] = value[k] >= 0 &&
+                              (kind != CBT_INTO ||
+                               cb_may_reach(
+                                   NodeType(cb_uncast(CallArgAt(n, k))), type))
+                          ? value[k]
+                          : CBX_OTHER;
+        cb_tie(f, id, kind, into, count, n);
+    }
+    for (int i = 0; i < total; i++)
+        f->made[i] = made[i];
+    f->nmade = total;
 }
 
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
@@ -1144,14 +1240,15 @@
     bool  nullable = returned && ParamHasAttr(returned, "nullable");
     bool  owned    = returned && ParamHasAttr(returned, "owned");
     int   ties     = CBT_NONE;
-    if (cb_is_pointer(result) && !owned && !CallIsNoreturn(n) &&
-        TypeKind(TypeBase(result)) != TK_FUNC) {
+    bool  makes    = !row && cb_is_struct(result) && cb_shares(f, result);
+    if (makes || (cb_is_pointer(result) && !owned && !CallIsNoreturn(n) &&
+                  TypeKind(TypeBase(result)) != TK_FUNC)) {
         if (row)
             ties = row->result == 'i' || row->result == 'j' ? CBT_INSIDE
                                                             : CBT_NONE;
-        else if (returned && ParamHasAttr(returned, "from")) {
+        else if (returned && cb_from_count(returned, fn) >= 0) {
             ties = CBT_SAID;
-            cb_check_names(type, n);
+            cb_check_names(type, fn, n);
         } else
             ties = CBT_INTO;
     }
@@ -1161,9 +1258,9 @@
         if (value[i] < 0 || ties == CBT_NONE ||
             !strchr("-kv", how[i]) ||
             (ties == CBT_INSIDE && i != (row->result == 'j')) ||
-            (ties == CBT_INTO &&
+            (ties == CBT_INTO && !makes &&
              !cb_may_reach(NodeType(cb_uncast(CallArgAt(n, i))), result)) ||
-            (ties == CBT_SAID && !cb_says_from(returned, i)))
+            (ties == CBT_SAID && !cb_says_from(returned, fn, i)))
             continue;
         from[i] = value[i];
         if (f->slot[value[i]].place) {
@@ -1204,6 +1301,8 @@
         cb_cut(f);
         return CBX_OTHER;
     }
+    if (makes)
+        cb_make_fields(f, n, ties, from, count);
     if (!cb_is_pointer(result))
         return CBX_OTHER;
     if (row && row->result == 'a')
@@ -1298,6 +1397,9 @@
         case NK_DEREF: {
             if (cb_is_array(NodeType(n)))
                 return cb_address(f, n);
+            Node *whole = cb_is_pointer(NodeType(n)) ? cb_read_from(n) : 0;
+            if (whole && cb_shares(f, NodeType(whole)))
+                return cb_member_of(f, n, whole);
             f->through = CBX_OTHER;
             int slot = cb_lvalue(f, n), through = f->through;
             if (!cb_is_pointer(NodeType(n)))
@@ -1684,12 +1786,19 @@
         }
         case NK_RETURN: {
             int depth = f->depth, loose = f->nloose;
-            f->keep   = NodeLhs(n) && cb_is_pointer(NodeType(NodeLhs(n)));
-            int value = cb_value(f, NodeLhs(n));
-            f->keep   = false;
-            if (value >= 0 && NodeLhs(n) &&
-                cb_is_pointer(NodeType(NodeLhs(n))))
-                cb_step(f, CBO_RETURN, value, f->owner, n);
+            Node *what = NodeLhs(n);
+            int   in[CB_MAX_FIELDS], count = 0;
+            f->keep = what && cb_is_pointer(NodeType(what));
+            if (what && cb_is_struct(NodeType(what)))
+                count = cb_struct_value(f, what, in);
+            else
+                in[0] = cb_value(f, what);
+            for (int i = 0; i < count; i++)
+                if (in[i] >= 0)
+                    cb_step(f, CBO_GIVEN, in[i], 0, n);
+            if (f->keep && in[0] >= 0)
+                cb_step(f, CBO_RETURN, in[0], f->owner, n);
+            f->keep = false;
             cb_settle(f, depth, loose, n);
             f->depth  = depth;
             f->nloose = loose;
@@ -1712,7 +1821,7 @@
     cb_enter(f, cb_block(f));
     cb_open_scope(f);
     Type *type = ObjType(fn);
-    cb_check_names(type, FnBody(fn));
+    cb_check_names(type, fn, FnBody(fn));
     f->given   = malloc((FnParamCount(fn) + 1) * sizeof *f->given);
     for (int i = 0; i < FnParamCount(fn); i++) {
         Obj *param  = FnParamAt(fn, i);

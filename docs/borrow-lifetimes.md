@@ -80,6 +80,28 @@ The mark is checked where the function is defined: returning a pointer into a pa
 }
 ```
 
+### Structs
+
+A pointer inside a struct that a call returned follows the same rules. `@from` goes on the function, before or after it, because there is no `*` to write it after:
+
+```c
+struct vec  { int *data @owned; int n; };
+struct view { int *p; int n; };
+#pragma cccc borrowed begin
+void vec_push(struct vec *v, int x);
+@from(v) struct view vec_view(struct vec *v, struct vec *log);
+
+int sum(struct vec *v, struct vec *log) {
+    struct view w = vec_view(v, log);
+    vec_push(log, 1);       // fine: w does not point into log
+    vec_push(v, 1);
+    return w.p[0];          // error: 'w.p' may be used after a call that can free it
+}
+#pragma cccc borrowed end
+```
+
+An `@owned` member of the struct belongs to the caller, and points into none of the arguments.
+
 ## Pointers to Locals
 
 A local's memory ends with its scope. Returning its address, or using it later, is an error everywhere:
@@ -160,5 +182,7 @@ libc functions need no marks.
 | A result that points into a global | The call does not show it |
 | An unmarked result that points into an argument of an unrelated type, such as a `struct a *` into a local `struct b` | The types say it points elsewhere. `char` and `void` pointers count as any type, and `@from` always counts |
 | A local's address stored in a global or an object, outside `@borrowed` code | It may be set again in time |
-| A local's address or a lent pointer inside a struct that a function returns or is passed | Only structs that are assigned are followed ([#488](https://github.com/takeiteasy/cccc/issues/488)) |
+| A lent pointer inside a struct that is passed by value | The struct's members are not looked at when it is passed |
+| `@from` on a struct result, when two declarations name different parameters | The first one counts |
+| `@from` on a struct result, in a call through a function pointer | The mark is not part of the pointer's type. The result may point into every argument |
 | A pointer put in a struct and read back after a call that got the struct, `t.name = b->data; use(&t); refill(b); t.name[0]` | The call may have changed it |

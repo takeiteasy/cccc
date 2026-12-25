@@ -1342,3 +1342,96 @@ void test_owning_copies(void) {
     AssertEq(take_out(&y), 10);
     AssertTrue(!x.data && x.n == 1);
 }
+
+// ---- Structs that calls return ---------------------------------------------
+
+struct span {
+    int *p;
+    int  n;
+};
+struct cell {
+    int *item @owned;
+    int  n;
+};
+
+static struct buf replaced(struct buf *b) {
+    struct buf t = *b;
+    b->p         = NULL;
+    return t;
+}
+static char partly_searched(char *a, char *b, int use_b) {
+    char *q = strchr(a, 'x'), *p = use_b ? b : a;
+    a = NULL;
+    free(p);
+    return use_b ? q[0] : 'x';
+}
+static char chosen_twice(char *a, char *b, int first, int second) {
+    char *q = strchr(first ? a : b, 'x'), *p = second ? a : b;
+    a = b = NULL;
+    free(p);
+    return first != second ? q[0] : 'x';
+}
+
+#pragma cccc borrowed begin
+static struct span whole(const struct ints *v) {
+    return (struct span){v->data, v->n};
+}
+@from(v)
+static struct span first_of(struct ints *v, struct ints *w) {
+    w->n++;
+    return whole(v);
+}
+static struct span fixed(void) {
+    static int x[2] = {3, 4};
+    return (struct span){x, 2};
+}
+static struct cell new_cell(int x) {
+    struct cell c;
+    c.item = malloc(sizeof *c.item);
+    if (c.item)
+        *c.item = x;
+    c.n = 1;
+    return c;
+}
+static int two_views(struct ints *v) {
+    struct span a = whole(v), b = whole(v);
+    return a.p[0] + b.p[0] + whole(v).n;
+}
+static int unrelated(struct ints *v, struct ints *w) {
+    struct span a = first_of(v, w);
+    push_int(w, 1);
+    return a.p[0];
+}
+static int viewed_again(struct ints *v) {
+    struct span a = whole(v);
+    push_int(v, 1);
+    a = whole(v);
+    return a.p[0];
+}
+#pragma cccc borrowed end
+
+[[cccc::test]]
+void test_struct_results(void) {
+    struct buf b = new_buf("abc"), t = replaced(&b);
+    AssertTrue(!b.p && t.p[0] == 'a');
+    free(t.p);
+    t = new_buf("de");
+    AssertEq(t.p[1], 'e');
+    free(t.p);
+    AssertEq(partly_searched(strdup("x"), strdup("y"), 0), 'x');
+    char *kept_x = strdup("x");
+    AssertEq(partly_searched(kept_x, strdup("y"), 1), 'x');
+    free(kept_x);
+    kept_x = strdup("x");
+    AssertEq(chosen_twice(kept_x, strdup("y"), 1, 0), 'x');
+    free(kept_x);
+    struct cell c = new_cell(8);
+    AssertEq(*c.item, 8);
+    free(c.item);
+    int         m[2] = {5, 6}, k[1] = {7};
+    struct ints v = {m, 2}, w = {k, 1};
+    AssertEq(two_views(&v), 12);
+    AssertEq(unrelated(&v, &w), 5);
+    AssertEq(viewed_again(&v), 5);
+    AssertEq(fixed().p[1], 4);
+}

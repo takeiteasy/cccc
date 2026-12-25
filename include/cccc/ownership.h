@@ -71,8 +71,14 @@ __cccc_noescape(AttrTarget *target) {
     }
 }
 
-// `@from()` points into none of the arguments.
+// `@from()` points into none of the arguments. For a struct result it is written
+// on the function.
 [[cccc::comptime(attribute("from"))]] void __cccc_from(AttrTarget *target, ...) {
+    if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION) {
+        int kind = TypeKind(TypeReturnType(AttrTargetType(target)));
+        if (kind == TK_STRUCT || kind == TK_UNION)
+            return;
+    }
     __cccc_need_pointer(target, "from");
     if (AttrTargetKind(target) != ATTR_TARGET_RETURN) {
         const char *name = AttrTargetName(target);
