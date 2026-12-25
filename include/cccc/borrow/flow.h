@@ -56,6 +56,8 @@
 #define CBO_CHANGE  21 // argument b, in a, may lose what it owns to the call
 #define CBO_OVERLAP 22 // arguments a and b may not reach one owner: c is CBC_*
 #define CBO_GLOBALS 23 // the call may change what globals own
+#define CBO_PART    24 // a = the address of the part a, inside what b holds
+#define CBO_INDEX   25 // the index variable a changes
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -103,9 +105,25 @@ struct CbScope {
     int first, count; // in CbFn.scoped
 };
 
+// Which element: `var * scale + by` bytes from the first.
+struct CbIndex {
+    int  var; // in CbFn.index, or -1
+    long scale, by, size;
+    bool some;  // nothing says which
+    bool given; // written, unlike in `*p`
+};
+
+struct CbIndexVar {
+    Obj *var;
+    bool used; // an element is chosen by it
+    bool lost; // its address is taken
+};
+
 struct CbSlot {
     Obj  *var;  // or NULL for a temporary or a place
     Node *path; // a place: `s->next`
+    Obj  *start; // the variable the path starts from
+    Member *last; // the member it ends in, or NULL for an element
     int   root; // the slot of the variable the path starts from, or -1
     int   next; // the next place with the same root, or -1
     int   places; // the first place that starts from this one, or -1
@@ -116,6 +134,10 @@ struct CbSlot {
     bool  fixed;  // points to const, or is a const struct
     bool  whole;  // not a pointer but a struct: it always holds `known`
     bool  place; // memory others may write to
+    bool  part;  // not a pointer but a struct inside `base`
+    bool  element; // of an array: `index` says which
+    bool  loose_index; // an index on its path is not followed
+    struct CbIndex index;
     bool  lost;  // its address is taken: cannot be followed
     bool  declared;
 };
@@ -161,6 +183,14 @@ struct CbFn {
     int            *origin; // the place a block was read from, or -1
     int             nobject, origin_cap;
     struct CbMap    wholes;
+    struct CbMap    indexes; // variables, by their place in `index` + 1
+    struct CbIndexVar *index;
+    int             nindex, index_cap;
+    struct CbStep  *use; // slot `b` has index variable `a` on its path
+    int             nuse, use_cap;
+    int            *part; // every part's slot
+    int             npart, part_cap;
+    Obj            *moving; // the pointer being assigned
     int            *loose; // hidden variables this expression has set
     int             nloose, loose_cap;
     int            *place; // every place's slot
@@ -264,7 +294,8 @@ struct CbFn {
 
 [[cccc::comptime]] int cb_slot(struct CbFn *f, Obj *var) {
     CB_GROW(f, slot, nslot, slot_cap);
-    f->slot[f->nslot] = (struct CbSlot){var, 0, -1, -1, -1, -1, -1};
+    f->slot[f->nslot] = (struct CbSlot){.var = var, .root = -1, .next = -1, .places = -1,
+                                         .base = -1, .known = -1};
     return f->nslot++;
 }
 
@@ -345,6 +376,11 @@ struct CbFn {
     free(f->alias);
     free(f->target);
     free(f->origin);
+    free(f->indexes.key);
+    free(f->indexes.value);
+    free(f->index);
+    free(f->use);
+    free(f->part);
     free(f->wholes.key);
     free(f->wholes.value);
     free(f->vars.key);

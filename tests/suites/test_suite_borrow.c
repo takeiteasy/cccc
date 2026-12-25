@@ -649,3 +649,207 @@ void test_owned_members(void) {
     AssertEq(walk(list), 2);
     drop_links(list);
 }
+
+// ---- Elements and members --------------------------------------------------
+
+struct entry {
+    char *key @owned;
+    int  n;
+};
+struct map {
+    struct entry *slot @owned;
+    int          cap;
+};
+struct tree {
+    struct tree *lhs, *rhs;
+    char        *tag @owned @nullable;
+    int          kind;
+};
+
+#pragma cccc borrowed begin
+static void vec_move(struct vec *to, struct vec *from) {
+    for (int i = 0; i < from->n; i++)
+        vec_push(to, from->data[i]);
+    vec_drop(from);
+}
+static int apart(void) {
+    struct vec v[4] = {0};
+    for (int i = 0; i < 4; i++)
+        vec_push(&v[i], 10 + i);
+    int *p = v[0].data;
+    vec_move(&v[2], &v[3]);
+    vec_move(v + 2, v + 1);
+    int sum = p[0] + vec_sum(&v[2]);
+    for (int i = 1; i < 4; i++)
+        vec_move(&v[i - 1], &v[i]);
+    for (int i = 0; i < 4; i++)
+        vec_drop(&v[i]);
+    return sum;
+}
+static int members_apart(struct pair *s) {
+    struct vec *a = &s->a, *b = &s->b;
+    vec_push(a, 1);
+    vec_push(b, 41);
+    int *q = a->data;
+    vec_push(&s->b, 0);
+    int first = q[0];
+    vec_move(a, b);
+    first += a->data[1];
+    vec_drop(a);
+    return first;
+}
+static void exchange(struct vec *v, int i, int j) {
+    struct vec t = v[i];
+    v[i]         = v[j];
+    v[j]         = t;
+}
+static void sort(struct vec *v, int n) {
+    for (int i = 1; i < n; i++) {
+        struct vec t = v[i];
+        int        j = i;
+        while (j > 0 && v[j - 1].n > t.n) {
+            v[j] = v[j - 1];
+            j--;
+        }
+        v[j] = t;
+    }
+}
+static char *@owned *@owned @nullable copies(int n) {
+    char *@owned *a = calloc(n, sizeof *a);
+    if (!a)
+        return NULL;
+    for (int i = 0; i < n; i++)
+        a[i] = copy("*");
+    return a;
+}
+static bool matches(struct entry *e, const char *key) {
+    e->n++;
+    return !strcmp(e->key, key);
+}
+static struct entry *@nullable find(struct map *m, const char *key) {
+    for (int i = 0; i < m->cap; i++) {
+        struct entry *e = &m->slot[i];
+        if (matches(e, key))
+            return e;
+    }
+    return NULL;
+}
+static void rename_all(struct map *m, struct vec *seen) {
+    for (int i = 0; i < m->cap; i++) {
+        struct entry *e = &m->slot[i];
+        if (!e->n)
+            continue;
+        char *key = copy("new");
+        free(m->slot[i].key);
+        m->slot[i].key = key;
+        vec_push(seen, i);
+    }
+}
+static bool add(struct map *m, const char *key) {
+    struct entry *bigger = realloc(m->slot, (m->cap + 1) * sizeof *bigger);
+    if (!bigger)
+        return false;
+    m->slot              = bigger;
+    m->slot[m->cap].key  = copy(key);
+    m->slot[m->cap++].n  = 0;
+    return true;
+}
+static void reset(struct map *m, int i) {
+    m->slot[i].n = 0;
+}
+static int reset_all(struct map *m) {
+    int count = 0;
+    for (int i = 0; i < m->cap; i++) {
+        struct entry *e = &m->slot[i]; // taken again after each call
+        if (!e->n)
+            continue;
+        count += e->n;
+        reset(m, i);
+    }
+    return count;
+}
+static void map_drop(struct map *m) {
+    for (int i = 0; i < m->cap; i++)
+        free(m->slot[i].key);
+    free(m->slot);
+}
+static void order(struct tree **a, struct tree **b) {
+    if ((*a)->kind > (*b)->kind) {
+        struct tree *t = *a;
+        *a             = *b;
+        *b             = t;
+    }
+}
+static int operands(struct tree *t) {
+    order(&t->lhs, &t->rhs);
+    struct tree *r = t->rhs;
+    t->kind++;
+    order(&t->rhs, &t->lhs);
+    return r->kind;
+}
+#pragma cccc borrowed end
+
+static int freed_from_the_end(char **names, int n) {
+    while (n > 1)
+        free(names[--n]);
+    n--;
+    free(names[n]);
+    free(names);
+    return n;
+}
+static void freed_by_pointer(char **names, int n) {
+    for (char **p = names; n--; p++)
+        free(*p);
+    free(names);
+}
+static void freed_apart(char **names, int i, int j) {
+    free(names[i]);
+    free(names[j]);
+    i += 2;
+    free(names[i]);
+    names[i] = NULL;
+    free(names[i]);
+    free(names);
+}
+
+[[cccc::test]]
+void test_elements(void) {
+    AssertEq(apart(), 10 + 12 + 13 + 11);
+    struct vec v[3] = {0};
+    for (int i = 0; i < 3; i++)
+        for (int j = i; j < 3; j++)
+            vec_push(&v[i], j);
+    exchange(v, 0, 1);
+    AssertEq(v[1].n, 3);
+    sort(v, 3);
+    for (int i = 0; i < 3; i++) {
+        AssertEq(v[i].n, i + 1);
+        vec_drop(&v[i]);
+    }
+    char **names = copies(3);
+    AssertEq(names[2][0], 42);
+    AssertEq(freed_from_the_end(names, 3), 0);
+    freed_by_pointer(copies(2), 2);
+    freed_apart(copies(3), 0, 1);
+}
+
+[[cccc::test]]
+void test_pointer_to_member(void) {
+    struct pair s = {0};
+    AssertEq(members_apart(&s), 42);
+    struct map m = {0};
+    AssertTrue(add(&m, "a") && add(&m, "b"));
+    AssertEq(find(&m, "b") - m.slot, 1);
+    struct vec seen = {0};
+    rename_all(&m, &seen);
+    AssertEq(seen.n, 2);
+    AssertEq(m.slot[0].key[0], 'n');
+    AssertEq(reset_all(&m), 2);
+    vec_drop(&seen);
+    map_drop(&m);
+    struct tree x = {.kind = 1}, y = {.lhs = &x, .kind = 2},
+                t = {.lhs = &y, .rhs = &x};
+    x.lhs = &y;
+    AssertEq(operands(&t), 2);
+    AssertEq(t.kind, 1);
+}

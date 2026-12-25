@@ -105,31 +105,78 @@ struct CbRun {
     return out | flags;
 }
 
+#define CB_MAX_INSIDE 8 // a pointer walking down a tree is inside itself
+
+// The slot of the struct or element that block `id` is, or NULL.
+[[cccc::comptime]] struct CbSlot *cb_part_of(struct CbRun *r,
+                                             unsigned long id) {
+    int from = r->f->origin[id];
+    return from >= 0 && r->f->slot[from].part ? &r->f->slot[from] : 0;
+}
+
+// `value` with what its parts are inside of.
+[[cccc::comptime]] unsigned long cb_outer(struct CbRun *r,
+                                          unsigned long value) {
+    for (int i = 0; r->f->npart && i < CB_MAX_INSIDE; i++) {
+        unsigned long out = value;
+        CB_EACH_ID(id, value)
+            if (cb_part_of(r, id))
+                out = cb_union(out, r->owner[id] & ~(unsigned long)CB_FLAGS, 0);
+        if (out == value)
+            break;
+        value = out;
+    }
+    return value;
+}
+
 [[cccc::comptime]] bool cb_held(struct CbRun *r, unsigned long id, int but) {
     for (int i = 0; i < r->f->nslot; i++)
-        if (r->slot[i] > CB_FLAGS && i != but && cb_holds(r->slot[i], id))
+        if (r->slot[i] > CB_FLAGS && i != but && !r->f->slot[i].part &&
+            (cb_holds(r->slot[i], id) ||
+             (r->f->npart && cb_holds(cb_outer(r, r->slot[i]), id))))
             return true;
     return false;
 }
 
 // ---- Reports ---------------------------------------------------------------
 
-[[cccc::comptime]] const char *cb_path(Node *n) {
+[[cccc::comptime]] const char *cb_path(struct CbFn *f, Node *n) {
     n        = cb_uncast(n);
     int kind = NodeKind(n);
     if (kind == NK_VAR)
         return ObjName(NodeVarObj(n));
     char *text = malloc(256);
-    if (kind == NK_DEREF) {
-        snprintf(text, 256, "*%s", cb_path(NodeLhs(n)));
+    if (kind != NK_MEMBER) {
+        struct CbIndex index;
+        const char    *from =
+            cb_path(f, cb_element(f, kind == NK_DEREF ? NodeLhs(n) : n, &index));
+        long size = index.size > 0 ? index.size : 1, by = index.by / size;
+        if (!index.given)
+            snprintf(text, 256, "*%s", from);
+        else if (index.some || (index.var >= 0 && index.scale != size))
+            snprintf(text, 256, "%s[...]", from);
+        else if (index.var < 0)
+            snprintf(text, 256, "%s[%ld]", from, by);
+        else if (!by)
+            snprintf(text, 256, "%s[%s]", from,
+                     ObjName(f->index[index.var].var));
+        else
+            snprintf(text, 256, "%s[%s %c %ld]", from,
+                     ObjName(f->index[index.var].var), by < 0 ? '-' : '+',
+                     by < 0 ? -by : by);
         return text;
     }
     Node       *base  = cb_uncast(NodeLhs(n));
     const char *name  = NodeMember(n) ? MemberName(NodeMember(n)) : 0;
     bool        arrow = NodeKind(base) == NK_DEREF;
+    if (arrow) {
+        struct CbIndex index;
+        cb_element(f, NodeLhs(base), &index);
+        arrow = !index.given;
+    }
     if (!name || !*name)
-        return cb_path(base);
-    snprintf(text, 256, "%s%s%s", cb_path(arrow ? NodeLhs(base) : base),
+        return cb_path(f, base);
+    snprintf(text, 256, "%s%s%s", cb_path(f, arrow ? NodeLhs(base) : base),
              arrow ? "->" : ".", name);
     return text;
 }
@@ -139,7 +186,8 @@ struct CbRun {
     if (!s->path && !s->var)
         return "this value";
     char *text = malloc(256);
-    snprintf(text, 256, "'%s'", s->path ? cb_path(s->path) : ObjName(s->var));
+    snprintf(text, 256, "'%s%s'", s->part ? "&" : "",
+             s->path ? cb_path(r->f, s->path) : ObjName(s->var));
     return text;
 }
 
@@ -253,6 +301,7 @@ struct CbRun {
                                   const char *format) {
     if (!r->report || !cb_strict(r, at))
         return;
+    value = cb_outer(r, value);
     CB_EACH_ID(id, value)
         if (r->object[id] & (CBS_OURS | CBS_MOVED)) {
             if (!cb_first(r, slot, value))
@@ -313,6 +362,7 @@ struct CbRun {
 // ---- Steps -----------------------------------------------------------------
 
 [[cccc::comptime]] void cb_give_up(struct CbRun *r, unsigned long value) {
+    value = cb_outer(r, value);
     CB_EACH_ID(id, value) {
         unsigned long s = r->object[id];
         if (s & (CBS_OURS | CBS_MOVED))
@@ -333,7 +383,7 @@ struct CbRun {
     unsigned long old = r->slot[slot];
     r->slot[slot]     = value;
     if (old > CB_FLAGS && old != value)
-        CB_EACH_ID(id, old) {
+        CB_EACH_ID(id, cb_outer(r, old)) {
             if (cb_held(r, id, -1))
                 continue;
             if (r->report && why != CBL_SILENT && !s->place)
@@ -419,6 +469,78 @@ struct CbRun {
 #define CBF_GLOBAL 1 // what a global holds
 #define CBF_FIXED  2 // what may not be changed here
 
+// An owner word's flag: the index that chose this element has changed since.
+#define CBW_PAST CBV_UNSET
+
+// What an owner word says of a slot's value.
+[[cccc::comptime]] unsigned long cb_as_owner(unsigned long value) {
+    return value & ~(unsigned long)(CBV_NULL | CBV_UNSET);
+}
+
+[[cccc::comptime]] bool cb_loose(struct CbRun *r, struct CbSlot *s) {
+    return s->index.some ||
+           (s->index.var >= 0 && r->f->index[s->index.var].lost);
+}
+
+// Whether two elements of one array cannot be the same.
+[[cccc::comptime]] bool cb_other_element(struct CbRun *r, unsigned long a,
+                                         unsigned long b) {
+    struct CbSlot  *s = &r->f->slot[r->f->origin[a]],
+                   *t = &r->f->slot[r->f->origin[b]];
+    struct CbIndex *x = &s->index, *y = &t->index;
+    if (cb_loose(r, s) || cb_loose(r, t) || x->var != y->var ||
+        (r->owner[a] | r->owner[b]) & CBW_PAST ||
+        (x->var >= 0 && x->scale != y->scale))
+        return false;
+    long gap = x->by < y->by ? y->by - x->by : x->by - y->by;
+    return gap && gap >= x->size && gap >= y->size;
+}
+
+// Whether element `id` cannot be the first.
+[[cccc::comptime]] bool cb_not_first(struct CbRun *r, unsigned long id) {
+    struct CbSlot *s = &r->f->slot[r->f->origin[id]];
+    return s->index.var < 0 && !s->index.some && s->index.by;
+}
+
+[[cccc::comptime]] bool cb_is_element(struct CbRun *r, unsigned long id) {
+    int from = r->f->origin[id];
+    return from >= 0 && r->f->slot[from].element && r->f->slot[from].index.given;
+}
+
+// Whether two blocks may have been found in the same place.
+[[cccc::comptime]] bool cb_may_be(struct CbRun *r, unsigned long a,
+                                  unsigned long b, int depth) {
+    if (a == b)
+        return true;
+    if (depth == CB_MAX_INSIDE)
+        return true;
+    // `v` is also its first element.
+    if (cb_is_element(r, a) && cb_holds(r->owner[a], b))
+        return !cb_not_first(r, a);
+    if (cb_is_element(r, b) && cb_holds(r->owner[b], a))
+        return !cb_not_first(r, b);
+    int from = r->f->origin[a], other = r->f->origin[b];
+    if (from < 0 || other < 0)
+        return false;
+    struct CbSlot *s = &r->f->slot[from], *t = &r->f->slot[other];
+    if (!s->path || !t->path || s->element != t->element)
+        return false;
+    if (s->element) {
+        if (cb_other_element(r, a, b))
+            return false;
+    } else {
+        Node *x = cb_uncast(s->path), *y = cb_uncast(t->path);
+        if (NodeMember(x) != NodeMember(y) &&
+            TypeKind(NodeType(NodeLhs(x))) != TK_UNION)
+            return false;
+    }
+    CB_EACH_ID(in, r->owner[a])
+        CB_EACH_ID(also, r->owner[b])
+            if (cb_may_be(r, in, also, depth + 1))
+                return true;
+    return false;
+}
+
 // The first block of a kind among `id`'s owners, their owners and so on, or -1.
 [[cccc::comptime]] int cb_find_owner(struct CbRun *r, unsigned long id,
                                      int kind, unsigned long value) {
@@ -427,10 +549,19 @@ struct CbRun {
             continue;
         r->seen[from] = r->search;
         int origin    = r->f->origin[from];
-        if (kind == CBF_ANY ? cb_holds(value, from)
-                            : origin >= 0 && (kind == CBF_GLOBAL
-                                                  ? r->f->slot[origin].global
-                                                  : r->f->slot[origin].fixed))
+        if (kind == CBF_ANY) {
+            if (cb_holds(value, from))
+                return from;
+            if (r->f->npart)
+                CB_EACH_ID(at, value)
+                    if (cb_part_of(r, at) &&
+                        !(cb_is_element(r, id) &&
+                          cb_holds(r->owner[at], from)) &&
+                        cb_may_be(r, from, at, 0))
+                        return from;
+        } else if (origin >= 0 &&
+                   (kind == CBF_GLOBAL ? r->f->slot[origin].global
+                                       : r->f->slot[origin].fixed))
             return from;
         int found = cb_find_owner(r, from, kind, value);
         if (found >= 0)
@@ -441,8 +572,111 @@ struct CbRun {
 
 [[cccc::comptime]] bool cb_reaches(struct CbRun *r, unsigned long id,
                                    unsigned long value) {
+    if (r->f->npart && !cb_part_of(r, id))
+        CB_EACH_ID(at, value)
+            if (cb_part_of(r, at) && !cb_holds(r->owner[at], id) &&
+                cb_may_be(r, id, at, 0))
+                return true;
     r->search++;
     return cb_find_owner(r, id, CBF_ANY, value) >= 0;
+}
+
+// What a part is, going by what it is inside of.
+[[cccc::comptime]] void cb_judge_part(struct CbRun *r, unsigned long id) {
+    unsigned long state = r->owner[id] & CBV_OTHER ? CBS_GONE : 0;
+    CB_EACH_ID(in, r->owner[id]) {
+        unsigned long s = r->object[in];
+        if (s & (CBS_FREED | CBS_MOVED | CBS_ENDED)) {
+            r->freed[id]  = r->freed[in];
+            r->handed[id] = r->handed[in];
+            r->ended[id]  = r->ended[in];
+        }
+        state |= s & (CBS_FREED | CBS_MOVED | CBS_ENDED);
+        if (s & (CBS_OURS | CBS_GONE) || !(s & CBS_FREED))
+            state |= CBS_GONE;
+    }
+    r->object[id] = state;
+}
+
+// Block `id` was freed, or may have been: so were the parts in it.
+[[cccc::comptime]] void cb_spread(struct CbRun *r, unsigned long id,
+                                  int depth) {
+    for (int i = 0; i < r->f->npart && depth < CB_MAX_INSIDE; i++) {
+        int known = r->f->slot[r->f->part[i]].known;
+        for (int part = known; part < known + 2; part++)
+            if (r->object[part] && part != id && cb_holds(r->owner[part], id)) {
+                unsigned long was = r->object[part];
+                cb_judge_part(r, part);
+                if (r->object[part] != was)
+                    cb_spread(r, part, depth + 1);
+            }
+    }
+}
+
+// Block `id` of a part stands for another from here on: what it was joins the
+// ones before it in `id + 1`.
+[[cccc::comptime]] void cb_age(struct CbRun *r, int id) {
+    unsigned long older = CB_ONE(id + 1);
+    for (int i = 0; i < r->f->nslot + r->f->nobject; i++) {
+        unsigned long *word =
+            i < r->f->nslot ? &r->slot[i] : &r->owner[i - r->f->nslot];
+        if (*word <= CB_FLAGS || !cb_holds(*word, id))
+            continue;
+        unsigned long out = *word & CB_FLAGS;
+        CB_EACH_ID(at, *word)
+            if (at != id)
+                out = cb_union(out, CB_ONE(at), 0);
+        *word = cb_union(out, older, 0);
+    }
+    r->owner[id + 1]  = cb_union(r->owner[id + 1], r->owner[id], 0) | CBW_PAST;
+    r->object[id + 1] = r->object[id + 1] | r->object[id];
+    r->freed[id + 1]  = r->freed[id];
+    r->handed[id + 1] = r->handed[id];
+    r->ended[id + 1]  = r->ended[id];
+}
+
+[[cccc::comptime]] void cb_do_part(struct CbRun *r, struct CbStep *s) {
+    struct CbSlot *part = &r->f->slot[s->a];
+    unsigned long  in   = cb_as_owner(r->slot[s->b]);
+    int            id   = part->known;
+    if (in <= CB_FLAGS) {
+        r->slot[s->a] = CBV_OTHER;
+        return;
+    }
+    if (r->object[id] &&
+        (r->owner[id] != in || (part->element && cb_loose(r, part)))) {
+        cb_age(r, id);
+        // It may be inside what it was itself.
+        in = cb_as_owner(r->slot[s->b]);
+    }
+    r->owner[id] = in;
+    cb_judge_part(r, id);
+    r->slot[s->a] = CB_ONE(id);
+}
+
+[[cccc::comptime]] bool cb_lost_index(struct CbRun *r, int slot) {
+    for (int i = 0; i < r->f->nuse; i++)
+        if (r->f->use[i].b == slot && r->f->index[r->f->use[i].a].lost)
+            return true;
+    return false;
+}
+
+// Index variable `var` changes: `v[i]` is another element now.
+[[cccc::comptime]] void cb_reindex(struct CbRun *r, int var, Node *at) {
+    if (!r->f->index[var].used)
+        return;
+    for (int i = 0; i < r->f->nuse; i++) {
+        if (r->f->use[i].a != var)
+            continue;
+        int            slot = r->f->use[i].b;
+        struct CbSlot *s    = &r->f->slot[slot];
+        if (s->element && s->index.var == var)
+            for (int id = s->known; id < s->known + 2; id++)
+                if (r->object[id])
+                    r->owner[id] |= CBW_PAST;
+        if (s->place && r->slot[slot] != CBV_OTHER)
+            cb_set(r, slot, CBV_OTHER, at, CBL_SILENT);
+    }
 }
 
 // Whether what owns block `id` may free it: it is in an @owned place.
@@ -455,23 +689,20 @@ struct CbRun {
 [[cccc::comptime]] void cb_end(struct CbRun *r, unsigned long id, Node *at) {
     r->object[id] |= CBS_ENDED;
     r->ended[id] = at;
+    cb_spread(r, id, 0);
 }
 
 [[cccc::comptime]] void cb_change(struct CbRun *r, struct CbStep *s) {
-    unsigned long value = r->slot[s->a];
-    Node         *arg   = CallArgAt(s->at, s->b);
+    unsigned long value = r->slot[s->a], stays = cb_outer(r, value);
     if (value <= CB_FLAGS)
         return;
     for (int id = 0; id < r->f->nobject; id++) {
         // A list walked in a loop holds nodes that own each other: what is
-        // passed itself stays.
-        if (r->owner[id] <= CB_FLAGS || cb_holds(value, id) ||
-            !cb_ends(r, id) || !cb_reaches(r, id, value))
+        // passed itself stays, and so does what it is inside of.
+        if (r->owner[id] <= CB_FLAGS || cb_holds(stays, id) ||
+            cb_part_of(r, id) || !cb_ends(r, id) || !cb_reaches(r, id, value))
             continue;
-        int from = r->f->origin[id];
-        if (from < 0 || !r->f->slot[from].path ||
-            !cb_apart(arg, r->f->slot[from].path))
-            cb_end(r, id, s->at);
+        cb_end(r, id, s->at);
     }
     if (!r->report || !cb_strict(r, s->at))
         return;
@@ -493,7 +724,7 @@ struct CbRun {
 
 [[cccc::comptime]] void cb_globals(struct CbRun *r, Node *at) {
     for (int id = 0; id < r->f->nobject; id++) {
-        if (!cb_ends(r, id))
+        if (cb_part_of(r, id) || !cb_ends(r, id))
             continue;
         int from = r->f->origin[id];
         r->search++;
@@ -503,6 +734,22 @@ struct CbRun {
     }
 }
 
+// Whether block `id` is in, or may be freed with, an object in `value`.
+[[cccc::comptime]] bool cb_meets(struct CbRun *r, unsigned long id,
+                                 unsigned long value) {
+    if (!cb_part_of(r, id))
+        return cb_ends(r, id) && cb_reaches(r, id, value);
+    CB_EACH_ID(at, value) {
+        if (cb_may_be(r, id, at, 0))
+            return true;
+        // `f(v, v + 1)` passes two objects.
+        if (cb_is_element(r, id) && cb_holds(r->owner[id], at) &&
+            cb_not_first(r, id))
+            return false;
+    }
+    return cb_reaches(r, id, value);
+}
+
 [[cccc::comptime]] void cb_overlap(struct CbRun *r, struct CbStep *s) {
     if (!r->report || !cb_strict(r, s->at))
         return;
@@ -510,12 +757,11 @@ struct CbRun {
     bool          meet = false;
     CB_EACH_ID(id, a) {
         meet = meet || cb_holds(b, id);
-        if (s->c & CBC_SECOND && cb_ends(r, id))
-            meet = meet || cb_reaches(r, id, b);
+        meet = meet || (s->c & CBC_SECOND && cb_meets(r, id, b));
     }
     if (s->c & CBC_FIRST)
         CB_EACH_ID(id, b)
-            meet = meet || (cb_ends(r, id) && cb_reaches(r, id, a));
+            meet = meet || cb_meets(r, id, a);
     if (!meet)
         return;
     char *text = malloc(64);
@@ -525,30 +771,21 @@ struct CbRun {
               text);
 }
 
-// The member block `id` was read from may be the same as another's.
+// Block `id` is freed: a pointer read from what may be the same place ends.
 [[cccc::comptime]] void cb_end_twins(struct CbRun *r, unsigned long id,
                                      Node *at) {
     int from = r->f->origin[id];
     if (from < 0 || !r->f->slot[from].path || r->owner[id] <= CB_FLAGS)
         return;
-    Node *path = cb_uncast(r->f->slot[from].path);
-    if (NodeKind(path) != NK_MEMBER)
-        return;
     for (int i = 0; i < r->f->nplace; i++) {
         struct CbSlot *s = &r->f->slot[r->f->place[i]];
-        if (!s->path || r->f->place[i] == from || !s->owned)
-            continue;
-        Node *other = cb_uncast(s->path);
-        if (NodeKind(other) != NK_MEMBER ||
-            NodeMember(other) != NodeMember(path))
-            continue;
-        for (int twin = s->known; twin < s->known + 2; twin++) {
-            bool same = false;
-            CB_EACH_ID(owner, r->owner[id])
-                same = same || cb_holds(r->owner[twin], owner);
-            if (same && cb_ends(r, twin))
+        for (int twin = s->known; s->owned && twin < s->known + 2; twin++)
+            // In a list, the next node is not the one it was read from.
+            if (twin != id && r->owner[twin] > CB_FLAGS && cb_ends(r, twin) &&
+                !cb_holds(r->owner[twin], id) &&
+                !cb_holds(r->owner[id], twin) &&
+                cb_may_be(r, id, twin, 0))
                 cb_end(r, twin, at);
-        }
     }
 }
 
@@ -567,14 +804,21 @@ struct CbRun {
         r->object[id] = CBS_FREED;
         r->freed[id]  = at;
         r->handed[id] = true;
+        cb_spread(r, id, 0);
         cb_hand_members(r, id, at);
+    }
+    for (int i = 0; i < r->f->npart; i++) {
+        int id = r->f->slot[r->f->part[i]].known;
+        if (id != from && r->owner[id] == CB_ONE(from) &&
+            !cb_is_element(r, id))
+            cb_hand_members(r, id, at);
     }
 }
 
-// Whether block `id` is a struct's own memory.
+// Whether block `id` is a struct's own memory, or in one.
 [[cccc::comptime]] bool cb_is_whole(struct CbRun *r, unsigned long id) {
     int from = r->f->origin[id];
-    return from >= 0 && r->f->slot[from].whole;
+    return from >= 0 && (r->f->slot[from].whole || r->f->slot[from].part);
 }
 
 // Whether block `id` belongs to someone who may not be the one freeing it.
@@ -618,6 +862,7 @@ struct CbRun {
                             : now | CBS_FREED;
         r->freed[id]  = s->at;
         r->handed[id] = s->b;
+        cb_spread(r, id, 0);
     }
     // Freeing null does nothing, but doing it again is wrong for every other
     // value it had.
@@ -694,20 +939,29 @@ struct CbRun {
             if (r->f->slot[a].owned && r->f->slot[a].base >= 0)
                 CB_EACH_ID(id, r->slot[a])
                     r->owner[id] = cb_union(
-                        r->owner[id], r->slot[r->f->slot[a].base], 0);
+                        r->owner[id], cb_as_owner(r->slot[r->f->slot[a].base]), 0);
             break;
         case CBO_KNOW: {
+            if (r->f->slot[a].loose_index ||
+                (r->f->nuse && cb_lost_index(r, a)))
+                cb_set(r, a, CBV_OTHER, s->at, CBL_SILENT);
             if (!(r->slot[a] & CBV_OTHER) || r->f->slot[a].lost)
                 break;
             int base = r->f->slot[a].base;
             cb_renew(r, s->c);
             r->object[s->c] =
                 CBS_GONE | (r->f->slot[a].nullable ? CBS_NULL : 0);
-            r->owner[s->c] = base >= 0 ? r->slot[base] : 0;
+            r->owner[s->c] = base >= 0 ? cb_as_owner(r->slot[base]) : 0;
             r->slot[a] = cb_union(r->slot[a] & ~(unsigned long)CBV_OTHER,
                                   CB_ONE(s->c), r->object);
             break;
         }
+        case CBO_PART:
+            cb_do_part(r, s);
+            break;
+        case CBO_INDEX:
+            cb_reindex(r, a, s->at);
+            break;
         case CBO_CHANGE:
             cb_change(r, s);
             break;
@@ -765,6 +1019,7 @@ struct CbRun {
                                                                 : CBS_FREED;
                 r->freed[id]  = s->at;
                 r->handed[id] = false;
+                cb_spread(r, id, 0);
             }
             r->object[s->c] = CBS_FRESH;
             r->made[s->c] = r->made[s->c + 1] = s->at;

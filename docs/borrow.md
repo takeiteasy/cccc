@@ -89,6 +89,26 @@ int last(struct vec *v @owned) {
 
 `free(v)` frees only `v` itself, so it leaves pointers read from `v->data` alone. A call such as `vec_push(v, 1)` might move the data: only `@borrowed` code [reports a use after it](borrow-strict.md#calls-that-may-free).
 
+## Array Elements
+
+`v[i]` is followed while `i` stays the same:
+
+```c
+void drop(char **names, int i) {
+    free(names[i]);
+    free(names[i]);        // error: 'names[i]' is freed twice
+    i++;
+    free(names[i]);        // another element
+}
+```
+
+| Index | Followed |
+|---|---|
+| A constant, or a local integer plus or minus a constant: `v[0]`, `v[i]`, `v[i + 1]` | Until the variable changes |
+| Anything else: a global, `v[f()]`, `v[--n]`, or a variable whose address is taken | No |
+
+Once the index changes, the checker forgets which element was freed, so a loop such as `for (i = 0; i < n; i++) free(v[i].data);` is fine. A pointer read from an element before stays tied to it.
+
 ## Pointers It Stops Following
 
 In code outside `@borrowed`, these make a pointer unknown, and nothing more is reported about it:
@@ -117,13 +137,15 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | A leak where the path that allocated has joined one that did not, as after `if (p) puts(p);` | The joined paths are not told apart. `@borrowed` code reports it |
 | Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | It may have been freed or moved before |
 | `free(v)` while `v->data` still owns something | Members are not looked at ([#483](https://github.com/takeiteasy/cccc/issues/483)) |
-| Freeing an array element twice, `free(v[0]); free(v[0]);` | Elements are not followed |
+| An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
+| Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that has gone out of scope | Lifetimes are not checked; [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |
 | A pointer into a struct that a call may free, as after `vec_push(v, 1)` | It might not. `@borrowed` code reports it |
 | A pointer a function returns into its argument, `p = vec_at(v, 0)` | Nothing says that the result points into `v` ([#380](https://github.com/takeiteasy/cccc/issues/380)) |
 | Anything in a function that uses `asm`, `goto *p` or `setjmp` | The function is skipped |
 | Anything in a very large function with loops | The function is skipped[^size] |
+| Members and elements past the first 64 in one function | Later ones are not followed |
 | Two files that declare a function with different marks | Each file goes by its own declaration |
 
 See [what `@borrowed` code cannot prove](borrow-strict.md#what-it-does-not-prove) for how this compares with Rust and safe-c. The run-time detectors [`uaf` and `leaks`](safety-memory.md) cover the paths a program takes in the VM.

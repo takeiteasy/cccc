@@ -83,13 +83,17 @@
     f->origin[id + 1]     = slot;
 }
 
-// The slot that stands for a struct that owns something, or -1.
+// The slot that stands for a struct that owns something, or an array, or -1.
 [[cccc::comptime]] int cb_whole(struct CbFn *f, Obj *var) {
     int known = cb_map_get(&f->wholes, var);
     if (known)
         return known - 2;
-    int kind = TypeKind(ObjType(var)), slot = -1;
-    if ((kind == TK_STRUCT || kind == TK_UNION) && cb_type_owns(ObjType(var))) {
+    Type *leaf = ObjType(var);
+    int   slot = -1;
+    while (cb_is_array(leaf))
+        leaf = TypeBase(leaf);
+    if (cb_type_owns(leaf) ||
+        (cb_is_array(ObjType(var)) && cb_is_pointer(leaf))) {
         slot                 = cb_slot(f, var);
         f->slot[slot].whole  = true;
         f->slot[slot].fixed  = TypeIsConst(ObjType(var));
@@ -122,46 +126,242 @@
     return slot;
 }
 
-[[cccc::comptime]] bool cb_same_place(Node *a, Node *b) {
+// ---- Elements --------------------------------------------------------------
+
+// The number of an integer variable that may choose an element, or -1.
+[[cccc::comptime]] int cb_index_var(struct CbFn *f, Obj *var) {
+    int known = cb_map_get(&f->indexes, var);
+    if (known)
+        return known - 2;
+    int   kind = TypeKind(ObjType(var)), number = -1;
+    if (ObjIsLocal(var) && !ObjIsCaptured(var) &&
+        !TypeIsVolatile(ObjType(var)) && !TypeIsAtomic(ObjType(var)) &&
+        (kind == TK_CHAR || kind == TK_SHORT || kind == TK_INT ||
+         kind == TK_LONG || kind == TK_ENUM)) {
+        CB_GROW(f, index, nindex, index_cap);
+        f->index[f->nindex] = (struct CbIndexVar){var};
+        number              = f->nindex++;
+    }
+    cb_map_add(&f->indexes, var, number + 2);
+    return number;
+}
+
+[[cccc::comptime]] bool cb_constant(Node *n, long *value) {
+    while (NodeKind(n) == NK_CAST)
+        n = NodeLhs(n);
+    *value = NodeKind(n) == NK_NUM ? NodeIntValue(n) : 0;
+    return NodeKind(n) == NK_NUM;
+}
+
+// Adds `n * scale` to an index.
+[[cccc::comptime]] void cb_add_index(struct CbFn *f, struct CbIndex *index,
+                                     Node *n, long scale) {
+    while (NodeKind(n) == NK_CAST) {
+        if (TypeSize(NodeType(n)) < TypeSize(NodeType(NodeLhs(n))) &&
+            NodeKind(NodeLhs(n)) != NK_NUM)
+            index->some = true;
+        n = NodeLhs(n);
+    }
+    long value = 0;
+    int  kind  = NodeKind(n);
+    if (cb_constant(n, &value))
+        index->by += value * scale;
+    else if (kind == NK_ADD || kind == NK_SUB) {
+        cb_add_index(f, index, NodeLhs(n), scale);
+        cb_add_index(f, index, NodeRhs(n), kind == NK_SUB ? -scale : scale);
+    } else if (kind == NK_MUL && cb_constant(NodeRhs(n), &value))
+        cb_add_index(f, index, NodeLhs(n), scale * value);
+    else if (kind == NK_VAR && index->var < 0 &&
+             (index->var = cb_index_var(f, NodeVarObj(n))) >= 0)
+        index->scale = scale;
+    else
+        index->some = true;
+}
+
+// The pointer or array that a pointer expression counts from.
+[[cccc::comptime]] Node *cb_element(struct CbFn *f, Node *n,
+                                    struct CbIndex *index) {
+    *index      = (struct CbIndex){-1};
+    index->size = TypeBase(NodeType(n)) ? TypeSize(TypeBase(NodeType(n))) : 0;
+    for (;; n = NodeLhs(n)) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        if ((kind != NK_ADD && kind != NK_SUB) || !cb_is_pointer(NodeType(n)))
+            break;
+        index->given = true;
+        cb_add_index(f, index, NodeRhs(n), kind == NK_SUB ? -1 : 1);
+    }
+    if (index->some)
+        index->var = -1;
+    return n;
+}
+
+[[cccc::comptime]] bool cb_same_index(struct CbIndex *a, struct CbIndex *b) {
+    return a->some || b->some ? a->some && b->some
+                              : a->var == b->var && a->by == b->by &&
+                                    (a->var < 0 || a->scale == b->scale);
+}
+
+// `*p` and the pointer expression `p` name the same place.
+[[cccc::comptime]] bool cb_same_place(struct CbFn *f, Node *a, Node *b) {
     for (;; a = NodeLhs(a), b = NodeLhs(b)) {
         a = cb_uncast(a);
         b = cb_uncast(b);
+        if (NodeKind(a) == NK_ADD || NodeKind(a) == NK_SUB ||
+            NodeKind(a) == NK_DEREF) {
+            bool deref = NodeKind(a) == NK_DEREF;
+            if (NodeKind(b) == NK_VAR || NodeKind(b) == NK_MEMBER)
+                return false;
+            struct CbIndex x, y;
+            a = cb_element(f, deref ? NodeLhs(a) : a, &x);
+            b = cb_element(f, NodeKind(b) == NK_DEREF ? NodeLhs(b) : b, &y);
+            return cb_same_index(&x, &y) && cb_same_place(f, a, b);
+        }
         if (NodeKind(a) != NodeKind(b))
             return false;
         if (NodeKind(a) == NK_VAR)
             return NodeVarObj(a) == NodeVarObj(b);
-        if (NodeKind(a) == NK_MEMBER && NodeMember(a) != NodeMember(b))
+        if (NodeMember(a) != NodeMember(b))
             return false;
     }
 }
 
-// The variable a path of members and `*` starts from, or NULL for another
-// expression.
-[[cccc::comptime]] Obj *cb_place_root(Node *n) {
-    for (;; n = NodeLhs(n)) {
+// The variable a path of members, `*` and elements starts from, or NULL for
+// another expression.
+[[cccc::comptime]] Obj *cb_place_root(struct CbFn *f, Node *n) {
+    for (;;) {
         n        = cb_uncast(n);
         int kind = NodeKind(n);
         if (kind == NK_VAR)
             return ObjIsFunction(NodeVarObj(n)) ? 0 : NodeVarObj(n);
-        if (kind != NK_MEMBER && kind != NK_DEREF)
-            return 0;
-        if (kind == NK_DEREF && cb_is_array(NodeType(cb_uncast(NodeLhs(n)))))
+        struct CbIndex index;
+        if (kind == NK_DEREF || ((kind == NK_ADD || kind == NK_SUB) &&
+                                 cb_is_pointer(NodeType(n))))
+            n = cb_element(f, kind == NK_DEREF ? NodeLhs(n) : n, &index);
+        else if (kind == NK_MEMBER)
+            n = NodeLhs(n);
+        else
             return 0;
     }
 }
 
-[[cccc::comptime]] int cb_place(struct CbFn *f, Node *n);
-
-// The slot of the pointer, or the struct, that a place is read from.
-[[cccc::comptime]] int cb_base(struct CbFn *f, Node *n) {
+[[cccc::comptime]] Member *cb_last(Node *n) {
     n = cb_uncast(n);
-    while (NodeKind(n) == NK_MEMBER)
-        n = cb_uncast(NodeLhs(n));
-    if (NodeKind(n) == NK_VAR)
+    return NodeKind(n) == NK_MEMBER ? NodeMember(n) : 0;
+}
+
+[[cccc::comptime]] int cb_place(struct CbFn *f, Node *n);
+[[cccc::comptime]] int cb_part(struct CbFn *f, Node *n, bool any);
+
+// The slot of the pointer, or the struct or array, that holds the lvalue `n`,
+// or what the pointer expression `n` counts from.
+[[cccc::comptime]] int cb_base(struct CbFn *f, Node *n) {
+    n        = cb_uncast(n);
+    int kind = NodeKind(n);
+    if (kind == NK_VAR)
         return cb_whole(f, NodeVarObj(n));
-    Node *from = cb_uncast(NodeLhs(n));
-    return NodeKind(from) == NK_VAR ? cb_variable(f, NodeVarObj(from))
-                                    : cb_place(f, from);
+    Node *from;
+    if (kind == NK_MEMBER)
+        from = cb_uncast(NodeLhs(n));
+    else {
+        struct CbIndex index;
+        from = cb_element(f, kind == NK_DEREF ? NodeLhs(n) : n, &index);
+        if (!cb_is_array(NodeType(from)))
+            return NodeKind(from) == NK_VAR
+                       ? cb_variable(f, NodeVarObj(from))
+                       : cb_place(f, from);
+    }
+    if (NodeKind(from) == NK_VAR)
+        return cb_whole(f, NodeVarObj(from));
+    int part = cb_part(f, from, false);
+    return part >= 0 ? part : cb_base(f, from);
+}
+
+// Notes the index variables on the path of a slot, and the element it is.
+[[cccc::comptime]] void cb_note_indexes(struct CbFn *f, int slot, Node *n) {
+    bool first = true;
+    for (;; first = false) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        if (kind == NK_VAR)
+            return;
+        if (kind == NK_MEMBER) {
+            n = NodeLhs(n);
+            continue;
+        }
+        struct CbIndex index;
+        n = cb_element(f, kind == NK_DEREF ? NodeLhs(n) : n, &index);
+        if (first) {
+            f->slot[slot].element = true;
+            f->slot[slot].index   = index;
+        }
+        if (index.some)
+            f->slot[slot].loose_index = true;
+        if (index.var < 0)
+            continue;
+        f->index[index.var].used = true;
+        CB_GROW(f, use, nuse, use_cap);
+        f->use[f->nuse++] = (struct CbStep){CBO_NOP, index.var, slot};
+    }
+}
+
+// The slot of a struct or array inside another, or of an element, by its
+// lvalue or address. -1 if it owns nothing, unless `any`, or is not followed.
+[[cccc::comptime]] int cb_part(struct CbFn *f, Node *n, bool any) {
+    n          = cb_uncast(n);
+    int   kind = NodeKind(n);
+    Type *type = NodeType(n);
+    if (kind == NK_DEREF || kind == NK_ADD || kind == NK_SUB) {
+        struct CbIndex index;
+        cb_element(f, kind == NK_DEREF ? NodeLhs(n) : n, &index);
+        if (!index.given)
+            return -1;
+        if (kind != NK_DEREF)
+            type = TypeBase(type);
+    } else if (kind != NK_MEMBER)
+        return -1;
+    Obj *root = any || cb_type_owns(type) ? cb_place_root(f, n) : 0;
+    if (!root)
+        return -1;
+    Member *last = cb_last(n);
+    for (int i = 0; i < f->npart; i++) {
+        struct CbSlot *s = &f->slot[f->part[i]];
+        if (s->start == root && s->last == last && cb_same_place(f, s->path, n))
+            return f->part[i];
+    }
+    if (f->npart >= CB_MAX_PLACES)
+        return -1;
+    int base = cb_base(f, n);
+    if (base < 0)
+        return -1;
+    int slot           = cb_slot(f, 0);
+    f->slot[slot].part = true;
+    f->slot[slot].path = n;
+    f->slot[slot].start = root;
+    f->slot[slot].last  = last;
+    f->slot[slot].base = base;
+    cb_stands_for(f, slot);
+    cb_note_indexes(f, slot, n);
+    CB_GROW(f, part, npart, part_cap);
+    f->part[f->npart++] = slot;
+    return slot;
+}
+
+// Takes the address of a part, if `n` is one. What holds it is already known.
+[[cccc::comptime]] int cb_enter_part(struct CbFn *f, Node *n, bool any) {
+    int part = cb_part(f, n, any);
+    if (part >= 0)
+        cb_step(f, CBO_PART, part, f->slot[part].base, n);
+    return part;
+}
+
+// A copy of a slot that the next use of "some element" would change.
+[[cccc::comptime]] int cb_settled(struct CbFn *f, int slot, Node *n) {
+    if (!f->slot[slot].loose_index)
+        return slot;
+    int temp = cb_temp(f);
+    cb_step(f, CBO_COPY, temp, slot, n);
+    return temp;
 }
 
 [[cccc::comptime]] bool cb_marked(Node *n, const char *mark) {
@@ -176,24 +376,29 @@
     if (!cb_is_pointer(type) || TypeKind(TypeBase(type)) == TK_FUNC ||
         TypeIsVolatile(type) || TypeIsAtomic(type))
         return -1;
-    Obj *root = cb_place_root(n);
+    Obj *root = cb_place_root(f, n);
     if (!root)
         return -1;
-    for (int i = 0; i < f->nplace; i++)
-        if (f->slot[f->place[i]].path &&
-            cb_same_place(f->slot[f->place[i]].path, n))
+    Member *last = cb_last(n);
+    for (int i = 0; i < f->nplace; i++) {
+        struct CbSlot *s = &f->slot[f->place[i]];
+        if (s->start == root && s->last == last && cb_same_place(f, s->path, n))
             return f->place[i];
+    }
     if (f->nplace >= CB_MAX_PLACES)
         return -1;
     int from           = cb_variable(f, root);
     int base           = cb_base(f, n);
     int slot           = cb_add_place(f, cb_slot(f, 0));
     f->slot[slot].path = n;
+    f->slot[slot].start = root;
+    f->slot[slot].last  = last;
     f->slot[slot].root = from;
     f->slot[slot].base = base;
     f->slot[slot].owned    = cb_marked(n, "owned");
     f->slot[slot].nullable = cb_marked(n, "nullable");
     cb_stands_for(f, slot);
+    cb_note_indexes(f, slot, n);
     if (from >= 0) {
         f->slot[slot].next   = f->slot[from].places;
         f->slot[from].places = slot;
@@ -223,6 +428,7 @@
 }
 
 [[cccc::comptime]] int cb_address(struct CbFn *f, Node *n);
+[[cccc::comptime]] int cb_sum(struct CbFn *f, Node *n);
 
 // Runs what finding an lvalue takes, and returns the slot it is, or -1.
 [[cccc::comptime]] int cb_lvalue(struct CbFn *f, Node *n) {
@@ -231,15 +437,20 @@
         return ObjIsFunction(NodeVarObj(n)) ? -1 : cb_variable(f, NodeVarObj(n));
     if (kind == NK_MEMBER) {
         cb_lvalue(f, NodeLhs(n));
+        cb_enter_part(f, n, false);
         return cb_place(f, n);
     }
     if (kind == NK_DEREF) {
         Node *target = f->nalias ? cb_alias(f, NodeLhs(n)) : 0;
         if (target)
             return cb_lvalue(f, target);
-        int from = cb_value(f, NodeLhs(n));
+        Node *address = cb_uncast(NodeLhs(n));
+        kind          = NodeKind(address);
+        int from      = kind == NK_ADD || kind == NK_SUB ? cb_sum(f, address)
+                                                         : cb_value(f, address);
         if (from >= 0)
             cb_step(f, CBO_DEREF, from, 0, n);
+        cb_enter_part(f, n, false);
         return cb_place(f, n);
     }
     cb_value(f, n);
@@ -252,8 +463,10 @@
     int kind = NodeKind(n);
     if (kind == NK_DEREF)
         return cb_value(f, NodeLhs(n));
-    if (kind == NK_MEMBER)
-        return cb_address(f, NodeLhs(n));
+    if (kind == NK_MEMBER) {
+        int from = cb_address(f, NodeLhs(n)), part = cb_enter_part(f, n, false);
+        return part >= 0 ? cb_settled(f, part, n) : from;
+    }
     if (kind == NK_VAR)
         return ObjIsFunction(NodeVarObj(n)) ? CBX_OTHER
                                             : cb_whole(f, NodeVarObj(n));
@@ -267,6 +480,9 @@
     int slot = cb_variable(f, NodeVarObj(n));
     if (slot >= 0)
         f->slot[slot].lost = true;
+    int index = cb_index_var(f, NodeVarObj(n));
+    if (index >= 0)
+        f->index[index].lost = true;
 }
 
 // ---- Expressions -----------------------------------------------------------
@@ -286,8 +502,19 @@
         cb_add_alias(f, NodeVarObj(lhs), NodeLhs(from));
         return CBX_OTHER;
     }
+    Node *to     = cb_uncast(lhs);
+    Obj  *moving = f->moving;
+    if (NodeKind(to) == NK_DEREF && f->nalias && cb_alias(f, NodeLhs(to)))
+        to = cb_uncast(cb_alias(f, NodeLhs(to)));
+    f->moving = NodeKind(to) == NK_VAR ? NodeVarObj(to) : 0;
     int value = cb_value(f, rhs);
+    f->moving = moving;
     int slot  = cb_lvalue(f, lhs);
+    if (NodeKind(to) == NK_VAR && !cb_is_pointer(NodeType(to))) {
+        int index = cb_index_var(f, NodeVarObj(to));
+        if (index >= 0)
+            cb_step(f, CBO_INDEX, index, 0, n);
+    }
     if (slot >= 0 && !f->slot[slot].place) {
         cb_put(f, slot, value, n);
         if (!f->slot[slot].declared) {
@@ -337,28 +564,6 @@
     return kind == TK_STRUCT || kind == TK_UNION;
 }
 
-// Whether two places are different members of one struct.
-[[cccc::comptime]] bool cb_apart(Node *a, Node *b) {
-    a = cb_uncast(a);
-    b = cb_uncast(b);
-    if (NodeKind(a) == NK_ADDR)
-        a = NodeLhs(a);
-    if (NodeKind(b) == NK_ADDR)
-        b = NodeLhs(b);
-    Obj *root = cb_place_root(a);
-    if (!root || cb_place_root(b) != root)
-        return false;
-    for (a = cb_uncast(a); NodeKind(a) != NK_VAR; a = cb_uncast(NodeLhs(a)))
-        for (Node *to = cb_uncast(b);
-             NodeKind(a) == NK_MEMBER && NodeKind(to) != NK_VAR;
-             to = cb_uncast(NodeLhs(to)))
-            if (NodeKind(to) == NK_MEMBER && NodeMember(a) != NodeMember(to) &&
-                TypeKind(NodeType(NodeLhs(a))) == TK_STRUCT &&
-                cb_same_place(NodeLhs(a), NodeLhs(to)))
-                return true;
-    return false;
-}
-
 [[cccc::comptime]] int cb_call(struct CbFn *f, Node *n) {
     Obj  *fn   = NodeKind(n) == NK_FUNCALL ? cb_callee(n) : 0;
     Type *type = cb_function_type(n);
@@ -371,7 +576,7 @@
     int                 *value = __builtin_alloca((count + 1) * sizeof(int));
     char                *how   = __builtin_alloca(count + 1);
     bool                *changes = __builtin_alloca(count + 1);
-    bool                 ended = false, filled = false;
+    bool                 ended = false, filled = false, changing = false;
     for (int i = 0; i < count; i++) {
         how[i] = 'k';
         if (row) {
@@ -391,13 +596,19 @@
                                        ? TypeParamAt(type, i)
                                        : 0,
                                    arg);
+        changing   = changing || changes[i];
         filled     = filled || (row && how[i] == '-' && cb_fills(type, i, arg));
+    }
+    for (int i = 0; i < count; i++) {
+        Node *arg = CallArgAt(n, i);
         if (changes[i] && !cb_is_pointer(NodeType(arg)) &&
-            !cb_is_array(NodeType(arg)) && cb_place_root(arg)) {
+            !cb_is_array(NodeType(arg)) && cb_place_root(f, arg)) {
             // A struct by value: what it owns is passed, not the struct.
             how[i] = 'v';
             cb_lvalue(f, cb_uncast(arg));
-            value[i] = cb_base(f, arg);
+            value[i] = cb_part(f, arg, false);
+            if (value[i] < 0)
+                value[i] = cb_base(f, arg);
         } else if (how[i] == 'o' || how[i] == 'g') {
             Node *made = cb_uncast(arg);
             value[i]   = -1;
@@ -408,8 +619,20 @@
                                : cb_lvalue(f, to);
             } else
                 cb_value(f, arg);
-        } else
+        } else {
             value[i] = cb_value(f, arg);
+            // Different members are different whatever their type.
+            Node *whole = cb_uncast(arg);
+            if (NodeKind(whole) == NK_ADDR)
+                whole = cb_uncast(NodeLhs(whole));
+            else if (!cb_is_array(NodeType(whole)))
+                continue;
+            int part = changing && value[i] >= 0
+                           ? cb_enter_part(f, whole, true)
+                           : -1;
+            if (part >= 0)
+                value[i] = cb_settled(f, part, n);
+        }
     }
     for (int i = 0; i < count; i++)
         if (value[i] >= 0 && (how[i] == '-' || how[i] == 'k'))
@@ -422,8 +645,7 @@
                 cb_object(f);
     for (int i = 0; i < count; i++)
         for (int j = i + 1; j < count; j++)
-            if (value[i] >= 0 && value[j] >= 0 && (changes[i] || changes[j]) &&
-                !cb_apart(CallArgAt(n, i), CallArgAt(n, j)))
+            if (value[i] >= 0 && value[j] >= 0 && (changes[i] || changes[j]))
                 cb_step(f, CBO_OVERLAP, value[i], value[j], n)->c =
                     CBC_ARGS(i, j) | (changes[i] ? CBC_FIRST : 0) |
                     (changes[j] ? CBC_SECOND : 0);
@@ -523,6 +745,14 @@
     return into;
 }
 
+// The pointer that `p + i` counts from.
+[[cccc::comptime]] int cb_sum(struct CbFn *f, Node *n) {
+    int a = cb_value(f, NodeLhs(n)), b = cb_value(f, NodeRhs(n));
+    if (!cb_is_pointer(NodeType(n)))
+        return CBX_OTHER;
+    return a >= 0 ? a : b >= 0 ? b : CBX_OTHER;
+}
+
 // Runs `n` and returns what holds its value, if that is a pointer.
 [[cccc::comptime]] int cb_value(struct CbFn *f, Node *n) {
     if (!n)
@@ -546,7 +776,7 @@
                 return CBX_OTHER;
             if (slot >= 0 && f->slot[slot].place)
                 cb_step(f, CBO_KNOW, slot, 0, n)->c = f->slot[slot].known;
-            return slot;
+            return slot >= 0 ? cb_settled(f, slot, n) : slot;
         }
         case NK_ADDR:
             if (!NodeIsRmwAddress(n))
@@ -571,10 +801,12 @@
             return cb_value(f, NodeRhs(n));
         case NK_ADD:
         case NK_SUB: {
-            int a = cb_value(f, NodeLhs(n)), b = cb_value(f, NodeRhs(n));
-            if (!cb_is_pointer(NodeType(n)))
-                return CBX_OTHER;
-            return a >= 0 ? a : b >= 0 ? b : CBX_OTHER;
+            int from = cb_sum(f, n);
+            // `p = p + 1` leaves p in the same array.
+            if (from < 0 || (f->moving && cb_place_root(f, n) == f->moving))
+                return from;
+            int part = cb_enter_part(f, n, false);
+            return part >= 0 ? cb_settled(f, part, n) : from;
         }
         case NK_COND: {
             int into = cb_is_pointer(NodeType(n)) ? cb_temp(f) : CBX_OTHER;

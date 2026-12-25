@@ -508,16 +508,152 @@ void unmarked(struct ctx *c) {
 int nullable_member(struct ctx *c) {
     return c->opt[0]; // want: 'c->opt' may be null here
 }
-int unproven(struct pair *t) {
-    struct vec *a = &t->a;
-    int *p = a->data;
-    vec_push(&t->b, 1);
-    return p[0]; // want: 'p' may be used after a call that can free it
-}
 #pragma cccc borrowed end
 EOF
 check calls
 check calls -include cccc/checked.h
+
+# Elements and members have an identity of their own.
+cat > elements.c <<'EOF'
+#include "owner.h"
+struct grid { struct vec cell[3]; struct vec *rows; };
+struct holder { struct pair t; };
+struct entry { char *key @owned; int n; };
+struct map { struct entry *slot @owned; int cap; };
+int match(struct entry *e, const char *key);
+void put(struct map *m, const char *key);
+int number(void);
+
+int freed(struct vec *v, int i) {
+    int *p = v[i].data;
+    free(v[i].data);
+    return p[0]; // want: 'p' is used after it was freed
+}
+int read_again(struct vec *v, int i) {
+    free(v[i].data);
+    return v[i].data[0]; // want: 'v[i].data' is used after it was freed
+}
+void twice(char **names, int i) {
+    free(names[i]);
+    free(names[i]); // want: 'names[i]' is freed twice
+}
+void twice_offset(char **names, int i) {
+    free(names[i + 1]);
+    free(names[i + 1]); // want: 'names[i + 1]' is freed twice
+}
+void twice_first(char **names) {
+    free(*names);
+    free(names[0]); // want: '*names' is freed twice
+}
+void twice_nested(char *(*m)[4], int i, int j) {
+    free(m[i][j]);
+    free(m[i][j]); // want: 'm[i][j]' is freed twice
+}
+int part_of_freed(struct pair *t) {
+    struct vec *a = &t->a;
+    free(t);
+    return a->n; // want: 'a' is used after it was freed
+}
+int element_of_freed(struct map *m, int i) {
+    struct entry *e = &m->slot[i];
+    free(m->slot);
+    return e->n; // want: 'e' is used after it was freed
+}
+int only_maybe(struct vec *v, int i, int j) {
+    int *p = v[i].data;
+    vec_push(&v[i], 1);
+    free(v[j].data);
+    append(&v[i], &v[j]);
+    return p[0];
+}
+
+#pragma cccc borrowed begin
+int changed(struct vec *v, int i) {
+    int *p = v[i].data;
+    vec_push(&v[i], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int maybe_same(struct vec *v, int i, int j) {
+    int *p = v[i].data;
+    vec_push(&v[j], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int index_changed(struct vec *v, int i) {
+    int *p = v[i].data;
+    i++;
+    vec_push(&v[i - 1], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int first_by_name(struct vec *v) {
+    int *p = v->data;
+    vec_push(&v[0], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int copied_base(struct vec *v, int i) {
+    struct vec *w = v;
+    int *p = v[i].data;
+    vec_push(&w[i], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int unknown_index(struct vec *v) {
+    int *p = v[number()].data;
+    vec_push(&v[number()], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int captured_index(struct vec *v) {
+    __block int i = 0;
+    void (^step)(void) = ^{ i++; };
+    int *p = v[i].data;
+    step();
+    vec_push(&v[i], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int member_array(struct grid *g, int i) {
+    int *p = g->cell[i].data;
+    vec_push(&g->cell[1], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int nested_member(struct holder *h, int i) {
+    int *p = h[i].t.a.data;
+    vec_push(&h[i].t.a, 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+int whole_changed(struct map *m, int i) {
+    struct entry *e = &m->slot[i];
+    put(m, "x");
+    return e->n; // want: 'e' may be used after a call that can free it
+}
+int through_member(struct pair *s) {
+    struct vec *a = &s->a;
+    int *q = s->a.data;
+    vec_push(a, 1);
+    return q[0]; // want: 'q' may be used after a call that can free it
+}
+int pointer_dropped(struct pair *s) {
+    struct vec *a = &s->a;
+    int *q = a->data;
+    vec_push(a, 1);
+    a = 0;
+    return q[0]; // want: 'q' may be used after a call that can free it
+}
+int in_a_loop(struct vec *v, int n) {
+    int *p = v[0].data;
+    for (int i = 0; i < n; i++)
+        vec_push(&v[i], 1);
+    return p[0]; // want: 'p' may be used after a call that can free it
+}
+void overlap(struct vec *v, int i, int j) {
+    struct vec a[2] = {0};
+    append(&a[0], &a[0]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+    append(&v[i], &v[j]); // want: arguments 1 and 2 reach the same owner, and this call may change it
+}
+void const_element(const struct vec *v, int i) {
+    free(v[i].data); // want: 'v' is const, so what it leads to may not be freed
+}
+#pragma cccc borrowed end
+EOF
+check elements
+check elements -include cccc/checked.h
 
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
