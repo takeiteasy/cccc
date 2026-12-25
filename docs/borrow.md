@@ -156,6 +156,16 @@ void drop(char **names, int i) {
 
 Once the index changes, the checker forgets which element was freed, so a loop such as `for (i = 0; i < n; i++) free(v[i].data);` is fine. A pointer read from an element before stays tied to it.
 
+Storing to one element leaves what is known of another alone, if [their indexes differ](borrow-strict.md#elements):
+
+```c
+void replace_next(char **names, int i) {
+    free(names[i]);
+    names[i + 1] = 0;
+    free(names[i]);        // error: 'names[i]' is freed twice
+}
+```
+
 ## Copies of a Struct
 
 A copy of a struct holds the same pointers, so freeing one is freeing the other:
@@ -215,7 +225,8 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | The old members of a cleared struct, `old = *v; *v = (struct vec){0};` with `old.data` never freed | It may still be in use elsewhere |
 | `@owned` members of a struct that a function returned by value | Nothing says that they were set |
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
-| Freeing `v[i]` twice with a store to another element in between | A store to one element makes the others unknown |
+| Freeing `v[i]` twice with a store to `v[j]` in between, or both after `v[i].data = v[j].data`, when nothing relates `i` and `j` | They may be the same element, so storing to one makes the other unknown |
+| The same with a whole struct stored in between, `v[1] = (struct vec){0};` | It makes all elements unknown |
 | Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |
 | Freeing something that never came from an allocator, `free(p + 1)` | Only blocks known to be freed are tracked |
 | A pointer to a local that is [stored somewhere](borrow-lifetimes.md#pointers-to-locals) longer than the local lasts | It may be set again in time. [`--safety=dangling`](safety-dangling.md#dangling-pointers) finds these when run |

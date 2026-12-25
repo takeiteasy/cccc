@@ -190,6 +190,7 @@ struct CbSlot {
     bool  place; // memory others may write to
     bool  part;  // not a pointer but a struct inside `base`
     bool  element; // of an array: `index` says which
+    bool  indexed; // an index is written on its path
     bool  loose_index; // an index on its path is not followed
     struct CbIndex index;
     bool  lost;  // its address is taken: cannot be followed

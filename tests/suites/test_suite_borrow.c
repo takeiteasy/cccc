@@ -1947,7 +1947,43 @@ static void tested_pointers(struct vec *v, int n, int i) {
     if (a != v)
         absorb(a, v);
 }
+
+static int filled_apart(void) {
+    struct vec v[2] = {0};
+    v[0].data = calloc(1, sizeof(int));
+    v[1].data = calloc(1, sizeof(int));
+    for (int i = 0; i < 2; i++)
+        free(v[i].data);
+    v[0].data = calloc(1, sizeof(int));
+    v[1].data = NULL;
+    int first = v[0].data[0];
+    free(v[0].data);
+    return first;
+}
+static void empty_pairs(struct vec *v, int n) {
+    for (int i = 0; i + 1 < n; i += 2) {
+        free(v[i].data);
+        free(v[i + 1].data);
+        v[i].data     = NULL;
+        v[i + 1].data = NULL;
+        v[i].n = v[i + 1].n = 0;
+    }
+}
+static void swap_data(struct vec *v, int i, int j) {
+    if (i == j)
+        return;
+    int *t    = v[i].data;
+    v[i].data = v[j].data;
+    v[j].data = t;
+}
 #pragma cccc borrowed end
+
+static void rotate(char **last, const char *s) {
+    free(last[2]);
+    last[2] = last[1];
+    last[1] = last[0];
+    last[0] = strdup(s);
+}
 
 static void with_four(void (^use)(struct vec *v)) {
     struct vec v[4] = {0};
@@ -2001,4 +2037,24 @@ void test_comparing_elements(void) {
         AssertEq(v[1].n, 5);
         AssertEq(v[0].n, 2);
     });
+}
+
+[[cccc::test]]
+void test_stores_to_elements(void) {
+    AssertEq(filled_apart(), 0);
+    with_four(^(struct vec *v) {
+        swap_data(v, 0, 3);
+        AssertEq(v[0].data[0], 4);
+        AssertEq(v[3].data[0], 1);
+        empty_pairs(v, 4);
+        AssertNull(v[2].data);
+    });
+    char *last[3] = {0};
+    rotate(last, "a");
+    rotate(last, "b");
+    rotate(last, "c");
+    rotate(last, "d");
+    AssertEq(last[2][0], 'b');
+    for (int i = 0; i < 3; i++)
+        free(last[i]);
 }

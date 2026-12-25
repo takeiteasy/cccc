@@ -566,6 +566,25 @@ struct CbRun {
 #define CBL_SCOPE  1
 #define CBL_SET    2
 
+// Whether an index that varies may choose the element the place `slot` is in, as
+// in a loop that frees them all.
+[[cccc::comptime]] bool cb_chosen_too(struct CbRun *r, int slot) {
+    struct CbSlot *s = &r->f->slot[slot];
+    for (int i = 0; s->indexed && i < r->f->nplace; i++) {
+        int            at = r->f->place[i];
+        struct CbSlot *t  = &r->f->slot[at];
+        if (at == slot || !t->indexed || t->start != s->start ||
+            t->last != s->last)
+            continue;
+        if (t->loose_index)
+            return true;
+        for (int k = 0; k < r->f->nuse; k++)
+            if (r->f->use[k].b == at)
+                return true;
+    }
+    return false;
+}
+
 // `slot` was the last to hold block `id`.
 [[cccc::comptime]] void cb_leak(struct CbRun *r, int slot, unsigned long id,
                                 Node *at, int why) {
@@ -577,7 +596,8 @@ struct CbRun {
     bool  certain = !(s & ~(unsigned long)(CBS_OURS | CBS_PLACED));
     Node *made    = r->made[id];
     Node *where   = at ? at : made;
-    if (!certain && (r->vague[id] || !cb_strict(r, where)))
+    if (!certain && (r->vague[id] || !cb_strict(r, where) ||
+                     (s & CBS_PLACED && cb_chosen_too(r, slot))))
         return;
     if (!where)
         where = FnBody(r->f->fn);
@@ -1668,6 +1688,86 @@ struct CbRun {
     return true;
 }
 
+#define CB_MAX_STEPS 12
+
+// The members and elements that lead to the lvalue `n`, itself first, from the
+// variable or the pointer `*base`. -1 if there is more to it.
+[[cccc::comptime]] int cb_steps(struct CbRun *r, Node *n, Node **step,
+                                Node **base) {
+    for (int count = 0;;) {
+        n        = cb_uncast(n);
+        int kind = NodeKind(n);
+        *base    = n;
+        if (kind == NK_VAR)
+            return count;
+        if ((kind != NK_MEMBER && kind != NK_DEREF) || count == CB_MAX_STEPS)
+            return -1;
+        step[count++] = n;
+        struct CbIndex index;
+        n = kind == NK_MEMBER ? NodeLhs(n)
+                              : cb_element(r->f, NodeLhs(n), &index);
+        *base = n;
+        if (kind == NK_DEREF && !cb_is_array(NodeType(n)))
+            return count;
+    }
+}
+
+// Whether the lvalues `a` and `b` are different parts of the same memory.
+[[cccc::comptime]] bool cb_disjoint(struct CbRun *r, Node *a, Node *b) {
+    Node *left[CB_MAX_STEPS], *right[CB_MAX_STEPS], *from, *also;
+    int   i = cb_steps(r, a, left, &from), k = cb_steps(r, b, right, &also);
+    if (i < 0 || k < 0 || !cb_same_place(r->f, from, also))
+        return false;
+    while (i-- > 0 && k-- > 0) {
+        Node *x = left[i], *y = right[k];
+        if (NodeKind(x) != NodeKind(y))
+            return false;
+        if (NodeKind(x) == NK_MEMBER) {
+            if (NodeMember(x) != NodeMember(y))
+                return TypeKind(NodeType(NodeLhs(x))) == TK_STRUCT;
+            continue;
+        }
+        struct CbIndex p, q;
+        cb_element(r->f, NodeLhs(x), &p);
+        cb_element(r->f, NodeLhs(y), &q);
+        if (p.some || q.some || (p.var >= 0 && r->f->index[p.var].lost) ||
+            (q.var >= 0 && r->f->index[q.var].lost))
+            return false;
+        if (cb_differ(r, &p, &q))
+            return true;
+        if (!cb_same_index(&p, &q) || p.size != q.size)
+            return false;
+    }
+    return false;
+}
+
+// Whether a store to the place `by` leaves the place `slot` alone, as it goes to
+// another element, and all the pointers that lead there.
+[[cccc::comptime]] bool cb_beside(struct CbRun *r, int slot, int by) {
+    struct CbSlot *s = &r->f->slot[slot], *t = by < 0 ? 0 : &r->f->slot[by];
+    if (!t || !s->path || !t->path || !s->indexed || !t->indexed ||
+        s->overlaps || t->overlaps || s->start != t->start)
+        return false;
+    for (Node *n = s->path, *base, *step[CB_MAX_STEPS];; n = base) {
+        n = cb_uncast(n);
+        if (NodeKind(n) == NK_VAR) {
+            Obj *var  = NodeVarObj(n);
+            int  held = cb_is_array(ObjType(var)) || cb_is_struct(ObjType(var))
+                            ? -1
+                            : cb_variable(r->f, var);
+            return held < 0 ? !cb_is_pointer(ObjType(var))
+                            : ObjIsLocal(var) && !r->f->slot[held].lost;
+        }
+        if (!cb_disjoint(r, n, t->path)) {
+            Member *x = cb_last(n);
+            if (!x || !t->last || x == t->last)
+                return false;
+        }
+        if (cb_steps(r, n, step, &base) < 0)
+            return false;
+    }
+}
+
 // Every place may have changed: by a store to the place `by`, if any.
 [[cccc::comptime]] void cb_lose_all(struct CbRun *r, int by, bool libc,
                                     Node *at) {
@@ -1681,7 +1781,8 @@ struct CbRun {
         int slot = r->f->place[i];
         // What is set right after this is told of what it held.
         if (slot == by || r->f->slot[slot].own || r->slot[slot] == CBV_OTHER ||
-            cb_spared(r, slot, by) || cb_outside(r, slot, at) ||
+            cb_spared(r, slot, by) || cb_beside(r, slot, by) ||
+            cb_outside(r, slot, at) ||
             (by >= 0 ? cb_elsewhere(r, slot, by)
                      : !libc && cb_kept_private(r, slot)))
             continue;

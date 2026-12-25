@@ -779,6 +779,96 @@ void either(struct vec *v, int i, int j, int k) {
 EOF
 check pointers
 
+# A store to another element leaves the rest known, but not what may be the same
+# memory by another name.
+cat > beside.c <<'EOF'
+#include "owner.h"
+struct holder { struct vec *v; };
+struct outer { struct holder *in; };
+union two { char *a[2]; struct { char *x, *y; } s; };
+extern char **shared_names;
+void constants(struct vec *v) {
+    free(v[0].data);
+    v[1].data = 0;
+    free(v[0].data); // want: 'v[0].data' is freed twice
+}
+void next(struct vec *v, int i) {
+    free(v[i].data);
+    v[i + 1].data = 0;
+    free(v[i].data); // want: 'v[i].data' is freed twice
+}
+char tested(char **v, int i, int j) {
+    if (i == j)
+        return 0;
+    free(v[i]);
+    v[j] = 0;
+    return v[i][0]; // want: 'v[i]' is used after it was freed
+}
+void looped(char **v, int n) {
+    free(v[0]);
+    for (int i = 1; i < n; i++)
+        v[i] = 0;
+    free(v[0]); // want: 'v[0]' is freed twice
+}
+void in_member(struct holder *h) {
+    free(h->v[0].data);
+    h->v[1].data = 0;
+    free(h->v[0].data); // want: 'h->v[0].data' is freed twice
+}
+void in_rows(char *m[3][3]) {
+    free(m[0][1]);
+    m[1][1] = 0;
+    free(m[0][1]); // want: 'm[0][1]' is freed twice
+}
+void maybe_same(char **v, int i, int j) {
+    free(v[i]);
+    v[j] = 0;
+    free(v[i]);
+}
+void other_rows(char ***m) {
+    free(m[0][0]);
+    m[1][0] = 0;
+    free(m[0][0]);
+}
+void other_holders(struct holder *h) {
+    free(h[0].v[0].data);
+    h[1].v[0].data = 0;
+    free(h[0].v[0].data);
+}
+void other_names(char **v, char **w) {
+    free(v[0]);
+    w[1] = 0;
+    free(v[0]);
+}
+void moved(char **v) {
+    free(v[1]);
+    v++;
+    v[1] = 0;
+    free(v[1]);
+}
+void in_global(void) {
+    free(shared_names[0]);
+    shared_names[1] = 0;
+    free(shared_names[0]);
+}
+@borrowed void set_again(int c) {
+    struct vec v[2];
+    v[0].data = malloc(4);
+    v[1].data = 0;
+    if (c)
+        free(v[0].data);
+    v[0].data = malloc(4); // want: 'v[0].data' may be set again before what it points to is freed
+    free(v[0].data);
+}
+void in_union(union two *u) {
+    free(u->a[0]);
+    u->a[1] = 0;
+    u->s.x = 0;
+    free(u->a[0]);
+}
+EOF
+check beside
+
 # What a call returned may point into its arguments.
 cat > results.c <<'EOF'
 #include "owner.h"

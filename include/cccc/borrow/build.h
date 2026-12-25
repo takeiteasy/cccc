@@ -416,6 +416,8 @@
         }
         if (index.some)
             f->slot[slot].loose_index = true;
+        if (index.given)
+            f->slot[slot].indexed = true;
         if (index.var < 0)
             continue;
         f->index[index.var].used = true;
