@@ -75,6 +75,48 @@ void rename(struct person *who) {
 }
 ```
 
+## What a Struct Owns
+
+`free(t)` frees only `t` itself, so what its `@owned` members hold has to be freed first:
+
+```c
+struct pair { char *a @owned; char *b @owned; };
+
+struct pair *new_pair(void) {
+    struct pair *t = calloc(1, sizeof *t);
+    if (!t)
+        return NULL;
+    t->a = strdup("a");
+    t->b = strdup("b");
+    if (!t->b) {
+        free(t);           // error: 't->a' is not freed before 't', which owns it
+        return NULL;
+    }
+    return t;
+}
+```
+
+A function that takes the struct as `@owned` frees the members too, so they are not to be freed before:
+
+```c
+struct vec { int *data @owned; int n; };
+void vec_drop(struct vec *v @owned);
+
+void drop(struct vec *v @owned) {
+    free(v->data);         // v->data = NULL; after this makes it right
+    vec_drop(v);           // error: 'v->data' was freed, but is handed on with 'v'
+}
+```
+
+| Reported | Example |
+|---|---|
+| Freeing a struct while a member holds what this function stored there | `t->a = strdup("a"); free(t);` |
+| The same at the end of a local struct's scope | `struct vec v = {malloc(4), 1};` |
+| Setting such a member again | `v->data = malloc(4); v->data = malloc(8);` |
+| Handing on a struct after freeing a member, or handing on two copies of it | `t = *v; vec_drop(&t); vec_drop(v);` |
+
+What a member held before the function got the struct is [only judged in `@borrowed` code](borrow-strict.md#freeing-a-struct). Members without `@owned` are never reported.
+
 ## Pointers into an Object
 
 A pointer read out of a struct is tied to the struct that owns it. It is not to be used once that memory is freed, by name or with its owner:
@@ -167,7 +209,11 @@ In code outside `@borrowed`, these make a pointer unknown, and nothing more is r
 | A leak in `main`, or before `exit` | The program is ending |
 | A leak where the path that allocated has joined one that did not, as after `if (p) puts(p);` | The joined paths are not told apart. `@borrowed` code reports it |
 | Overwriting an `@owned` member of a struct the function was given, `who->name = NULL` | It may have been freed or moved before |
-| `free(v)` while `v->data` still owns something | Members are not looked at ([#483](https://github.com/takeiteasy/cccc/issues/483)) |
+| What a struct still owns after a call that may change it, `vec_push(&v, 1)` | The call may have freed it ([#490](https://github.com/takeiteasy/cccc/issues/490)) |
+| What the elements of an array own, `v[0].data = malloc(4); free(v);` | Only the array itself is judged |
+| Returning a struct after freeing a member, `free(v->data); return v;` | Members are not looked at there |
+| The old members of a cleared struct, `old = *v; *v = (struct vec){0};` with `old.data` never freed | It may still be in use elsewhere |
+| `@owned` members of a struct that a function returned by value | Nothing says that they were set |
 | An element read after a loop freed it, `for (...) free(v[i].data); v[0].data[0]` | Once `i` changes, nothing says which element was freed |
 | Freeing both after `v[i] = v[j]`, when nothing relates `i` and `j` | They may be the same element, so storing to one makes the other unknown |
 | Freeing the same element twice through a moving pointer, `free(*p); p++; p--; free(*p);` | Moving the pointer counts as another element ([#487](https://github.com/takeiteasy/cccc/issues/487)) |

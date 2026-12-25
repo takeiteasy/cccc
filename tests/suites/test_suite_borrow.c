@@ -1550,3 +1550,294 @@ void test_handing_on_structs(void) {
     hand_union(new_owner());
     hand_elements(new_owner());
 }
+
+// ---- Freeing a struct ------------------------------------------------------
+
+struct chain {
+    struct chain *next @owned;
+    char         *text @owned;
+};
+struct boxed {
+    struct ints   in;
+    struct chain *far @owned;
+};
+
+static int  touched;
+static void touch(void) {
+    touched++;
+}
+static void clear_ints(struct ints *v @noescape) {
+    free(v->data);
+    v->data = NULL;
+}
+static int by_other_name(void) {
+    struct chain *c = calloc(1, sizeof *c), *same = c;
+    if (!c)
+        return 0;
+    c->text = strdup("n");
+    int r   = c->text[0];
+    free(same->text);
+    free(c);
+    return r;
+}
+static int by_address(void) {
+    struct chain *c = calloc(1, sizeof *c);
+    if (!c)
+        return 0;
+    c->text     = strdup("a");
+    char **text = &c->text;
+    int    r    = (*text)[0];
+    free(*text);
+    free(c);
+    return r;
+}
+static struct ints made(void) {
+    struct ints v = {malloc(sizeof(int)), 1};
+    if (v.data)
+        v.data[0] = 7;
+    return v;
+}
+static int passed(struct ints v) {
+    int r = v.data ? v.data[0] : 0;
+    free(v.data);
+    return r;
+}
+static int pass_literal(int *p) {
+    return passed((struct ints){p, 1}) + passed((struct ints){calloc(1, 4), 1});
+}
+
+#pragma cccc borrowed begin
+static struct chain *@owned @nullable link_up(struct chain *next @owned @nullable) {
+    struct chain *c = malloc(sizeof *c);
+    if (!c)
+        return next;
+    c->text = strdup("l");
+    if (!c->text) {
+        free(c);
+        return next;
+    }
+    c->next = next;
+    return c;
+}
+static int free_chain(struct chain *c @owned @nullable) {
+    int count = 0;
+    while (c) {
+        struct chain *next = c->next;
+        free(c->text);
+        free(c);
+        c = next;
+        count++;
+    }
+    return count;
+}
+static int free_chain_for(struct chain *c @owned @nullable) {
+    int count = 0;
+    for (struct chain *next; c; c = next, count++) {
+        next = c->next;
+        free(c->text);
+        free(c);
+    }
+    return count;
+}
+static int free_chain_deep(struct chain *c @owned @nullable) {
+    if (!c)
+        return 0;
+    int count = free_chain_deep(c->next);
+    free(c->text);
+    free(c);
+    return count + 1;
+}
+static char *@owned take_text(struct chain *c @owned) {
+    char *text = c->text;
+    free_chain(c->next);
+    free(c);
+    return text;
+}
+static void free_maybe(struct ints *v @owned @nullable) {
+    if (v)
+        free(v->data);
+    touch();
+    free(v);
+}
+static void free_cleared(struct ints *v @owned) {
+    clear_ints(v);
+    free(v);
+}
+static void free_moved(struct ints *v @owned, struct ints *to) {
+    *to = *v;
+    touch();
+    free(v);
+}
+static void free_array(struct ints *v @owned, int n) {
+    for (int i = 0; i < n; i++)
+        free(v[i].data);
+    free(v);
+}
+static void free_array_by_pointer(struct ints *v @owned, int n) {
+    for (struct ints *at = v; n--; at++)
+        free(at->data);
+    free(v);
+}
+static void free_parts(struct boxed *b @owned) {
+    clear_ints(&b->in);
+    free_chain(b->far);
+    free(b);
+}
+static int fails(int c) {
+    struct ints *v = malloc(sizeof *v);
+    if (!v)
+        return -1;
+    if (c) {
+        free(v);
+        return 1;
+    }
+    v->data = malloc(4);
+    free(v->data);
+    free(v);
+    return 0;
+}
+static int cleans_up(int c) {
+    int          r = -1;
+    struct ints  v = {0};
+    struct chain t = {0};
+    v.data = malloc(4);
+    if (!v.data || c)
+        goto out;
+    t.text = strdup("t");
+    r      = 0;
+out:
+    free(v.data);
+    free(t.text);
+    return r;
+}
+struct text_or_number {
+    int is_text;
+    union {
+        char *text @owned;
+        int  *number @owned;
+    };
+};
+static void free_text_or_number(struct text_or_number *e @owned) {
+    if (e->is_text)
+        free(e->text);
+    else
+        free(e->number);
+    free(e);
+}
+struct deep {
+    struct {
+        struct ints in;
+    } part;
+};
+static void free_deep(struct deep *d @owned @nullable) {
+    if (d)
+        free(d->part.in.data);
+    free(d);
+}
+#pragma cccc borrowed end
+
+// A struct whose value goes on in ways other than a plain copy.
+static struct ints one_of(int c) {
+    struct ints v = {calloc(1, sizeof(int)), 1}, none = {0};
+    if (!c)
+        free(v.data);
+    return c ? v : none;
+}
+static int pass_one_of(int c) {
+    struct ints v = {calloc(1, sizeof(int)), 1}, none = {0};
+    if (!c)
+        free(v.data);
+    return passed(c ? v : none);
+}
+static struct ints from_block(void) {
+    return ({
+        struct ints v = {calloc(1, sizeof(int)), 1};
+        v;
+    });
+}
+static struct boxed boxed_ints(void) {
+    struct ints v = {calloc(1, sizeof(int)), 1};
+    return (struct boxed){.in = v};
+}
+// More members than are followed.
+struct wide {
+    char *a @owned, *b @owned, *c @owned, *d @owned, *e @owned, *f @owned;
+    char *g @owned, *h @owned, *i @owned, *j @owned, *k @owned, *l @owned;
+    char *m @owned, *n @owned, *o @owned, *p @owned, *q @owned, *r @owned;
+};
+static struct wide wide(void) {
+    struct wide w = {0};
+    w.a           = strdup("a");
+    w.r           = strdup("r");
+    return w;
+}
+static void drop_ints(struct ints *v) {
+    touched++;
+    free(v->data);
+}
+static void at_scope_end(void) {
+    [[gnu::cleanup(drop_ints)]]
+    struct ints v = {calloc(1, sizeof(int)), 1};
+}
+
+static struct ints *@owned ints_array(int n) {
+    struct ints *v = calloc(n, sizeof *v);
+    if (!v)
+        exit(1);
+    for (int i = 0; i < n; i++)
+        v[i].data = calloc(1, sizeof(int));
+    return v;
+}
+
+[[cccc::test]]
+void test_freeing_structs(void) {
+    AssertEq(free_chain(link_up(link_up(NULL))), 2);
+    AssertEq(free_chain_for(link_up(link_up(NULL))), 2);
+    AssertEq(free_chain_deep(link_up(link_up(NULL))), 2);
+    char *text = take_text(link_up(link_up(NULL)));
+    AssertEq(text[0], 'l');
+    free(text);
+    AssertEq(by_other_name(), 'n');
+    AssertEq(by_address(), 'a');
+    AssertEq(passed(made()), 7);
+    AssertEq(pass_literal(NULL), 0);
+    free_maybe(NULL);
+    free_maybe(ints_array(1));
+    free_cleared(ints_array(1));
+    struct ints moved;
+    free_moved(ints_array(1), &moved);
+    AssertEq(moved.data[0], 0);
+    clear_ints(&moved);
+    free_array(ints_array(3), 3);
+    free_array_by_pointer(ints_array(3), 3);
+    struct boxed *b = calloc(1, sizeof *b);
+    AssertNotNull(b);
+    b->in.data = malloc(4);
+    b->far     = link_up(NULL);
+    free_parts(b);
+    AssertEq(fails(0) + fails(1), 1);
+    AssertEq(cleans_up(0), 0);
+    AssertEq(cleans_up(1), -1);
+    AssertEq(touched, 3);
+    struct text_or_number *e = calloc(1, sizeof *e);
+    AssertNotNull(e);
+    e->number = malloc(sizeof(int));
+    free_text_or_number(e);
+    free_deep(NULL);
+    free_deep(calloc(1, sizeof(struct deep)));
+    at_scope_end();
+    AssertEq(touched, 4);
+}
+
+[[cccc::test]]
+void test_moving_structs_out(void) {
+    clear_ints(&(struct ints){one_of(1).data});
+    AssertNull(one_of(0).data);
+    AssertEq(pass_one_of(0) + pass_one_of(1), 0);
+    AssertEq(passed(from_block()), 0);
+    AssertEq(passed(boxed_ints().in), 0);
+    struct wide w = wide();
+    AssertEq(w.a[0] + w.r[0], 'a' + 'r');
+    free(w.a);
+    free(w.r);
+}

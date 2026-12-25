@@ -44,7 +44,7 @@
 #define CBO_RELEASE 6  // frees a, or hands it to the call: b is CBR_*
 #define CBO_DEREF   7  // reads or writes through a
 #define CBO_PASS    8  // gives a to a call: b is CBP_*
-#define CBO_STORE   9  // puts a in memory: in an @owned place if b
+#define CBO_STORE   9  // puts a in memory: b is CBM_*, c the place + 1, or 0
 #define CBO_RETURN  10 // returns a: from a function that returns an owner if b
 #define CBO_EXIT    11 // leaves the function
 #define CBO_END     12 // a goes out of scope
@@ -52,7 +52,8 @@
 #define CBO_NOTNULL 14 // only another value gets here
 #define CBO_OWN     15 // a is declared @owned, whoever made it
 #define CBO_LOSE    16 // a may have been changed, or handed on, unseen
-#define CBO_LOSEALL 17 // the same for every place: by a store to b - 1, if any
+#define CBO_LOSEALL 17 // the same for every place: by a store to b - 1, if any,
+                       // or by a libc call if c
 #define CBO_FORGET  18 // a held a value only within one expression
 #define CBO_KNOW    19 // a, a place, is read: what is not known is block c
 #define CBO_EMPTY   20 // a, a place, is about to be set
@@ -73,6 +74,8 @@
 #define CBO_ZERO    34 // the local a is filled with zeros
 #define CBO_LENT    35 // a call may have written to the local a
 #define CBO_GIVEN   36 // a is returned inside a struct
+#define CBO_ARRAY   37 // a points into an array of structs
+#define CBO_SPENT   38 // the local struct a, or any if -1, goes somewhere unseen
 
 // Which of two arguments a call may change, and the number of each.
 #define CBC_FIRST        1
@@ -102,6 +105,12 @@
 // How a call takes a pointer.
 #define CBP_BORROW 0 // it only uses it
 #define CBP_UNKNOWN 1 // nothing says
+
+// What a pointer is stored in.
+#define CBM_PLAIN 0 // nothing is @owned there
+#define CBM_OWNED 1 // an @owned place
+#define CBM_BLUR  2 // one, but nothing says more about it
+#define CBM_SHARE 3 // the copy of a struct
 
 // What a call does with a pointer it takes.
 #define CBR_FREE 0 // frees what it points to
@@ -185,6 +194,7 @@ struct CbSlot {
     Member *via[CB_MAX_PATH];
     int     nvia;
     bool    overlaps; // a union leads there
+    bool    taken; // the address of such a member is taken
 };
 
 struct CbLocal {
@@ -230,6 +240,7 @@ struct CbFn {
     struct CbLocal *local;
     int             nlocal, local_cap;
     int             nshadow;
+    struct CbMap    taken; // the pointer members whose address is taken
     bool            keep; // the address being taken goes somewhere
     int             holder; // CBH_*, for that address
     int            *lent; // locals lent to the call being built
@@ -420,6 +431,8 @@ struct CbFn {
         for (int i = f->scope[s].first; i >= 0; i = f->scoped[i + 1]) {
             int  slot = f->scoped[i];
             if (slot < 0) {
+                if (ObjCleanup(f->local[-slot - 1].var))
+                    cb_step(f, CBO_LENT, -slot - 1, 0, at);
                 cb_step(f, CBO_OVER, -slot - 1, 0, at);
                 continue;
             }
@@ -464,6 +477,8 @@ struct CbFn {
     free(f->wholes.value);
     free(f->local);
     free(f->lent);
+    free(f->taken.key);
+    free(f->taken.value);
     free(f->named.key);
     free(f->named.value);
     free(f->shares.key);

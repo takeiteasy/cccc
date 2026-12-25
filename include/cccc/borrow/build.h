@@ -602,6 +602,9 @@
     if (kind == NK_DEREF)
         return cb_value(f, NodeLhs(n));
     if (kind == NK_MEMBER) {
+        if (f->holder != CBH_USED && cb_is_pointer(NodeType(n)) &&
+            NodeMember(n) && !cb_map_get(&f->taken, NodeMember(n)))
+            cb_map_add(&f->taken, NodeMember(n), 1);
         int from = cb_address(f, NodeLhs(n)), part = cb_enter_part(f, n, false);
         return part >= 0 ? cb_settled(f, part, n) : from;
     }
@@ -780,6 +783,12 @@
     return found;
 }
 
+// The struct lvalue `n` is read as a whole, for something that is not followed.
+[[cccc::comptime]] void cb_spend(struct CbFn *f, Node *n) {
+    Obj *root = cb_plain(n) ? cb_place_root(f, n) : 0;
+    cb_step(f, CBO_SPENT, root ? cb_local(f, root) : -1, 0, n);
+}
+
 // Copies what the pointers in the struct lvalue `n` hold to temporaries.
 [[cccc::comptime]] int cb_read_fields(struct CbFn *f, Node *n, int *value,
                                       Node *at) {
@@ -798,6 +807,8 @@
         f->slot[value[i]].copy = slot + 1;
     }
     f->copying = copying;
+    if (count == CB_MAX_FIELDS)
+        cb_spend(f, n);
     return count;
 }
 
@@ -841,6 +852,11 @@
         for (int i = 0; i < count; i++)
             value[i] = shared[i];
         return count;
+    }
+    if (kind == NK_VAR || kind == NK_MEMBER || kind == NK_DEREF) {
+        f->through = CBX_OTHER;
+        cb_lvalue(f, n);
+        return cb_read_fields(f, n, value, n);
     }
     f->nmade = 0;
     cb_value(f, n);
@@ -935,6 +951,14 @@
     int again[CB_MAX_FIELDS];
     for (int i = 0; i < count; i++)
         again[i] = cb_reread(f, value[i], n);
+    // What the struct held is told of before it is gone.
+    for (int i = 0; i < count; i++)
+        if (slot[i] >= 0 && f->slot[slot[i]].owned)
+            cb_step(f, CBO_SET, slot[i], CBV_NULL, n);
+    for (int i = 0; i < count; i++)
+        if (value[i] >= 0 && (slot[i] < 0 || cb_outlives(to)))
+            cb_step(f, CBO_STORE, value[i],
+                    slot[i] < 0 ? CBM_BLUR : CBM_SHARE, n);
     Obj *root = cb_place_root(f, to);
     cb_step(f, CBO_WIPE, root ? cb_local(f, root) : -1, cb_plain(to), to);
     for (int i = 0; i < count; i++)
@@ -1036,7 +1060,12 @@
     }
     bool pointer = cb_is_pointer(NodeType(lhs));
     if (value >= 0 && pointer)
-        cb_step(f, CBO_STORE, value, cb_marked(lhs, "owned"), n);
+        cb_step(f, CBO_STORE, value,
+                !cb_marked(lhs, "owned") ? CBM_PLAIN
+                : slot < 0               ? CBM_BLUR
+                                         : CBM_OWNED,
+                n)
+            ->c = slot + 1;
     bool followed = cb_proven(f, n) ||
                     (f->promises && !NodeRegion(n, "unsafe"));
     if (pointer && followed && (slot >= 0 || value >= 0) && cb_outlives(to))
@@ -1202,7 +1231,8 @@
 // @owned in the struct it leads to.
 [[cccc::comptime]] void cb_know_owned(struct CbFn *f, Node *n, int i) {
     Node *to = cb_led_to(CallArgAt(n, i)), *field[CB_MAX_FIELDS];
-    if (!to || !cb_type_owns(NodeType(to)) || !cb_place_root(f, to))
+    if (!to || !cb_type_owns(NodeType(to)) || !cb_place_root(f, to) ||
+        !(cb_proven(f, n) || cb_param_has(cb_function_type(n), i, "owned")))
         return;
     bool copying = f->copying;
     f->copying   = true;
@@ -1382,7 +1412,7 @@
     if (copies)
         ncopied = cb_read_fields(f, cb_led_to(CallArgAt(n, 1)), copied, n);
     if (!copies && (!row || row->result == 'a' || filled)) {
-        cb_step(f, CBO_LOSEALL, 0, 0, n);
+        cb_step(f, CBO_LOSEALL, 0, 0, n)->c = row != 0;
         for (int i = lent; i < f->nlent; i++)
             cb_step(f, CBO_LENT, f->lent[i], 0, n);
     }
@@ -1400,7 +1430,9 @@
                     n)
                 ->c = cb_object(f);
             if (f->slot[value[i]].place)
-                cb_step(f, CBO_STORE, value[i], 1, n);
+                cb_step(f, CBO_STORE, value[i],
+                        f->slot[value[i]].owned ? CBM_OWNED : CBM_BLUR, n)
+                    ->c = value[i] + 1;
         }
     if (CallIsNoreturn(n)) {
         cb_cut(f);
@@ -1481,7 +1513,10 @@
     int a = cb_value(f, NodeLhs(n)), b = cb_value(f, NodeRhs(n));
     if (!cb_is_pointer(NodeType(n)))
         return CBX_OTHER;
-    return a >= 0 ? a : b >= 0 ? b : CBX_OTHER;
+    a = a >= 0 ? a : b >= 0 ? b : CBX_OTHER;
+    if (a >= 0 && cb_type_owns(TypeBase(NodeType(n))))
+        cb_step(f, CBO_ARRAY, a, 0, n);
+    return a;
 }
 
 // Runs `n` and returns what holds its value, if that is a pointer.
@@ -1507,6 +1542,8 @@
                 return cb_member_of(f, n, whole);
             f->through = CBX_OTHER;
             int slot = cb_lvalue(f, n), through = f->through;
+            if (cb_is_struct(NodeType(n)) && cb_shares(f, NodeType(n)))
+                cb_spend(f, n);
             if (!cb_is_pointer(NodeType(n)))
                 return CBX_OTHER;
             if (slot < 0 && through >= 0 && !cb_place_root(f, n)) {
@@ -1960,6 +1997,10 @@
     for (int i = 0; i < f->nlocal; i++)
         for (int at = f->local[i].places; at >= 0; at = f->slot[at].beside)
             f->slot[at].own = f->slot[at].plain && !f->local[i].out;
+    for (int i = 0; f->taken.count && i < f->nplace; i++) {
+        struct CbSlot *s = &f->slot[f->place[i]];
+        s->taken         = s->last && cb_map_get(&f->taken, s->last);
+    }
     for (int i = 0; i < f->njump; i++) {
         struct CbJump *jump = &f->jump[i];
         for (int k = 0; k < f->nlabel; k++) {

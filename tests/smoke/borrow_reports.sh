@@ -1257,6 +1257,137 @@ void may_be(struct vec *v @owned, int c) {
 EOF
 check handed
 
+# What a struct owns is lost with it.
+cat > released.c <<'EOF'
+#include "head.h"
+struct vec { int *data @owned; int n; };
+struct two { char *a @owned; char *b @owned; };
+struct outer { struct vec in; struct { char *text @owned; }; struct two *far @owned; };
+struct link { struct link *next @owned; char *text @owned; };
+struct vec whole;
+void unseen(void);
+struct two *error_path(void) {
+    struct two *t = calloc(1, sizeof *t);
+    if (!t)
+        return NULL;
+    t->a = strdup("x");
+    t->b = strdup("y");
+    if (!t->b) {
+        free(t); // want: 't->a' is not freed before 't', which owns it
+        return NULL;
+    }
+    return t;
+}
+void after_a_call(void) {
+    struct two *t = malloc(sizeof *t);
+    if (!t)
+        return;
+    t->a = strdup("x");
+    unseen();
+    free(t); // want: 't->a' is not freed before 't', which owns it
+}
+void still_in_hand(void) {
+    struct two *t = malloc(sizeof *t);
+    if (!t)
+        return;
+    char *p = strdup("x"); // want: 'p' is not freed before its scope ends
+    t->a    = p;
+    free(t);
+}
+int early_return(int c) {
+    struct vec v;
+    v.data = malloc(4);
+    if (c)
+        return 1; // want: 'v.data' is not freed before this return
+    free(v.data);
+    return 0;
+}
+void nested(void) {
+    struct outer o = {0};
+    o.in.data      = malloc(4); // want: 'o.in.data' is not freed before its scope ends
+    o.text         = strdup("x");
+    free(o.text);
+}
+void set_again(struct vec *v) {
+    v->data = malloc(4);
+    v->data = malloc(8); // want: 'v->data' is set again before what it points to is freed
+}
+void set_as_a_whole(void) {
+    struct vec v = {malloc(4), 1};
+    v            = (struct vec){malloc(8), 2}; // want: 'v.data' is set again before what it points to is freed
+    free(v.data);
+}
+void global(void) {
+    whole.data = malloc(4);
+    whole.data = NULL; // want: 'whole.data' is set again before what it points to is freed
+}
+void not_certain(struct vec *v @owned) {
+    free(v);
+}
+#pragma cccc borrowed begin
+struct vec *@owned vec_new(void);
+void vec_clear(struct vec *v);
+int  vec_len(const struct vec *v);
+void given(struct vec *v @owned) {
+    free(v); // want: 'v->data' may not be freed before 'v', which owns it
+}
+void result(void) {
+    struct vec *v = vec_new();
+    free(v); // want: 'v->data' may not be freed before 'v', which owns it
+}
+void on_one_path(struct vec *v @owned, int c) {
+    if (c)
+        free(v->data);
+    free(v); // want: 'v->data' may not be freed before 'v', which owns it
+}
+void one_of_two(struct two *t @owned) {
+    free(t->a);
+    free(t); // want: 't->b' may not be freed before 't', which owns it
+}
+void only_read(struct vec *v @owned) {
+    unseen();
+    vec_len(v);
+    free(v); // want: 'v->data' may not be freed before 'v', which owns it
+}
+int taken_and_lost(struct vec *v @owned) {
+    int *p = v->data;
+    free(v);
+    return p ? 1 : 0; // want: 'p' is not freed before this return
+}
+void other_part(struct outer *o @owned) {
+    vec_clear(&o->in);
+    free(o->text);
+    free(o); // want: 'o->far' may not be freed before 'o', which owns it
+}
+void stored_on_one_path(int c) {
+    struct vec v = {0};
+    if (c)
+        v.data = malloc(4); // want: 'v.data' may not be freed before its scope ends
+}
+struct two *@owned @nullable wrong_label(void) {
+    struct two *t = malloc(sizeof *t);
+    if (!t)
+        return NULL;
+    t->a = strdup("x");
+    if (!t->a)
+        goto out;
+    t->b = strdup("y");
+    if (!t->b)
+        goto out;
+    return t;
+out:
+    free(t); // want: 't->a' may not be freed before 't', which owns it
+    return NULL;
+}
+void each_round(struct vec *v, int n) {
+    while (n--)
+        v->data = malloc(4); // want: 'v->data' may be set again before what it points to is freed
+}
+#pragma cccc borrowed end
+EOF
+check released
+check released -include cccc/checked.h
+
 # The option takes two values, and the checker leaves the program alone.
 if "$CCCC" --plugin-opt=borrow=no --emit=lowered -o out.c plain.c \
         2> err || ! grep -q "borrow is warn or error, not 'no'" err; then

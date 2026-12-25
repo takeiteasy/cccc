@@ -106,6 +106,32 @@ A type with no `@owned` members, however deep, has nothing to free: `swap(&a, &a
 
 A function that only writes elements, such as `vec_set`, can take a `const struct vec *`: C lets it write through `v->data`, and callers keep their pointers.
 
+## Freeing a Struct
+
+Before a struct is freed, each of its `@owned` members has to be freed, handed on, moved out or null:
+
+```c
+struct vec { int *data @owned; int n; };
+
+@borrowed void drop(struct vec *v @owned, int keep) {
+    if (!keep)
+        free(v->data);
+    free(v);                // error: 'v->data' may not be freed before 'v', which owns it
+}
+@borrowed int *@owned take_data(struct vec *v @owned) {
+    int *data = v->data;
+    free(v);                // fine: 'data' owns it from here
+    return data;
+}
+```
+
+| Struct | Judged |
+|---|---|
+| An `@owned` parameter, or an `@owned` result of your own function | Every `@owned` member |
+| From `malloc`, or a local | Members that this function has set |
+| Given to a call that may change it, such as `vec_clear(v)` | No: the call is trusted |
+| Used as an array, `v[i]` or `v++` | No |
+
 ## Copies
 
 A struct and its copy own the same memory, so a call that is given one may free what the other holds:
@@ -171,6 +197,7 @@ A pointer that moves, as in `for (e = v; e < end; e++)`, counts as pointing at a
 | A copy put back after a call that may have freed what it holds: `saved = *s; parse(s); *s = saved;`. Using `s->data` in the same function is an error | Caught | Caught |
 | An element read after a loop freed it: `for (...) free(v[i].data); v[0].data[0]` | Caught | Partly |
 | Pointers kept in unions | Needs `unsafe` | Refused, or needs `__unsafe` |
+| What a struct still owns after a call that may change it, as in `vec_push(&v, 1);` and no free ([#490](https://github.com/takeiteasy/cccc/issues/490)) | Caught | Caught |
 | Data races | Caught | Caught with its lock annotations |
 
 Some correct code is refused as well, and needs `@unsafe`: `if (i != j) append(&v[i], &v[j]);`, because the test is not remembered ([#485](https://github.com/takeiteasy/cccc/issues/485)).
