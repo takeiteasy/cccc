@@ -45,8 +45,6 @@ void emit_source_location(VirtualMachine *vm, Node *node) {
                     vm->dbg.source_map_capacity * sizeof(SourceMap));
     }
 
-    // TODO(#392): entries for comptime code survive its discard and name the
-    // runtime instructions generated in its place.
     SourceMap *entry        = &vm->dbg.source_map[vm->dbg.source_map_count++];
     entry->pc_offset        = vm->text_ptr + 1;
     entry->file             = tok->file;
