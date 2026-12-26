@@ -1770,11 +1770,12 @@ static char *escape_c_string(VirtualMachine *vm, const char *s) {
     return out;
 }
 
+static const char emit_marker_name[] = "__builtin_emit_line__";
+
 static Token *append_emit_marker_tokens(VirtualMachine *vm, Token *cur,
                                         Token *tmpl, char *line) {
     char  *escaped = escape_c_string(vm, line);
-    // TODO(#390): a REPL does not define __builtin_emit_line__.
-    char  *src = arena_format(vm, "__builtin_emit_line__(\"%s\");\n", escaped);
+    char  *src = arena_format(vm, "%s(\"%s\");\n", emit_marker_name, escaped);
     Token *tokens = tokenize_string(vm, "<cccc-emit>", src);
     for (Token *t = tokens; t && t->kind != TK_EOF; t = t->next) {
         Token *copy   = copy_token(vm, t);
@@ -1784,6 +1785,36 @@ static Token *append_emit_marker_tokens(VirtualMachine *vm, Token *cur,
         cur = cur->next = copy;
     }
     return cur;
+}
+
+// The token after the emit marker at `tok`, or NULL if there is none.
+static Token *emit_marker_end(Token *tok) {
+    if (tok->kind != TK_IDENT || !equal(tok, (char *)emit_marker_name))
+        return NULL;
+    Token *open = tok->next, *str = open ? open->next : NULL;
+    Token *close = str ? str->next : NULL, *semi = close ? close->next : NULL;
+    if (!semi || !equal(open, "(") || str->kind != TK_STR ||
+        !equal(close, ")") || !equal(semi, ";"))
+        return NULL;
+    return semi->next;
+}
+
+Token *cc_take_emit_marker(VirtualMachine *vm, Token *tok) {
+    Token *end = emit_marker_end(tok);
+    if (end)
+        cc_record_emit_source(vm, tok_lit(tok->next->next)->str);
+    return end;
+}
+
+Token *cc_drop_emit_markers(Token *tok) {
+    for (Token **link = &tok; *link && (*link)->kind != TK_EOF;) {
+        Token *end = emit_marker_end(*link);
+        if (end)
+            *link = end;
+        else
+            link = &(*link)->next;
+    }
+    return tok;
 }
 
 // Helper: Copy entire token list with updated source location

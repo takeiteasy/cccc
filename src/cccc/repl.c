@@ -703,7 +703,7 @@ Token *cc_session_preprocess(VirtualMachine *vm, const char *name,
         cc_warn_line_comments(vm);
         return tok;
     }
-    Token *out = preprocess(vm, tok);
+    Token *out = cc_drop_emit_markers(preprocess(vm, tok));
     cc_warn_line_comments(vm);
     return out;
 }

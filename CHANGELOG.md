@@ -33,6 +33,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- An emit block holding a directive loads in the REPL, typed or `:load`ed, and in a file that `reload` or `--watch` reads again. It was an error naming `__builtin_emit_line__`.
 - `cccc debug` on a program with comptime code shows the program's own lines. Locations and `break <line>` could name lines of a comptime function or of `<cccc/checked.h>`.
 - `[[...]]` and `@name` may stand between a declarator's name and its brackets: `int a [[maybe_unused]] [3];`, `int f [[nodiscard]] (int);`, `char s @ntarray [8];`. It was a syntax error.
 - `__builtin_object_size` keeps its result when the function declares another function after it, `int f(int);`. It gave -1 in the VM.

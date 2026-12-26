@@ -53,6 +53,15 @@ int emitted(void)
 { return 42; }
 #pragma cccc emit end
 C
+cat >directives.c <<'C'
+#pragma cccc emit begin
+#include <stdio.h>
+#ifndef NOWHERE
+#define NOWHERE 1
+#endif
+int emitted(void) { return 42; }
+#pragma cccc emit end
+C
 cat >shared.c <<'C'
 #pragma cccc shared begin
 enum { S = 42 };
@@ -197,4 +206,17 @@ printf '%s\n' "$BAD" >plain.c
 session ':load scope.c' ':load plain.c' 'int g(int *p) { return 0; }' '40 + 2'
 clean
 prints 42
+
+# Directives in an emit block are for lowered C: they are not run here.
+session ':load directives.c' 'emitted()' '#pragma cccc emit begin' \
+    '#define TYPED 1' 'int typed = 41;' '#pragma cccc emit end' 'typed' 'TYPED'
+prints 42
+prints 41
+says "undefined variable 'TYPED'"
+printf '%s\n' '#include <stdio.h>' 'int main(void) { return emitted(); }' \
+    >>directives.c
+printf '%s\n' 'break main' continue 'reload directives.c' continue >session
+"$CCCC" debug directives.c <session >out.txt 2>err.txt
+[ $? -eq 42 ] || show "reload of an emit block with directives"
+grep -q 'reloaded directives.c: 0 changed' out.txt || show "no reload"
 exit 0

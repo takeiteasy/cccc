@@ -504,7 +504,7 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
 static int compile_tokens(VirtualMachine *vm, Token *tok) {
     if (cc_has_errors(vm))
         return -1;
-    Obj *prog = cc_parse(vm, tok);
+    Obj *prog = cc_parse(vm, cc_drop_emit_markers(tok));
     if (cc_has_errors(vm))
         return -1;
     cc_compile(vm, prog);

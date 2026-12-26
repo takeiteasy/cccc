@@ -5553,20 +5553,15 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
         else if (equal(tok, "=") && brace_depth == 0 && paren_depth == 0)
             in_init = true;
 
-        if (brace_depth == 0 && paren_depth == 0 && tok->kind == TK_IDENT &&
-            tok->len == 21 &&
-            strncmp(tok->loc, "__builtin_emit_line__", 21) == 0 && tok->next &&
-            equal(tok->next, "(") && tok->next->next &&
-            tok->next->next->kind == TK_STR && tok->next->next->next &&
-            equal(tok->next->next->next, ")") && tok->next->next->next->next &&
-            equal(tok->next->next->next->next, ";")) {
-            Token *next_tok = tok->next->next->next->next->next;
-            cc_record_emit_source(vm, tok_lit(tok->next->next)->str);
+        Token *after_marker = brace_depth == 0 && paren_depth == 0
+                                  ? cc_take_emit_marker(vm, tok)
+                                  : NULL;
+        if (after_marker) {
             if (prev)
-                prev->next = next_tok;
+                prev->next = after_marker;
             else
-                *tokens_ptr = next_tok;
-            tok = next_tok;
+                *tokens_ptr = after_marker;
+            tok = after_marker;
             continue;
         }
 
@@ -6182,7 +6177,7 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
     }
 
     if (!any_file_scope_call) {
-        // No file-scope calls: just scan for __builtin_emit_line__ but defer
+        // No file-scope calls: just take the emit markers but defer
         // macro compilation to cc_expand_macros (after parsing).
         for (int fi = 0; fi < count; fi++)
             if (input_tokens[fi])

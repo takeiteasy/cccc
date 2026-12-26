@@ -551,6 +551,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         deps_changed = true;
         if (!tok)
             error("failed to preprocess %s", path);
+        tok = cc_drop_emit_markers(tok);
         if (root)
             cc_syntax_end_input(vm, input, tok);
         // Comptime code sees the macros of the last input, so a new reading of
