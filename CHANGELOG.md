@@ -12,6 +12,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
 - **`_Atomic` objects have the system compiler's size and alignment.** An `_Atomic` struct, union or `_Complex` of 2, 4, 8 or 16 bytes is aligned to its size, and on macOS one of 3, 5–7 or 9–15 bytes is padded to the next of those. A native build stopped with a layout error on such a member and used a wrong `sizeof` elsewhere. Building with a compiler that disagrees is now an error for any use of the type.
 - **Accessing a member of an `_Atomic` struct or union is an error**, as in clang. C leaves it undefined, and a native build with clang gave wrong values without a message. Copy the struct to a plain one first; `sizeof l.a` and `typeof(l.a)` still work.
+- A `static` array in a function, an array member of a struct or union, an array compound literal and an array type named at file scope must have a constant length. `static int a[n];`, `struct { int a[n]; }` and `(int[n]){}` compiled and crashed when used.
 - A function returning a struct whose end can be reached gives a `-Wreturn-type` warning and returns zeros, like a scalar one. It was an error.
 - `-Wreturn-type` warns about a `noreturn` function that can return.
 

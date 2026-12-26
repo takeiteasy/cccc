@@ -2409,6 +2409,7 @@ static void check_member_type(VirtualMachine *vm, Token *name, Token *tok,
     const char *problem =
         ty->kind == TY_FUNC   ? "declared as a function"
         : ty->kind == TY_VOID ? "declared void"
+        : ty->kind == TY_VLA  ? "must have a constant length"
         : ty->kind != TY_ARRAY && type_is_incomplete(ty)
             ? "has incomplete type"
             : NULL;

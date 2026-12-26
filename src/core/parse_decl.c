@@ -177,6 +177,8 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
                  ty->kind != TY_ENUM)
             type_agg_mut(vm, ty)->typedef_name = dn.tok;
         char *name = get_ident(vm, dn.tok);
+        if (!vm->compiler.current_fn && type_contains_vla(ty))
+            error_tok(vm, dn.tok, "variably modified '%s' at file scope", name);
         check_typedef_redefinition(vm, ty, dn.tok, name);
         VarScope *sc       = push_scope(vm, name, dn.tok->len);
         sc->type_def       = ty;

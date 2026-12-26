@@ -297,6 +297,9 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         }
 
         if (attr && attr->is_static) {
+            if (ty->kind == TY_VLA)
+                error_tok(vm, dn.tok,
+                          "a static array must have a constant length");
             // static local variable
             warn_if_shadowing(vm, dn.tok);
             drop_cleanup_attr(vm, ty, attr, dn.tok);

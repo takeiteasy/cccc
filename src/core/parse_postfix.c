@@ -955,6 +955,9 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         // `(T[]){...}` is completed by its initializer.
         if (ty->kind != TY_ARRAY && type_is_incomplete(ty))
             error_tok(vm, start, "compound literal of incomplete type");
+        if (ty->kind == TY_VLA)
+            error_tok(vm, start,
+                      "a compound literal array must have a constant length");
 
         // A compound literal used inside a global/static initializer must
         // itself resolve to a constant, even when it has no explicit
