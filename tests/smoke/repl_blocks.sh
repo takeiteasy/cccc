@@ -215,7 +215,7 @@ prints 41
 says "undefined variable 'TYPED'"
 printf '%s\n' '#include <stdio.h>' 'int main(void) { return emitted(); }' \
     >>directives.c
-printf '%s\n' 'break main' continue 'reload directives.c' continue >session
+printf '%s\n' 'reload directives.c' continue >session
 "$CCCC" debug directives.c <session >out.txt 2>err.txt
 [ $? -eq 42 ] || show "reload of an emit block with directives"
 grep -q 'reloaded directives.c: 0 changed' out.txt || show "no reload"

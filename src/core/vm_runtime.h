@@ -462,11 +462,6 @@ static inline int cccc_callback_slots_leave(CcCallbackSlots *s) {
 typedef struct {
     int         gil_depth;
     uint32_t    flags;
-    int         single_step;
-    int         step_over;
-    int         step_out;
-    Pc          step_over_return_addr;
-    long long  *step_out_bp;
     int         debugger_attached;
     void       *callback_frame;
     void       *eval_landing;

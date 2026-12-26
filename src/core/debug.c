@@ -22,6 +22,7 @@
 const VmDebugHooks *cc_debug_hooks_default; // installed by the debugger UI
 
 void cc_debug_stop(VirtualMachine *vm, const DbgStop *why) {
+    vm->dbg.step.kind = DBG_STEP_NONE;
     if (vm->debug_hooks && vm->debug_hooks->stop)
         vm->debug_hooks->stop(vm, why);
 }
@@ -164,11 +165,6 @@ void cc_debug_init(VirtualMachine *vm) {
     vm->flags               |= CCCC_ENABLE_DEBUGGER; // Make sure it's enabled
     vm->dbg.num_breakpoints  = 0;
     vm->dbg.num_watchpoints  = 0; // Initialize watchpoint counter
-    vm->dbg.single_step      = 0;
-    vm->dbg.step_over        = 0;
-    vm->dbg.step_out         = 0;
-    vm->dbg.step_over_return_addr = CCCC_INVALID_PC;
-    vm->dbg.step_out_bp           = NULL;
     vm->dbg.debugger_attached     = 0;
 
     // Initialize all breakpoints
@@ -261,10 +257,56 @@ int cc_debug_check_breakpoint(VirtualMachine *vm) {
     return -1;
 }
 
-// Runs main, which cc_run_at has set up, stopping at its entry first.
+// Runs main, which cc_run_at has set up, stopping in it first.
 int cc_debug_run(VirtualMachine *vm) {
-    cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_ENTRY});
+    cc_debug_step(vm, DBG_STEP_ENTRY, 0);
     return vm_eval(vm);
+}
+
+// ---- Stepping ----
+
+static bool at_function_entry(VirtualMachine *vm) {
+    return vm->pc != CCCC_INVALID_PC && vm->pc <= vm->text_ptr &&
+           vm->text_seg[vm->pc] == ENT3;
+}
+
+// Where the running frame's return address is: the same before and after the
+// frame is set up, and for a function reached by a tail call.
+static long long *return_slot(VirtualMachine *vm) {
+    return at_function_entry(vm) ? vm->sp : vm->bp + 1;
+}
+
+void cc_debug_step(VirtualMachine *vm, DbgStepKind kind, int frame) {
+    DbgStep *s = &vm->dbg.step;
+    *s         = (DbgStep){.kind      = kind,
+                           .stack     = vm->stack_seg,
+                           .frame     = return_slot(vm),
+                           .sig_depth = vm->sig_depth,
+                           .fn_end    = LLONG_MAX};
+    DbgFrame frames[DBG_MAX_FRAMES];
+    int      n = frame > 0 ? cc_debug_frames(vm, frames, DBG_MAX_FRAMES) : 0;
+    if (frame < n && frames[frame].bp)
+        s->frame = frames[frame].bp + 1;
+    Obj *fn = cc_debug_function_at(vm, vm->pc);
+    if (fn) {
+        s->fn_start = obj_fn(fn)->code_addr;
+        s->fn_end   = obj_fn(fn)->code_end_addr;
+    }
+}
+
+bool cc_debug_step_done(VirtualMachine *vm) {
+    DbgStep *s = &vm->dbg.step;
+    if (s->stack != vm->stack_seg || vm->pc == CCCC_INVALID_PC)
+        return false;
+    long long *slot = return_slot(vm);
+    if (slot > s->frame)
+        return true;
+    if (s->kind == DBG_STEP_OUT || vm->sig_depth > s->sig_depth)
+        return false;
+    if (s->kind != DBG_STEP_INSTR_OVER)
+        return true;
+    // A function reached by a tail call has the frame of its caller.
+    return slot == s->frame && vm->pc >= s->fn_start && vm->pc < s->fn_end;
 }
 
 // ---- Source map ----
@@ -372,19 +414,11 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     long long *saved_bp                     = vm->bp;
     long long *saved_sp                     = vm->sp;
     uint32_t   saved_flags                  = vm->flags;
-    int        saved_single_step            = vm->dbg.single_step;
-    int        saved_step_over              = vm->dbg.step_over;
-    int        saved_step_out               = vm->dbg.step_out;
-    Pc         saved_step_over_return_addr  = vm->dbg.step_over_return_addr;
-    long long *saved_step_out_bp            = vm->dbg.step_out_bp;
     int        saved_debugger_attached      = vm->dbg.debugger_attached;
 
     // Wrapper code reads raw addresses in frames the program still owns, which
     // carry no live epoch tag.
     vm->flags &= ~(CCCC_ENABLE_DEBUGGER | CCCC_DANGLING_DETECT);
-    vm->dbg.single_step                     = 0;
-    vm->dbg.step_over                       = 0;
-    vm->dbg.step_out                        = 0;
     vm->dbg.debugger_attached               = 0;
     if (a0)
         vm->regs[REG_A0] = *a0;
@@ -405,11 +439,6 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
     vm->flags                     = saved_flags;
-    vm->dbg.single_step           = saved_single_step;
-    vm->dbg.step_over             = saved_step_over;
-    vm->dbg.step_out              = saved_step_out;
-    vm->dbg.step_over_return_addr = saved_step_over_return_addr;
-    vm->dbg.step_out_bp           = saved_step_out_bp;
     vm->dbg.debugger_attached     = saved_debugger_attached;
 
     cc_code_retry_dead(vm);

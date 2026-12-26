@@ -19,6 +19,10 @@ typedef struct {
 void  cc_debug_init(VirtualMachine *vm);
 void  cc_debug_stop(VirtualMachine *vm, const DbgStop *why);
 int   cc_debug_run(VirtualMachine *vm);
+// Resumes to `kind`, which for DBG_STEP_OUT leaves frame `frame`.
+void  cc_debug_step(VirtualMachine *vm, DbgStepKind kind, int frame);
+// Whether the program is where the step goes; asked before each instruction.
+bool  cc_debug_step_done(VirtualMachine *vm);
 int   cc_debug_check_breakpoint(VirtualMachine *vm);
 int   cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
                                 int access_type);

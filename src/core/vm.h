@@ -81,6 +81,23 @@ typedef enum {
     CC_FRAME_OP_RESTART,
 } FrameOp;
 
+typedef enum {
+    DBG_STEP_NONE,
+    DBG_STEP_ENTRY,      // the first stop, in main
+    DBG_STEP_INSTR,      // one instruction
+    DBG_STEP_INSTR_OVER, // one instruction, calls included
+    DBG_STEP_OUT,        // until the frame is gone
+} DbgStepKind;
+
+// What the resumed program runs to. Cleared by every stop.
+typedef struct {
+    DbgStepKind kind;
+    long long  *stack;     // stack_seg of the thread that steps
+    long long  *frame;     // address of the frame's return slot
+    int         sig_depth;
+    long long   fn_start, fn_end; // code of the frame's function
+} DbgStep;
+
 typedef struct DebuggerState {
     // Breakpoints
     Breakpoint breakpoints[MAX_BREAKPOINTS];
@@ -97,12 +114,7 @@ typedef struct DebuggerState {
     long long    pending_a0;
     double       pending_fa0;
 
-    // Stepping control
-    int        single_step; // Single-step mode (stop after each instruction)
-    int        step_over;   // Step over mode (skip function calls)
-    int        step_out;    // Step out mode (run until function returns)
-    Pc         step_over_return_addr; // Return PC for step over
-    long long *step_out_bp;           // Base pointer for step out
+    DbgStep    step;
     int        debugger_attached;     // Debugger REPL is active
     bool       crash_debug_auto; // Debugger auto-enabled for crash-trapping
                                  // only (not via explicit -g): run
@@ -136,7 +148,7 @@ typedef struct DebuggerState {
 typedef enum {
     DBG_STOP_ENTRY,       // at main, before it runs
     DBG_STOP_BREAKPOINT,  // `index` is the breakpoint
-    DBG_STOP_STEP,        // single step, step over or step out finished
+    DBG_STOP_STEP,        // what `step` runs to is reached
     DBG_STOP_WATCH,       // `index`, `access` and `addr` describe the access
     DBG_STOP_TRAP,        // BTRAP, or raise(SIGTRAP) when `signal` is set
     DBG_STOP_FAULT,       // a VM-detected error; `what` names it

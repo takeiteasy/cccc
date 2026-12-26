@@ -56,7 +56,7 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 | `continue` | `c` | Run to the next breakpoint or watchpoint |
 | `step` | `s` | Step into calls |
 | `next` | `n` | Step over calls |
-| `finish` | `f` | Run until the current function returns |
+| `finish` | `f` | Run until the selected frame returns to its caller |
 | `break <loc>` | `b` | Breakpoint at `<line>`, `<file:line>`, `<func>`, `<file:func>` or `<offset>` |
 | `break <loc> if <expr>` | | Conditional breakpoint |
 | `watch`, `rwatch`, `awatch` | `w` | Watchpoints |
@@ -92,7 +92,9 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 t = (int) 5
 ```
 
-`return` and `restart` act on the selected frame and stop again at the resulting pc.
+`finish`, `return` and `restart` act on the selected frame. After `up`, `finish` runs until that caller returns. A breakpoint on the way stops first, and other threads run without stopping. `finish` in `main`, or in a thread's first function, runs to its end.
+
+`return` and `restart` stop again at the resulting pc.
 
 | Command | Effect |
 |---|---|

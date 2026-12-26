@@ -165,7 +165,7 @@ int at(int i) {
 }
 int main(void) { return at(3); }
 C
-printf '%s\n' 'break main' c 'fix at' \
+printf '%s\n' 'fix at' \
     'int at(int i) { int *p @array @count(2) = buf; return p[i]; }' '' c q |
     "$CCCC" debug dbg.c >out.txt 2>&1
 expect 'CHECKED BOUNDS VIOLATION' "after fix"

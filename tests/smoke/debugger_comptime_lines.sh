@@ -33,12 +33,12 @@ lacks() {
         '    return s + 3;' '}'
 } >long.c
 
-session long.c 'break main' continue bt 'break helper' continue bt \
+session long.c bt 'break helper' continue bt \
     'break 10' 'break 52'
 has 'main (at entry) at long.c:51'
 has 'helper (at entry) at long.c:47'
 has 'Could not find code for line 10'
-has 'Breakpoint #2 set'
+has 'Breakpoint #1 set'
 lacks 'At long.c:3:'
 lacks 'At long.c:4:'
 
@@ -58,7 +58,7 @@ int main(void) {
     return f(a, 2);
 }
 C
-session checked.c 'break main' continue bt 'break f' continue bt
+session checked.c bt 'break f' continue bt
 has 'main (at entry) at checked.c:6'
 has 'f (at entry) at checked.c:3'
 lacks 'pass.h'

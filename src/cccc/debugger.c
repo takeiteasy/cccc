@@ -196,7 +196,7 @@ static void print_help(bool inspect_only) {
         printf("  continue/c         - Continue execution\n");
         printf("  step/s             - Single step (into functions)\n");
         printf("  next/n             - Step over (skip function calls)\n");
-        printf("  finish/f           - Step out (run until return)\n");
+        printf("  finish/f           - Run until the selected frame returns\n");
     }
     if (!inspect_only) {
         printf("\nFrames:\n");
@@ -318,9 +318,7 @@ static bool debugger_take_skip_flag(const char **rest) {
 
 // Reopen the REPL at the pc the scheduled frame operation lands on.
 static void debugger_stop_after_frame_op(VirtualMachine *vm) {
-    vm->dbg.single_step = 1;
-    vm->dbg.step_over   = 0;
-    vm->dbg.step_out    = 0;
+    cc_debug_step(vm, DBG_STEP_INSTR, 0);
 }
 
 static void debugger_select_and_show(VirtualMachine *vm, int frame) {
@@ -588,42 +586,21 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
         }
         // Continue
         else if (STREQ_LIT(cmd, "continue") || STREQ_LIT(cmd, "c")) {
-            vm->dbg.single_step = 0;
-            vm->dbg.step_over   = 0;
-            vm->dbg.step_out    = 0;
             break;
         }
         // Single step
         else if (STREQ_LIT(cmd, "step") || STREQ_LIT(cmd, "s")) {
-            vm->dbg.single_step = 1;
-            vm->dbg.step_over   = 0;
-            vm->dbg.step_out    = 0;
+            cc_debug_step(vm, DBG_STEP_INSTR, 0);
             break;
         }
         // Step over
         else if (STREQ_LIT(cmd, "next") || STREQ_LIT(cmd, "n")) {
-            vm->dbg.single_step = 0;
-            vm->dbg.step_over   = 1;
-            vm->dbg.step_out    = 0;
-            int op              = (int)vm->text_seg[vm->pc];
-            if (op == CALL || op == CALLT || op == CALLI) {
-                // CALL/CALLI: return address is two words after the opcode.
-                // (op word + one operand word). Stop there after the call
-                // returns instead of stepping into the callee.
-                vm->dbg.step_over_return_addr = vm->pc + (Pc)cc_instr_words(op);
-            } else {
-                // Not a call instruction: nothing to skip, just single-step.
-                vm->dbg.step_over   = 0;
-                vm->dbg.single_step = 1;
-            }
+            cc_debug_step(vm, DBG_STEP_INSTR_OVER, 0);
             break;
         }
         // Step out
         else if (STREQ_LIT(cmd, "finish") || STREQ_LIT(cmd, "f")) {
-            vm->dbg.single_step = 0;
-            vm->dbg.step_over   = 0;
-            vm->dbg.step_out    = 1;
-            vm->dbg.step_out_bp = vm->bp;
+            cc_debug_step(vm, DBG_STEP_OUT, vm->dbg.selected_frame);
             break;
         }
         // Frame control

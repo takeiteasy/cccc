@@ -34,6 +34,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - **`cccc debug` runs exit handlers, destructors and constructors.** It ran `main` again in place of each, so a program that called `atexit` never ended. Breakpoints stop in the ones that run after `main`.
+- **`finish` runs until the function returns.** It stopped in the next function called, in another thread, or after one instruction at a function's entry. After `up` it leaves the selected frame.
+- `next` over a recursive call no longer stops in the inner call, the first `step` after a breakpoint moves, and `break main` at the first stop no longer stops there a second time.
 - **The debugger's `fix` replaces a function of any file.** It refused all but the last file's, which with `--plugin` was the plugin. `fix a.c:helper` picks one of several, and the new body sees its own file's names, types and macros. Embedders pass the same to `cc_debug_fix`.
 - `fix` refuses a body that uses an undeclared name; it accepted it and the function returned garbage. A breakpoint condition that does not compile shows the compiler's error.
 - **The debugger tells apart same-named statics of several files.** `print`, `watch`, a condition, `return <expr>` and `break <function>` use the paused function's own file first; they silently used the last file's. `break a.c:helper` names a function of one file, and in `break a.c:5` an exact file name wins over `data.c`.

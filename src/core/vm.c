@@ -732,24 +732,20 @@ dispatch:
             cc_apply_frame_op(vm);
             goto dispatch;
         }
-        int bp_hit = cc_debug_check_breakpoint(vm);
+        // A step set at the stops below runs an instruction first.
+        DbgStepKind step    = vm->dbg.step.kind;
+        bool        stepped = step && cc_debug_step_done(vm);
+        int  bp_hit  = vm->dbg.num_breakpoints ? cc_debug_check_breakpoint(vm)
+                                               : -1;
         if (bp_hit >= 0) {
             cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_BREAKPOINT,
                                          .index  = bp_hit});
             if (vm->dbg.pending_op)
                 goto dispatch;
-        }
-        bool stepped = vm->dbg.single_step;
-        if (vm->dbg.step_over && vm->pc == vm->dbg.step_over_return_addr) {
-            vm->dbg.step_over = 0;
-            stepped           = true;
-        }
-        if (vm->dbg.step_out && vm->bp != vm->dbg.step_out_bp) {
-            vm->dbg.step_out = 0;
-            stepped          = true;
-        }
-        if (stepped) {
-            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_STEP});
+        } else if (stepped) {
+            cc_debug_stop(vm, &(DbgStop){.reason = step == DBG_STEP_ENTRY
+                                                       ? DBG_STOP_ENTRY
+                                                       : DBG_STOP_STEP});
             if (vm->dbg.pending_op)
                 goto dispatch;
         }
@@ -983,6 +979,8 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
     if (state->stack_seg) {
         // The next thread's stack may be mapped where this one was.
+        if (vm->dbg.step.stack == state->stack_seg)
+            vm->dbg.step.kind = DBG_STEP_NONE;
         cc_race_forget(vm, state->stack_seg, reserved_stack);
         cccc_vm_release(state->stack_seg, reserved_stack);
     }
@@ -1643,11 +1641,6 @@ const void *cc_callback_frame(void) {
 void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p) {
     p->gil_depth             = gil_depth_of_caller(vm);
     p->flags                 = vm->flags;
-    p->single_step           = vm->dbg.single_step;
-    p->step_over             = vm->dbg.step_over;
-    p->step_out              = vm->dbg.step_out;
-    p->step_over_return_addr = vm->dbg.step_over_return_addr;
-    p->step_out_bp           = vm->dbg.step_out_bp;
     p->debugger_attached     = vm->dbg.debugger_attached;
     p->callback_frame        = t_callback_frame;
     p->eval_landing          = cccc_eval_landing_current();
@@ -1657,11 +1650,6 @@ void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p) {
 void cccc_unwind_point_restore_state(VirtualMachine       *vm,
                                      const CcUnwindPoint *p) {
     vm->flags                     = p->flags;
-    vm->dbg.single_step           = p->single_step;
-    vm->dbg.step_over             = p->step_over;
-    vm->dbg.step_out              = p->step_out;
-    vm->dbg.step_over_return_addr = p->step_over_return_addr;
-    vm->dbg.step_out_bp           = p->step_out_bp;
     vm->dbg.debugger_attached     = p->debugger_attached;
 }
 
@@ -2838,20 +2826,14 @@ void cc_load_stdlib(VirtualMachine *vm) {
 typedef struct {
     FReg     fregs[NUM_REGS];
     uint32_t flags;
-    int      single_step, step_over, step_out, attached;
+    int      attached;
 } LiveStackSave;
 
 static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
     memcpy(s->fregs, vm->fregs, sizeof(s->fregs));
     s->flags                   = vm->flags;
-    s->single_step             = vm->dbg.single_step;
-    s->step_over               = vm->dbg.step_over;
-    s->step_out                = vm->dbg.step_out;
     s->attached                = vm->dbg.debugger_attached;
     vm->flags                 &= ~CCCC_ENABLE_DEBUGGER;
-    vm->dbg.single_step        = 0;
-    vm->dbg.step_over          = 0;
-    vm->dbg.step_out           = 0;
     vm->dbg.debugger_attached  = 0;
     vm->dbg.cond_depth++;
 }
@@ -2859,9 +2841,6 @@ static void live_stack_enter(VirtualMachine *vm, LiveStackSave *s) {
 static void live_stack_leave(VirtualMachine *vm, const LiveStackSave *s) {
     memcpy(vm->fregs, s->fregs, sizeof(s->fregs));
     vm->flags                 = s->flags;
-    vm->dbg.single_step       = s->single_step;
-    vm->dbg.step_over         = s->step_over;
-    vm->dbg.step_out          = s->step_out;
     vm->dbg.debugger_attached = s->attached;
     vm->dbg.cond_depth--;
 }
@@ -3022,6 +3001,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     if (vm->gil_depth == 1)
         cccc_thrd_main_reclaim(vm);
     vm->dbg.host_fault_signal = 0;
+    vm->dbg.step.kind         = DBG_STEP_NONE;
     // clear the previous run's fault marker so each cc_run_at cycle
     // starts clean -- otherwise a fault from an earlier call (e.g. a prior
     // test) could be misattributed to this one.
@@ -3214,11 +3194,6 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     long long *saved_bp                    = vm->bp;
     long long *saved_sp                    = vm->sp;
     uint32_t   saved_flags                 = vm->flags;
-    int        saved_single_step           = vm->dbg.single_step;
-    int        saved_step_over             = vm->dbg.step_over;
-    int        saved_step_out              = vm->dbg.step_out;
-    Pc         saved_step_over_return_addr = vm->dbg.step_over_return_addr;
-    long long *saved_step_out_bp           = vm->dbg.step_out_bp;
     int        saved_debugger_attached     = vm->dbg.debugger_attached;
 
     if (check_stack_overflow(vm, 1 + a->nstack)) {
@@ -3233,9 +3208,6 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     t_callback_frame          = &frame;
 
     vm->flags                 &= ~CCCC_ENABLE_DEBUGGER;
-    vm->dbg.single_step        = 0;
-    vm->dbg.step_over          = 0;
-    vm->dbg.step_out           = 0;
     vm->dbg.debugger_attached  = 0;
 
     for (int i = 0; i < a->nints; i++)
@@ -3278,11 +3250,6 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
     vm->flags                     = saved_flags;
-    vm->dbg.single_step           = saved_single_step;
-    vm->dbg.step_over             = saved_step_over;
-    vm->dbg.step_out              = saved_step_out;
-    vm->dbg.step_over_return_addr = saved_step_over_return_addr;
-    vm->dbg.step_out_bp           = saved_step_out_bp;
     vm->dbg.debugger_attached     = saved_debugger_attached;
 
     // The callback ended its thread: restoring saved_pc would resume it.

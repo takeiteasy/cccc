@@ -87,7 +87,6 @@ int main(void) {
     test_foreign_owner();
     VirtualMachine vm;
     cc_init(&vm, CCCC_ENABLE_DEBUGGER);
-    vm.dbg.single_step       = 1;
     vm.dbg.debugger_attached = 1;
 
     CcUnwindPoint p;
@@ -95,8 +94,6 @@ int main(void) {
 
     // What cccc_call_guest_callback_ex leaves behind when it is skipped.
     vm.flags                 &= ~CCCC_ENABLE_DEBUGGER;
-    vm.dbg.single_step        = 0;
-    vm.dbg.step_over          = 1;
     vm.dbg.debugger_attached  = 0;
     cc_running_vm             = &vm;
 
@@ -107,8 +104,6 @@ int main(void) {
     cccc_unwind_point_restore(&vm, &p);
 
     CHECK(vm.flags & CCCC_ENABLE_DEBUGGER, "debugger flag not restored");
-    CHECK(vm.dbg.single_step == 1, "single_step not restored");
-    CHECK(vm.dbg.step_over == 0, "step_over not restored");
     CHECK(vm.dbg.debugger_attached == 1, "debugger_attached not restored");
     CHECK(vm.gil_depth == 0, "gil_depth = %d, expected 0", vm.gil_depth);
     CHECK(cc_running_vm == NULL, "cc_running_vm still set");

@@ -18,6 +18,11 @@ void cc_debug_stop(VirtualMachine *vm, const DbgStop *why) {
 
 int cc_debug_run(VirtualMachine *vm) { return vm_eval(vm); }
 
+bool cc_debug_step_done(VirtualMachine *vm) {
+    (void)vm;
+    return false;
+}
+
 int cc_debug_check_breakpoint(VirtualMachine *vm) {
     (void)vm;
     return -1;
