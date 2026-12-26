@@ -13,12 +13,17 @@ a subset of GCC's `__builtin_*` functions. The standard library headers
 in `include/` are compiled into the binary; the builtins are lowered directly
 in the compiler and do not require any header include or host libc linkage.
 
-A guest program can define its own function under a name that also happens
-to be a registered FFI symbol (e.g. `long labs(long x) { ... }`) — a real
-function *definition* always shadows the registered host symbol, and calls
-to that name compile to an ordinary in-VM `CALL` to the guest's own body.
-A bare *declaration* with no body — the ordinary case for calling libc —
-still resolves to the host function through FFI as usual; only a body wins.
+### Your own function under a library name
+
+A program can define a function the library also has, such as `abs` or `malloc`:
+
+| Definition | Who calls it |
+|---|---|
+| A global function | Every file of the program. Calls made inside the library still use the library's own |
+| A `static` function | Its own file; other files call the library's |
+| A `gnu_inline` `extern inline` function | Its own file; other files call the library's |
+
+A declaration without a body calls the library's function.
 
 ### Built-in Functions
 

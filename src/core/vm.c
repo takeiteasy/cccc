@@ -2699,7 +2699,7 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
     return -1;
 #else
     const char *name = obj_external_name(fn);
-    if (!fn->is_function || obj_fn(fn)->body || !name ||
+    if (!fn->is_function || (obj_fn(fn)->body && !fn->is_gnu_inline) || !name ||
         cc_is_vm_intrinsic(name) || !links_libc(vm))
         return -1;
     void *libc = libc_handle();
@@ -2728,6 +2728,15 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
 #endif
 }
 
+// Names of the functions `prog` defines for all of its files. A GNU inline-only
+// body serves its own file; the others call the library's.
+void cc_external_definitions(HashMap *names, Obj *prog) {
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_function && !obj->is_static && !obj->is_gnu_inline &&
+            (obj->is_definition || obj_fn(obj)->body))
+            hashmap_put_borrowed(names, obj->name, (void *)1);
+}
+
 // Binds what the objects of `prog` before `stop` leave undefined (functions
 // and data) to the symbols libc has, for `#pragma cccc link("c")`. A name libc
 // lacks stays undefined, so it fails at its use like any other undefined name.
@@ -2738,12 +2747,11 @@ void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
     // A name the program defines, even one a comptime function generated, is
     // not libc's.
     HashMap defined = {};
-    for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->is_function && (obj->is_definition || obj_fn(obj)->body))
-            hashmap_put_borrowed(&defined, obj->name, (void *)1);
+    cc_external_definitions(&defined, prog);
     for (Obj *obj = prog; obj && obj != stop; obj = obj->next) {
         if (obj->is_function) {
-            if (!obj_fn(obj)->body && !obj->is_definition &&
+            bool declared = !obj_fn(obj)->body && !obj->is_definition;
+            if ((declared || obj->is_gnu_inline) &&
                 !hashmap_get(&defined, obj->name))
                 cc_bind_libc_extern(vm, obj);
             continue;

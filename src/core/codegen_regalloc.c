@@ -148,8 +148,9 @@ int cc_cdata_index_for_obj(VirtualMachine *vm, Obj *var) {
 // CALLF to the *host* printf instead of CALL to the guest's own body,
 // silently calling the wrong code. A bare declaration (the ordinary
 // libc case -- no body) must still resolve to FFI; only a body wins.
+// So does one in another file.
 int ffi_index_for_callee(VirtualMachine *vm, Obj *callee) {
-    if (callee && obj_fn(callee)->body)
+    if (callee && (obj_fn(callee)->body || callee->is_defined_elsewhere))
         return -1;
     return ffi_index_for_obj(vm, callee);
 }
@@ -273,7 +274,12 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
             continue; // the slot is already zero
         } else if (target->is_function) {
             Pc stub = 0;
-            if (!obj_fn(target)->body) {
+            // Another file's GNU inline-only body stands in for the library's
+            // function only where there is none.
+            bool others_inline = target->is_gnu_inline &&
+                                 rel->label != &target->name &&
+                                 ffi_index_for_obj(vm, target) >= 0;
+            if (!obj_fn(target)->body || others_inline) {
                 // Undefined function: if it is an FFI/extern function,
                 // store the FFI dispatch token (CCCC_FFI_TOKEN_BASE - idx)
                 // directly, mirroring the runtime function-address path

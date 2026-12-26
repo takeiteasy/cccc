@@ -290,6 +290,7 @@ Pc   cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target);
 // (`#pragma cccc link("c")`); a name libc lacks stays undefined.
 int  cc_bind_libc_extern(VirtualMachine *vm, Obj *fn);
 void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop);
+void cc_external_definitions(HashMap *names, Obj *prog);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
 void  cc_reject_dependent(VirtualMachine *vm, Node *node);
 Node *cc_find_dependent_call(Node *node);

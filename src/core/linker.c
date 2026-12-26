@@ -449,6 +449,10 @@ static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
                 // call site lived in a non-primary TU -- "use of undeclared
                 // identifier '__cccc_stderr'" from the host compiler with no
                 // cccc-side diagnostic at all.
+                // A GNU inline-only body serves its own file.
+                obj->is_defined_elsewhere = canonical->is_function &&
+                                            obj_fn(canonical)->body &&
+                                            !canonical->is_gnu_inline;
                 canonical->is_live         |= obj->is_live;
                 canonical->is_used         |= obj->is_used;
                 canonical->is_maybe_unused |= obj->is_maybe_unused;

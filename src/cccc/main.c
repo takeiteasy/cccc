@@ -422,9 +422,7 @@ static void take_libc_request(VirtualMachine *vm, const char **libs,
 static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
     // A prototype whose definition is elsewhere in the program is not extern.
     HashMap defined = {};
-    for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->is_function && (obj->is_definition || obj_fn(obj)->body))
-            hashmap_put_borrowed(&defined, obj->name, (void *)1);
+    cc_external_definitions(&defined, prog);
     for (Obj *obj = prog; obj; obj = obj->next) {
         const char *extern_name = obj_external_name(obj);
         if (!obj->is_function) {
@@ -439,7 +437,7 @@ static void register_dynamic_externs(VirtualMachine *vm, Obj *prog) {
             }
             continue;
         }
-        if (obj->is_definition || !extern_name ||
+        if ((obj->is_definition && !obj->is_gnu_inline) || !extern_name ||
             cc_is_vm_intrinsic(extern_name) ||
             hashmap_get(&defined, obj->name))
             continue;

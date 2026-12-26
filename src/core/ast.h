@@ -1281,6 +1281,8 @@ struct Obj {
     bool is_function   : 1; /**< True when this Obj represents a function. */
     bool is_definition : 1;
     bool is_static     : 1;
+    // Declared here and defined by another file of the program.
+    bool is_defined_elsewhere : 1;
     bool is_builtin_alloca : 1; // the builtin alloca() used to lower VLAs
     bool is_constexpr      : 1;
     bool align_set         : 1; // aligned(N) on the declaration: `align` is the
