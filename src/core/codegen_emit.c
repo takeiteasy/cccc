@@ -607,6 +607,73 @@ void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     }
 }
 
+// Whether two pointer types step over elements of the same size and alignment.
+static bool same_elements(Type *a, Type *b) {
+    return a && b && a->base && b->base && a->base->size == b->base->size &&
+           a->base->align == b->base->align;
+}
+
+// The alignment lvalue `n` is known to have, at most its type's: a member of a
+// packed struct has less.
+static int lvalue_align(Node *n) {
+    int natural = n->ty->align > 0 ? n->ty->align : 1, known = natural;
+    switch (n->kind) {
+        case ND_MEMBER: {
+            int offset = n->member->offset;
+            known      = lvalue_align(n->lhs);
+            if (offset && (offset & -offset) < known)
+                known = offset & -offset;
+            break;
+        }
+        case ND_COMMA:
+            known = lvalue_align(n->rhs);
+            break;
+        case ND_DEREF: {
+            Node *p = n->lhs;
+            if (node_chk(n)->rmw_lvalue) {
+                known = lvalue_align(node_chk(n)->rmw_lvalue);
+                break;
+            }
+            // An element of an array member: `s.a[i]`, but not
+            // `*(int *)(s.bytes + 1)`.
+            while (p && (p->kind == ND_ADD || p->kind == ND_SUB ||
+                         (p->kind == ND_CAST && same_elements(p->ty, p->lhs->ty))))
+                p = p->lhs;
+            if (p && p->ty && p->ty->kind == TY_ARRAY &&
+                (p->kind == ND_MEMBER || p->kind == ND_DEREF))
+                known = lvalue_align(p);
+            break;
+        }
+        default:
+            break;
+    }
+    return known < natural ? known : natural;
+}
+
+static bool is_bitfield_member(Node *n) {
+    return n->kind == ND_MEMBER && n->member->is_bitfield;
+}
+
+// emit_load_ex and emit_store_ex for the lvalue `n`, whose address is in a
+// register.
+void emit_lvalue_load(VirtualMachine *vm, Node *n, Type *ty, int rd,
+                      int rs_addr, bool check) {
+    vm->compiler.access_align    = lvalue_align(n);
+    vm->compiler.bitfield_access = is_bitfield_member(n);
+    emit_load_ex(vm, ty, rd, rs_addr, check);
+    vm->compiler.access_align    = 0;
+    vm->compiler.bitfield_access = false;
+}
+
+void emit_lvalue_store(VirtualMachine *vm, Node *n, Type *ty, int rd_val,
+                       int rs_addr, bool check) {
+    vm->compiler.access_align    = lvalue_align(n);
+    vm->compiler.bitfield_access = is_bitfield_member(n);
+    emit_store_ex(vm, ty, rd_val, rs_addr, check);
+    vm->compiler.access_align    = 0;
+    vm->compiler.bitfield_access = false;
+}
+
 // dangling_check false: rs_addr is a compile-time-known bp-relative local-frame
 // address (see addr_is_local_frame), which no pointer check could reject, so
 // none is emitted. Pass true for any address that could hold an arbitrary
@@ -619,15 +686,16 @@ void emit_load_safety_checks(VirtualMachine *vm, Type *ty, int rs_addr,
         emit_rr(vm, CHKP3, rs_addr, 0);
     if (vm->flags & CCCC_BOUNDS_CHECKS)
         emit_rri(vm, CHKD, rs_addr, 0, (long long)ty->size);
-    if ((vm->flags & CCCC_ALIGNMENT_CHECKS) && ty->align > 1)
-        emit_ri(vm, CHKA3, rs_addr, ty->align);
+    int align = vm->compiler.access_align ? vm->compiler.access_align : ty->align;
+    if ((vm->flags & CCCC_ALIGNMENT_CHECKS) && align > 1)
+        emit_ri(vm, CHKA3, rs_addr, align);
 }
 
 // CHKT3 for a scalar access through a pointer: check a load, stamp a store
 // (clear it for a union member).
 static void emit_type_check(VirtualMachine *vm, Type *ty, int rs_addr,
                             int mode) {
-    if (!(vm->flags & CCCC_TYPE_CHECKS))
+    if (!(vm->flags & CCCC_TYPE_CHECKS) || vm->compiler.bitfield_access)
         return;
     switch (ty->kind) {
         case TY_BOOL: case TY_CHAR: case TY_SHORT: case TY_INT: case TY_LONG:

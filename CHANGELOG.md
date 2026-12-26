@@ -30,6 +30,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `--safety=types` (`-2` and up) no longer reports a member read next to a bit-field that was just written.
+- `--safety=alignment` (`-3`) accepts a member of a packed struct accessed by name, such as `p.i`, `q->i++` or `p.a[i]`. A pointer to such a member, `int *ip = &p.i`, is still reported when it is used.
 - `(void)g;` on a global or `static` variable is not a null pointer dereference under `-2`, and `(void)t;` on an unset local is not an uninitialized read.
 - `--safety=leaks` (`-1` and up) lists only what the program allocated. Every program including `<cccc/checked.h>` got a report about compile-time allocations.
 - **`-3` no longer reports invalid pointer arithmetic on a local array** because an ended function took the address of a local there, or because another local starts where the array ends (`e = arr + 4; e--`).

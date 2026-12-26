@@ -235,6 +235,10 @@ static inline int frame_canary_bias(VirtualMachine *vm) {
 // LEA3 for a user local's own storage that honours its over-alignment,
 // unlike emit_lea3(var->offset).
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var);
+void emit_lvalue_load(VirtualMachine *vm, Node *n, Type *ty, int rd,
+                      int rs_addr, bool check);
+void emit_lvalue_store(VirtualMachine *vm, Node *n, Type *ty, int rd_val,
+                       int rs_addr, bool check);
 void frame_range_add(VirtualMachine *vm, long long offset, long long size);
 void frame_range_add_var(VirtualMachine *vm, Obj *var);
 void mark_frame_value(VirtualMachine *vm, Node *node);

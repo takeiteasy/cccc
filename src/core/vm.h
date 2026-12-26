@@ -916,6 +916,8 @@ typedef struct Compiler {
     bool frame_needs_epoch;   // the frame itself owns an escaping local
     FrameRanges frame_ranges; // memory FRMENT marks as in use
     Obj *direct_var;          // local whose element is being accessed
+    bool bitfield_access;     // the access covers a container others share
+    int  access_align;        // known alignment of the lvalue accessed, 0 = its type's
     bool in_union_member_access; // generating a union member access (types)
     int  block_depth;  // Blocks with their own epoch now open (--safety=dangling)
     int  epoch_blocks; // Blocks with their own epoch emitted so far

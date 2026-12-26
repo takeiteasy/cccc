@@ -21,7 +21,7 @@ A NULL dereference is also reported.
 
 ## Alignment
 
-`--safety=alignment` traps a load or store through an address that is not a multiple of the type's alignment, such as a cast of `char *` to `int *` at an odd offset.
+`--safety=alignment` traps a load or store through an address that is not a multiple of the type's alignment, such as a cast of `char *` to `int *` at an odd offset. A member of a packed struct accessed by name (`p.i`, `q->i`) needs only the alignment the struct gives it; the same member through an `int *` needs that of `int`.
 
 ## Provenance
 

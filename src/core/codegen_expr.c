@@ -90,7 +90,7 @@ void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
     Member *mem = node->member;
     emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
                              RACE_READ, 1);
-    emit_load_ex(vm, mem->ty, dest, r_addr, dangling_check);
+    emit_lvalue_load(vm, node, mem->ty, dest, r_addr, dangling_check);
 
     if (bitfield_is_unsigned(mem->ty)) {
         if (mem->bit_offset > 0)
@@ -112,7 +112,7 @@ void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,
 
     emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
                              RACE_WRITE, 2);
-    emit_load_ex(vm, mem->ty, r_container, r_addr, dangling_check);
+    emit_lvalue_load(vm, node, mem->ty, r_container, r_addr, dangling_check);
     if (cg_opt_enabled(vm)) {
         emit_bfi(vm, r_container, r_container, r_val, mem->bit_offset,
                  mem->bit_width);
@@ -127,7 +127,7 @@ void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,
         emit_rrr(vm, OR3, r_container, r_container, r_new);
         free_temp_reg(r_new);
     }
-    emit_store_ex(vm, mem->ty, r_container, r_addr, dangling_check);
+    emit_lvalue_store(vm, node, mem->ty, r_container, r_addr, dangling_check);
 
     free_temp_reg(r_container);
 }
@@ -501,8 +501,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
                 node->ty->kind != TY_UNION && node->ty->kind != TY_FUNC &&
                 node->ty->kind != TY_VLA && !is_wide_bitint(node->ty)) {
-                emit_load_ex(vm, node->ty, dest_reg, dest_reg,
-                             !addr_is_local_frame(vm, node));
+                emit_lvalue_load(vm, node, node->ty, dest_reg, dest_reg,
+                                 !addr_is_local_frame(vm, node));
             }
             return;
         }
@@ -1311,8 +1311,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_store_indexed(vm, node->ty, r_val, &ix);
             } else {
                 // Standard store. The assignment's own type has no qualifiers.
-                emit_store_ex(vm, node->lhs->ty, r_val, r_addr,
-                              !addr_is_local_frame(vm, node->lhs));
+                emit_lvalue_store(vm, node->lhs, node->lhs->ty, r_val, r_addr,
+                                  !addr_is_local_frame(vm, node->lhs));
             }
 
             vm->compiler.in_union_member_access = lhs_saved_union_flag;
@@ -1432,7 +1432,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // Standard member
                 if (node->ty->kind != TY_ARRAY && node->ty->kind != TY_STRUCT &&
                     node->ty->kind != TY_UNION) {
-                    emit_load_ex(vm, node->ty, dest_reg, r_addr, !local_frame);
+                    emit_lvalue_load(vm, node, node->ty, dest_reg, r_addr,
+                                     !local_frame);
                 }
             }
             vm->compiler.in_union_member_access = saved_union_flag;
