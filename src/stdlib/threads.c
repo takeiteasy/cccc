@@ -58,6 +58,12 @@ struct TssKey {
     struct TssKey *next;
 };
 
+typedef struct CleanupHandler {
+    long long              routine; // a guest function or FFI token
+    void                  *arg;
+    struct CleanupHandler *next;
+} CleanupHandler;
+
 struct ThreadRecord {
     pthread_t            host_thread;
     Gil                 *gil; // the VM may be gone before the thread starts
@@ -74,6 +80,11 @@ struct ThreadRecord {
     bool                 being_created;
     bool                 freed;
     TssValue            *values;
+    // pthread_cancel only asks: the thread ends itself at a cancellation point.
+    bool                 cancelled; // also read without the GIL, by a sleep
+    int                  cancel_state;
+    int                  cancel_type;
+    CleanupHandler      *cleanups;
     struct ThreadRecord *next;
     // Lock-order tracking (-fthread-safety)
     void **held_locks; // the mutexes and write locks this thread holds
@@ -165,12 +176,23 @@ bool cccc_thrd_should_abandon(VirtualMachine *vm) {
     return should_abandon(vm, t_locals.self);
 }
 
+static void forget_cancellation(ThreadRecord *rec) {
+    for (CleanupHandler *next; rec->cleanups; rec->cleanups = next) {
+        next = rec->cleanups->next;
+        free(rec->cleanups);
+    }
+    rec->cancelled    = false;
+    rec->cancel_state = PTHREAD_CANCEL_ENABLE;
+    rec->cancel_type  = PTHREAD_CANCEL_DEFERRED;
+}
+
 static ThreadState *thread_state(VirtualMachine *vm) {
     if (!vm->thread_state) {
         vm->thread_state = calloc(1, sizeof(ThreadState));
         if (!vm->thread_state)
             return NULL;
         vm->thread_state->main_thread.vm = vm;
+        forget_cancellation(&vm->thread_state->main_thread);
         pthread_mutex_init(&vm->thread_state->ended_lock, NULL);
         pthread_cond_init(&vm->thread_state->ended, NULL);
     }
@@ -224,8 +246,10 @@ void cccc_thrd_main_unwinding(VirtualMachine *vm) {
 // the GIL left its own stack, TLS and epochs in the VM's fields.
 void cccc_thrd_main_reclaim(VirtualMachine *vm) {
     ThreadState *state = t_locals.self ? NULL : thread_state(vm);
-    if (state)
+    if (state) {
         state->main_thread.host_thread = pthread_self();
+        forget_cancellation(&state->main_thread);
+    }
     MainSnapshot *snap = vm->main_snapshot;
     if (t_locals.self || !snap || !snap->released)
         return;
@@ -408,6 +432,7 @@ static void free_thread_record(ThreadRecord *rec) {
         value = next;
     }
     free(rec->held_locks);
+    forget_cancellation(rec);
     free_race_and_tls(rec);
     cccc_exec_state_release_stack(rec->vm, &rec->exec);
     free(rec);
@@ -550,6 +575,8 @@ static void *vm_thread_start(void *arg) {
     ThreadRecord   *rec = arg;
     VirtualMachine *vm  = rec->vm;
 
+    // The host would end the thread with the GIL held.
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
     t_locals.self = rec;
     jmp_buf ended;
     t_ended_jmp = &ended;
@@ -660,6 +687,7 @@ static void release_adopted_storage(ThreadRecord *rec) {
     rec->values = NULL;
     free(rec->held_locks);
     rec->held_locks = NULL;
+    forget_cancellation(rec);
     free_race_and_tls(rec);
     cccc_exec_state_release_stack(rec->vm, &rec->exec);
     rec->vm = NULL;
@@ -787,6 +815,7 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
     rec->host_thread = pthread_self();
     rec->detached    = 1;
     rec->adopted     = true;
+    forget_cancellation(rec);
     if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
         free(rec);
         return NULL;
@@ -815,6 +844,8 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
 void cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
                             const CcArgs *a, long long *out_ival,
                             double *out_fval) {
+    int host_cancel_state;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &host_cancel_state);
     cccc_gil_acquire(vm);
     ThreadRecord *rec = adopt_thread(vm);
     if (!rec) {
@@ -828,7 +859,9 @@ void cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
     if (cccc_thread_take_fault())
         cccc_thread_fault_report(vm, true);
     adopted_leave(vm, rec, &run);
+    forget_cancellation(rec);
     cccc_gil_release(vm);
+    pthread_setcancelstate(host_cancel_state, NULL);
 }
 
 void cccc_thrd_stop_for_teardown(VirtualMachine *vm) {
@@ -900,6 +933,7 @@ static int create_thread(VirtualMachine *vm, long long func, long long arg,
     rec->vm       = vm;
     rec->gil      = vm->gil_mutex;
     rec->start_fn = func;
+    forget_cancellation(rec);
     rec->arg      = (void *)arg;
     // A thread's threads go with it: a hook's may start one during a test.
     const ThreadRecord *self = t_locals.self;
@@ -1037,16 +1071,138 @@ static long long wrap_thrd_detach(long long thr) {
     return rec && detach_thread(vm, rec) == 0 ? THRD_SUCCESS : THRD_ERROR;
 }
 
+// Runs the thread's cleanup handlers, newest first, on the frames it ends in.
+static void run_cleanups(VirtualMachine *vm, ThreadRecord *rec) {
+    rec->cancel_state = PTHREAD_CANCEL_DISABLE;
+    while (rec->cleanups && !cccc_thread_exiting()) {
+        CleanupHandler handler = *rec->cleanups;
+        free(rec->cleanups);
+        rec->cleanups = handler.next;
+        long long arg = (long long)handler.arg, ignored;
+        cccc_call_guest_callback(vm, handler.routine, &arg, 1, &ignored);
+    }
+}
+
 // Ends the calling thread, or on a library's thread the current callback.
 static void exit_thread(VirtualMachine *vm, long long result) {
     ThreadRecord *rec = current_thread(vm);
     if (rec) {
+        run_cleanups(vm, rec);
         rec->res                  = result;
         rec->exited_via_thrd_exit = 1;
     }
-    vm->regs[REG_A0] = result;
+    vm->regs[REG_A0] = 0; // the program's status, if this is main
     vm->pc           = CCCC_INVALID_PC;
     cccc_thread_exit_begin();
+}
+
+static bool cancel_pending(const ThreadRecord *rec) {
+    return rec && __atomic_load_n(&rec->cancelled, __ATOMIC_ACQUIRE) &&
+           rec->cancel_state == PTHREAD_CANCEL_ENABLE;
+}
+
+// Ends the calling thread if it has been cancelled.
+static bool end_if_cancelled(VirtualMachine *vm) {
+    ThreadRecord *rec = vm->cancel_used ? current_thread(vm) : NULL;
+    if (!cancel_pending(rec) || cccc_thread_exiting())
+        return false;
+    cc_race_acquire(vm, &rec->cancelled);
+    exit_thread(vm, (long long)PTHREAD_CANCELED);
+    return true;
+}
+
+// How long a sleep or a condition wait goes on before it looks for a
+// cancellation, in a program that uses pthread_cancel.
+#define CANCEL_SLICE_NS 20000000L
+
+static bool timespec_less(const struct timespec *a, const struct timespec *b) {
+    return a->tv_sec != b->tv_sec ? a->tv_sec < b->tv_sec
+                                  : a->tv_nsec < b->tv_nsec;
+}
+
+// nanosleep, but 0 as soon as the calling thread is cancelled. Runs without
+// the GIL, on the thread's own record.
+static int cancellable_nanosleep(const struct timespec *wait,
+                                 struct timespec       *left) {
+    ThreadRecord *rec = t_locals.self;
+    if (!rec) {
+        VirtualMachine *vm = current_vm();
+        if (vm && vm->thread_state)
+            rec = &vm->thread_state->main_thread;
+    }
+    struct timespec rest = *wait;
+    const struct timespec slice = {0, CANCEL_SLICE_NS};
+    if (rest.tv_sec < 0 || rest.tv_nsec < 0 || rest.tv_nsec >= 1000000000L)
+        return nanosleep(wait, left);
+    while (timespec_less(&slice, &rest)) {
+        if (cancel_pending(rec))
+            return 0;
+        struct timespec slept_short = {0, 0};
+        int             rc = nanosleep(&slice, &slept_short), err = errno;
+        long            slept = CANCEL_SLICE_NS -
+                     (rc ? slept_short.tv_sec * 1000000000L + slept_short.tv_nsec
+                                     : 0);
+        rest.tv_nsec -= slept;
+        if (rest.tv_nsec < 0) {
+            rest.tv_nsec += 1000000000L;
+            rest.tv_sec--;
+        }
+        if (rc != 0) {
+            if (left)
+                *left = rest;
+            errno = err;
+            return rc;
+        }
+    }
+    return nanosleep(&rest, left);
+}
+
+static unsigned cancellable_sleep(unsigned seconds) {
+    struct timespec wait = {seconds, 0}, left = {0, 0};
+    if (cancellable_nanosleep(&wait, &left) == 0)
+        return 0;
+    return (unsigned)left.tv_sec + (left.tv_nsec >= 500000000L);
+}
+
+static int cancellable_usleep(useconds_t us) {
+    struct timespec wait = {us / 1000000, (long)(us % 1000000) * 1000};
+    return cancellable_nanosleep(&wait, NULL);
+}
+
+// The host calls that are cancellation points: those that can block, looked at
+// only before they start, so that nothing they read is lost.
+static bool is_cancel_point(const char *name) {
+    static const char *const names[] = {
+        "accept",  "close",  "connect", "creat",    "fcntl",      "fdatasync",
+        "fsync",   "lockf",  "msync",   "open",     "openat",     "pause",
+        "poll",    "pread",  "pselect", "pwrite",   "read",       "readv",
+        "recv",    "recvfrom", "recvmsg", "select", "sem_wait",   "send",
+        "sendmsg", "sendto", "sigsuspend", "sigwait", "system",   "tcdrain",
+        "wait",    "waitid", "waitpid", "write",    "writev",
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+        if (*name == *names[i] && !strcmp(name, names[i]))
+            return true;
+    return false;
+}
+
+bool cccc_thrd_cancel_point(VirtualMachine *vm, const char *name,
+                            void **func_ptr) {
+    void *sleeper = !strcmp(name, "sleep")       ? (void *)cancellable_sleep
+                    : !strcmp(name, "usleep")    ? (void *)cancellable_usleep
+                    : !strcmp(name, "nanosleep") ? (void *)cancellable_nanosleep
+                                                 : NULL;
+    if (!sleeper && !is_cancel_point(name))
+        return false;
+    if (end_if_cancelled(vm))
+        return true;
+    if (sleeper)
+        *func_ptr = sleeper;
+    return false;
+}
+
+bool cccc_thrd_cancel_after_sleep(VirtualMachine *vm) {
+    return end_if_cancelled(vm);
 }
 
 static long long wrap_thrd_exit(long long code) {
@@ -1400,12 +1556,16 @@ static long long wrap_thrd_sleep(long long durp, long long remp) {
         return -1;
     VirtualMachine *vm = current_vm();
     GilPause        caller_state;
+    if (vm && end_if_cancelled(vm))
+        return 0;
     if (vm)
         save_and_release_gil(vm, &caller_state);
-    int rc = nanosleep((const struct timespec *)durp,
-                       remp ? (struct timespec *)remp : NULL);
-    if (vm)
+    int rc = (vm && vm->cancel_used ? cancellable_nanosleep : nanosleep)(
+        (const struct timespec *)durp, (struct timespec *)remp);
+    if (vm) {
         acquire_and_restore_gil(vm, &caller_state);
+        end_if_cancelled(vm);
+    }
     return rc == 0 ? 0 : (errno == EINTR ? -1 : -2);
 }
 
@@ -1538,8 +1698,37 @@ static int unlock_mutex(VirtualMachine *vm, void *key, pthread_mutex_t *host) {
     return rc;
 }
 
-static int wait_cond(VirtualMachine *vm, pthread_cond_t *cond, void *key,
-                     pthread_mutex_t *host, const struct timespec *deadline) {
+static clockid_t cond_clock(const pthread_cond_t *cond) {
+#ifdef __GLIBC__
+    // __condvar_get_private's flags word holds the clock in bit 1.
+    if (__atomic_load_n(&cond->__data.__wrefs, __ATOMIC_RELAXED) & 2)
+        return CLOCK_MONOTONIC;
+#else
+    (void)cond;
+#endif
+    return CLOCK_REALTIME;
+}
+
+// A cancellation point, before and after the wait. In a program that uses
+// pthread_cancel a wait lasts one slice at most, and EAGAIN says it ran out.
+static int wait_cond_slice(VirtualMachine *vm, pthread_cond_t *cond, void *key,
+                           pthread_mutex_t *host,
+                           const struct timespec *deadline) {
+    if (end_if_cancelled(vm))
+        return 0;
+    struct timespec slice;
+    bool            sliced = false;
+    if (vm->cancel_used) {
+        clock_gettime(cond_clock(cond), &slice);
+        slice.tv_nsec += CANCEL_SLICE_NS;
+        if (slice.tv_nsec >= 1000000000L) {
+            slice.tv_nsec -= 1000000000L;
+            slice.tv_sec++;
+        }
+        sliced = !deadline || timespec_less(&slice, deadline);
+        if (sliced)
+            deadline = &slice;
+    }
     cc_race_release(vm, key);
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
@@ -1547,7 +1736,17 @@ static int wait_cond(VirtualMachine *vm, pthread_cond_t *cond, void *key,
                       : pthread_cond_wait(cond, host);
     acquire_and_restore_gil(vm, &caller_state);
     cc_race_acquire(vm, key);
-    return rc;
+    if (end_if_cancelled(vm))
+        return 0;
+    return sliced && rc == ETIMEDOUT ? EAGAIN : rc;
+}
+
+// The end of a slice looks like a wakeup for no reason, which the caller has to
+// allow for. Waiting on here could miss a signal sent between two slices.
+static int wait_cond(VirtualMachine *vm, pthread_cond_t *cond, void *key,
+                     pthread_mutex_t *host, const struct timespec *deadline) {
+    int rc = wait_cond_slice(vm, cond, key, host, deadline);
+    return rc == EAGAIN ? 0 : rc;
 }
 
 static int thrd_status(int rc) {
@@ -1708,6 +1907,8 @@ static long long wrap_pthread_join(long long thr, long long resp) {
     VirtualMachine *vm = current_vm();
     if (!vm)
         return EINVAL;
+    if (end_if_cancelled(vm))
+        return 0;
     ThreadRecord *rec = find_pthread(vm, (pthread_t)thr);
     long long     result;
     int           rc;
@@ -1737,6 +1938,93 @@ static long long wrap_pthread_exit(long long result) {
     VirtualMachine *vm = current_vm();
     if (vm)
         exit_thread(vm, result);
+    return 0;
+}
+
+// A library's thread that is in a callback leaves it at a cancellation point,
+// and the host ends the thread after that.
+static long long wrap_pthread_cancel(long long thr) {
+    VirtualMachine *vm     = current_vm();
+    pthread_t       thread = (pthread_t)thr;
+    if (!vm)
+        return pthread_cancel(thread);
+    ThreadRecord *rec = find_pthread(vm, thread);
+    int           rc  = 0;
+    if (!rec) {
+        pthread_mutex_lock(&adopted_lock);
+        for (rec = vm->adopted_threads; rec; rec = rec->adopted_next)
+            if (rec->in_callback && pthread_equal(rec->host_thread, thread))
+                break;
+        pthread_mutex_unlock(&adopted_lock);
+        rc = pthread_cancel(thread);
+    }
+    if (rec && rc == 0) {
+        cc_race_release(vm, &rec->cancelled);
+        __atomic_store_n(&rec->cancelled, true, __ATOMIC_RELEASE);
+    }
+    return rc;
+}
+
+static long long wrap_pthread_testcancel(void) {
+    VirtualMachine *vm = current_vm();
+    // A loop that only tests lets the thread that would cancel it run.
+    if (vm && !end_if_cancelled(vm)) {
+        yield_gil(vm);
+        end_if_cancelled(vm);
+    }
+    return 0;
+}
+
+static int swap_setting(int *setting, int value, int a, int b, int *old) {
+    if (value != a && value != b)
+        return EINVAL;
+    if (old)
+        *old = *setting;
+    *setting = value;
+    return 0;
+}
+
+static long long wrap_pthread_setcancelstate(long long state, long long old) {
+    VirtualMachine *vm  = current_vm();
+    ThreadRecord   *rec = vm ? current_thread(vm) : NULL;
+    return rec ? swap_setting(&rec->cancel_state, (int)state,
+                              PTHREAD_CANCEL_ENABLE, PTHREAD_CANCEL_DISABLE,
+                              (int *)old)
+               : EINVAL;
+}
+
+// Either type waits for a cancellation point.
+static long long wrap_pthread_setcanceltype(long long type, long long old) {
+    VirtualMachine *vm  = current_vm();
+    ThreadRecord   *rec = vm ? current_thread(vm) : NULL;
+    return rec ? swap_setting(&rec->cancel_type, (int)type,
+                              PTHREAD_CANCEL_DEFERRED,
+                              PTHREAD_CANCEL_ASYNCHRONOUS, (int *)old)
+               : EINVAL;
+}
+
+static long long wrap___cccc_cleanup_push(long long routine, long long arg) {
+    VirtualMachine *vm      = current_vm();
+    ThreadRecord   *rec     = vm ? current_thread(vm) : NULL;
+    CleanupHandler *handler = rec ? malloc(sizeof *handler) : NULL;
+    if (handler) {
+        *handler      = (CleanupHandler){routine, (void *)arg, rec->cleanups};
+        rec->cleanups = handler;
+    }
+    return 0;
+}
+
+static long long wrap___cccc_cleanup_pop(long long execute) {
+    VirtualMachine *vm      = current_vm();
+    ThreadRecord   *rec     = vm ? current_thread(vm) : NULL;
+    CleanupHandler *handler = rec ? rec->cleanups : NULL;
+    if (!handler)
+        return 0;
+    rec->cleanups     = handler->next;
+    long long routine = handler->routine, arg = (long long)handler->arg, ignored;
+    free(handler);
+    if ((int)execute)
+        cccc_call_guest_callback(vm, routine, &arg, 1, &ignored);
     return 0;
 }
 
@@ -2020,7 +2308,8 @@ static long long wrap_pthread_spin_unlock(long long lock) {
 static long long wrap_pthread_cond_timedwait_relative_np(long long cond,
                                                          long long m,
                                                          long long wait) {
-    if (!wait)
+    VirtualMachine *vm = current_vm();
+    if (!vm || !wait)
         return EINVAL;
     const struct timespec *rel = (const struct timespec *)wait;
     struct timespec        until;
@@ -2031,7 +2320,14 @@ static long long wrap_pthread_cond_timedwait_relative_np(long long cond,
         until.tv_sec++;
         until.tv_nsec -= 1000000000;
     }
-    return wrap_pthread_cond_timedwait(cond, m, (long long)&until);
+    // The caller's next wait would start from the beginning, so go on here. A
+    // signal missed between two slices costs no more than the time asked for.
+    int rc;
+    do
+        rc = wait_cond_slice(vm, (pthread_cond_t *)cond, (void *)m,
+                             (pthread_mutex_t *)m, &until);
+    while (rc == EAGAIN);
+    return rc;
 }
 #endif
 
@@ -2069,6 +2365,12 @@ static void register_pthread_functions(VirtualMachine *vm) {
     WRAPPED(pthread_detach, 1)
     WRAPPED(pthread_exit, 1)
     WRAPPED(pthread_self, 0)
+    WRAPPED(pthread_cancel, 1)
+    WRAPPED(pthread_testcancel, 0)
+    WRAPPED(pthread_setcancelstate, 2)
+    WRAPPED(pthread_setcanceltype, 2)
+    WRAPPED(__cccc_cleanup_push, 2)
+    WRAPPED(__cccc_cleanup_pop, 1)
     WRAPPED(pthread_equal, 2)
     WRAPPED(pthread_mutex_lock, 1)
     WRAPPED(pthread_mutex_trylock, 1)
@@ -2246,6 +2548,7 @@ void cccc_thrd_cleanup(VirtualMachine *vm) {
             value = next;
         }
         main_thread->values = NULL;
+        forget_cancellation(main_thread);
         // The main thread's ThreadRecord is embedded in ThreadState (not
         // heap-allocated), so it never goes through free_thread_record --
         // free its host allocations here instead. tls_seg is always NULL for

@@ -198,6 +198,8 @@ static const char *const SAFE_DATA_NAMES[] = {
 
 static const char *const THREAD_NAMES[] = {
     "__cccc_call_once",
+    "__cccc_cleanup_pop",
+    "__cccc_cleanup_push",
     "cnd_broadcast",
     "cnd_destroy",
     "cnd_init",
@@ -235,6 +237,7 @@ static const char *const THREAD_NAMES[] = {
     "pthread_barrierattr_getpshared",
     "pthread_barrierattr_init",
     "pthread_barrierattr_setpshared",
+    "pthread_cancel",
     "pthread_cond_broadcast",
     "pthread_cond_destroy",
     "pthread_cond_init",
@@ -287,6 +290,8 @@ static const char *const THREAD_NAMES[] = {
     "pthread_rwlockattr_init",
     "pthread_rwlockattr_setpshared",
     "pthread_self",
+    "pthread_setcancelstate",
+    "pthread_setcanceltype",
     "pthread_setname_np",
     "pthread_setschedparam",
     "pthread_setspecific",
@@ -295,6 +300,7 @@ static const char *const THREAD_NAMES[] = {
     "pthread_spin_lock",
     "pthread_spin_trylock",
     "pthread_spin_unlock",
+    "pthread_testcancel",
     "sched_get_priority_max",
     "sched_get_priority_min",
     "sched_yield",

@@ -2757,6 +2757,20 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                    "natively", pc_builtin);
                 }
             }
+            // <pthread.h>'s cleanup macros, back as the host's own.
+            if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&
+                node->lhs->var->is_function && node->args &&
+                !strncmp(node->lhs->var->name, "__cccc_cleanup_", 15)) {
+                bool push = node->args->next;
+                fprintf(f, push ? "pthread_cleanup_push((" : "pthread_cleanup_pop((");
+                serialize_expr(f, vm, ctx, node->args, 2);
+                if (push) {
+                    fprintf(f, "), (");
+                    serialize_expr(f, vm, ctx, node->args->next, 2);
+                }
+                fprintf(f, "))");
+                break;
+            }
             // __builtin_alloca_with_align shares builtin_alloca's Obj; the
             // second argument tells the two apart.
             if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&

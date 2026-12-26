@@ -131,6 +131,15 @@ typedef union {
 #endif
 
 #define PTHREAD_CREATE_JOINABLE __CCCC_PTHREAD_CREATE_JOINABLE__
+#define PTHREAD_CANCEL_ENABLE __CCCC_PTHREAD_CANCEL_ENABLE__
+#define PTHREAD_CANCEL_DISABLE __CCCC_PTHREAD_CANCEL_DISABLE__
+#define PTHREAD_CANCEL_DEFERRED __CCCC_PTHREAD_CANCEL_DEFERRED__
+#define PTHREAD_CANCEL_ASYNCHRONOUS __CCCC_PTHREAD_CANCEL_ASYNCHRONOUS__
+#ifdef __APPLE__
+#define PTHREAD_CANCELED ((void *)1)
+#else
+#define PTHREAD_CANCELED ((void *)-1)
+#endif
 #define PTHREAD_CREATE_DETACHED __CCCC_PTHREAD_CREATE_DETACHED__
 #define PTHREAD_INHERIT_SCHED __CCCC_PTHREAD_INHERIT_SCHED__
 #define PTHREAD_EXPLICIT_SCHED __CCCC_PTHREAD_EXPLICIT_SCHED__
@@ -176,6 +185,22 @@ extern int pthread_setschedparam(pthread_t thread, int policy,
                                  const struct sched_param *param);
 extern int pthread_getschedparam(pthread_t thread, int *policy,
                                  struct sched_param *param);
+
+/* ---- Cancellation ----
+   A cancelled thread ends at its next cancellation point. The push and pop of
+   a handler pair up in one block; a native build uses the host's own macros. */
+extern int pthread_cancel(pthread_t thread);
+extern void pthread_testcancel(void);
+extern int pthread_setcancelstate(int state, int *old);
+extern int pthread_setcanceltype(int type, int *old);
+extern void __cccc_cleanup_push(void (*routine)(void *), void *arg);
+extern void __cccc_cleanup_pop(int execute);
+#define pthread_cleanup_push(routine, arg)                                     \
+    {                                                                          \
+        __cccc_cleanup_push((routine), (arg));
+#define pthread_cleanup_pop(execute)                                           \
+        __cccc_cleanup_pop(execute);                                           \
+    }
 
 /* A stack is never smaller than the host's default in the VM, which also
    ignores one given by address. */

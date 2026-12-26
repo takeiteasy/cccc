@@ -90,6 +90,8 @@ int ffi_index_for_obj(VirtualMachine *vm, Obj *obj) {
     char base[64];
     if (obj_attr(obj)->asm_label && find_ffi_function(vm, name) < 0)
         name = asm_label_base_name(name, base, sizeof base);
+    if (!strcmp(name, "pthread_cancel"))
+        vm->cancel_used = true;
     return find_ffi_function(vm, name);
 }
 

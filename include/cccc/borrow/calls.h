@@ -41,13 +41,14 @@ struct CbLibc {
     const char *args;
 };
 
-#define CB_LIBC_ROWS 335
+#define CB_LIBC_ROWS 338
 
 [[cccc::comptime]] const struct CbLibc *cb_libc(Obj *fn) {
     static const struct CbLibc rows[CB_LIBC_ROWS] = {
         // The bounds casts of <cccc/checked.h>, which have a body.
         {"__cccc_assume_bytes", 's', "-"},
         {"__cccc_assume_range", 's', "-"},
+        {"__cccc_cleanup_push", '-', ""},
         {"__cccc_dyn_bytes", 's', "-"},
         {"__cccc_dyn_range", 's', "-"},
         {"access", '-', ""},
@@ -249,6 +250,8 @@ struct CbLibc {
         {"pthread_rwlockattr_getpshared", '-', ""},
         {"pthread_rwlockattr_init", '-', ""},
         {"pthread_rwlockattr_setpshared", '-', ""},
+        {"pthread_setcancelstate", '-', ""},
+        {"pthread_setcanceltype", '-', ""},
         {"pthread_setname_np", '-', ""},
         {"pthread_setschedparam", '-', ""},
         {"pthread_setspecific", '-', "-k"},

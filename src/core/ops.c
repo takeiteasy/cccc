@@ -4136,6 +4136,11 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
             return -1;
     }
 
+    void *asked = func_ptr;
+    if (__builtin_expect(vm->cancel_used, 0) && name && vm->comptime_depth == 0 &&
+        cccc_thrd_cancel_point(vm, name, &func_ptr))
+        return 0;
+
     if (__builtin_expect(vm->flags & CCCC_TYPE_CHECKS, 0))
         cc_safety_clear_host_args(vm, args, actual_nargs);
 
@@ -4283,6 +4288,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     if (__builtin_expect(vm->comptime_depth != 0, 0))
         cccc_host_native_leave();
     *ffi_vm = saved_ffi_vm;
+    if (__builtin_expect(func_ptr != asked, 0))
+        cccc_thrd_cancel_after_sleep(vm);
 
     return status_code;
 }

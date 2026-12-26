@@ -1285,6 +1285,8 @@ struct VirtualMachine {
     // -fthread-safety (race.h). race_on: the program has had a second thread.
     struct RaceState *race;
     bool              race_on;
+    // The program refers to pthread_cancel: host calls look for a request.
+    bool              cancel_used;
 
     // runtime safety-violation trap tracking. An opcode handler
     // signals a fatal safety violation (uninitialized read, bounds error,

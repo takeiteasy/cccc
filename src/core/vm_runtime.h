@@ -510,6 +510,11 @@ void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
 void cccc_thrd_cleanup(VirtualMachine *vm);
 bool cccc_thrd_should_abandon(VirtualMachine *vm);
+// The host function `name` is about to be called. True if the thread was
+// cancelled and ends here instead. A sleep is swapped for one that wakes when
+// the thread is cancelled; end it with cccc_thrd_cancel_after_sleep.
+bool cccc_thrd_cancel_point(VirtualMachine *vm, const char *name, void **func_ptr);
+bool cccc_thrd_cancel_after_sleep(VirtualMachine *vm);
 void cccc_thrd_main_unwinding(VirtualMachine *vm);
 void cccc_thrd_main_park(VirtualMachine *vm);
 void cccc_thrd_main_reclaim(VirtualMachine *vm);
