@@ -909,11 +909,48 @@ void serialize_atomic_object_store(FILE *f, VirtualMachine *vm,
             atomic_mo_name(node->atomic_mo, 1));
 }
 
+// Whether a packed struct on the way to `addr` may misalign what it points to.
+static bool is_misaligned_address(Node *addr) {
+    for (; addr; addr = addr->lhs) {
+        if (addr->kind == ND_MEMBER) {
+            Member *m = addr->member;
+            if (!m || !addr->lhs || !addr->lhs->ty ||
+                addr->lhs->ty->align < m->ty->align ||
+                m->offset % m->ty->align != 0)
+                return true;
+        } else if (addr->kind != ND_ADDR && addr->kind != ND_DEREF &&
+                   addr->kind != ND_CAST && addr->kind != ND_ADD &&
+                   addr->kind != ND_SUB) {
+            return false;
+        }
+    }
+    return false;
+}
+
+// Prints the step that hides the `char *` of serialize_offset_cast_type() from
+// clang, which would take the alignment of an atomic access from it and call
+// libatomic. A misaligned object needs that call.
+static void serialize_atomic_align(FILE *f, VirtualMachine *vm, Node *addr) {
+    if (is_misaligned_address(addr))
+        vm->compiler.wide_atomics = true;
+    else
+        fprintf(f, "(void *)");
+}
+
+// Whether `addr` goes through `(T *)((char *)ptr + off)`.
+static bool is_offset_address(Node *addr) {
+    while (addr && (addr->kind == ND_ADDR || addr->kind == ND_DEREF ||
+                    addr->kind == ND_CAST || addr->kind == ND_MEMBER))
+        addr = addr->lhs;
+    return addr && (addr->kind == ND_ADD || addr->kind == ND_SUB);
+}
+
 void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                            Node *addr) {
     addr = peel_atomic_respell_cast(addr);
     if (!addr || !addr->ty || addr->ty->kind != TY_PTR || !addr->ty->base ||
-        !pointee_spelled_atomic(ctx, addr->ty->base)) {
+        (!pointee_spelled_atomic(ctx, addr->ty->base) &&
+         !is_offset_address(addr))) {
         serialize_expr(f, vm, ctx, addr, 2);
         return;
     }
@@ -923,6 +960,8 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     fprintf(f, "(");
     serialize_type(f, ctx, &pointee);
     fprintf(f, " *)");
+    if (is_offset_address(addr))
+        serialize_atomic_align(f, vm, addr);
     // Same comma-guarded argument position the bare operand occupied
     // before ((b)).
     serialize_expr(f, vm, ctx, addr, 2);
@@ -1134,20 +1173,12 @@ static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
     }
 }
 
-// spell the synthesized byte-offset cast-back -- the leading `(T *)`
-// of `((T *)((char *)ptr + off))` from pointer-arithmetic spelling
-// with any element/pointee qualifier stripped. A const-qualified element
-// (`const int arr[3]`) makes usual_arith_conv's decay cast and this
-// cast-back print `(const int *)`, and clang rejects ANY store through a
-// statically-qualified lvalue ("read-only variable is not assignable") even
-// though every explicit cast in the chain legally strips the qualifier and
-// the underlying object is genuinely mutable -- an aggregate initializer's
-// assignment sequence, whose declaration hoist_mutable_type() has already
-// de-qualified. Reads are unaffected by the missing
-// qualifier, so strip whenever present; anything unqualified keeps its
-// exact previous spelling. Shallow copy with origin severed so
-// find_typedef_name_exact() cannot re-spell a qualified typedef alias
-// (same trick serialize_atomic_addr/ uses).
+// The leading `(T *)` of `((T *)((char *)ptr + off))`, without the pointee's
+// `const`: clang rejects the stores of an aggregate initializer through a const
+// lvalue, though hoist_mutable_type() has already made the object mutable.
+// `volatile` and `_Atomic` decide how the element is accessed, so they stay.
+// The origin is cut so that find_typedef_name_exact() cannot spell a const
+// typedef again.
 static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
                                        SerializeContext *ctx, Type *ty,
                                        Node *ptr_operand) {
@@ -1160,32 +1191,29 @@ static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
         fprintf(f, "(__typeof__(");
         serialize_expr(f, vm, ctx, ptr_operand, 0);
         fprintf(f, "))");
+        if (ty->base->is_atomic)
+            serialize_atomic_align(f, vm, ptr_operand);
         return;
     }
     bool is_array = ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA);
-    bool qualified =
-        ty && ty->base &&
-        (ty->base->is_const || ty->base->is_volatile || ty->base->is_atomic);
+    bool to_const = ty && ty->base && ty->base->is_const;
     fprintf(f, "(");
-    if (!qualified && !is_array) {
+    if (!to_const && !is_array) {
         serialize_type(f, ctx, ty);
     } else {
-        // Re-spell a plain pointer TO the (unqualified) element through
-        // serialize_type() rather than printing `pointee *` by hand -- the
-        // pointee may itself be a pointer or an array (an array of const-
-        // qualified function pointers, e.g. `static int (*const
-        // table[])(void)`, or a row of a 2-D array), where naive
-        // concatenation produces the unparseable `(int (*)(void) *)` /
-        // `int [2] *` instead of `int (*)[2]`.
+        // Re-spell a plain pointer TO the element through serialize_type()
+        // rather than printing `pointee *` by hand -- the pointee may itself
+        // be a pointer or an array (an array of const-qualified function
+        // pointers, e.g. `static int (*const table[])(void)`, or a row of a
+        // 2-D array), where naive concatenation produces the unparseable
+        // `(int (*)(void) *)` / `int [2] *` instead of `int (*)[2]`.
         Type  pointee = {0};
         Type *base    = ty->base;
-        if (qualified) {
-            pointee             = *ty->base;
-            pointee.is_const    = false;
-            pointee.is_volatile = false;
-            clear_atomic(&pointee);
-            pointee.origin      = NULL;
-            base                = &pointee;
+        if (to_const) {
+            pointee          = *ty->base;
+            pointee.is_const = false;
+            pointee.origin   = NULL;
+            base             = &pointee;
         }
         Type ptr        = {0};
         ptr.kind        = TY_PTR;
@@ -1196,6 +1224,8 @@ static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
         serialize_type(f, ctx, &ptr);
     }
     fprintf(f, ")");
+    if (ty && ty->base && ty->base->is_atomic)
+        serialize_atomic_align(f, vm, ptr_operand);
 }
 
 // Print indentation

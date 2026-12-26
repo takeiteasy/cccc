@@ -24,6 +24,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `--testing` with another mode (`run`, `debug`, `-o`, ...) shows each compiler warning once instead of twice.
 - `-Wreturn-type` follows control flow. Functions ending in a call to a `noreturn` function, an endless loop, a complete `switch`, a `goto` or a comptime call that expands to a `return` no longer warn, and those returning a struct compile.
 - `T a[n] = {};` clears the array when `n` is known at run time. Its elements kept whatever the memory held, such as the values of the previous pass of a loop.
+- An element of an `_Atomic` array, and `p[i]` through an `_Atomic` pointer, is read and assigned atomically in a native build. It was a plain access.
+- An element of a `volatile` array, and `p[i]` through a `volatile` pointer, stays `volatile` in a native build. The host compiler could drop or merge such reads and writes.
+- Atomic operations on an array element (`a[i] += 1`, `atomic_fetch_add(&a[i], 1)`) compile to instructions in a native build with clang. They called libatomic.
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 
 ## [0.40.0] - 2026-12-25
