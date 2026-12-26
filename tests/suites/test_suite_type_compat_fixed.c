@@ -78,6 +78,40 @@ int test_compat_function_return(void) {
     return 42;
 }
 
+typedef _Atomic(int *) atomic_ptr_t;
+typedef struct { int a; } s_t;
+enum e1 { E1 };
+enum e2 { E2 };
+typedef int      v4i_t __attribute__((vector_size(16)));
+typedef unsigned v4u_t __attribute__((vector_size(16)));
+
+[[cccc::test(return = 42)]]
+int test_compat_other_pairs(void) {
+    int n = 3;
+    // clang and gcc disagree on the first two
+    if (__builtin_types_compatible_p(atomic_ptr_t, int *))
+        return 1;
+    if (__builtin_types_compatible_p(_Atomic s_t, s_t))
+        return 2;
+    if (!__builtin_types_compatible_p(int[n], int[4]))
+        return 3;
+    if (!__builtin_types_compatible_p(int (*)[], int (*)[3]))
+        return 4;
+    if (!__builtin_types_compatible_p(const int[3], int[3]))
+        return 5;
+    if (__builtin_types_compatible_p(enum e1, enum e2))
+        return 6;
+    if (!__builtin_types_compatible_p(i64_t, int))
+        return 7;
+    if (__builtin_types_compatible_p(v4i_t, v4u_t))
+        return 8;
+    if (!__builtin_types_compatible_p(int(int[3]), int(int *)))
+        return 9;
+    if (__builtin_types_compatible_p(long, long long))
+        return 10;
+    return 42;
+}
+
 [[cccc::test(return = 42)]]
 int test_aligned_typedef(void) {
     int x = 0;

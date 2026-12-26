@@ -139,8 +139,10 @@ CCCC takes one reading wherever the two compilers differ:
 
 The policy is a **parse-time** decision: it feeds folded `sizeof`, member
 offsets, and `_Static_assert` constants that the VM and the native backends
-must all agree on. A host compiler of the other family can answer a
-`__builtin_types_compatible_p` differently under a native build.
+must all agree on. Native code contains the answer of
+`__builtin_types_compatible_p` as a constant, whichever compiler builds it.
+An emit block is copied as written into `--emit=lowered` output, so there the
+compiler that reads the output answers.
 
 A function redeclaration must agree with the earlier declaration, otherwise
 it is an error (`conflicting types for 'g'`): `int g(int); int g(double);`
