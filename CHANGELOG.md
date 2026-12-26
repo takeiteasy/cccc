@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `(void)g;` on a global or `static` variable is not a null pointer dereference under `-2`, and `(void)t;` on an unset local is not an uninitialized read.
 - `--safety=leaks` (`-1` and up) lists only what the program allocated. Every program including `<cccc/checked.h>` got a report about compile-time allocations.
 - **`-3` no longer reports invalid pointer arithmetic on a local array** because an ended function took the address of a local there, or because another local starts where the array ends (`e = arr + 4; e--`).
 - **`-3` no longer reports a dangling stack pointer for live memory** that sits where an ended function had a local: a struct passed or returned by value, variadic arguments, compound literals, block captures, `_Complex`, wide `_BitInt` and arrays used as values.

@@ -21,7 +21,7 @@ float f = *(float *)p;    // TYPE MISMATCH DETECTED
 
 ## Uninitialised reads
 
-`--safety=uninit` reports reading a local before it is written.
+`--safety=uninit` reports reading a local before it is written. Dropping its value, `(void)x;`, is not a read.
 
 ```c
 int x;

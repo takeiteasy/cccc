@@ -298,7 +298,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
 
     // REG_ZERO (a discarded-value expression -- `*p;`, `(void)*p`,
     // a comma-operator LHS) is hardwired to 0 and discards writes. The
-    // ND_DEREF/ND_MEMBER cases below use dest_reg as scratch for the address
+    // ND_DEREF/ND_MEMBER/ND_VAR cases below use dest_reg as scratch for the address
     // before loading through it, so a REG_ZERO dest silently turns every such
     // load into a read from address 0. Integer loads only look harmless
     // because op_LDR_*_fn skips the load when rd == REG_ZERO; FLDR/FLDR_F32
@@ -311,6 +311,11 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         gen_expr(vm, node, tmp);
         free_temp_reg(tmp);
         return;
+    }
+    bool discarded = dest_reg == REG_ZERO;
+    if (discarded && node->kind == ND_VAR && !node->var->is_function) {
+        dest_reg = alloc_temp_reg();
+        free_temp_reg(dest_reg); // nothing reads it
     }
 
     switch (node->kind) {
@@ -428,8 +433,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 vm->compiler.num_func_addr_patches++;
             } else {
                 // An address-taken local may be written through a pointer, which
-                // never marks it; track only the ones assigned by name.
-                if ((vm->flags & CCCC_UNINIT_DETECTION) && node->var->is_local &&
+                // never marks it; track only the ones assigned by name. A
+                // dropped value, `(void)x;`, is not a use.
+                if (!discarded && (vm->flags & CCCC_UNINIT_DETECTION) && node->var->is_local &&
                     !node->var->is_param && node->var->ty &&
                     node->var->ty->kind != TY_ARRAY &&
                     node->var->ty->kind != TY_STRUCT &&
