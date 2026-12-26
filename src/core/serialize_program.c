@@ -5953,7 +5953,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         bool printed_any = false;
         for (EmitEvent *ev = vm->compiler.emit_events_head;
              ev && ev->kind == CCCC_EMIT_SOURCE &&
-             !line_is_conditional_directive(ev->source);
+             (ev->in_body || !line_is_conditional_directive(ev->source));
              ev = ev->next) {
             // the emit-event channel that feeds this --lowered
             // replay never deduped identical #include lines, unlike its
@@ -5969,11 +5969,12 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                 replay_start = ev->next;
                 continue;
             }
-            if (line_is_include_directive(ev->source)) {
+            if (!ev->in_body && line_is_include_directive(ev->source)) {
                 bool dup = false;
                 for (EmitEvent *prev  = vm->compiler.emit_events_head;
                      prev != ev; prev = prev->next)
-                    if (line_is_include_directive(prev->source) &&
+                    if (!prev->in_body &&
+                        line_is_include_directive(prev->source) &&
                         strcmp(prev->source, ev->source) == 0) {
                         dup = true;
                         break;

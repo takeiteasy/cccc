@@ -49,7 +49,9 @@ int win_init(void);            // compiled and emitted
 #pragma cccc emit end
 ```
 
-An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A URL `#include` or `#embed` in a block is an error, because the block never fetches it; write it outside the block. A directive between generated declarations keeps its position:
+An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A URL `#include` or `#embed` in a block is an error, because the block never fetches it; write it outside the block. Directives may stand inside a function or struct body.
+
+`--emit=lowered` replays the lines in the order written, without their indentation. What a file-scope call generates stays between the blocks around the call:
 
 ```c
 #pragma cccc emit begin
@@ -60,9 +62,8 @@ gen_windows_helpers();
 #endif
 #pragma cccc emit end
 ```
-Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
-`--emit=lowered` replays the lines as written.
+Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 
 Functions in an emit block may carry `[[cccc::test]]`, `[[cccc::build]]`, `[[cccc::test_setup]]` and `[[cccc::test_teardown]]`; they register as in normal source:
 

@@ -551,7 +551,6 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         deps_changed = true;
         if (!tok)
             error("failed to preprocess %s", path);
-        tok = cc_drop_emit_markers(tok);
         if (root)
             cc_syntax_end_input(vm, input, tok);
         // Comptime code sees the macros of the last input, so a new reading of
@@ -581,6 +580,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         }
         Obj *generated = cc_session_expand_syntax(
             vm, resolved, input, &tok, cc_syntax_since(vm, &syntax));
+        tok = cc_drop_emit_markers(tok);
         Obj *calls = cc_run_file_scope_calls(vm, resolved, &tok);
         if (calls) {
             Obj *tail = calls;

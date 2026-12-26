@@ -1755,28 +1755,11 @@ static Token *append_tokens(VirtualMachine *vm, Token *cur, Token *tokens,
     return cur;
 }
 
-static char *escape_c_string(VirtualMachine *vm, const char *s) {
-    size_t len = 0;
-    for (const char *p = s; *p; p++)
-        len += (*p == '\\' || *p == '"') ? 2 : 1;
-    char *out = arena_alloc(&vm->compiler.parser_arena, len + 1);
-    char *q   = out;
-    for (const char *p = s; *p; p++) {
-        if (*p == '\\' || *p == '"')
-            *q++ = '\\';
-        *q++ = *p;
-    }
-    *q = '\0';
-    return out;
-}
+static const char emit_marker_name[] = "__builtin_emit_block__";
 
-static const char emit_marker_name[] = "__builtin_emit_line__";
-
-static Token *append_emit_marker_tokens(VirtualMachine *vm, Token *cur,
-                                        Token *tmpl, char *line) {
-    char  *escaped = escape_c_string(vm, line);
-    char  *src = arena_format(vm, "%s(\"%s\");\n", emit_marker_name, escaped);
-    Token *tokens = tokenize_string(vm, "<cccc-emit>", src);
+static Token *append_emit_marker(VirtualMachine *vm, Token *cur, Token *tmpl) {
+    Token *tokens = tokenize_string(
+        vm, "<cccc-emit>", arena_format(vm, "%s();\n", emit_marker_name));
     for (Token *t = tokens; t && t->kind != TK_EOF; t = t->next) {
         Token *copy   = copy_token(vm, t);
         copy->file    = tmpl->file;
@@ -1787,34 +1770,54 @@ static Token *append_emit_marker_tokens(VirtualMachine *vm, Token *cur,
     return cur;
 }
 
-// The token after the emit marker at `tok`, or NULL if there is none.
-static Token *emit_marker_end(Token *tok) {
+Token *cc_emit_marker_end(Token *tok) {
     if (tok->kind != TK_IDENT || !equal(tok, (char *)emit_marker_name))
         return NULL;
-    Token *open = tok->next, *str = open ? open->next : NULL;
-    Token *close = str ? str->next : NULL, *semi = close ? close->next : NULL;
-    if (!semi || !equal(open, "(") || str->kind != TK_STR ||
-        !equal(close, ")") || !equal(semi, ";"))
-        return NULL;
-    return semi->next;
-}
-
-Token *cc_take_emit_marker(VirtualMachine *vm, Token *tok) {
-    Token *end = emit_marker_end(tok);
-    if (end)
-        cc_record_emit_source(vm, tok_lit(tok->next->next)->str);
-    return end;
+    Token *open = tok->next, *close = open ? open->next : NULL;
+    Token *semi = close ? close->next : NULL;
+    return semi && equal(open, "(") && equal(close, ")") && equal(semi, ";")
+               ? semi->next
+               : NULL;
 }
 
 Token *cc_drop_emit_markers(Token *tok) {
     for (Token **link = &tok; *link && (*link)->kind != TK_EOF;) {
-        Token *end = emit_marker_end(*link);
+        Token *end = cc_emit_marker_end(*link);
         if (end)
             *link = end;
         else
             link = &(*link)->next;
     }
     return tok;
+}
+
+// An emit block being read: its lines are recorded as written.
+typedef struct {
+    bool       open;
+    EmitEvent *before; // the last event ahead of the block
+} EmitBlock;
+
+static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
+                            bool in_body) {
+    EmitEvent *before = vm->compiler.emit_events_tail;
+    if (!b->open)
+        *b = (EmitBlock){true, before};
+    cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
+    if (vm->compiler.emit_events_tail != before)
+        vm->compiler.emit_events_tail->in_body = in_body;
+}
+
+// The block ended after `cur`. One that ends inside a body or an unfinished
+// declaration has no file-scope calls to be ordered with.
+static Token *emit_block_end(VirtualMachine *vm, EmitBlock *b, Token *cur,
+                             Token *tmpl, bool between_decls) {
+    b->open          = false;
+    EmitEvent *first = b->before ? b->before->next
+                                 : vm->compiler.emit_events_head;
+    if (!first || !between_decls)
+        return cur;
+    cc_mark_emit_block(vm, first);
+    return append_emit_marker(vm, cur, tmpl);
 }
 
 // Helper: Copy entire token list with updated source location
@@ -7271,6 +7274,11 @@ static File *written_in(Token *tok) {
     return tok->file;
 }
 
+// Whether the output that ends at `cur` leaves no declaration open.
+static bool at_decl_start(Token *cur, Token *head) {
+    return cur == head || equal(cur, ";") || equal(cur, "}");
+}
+
 // Visit all tokens in `tok` while evaluating preprocessing
 // macros and directives.
 static Token *preprocess2(VirtualMachine *vm, Token *tok) {
@@ -7286,9 +7294,13 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
     // directive line is seen at depth > 0 is inside a function body and
     // must not be hoisted to file scope on replay -- see
     // track_brace_depth()'s comment.
-    int brace_depth = 0;
+    int       brace_depth = 0;
+    EmitBlock block       = {0};
 
     while (tok->kind != TK_EOF) {
+        if (block.open && !(ctx_top(vm) && ctx_top(vm)->type == CTX_EMIT))
+            cur = emit_block_end(vm, &block, cur, tok,
+                                 brace_depth == 0 && at_decl_start(cur, &head));
         if (tok->kind == TK_MACRO_SCOPE_PUSH) {
             macro_scope_push(vm, hashmap_snapshot(&vm->compiler.macros));
             tok = tok->next;
@@ -7309,12 +7321,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
                 // A `#pragma omp` inside a function body is a statement,
                 // not a file-scope directive: it is dropped as in ordinary
-                // source rather than hoisted as an emit marker, which would
-                // land a __builtin_emit_line__ call in the body. The raw line
-                // is still recorded so serialized output keeps it.
+                // source. The raw line is still recorded so serialized output
+                // keeps it.
                 if (brace_depth > 0 && is_pragma_omp(start)) {
-                    cc_record_emit_source(vm,
-                                          copy_raw_directive_line(vm, start));
+                    emit_block_line(vm, &block, start, brace_depth > 0);
                     Token *after = start->next->next;
                     while (after->kind != TK_EOF && !after->at_bol)
                         after = after->next;
@@ -7330,10 +7340,12 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     continue;
                 }
                 reject_url_in_emit(vm, start);
-                char *line = copy_raw_directive_line(vm, start);
-                push_emit_directive(vm, line,
-                                    pp_directive(start->next) == PP_INCLUDE);
-                cur = append_emit_marker_tokens(vm, cur, start, line);
+                emit_block_line(vm, &block, start, brace_depth > 0);
+                // One in a body has no place at the top of a native build.
+                if (brace_depth == 0)
+                    push_emit_directive(vm, copy_raw_directive_line(vm, start),
+                                        pp_directive(start->next) ==
+                                            PP_INCLUDE);
                 tok = skip_line(vm, tok->next);
                 continue;
             }
@@ -7350,7 +7362,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 Token *scan = tok;
                 try_extract_attr_macro(vm, &scan, /*emit_scan=*/true);
             }
-            cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
+            emit_block_line(vm, &block, start, brace_depth > 0);
             bool first_token = true;
             while (tok->kind != TK_EOF && (first_token || !tok->at_bol)) {
                 if (try_rewrite_at_attr(vm, &tok) ||
@@ -8266,6 +8278,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         }
     }
 
+    if (block.open)
+        cur = emit_block_end(vm, &block, cur, tok,
+                             brace_depth == 0 && at_decl_start(cur, &head));
     cur->next = tok;
     return head.next;
 }

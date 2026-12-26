@@ -452,6 +452,7 @@ typedef enum {
 typedef struct EmitEvent {
     struct EmitEvent *next;
     EmitEventKind     kind;
+    bool              in_body; // a line inside braces: nothing goes before it
     char             *source;
     Obj              *obj;
 } EmitEvent;

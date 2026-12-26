@@ -188,11 +188,11 @@ void cc_preprocessor_merge_file(VirtualMachine *vm, HashMap *reread,
                                 const char *path);
 Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok);
 void cc_record_emit_source(VirtualMachine *vm, const char *source);
-// An emit block leaves its directives in the token stream as marker calls, so
-// that they keep their place between file-scope comptime calls. The first
-// records the line of a marker at `tok` and returns the token after it, or
-// NULL; the second removes every marker for a compile that lowers nothing.
-Token *cc_take_emit_marker(VirtualMachine *vm, Token *tok);
+// An emit block leaves a marker in the token stream, so that what file-scope
+// comptime calls generate keeps its place between blocks.
+void cc_mark_emit_block(VirtualMachine *vm, EmitEvent *first);
+// The token after the marker at `tok`, or NULL if there is none.
+Token *cc_emit_marker_end(Token *tok);
 Token *cc_drop_emit_markers(Token *tok);
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj);
 

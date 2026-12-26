@@ -5536,6 +5536,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
     int    paren_depth = 0;
     bool   in_init     = false; // true after '=' at depth 0, until ';' or '}'
 
+    vm->compiler.emit_before_next_block = true;
     while (tok && tok->kind != TK_EOF) {
         // Track brace/paren depth
         if (equal(tok, "{"))
@@ -5554,9 +5555,10 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
             in_init = true;
 
         Token *after_marker = brace_depth == 0 && paren_depth == 0
-                                  ? cc_take_emit_marker(vm, tok)
+                                  ? cc_emit_marker_end(tok)
                                   : NULL;
         if (after_marker) {
+            vm->compiler.emit_blocks_passed++;
             if (prev)
                 prev->next = after_marker;
             else
@@ -5833,6 +5835,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
         prev = tok;
         tok  = tok->next;
     }
+    vm->compiler.emit_before_next_block = false;
 }
 
 // The declaration a later reference to a generated definition needs, or NULL

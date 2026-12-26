@@ -28,19 +28,46 @@ void cc_record_emit_source(VirtualMachine *vm, const char *source) {
     vm->compiler.emit_events_tail = ev;
 }
 
+void cc_mark_emit_block(VirtualMachine *vm, EmitEvent *first) {
+    if (vm->compiler.emit_block_count == vm->compiler.emit_block_cap) {
+        int         cap  = vm->compiler.emit_block_cap * 2 + 8;
+        EmitEvent **grow = arena_alloc(&vm->compiler.parser_arena,
+                                       (size_t)cap * sizeof *grow);
+        if (vm->compiler.emit_block_count)
+            memcpy(grow, vm->compiler.emit_blocks,
+                   (size_t)vm->compiler.emit_block_count * sizeof *grow);
+        vm->compiler.emit_blocks    = grow;
+        vm->compiler.emit_block_cap = cap;
+    }
+    vm->compiler.emit_blocks[vm->compiler.emit_block_count++] = first;
+}
+
+// What a file-scope call generates goes before the block below the call. The
+// lines were all recorded before the calls run.
 void cc_record_emit_object(VirtualMachine *vm, Obj *obj) {
     if (!vm || !obj || !obj->is_macro_generated)
         return;
-    for (EmitEvent *ev = vm->compiler.emit_events_head; ev; ev = ev->next)
+    int        passed = vm->compiler.emit_blocks_passed;
+    EmitEvent *next   = vm->compiler.emit_before_next_block &&
+                              passed < vm->compiler.emit_block_count
+                            ? vm->compiler.emit_blocks[passed]
+                            : NULL;
+    EmitEvent *prev   = NULL;
+    for (EmitEvent *ev = vm->compiler.emit_events_head; ev; ev = ev->next) {
         if (ev->kind == CCCC_EMIT_OBJECT && ev->obj == obj)
             return;
+        if (ev->next == next)
+            prev = ev;
+    }
     EmitEvent *ev = arena_alloc(&vm->compiler.parser_arena, sizeof(*ev));
     memset(ev, 0, sizeof(*ev));
     ev->kind = CCCC_EMIT_OBJECT;
     ev->obj  = obj;
-    if (vm->compiler.emit_events_tail)
-        vm->compiler.emit_events_tail->next = ev;
+    ev->next = next;
+    if (prev)
+        prev->next = ev;
     else
         vm->compiler.emit_events_head = ev;
-    vm->compiler.emit_events_tail = ev;
+    if (!next)
+        vm->compiler.emit_events_tail = ev;
 }

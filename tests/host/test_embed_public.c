@@ -17,7 +17,10 @@ int main(void) {
     }
     cc_register_cfunc(vm, "host_add", (void *)host_add, 2, 0);
     int rc = cc_compile_string(vm, "embed.c",
+                               "#pragma cccc emit begin\n"
+                               "#define RECORDED 1\n"
                                "long long host_add(long long, long long);\n"
+                               "#pragma cccc emit end\n"
                                "int main(void) { return (int)host_add(40, 2); }\n");
     if (rc != 0) {
         cc_print_all_errors(vm);

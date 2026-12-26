@@ -407,6 +407,11 @@ typedef struct Compiler {
                         // the final program before codegen)
     EmitEvent *emit_events_head;  // Ordered generated-output events
     EmitEvent *emit_events_tail;
+    // Emit blocks that left a marker, in source order: each one's first event.
+    EmitEvent **emit_blocks;
+    int         emit_block_count, emit_block_cap;
+    int         emit_blocks_passed;   // markers the file-scope scan has met
+    bool        emit_before_next_block; // the scan is running
 
     // #embed directive limits
     size_t embed_limit;      // Soft limit for #embed size (default: 10MB)

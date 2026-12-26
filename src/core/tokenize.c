@@ -3101,6 +3101,7 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
 void cc_output_preprocessed(FILE *f, VirtualMachine *vm, Token *tok) {
     if (!f || !tok)
         return;
+    tok = cc_drop_emit_markers(tok);
 
     // Re-emit any libraries queued via #pragma cccc link() using CCCC's own
     // spelling (resolved: emit the round-tripping form rather than
