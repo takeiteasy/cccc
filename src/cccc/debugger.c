@@ -318,7 +318,7 @@ static bool debugger_take_skip_flag(const char **rest) {
 
 // Reopen the REPL at the pc the scheduled frame operation lands on.
 static void debugger_stop_after_frame_op(VirtualMachine *vm) {
-    cc_debug_step(vm, DBG_STEP_INSTR, 0);
+    cc_debug_step(vm, DBG_STEP_FRAME, 0);
 }
 
 static void debugger_select_and_show(VirtualMachine *vm, int frame) {
@@ -416,7 +416,16 @@ static Obj *debugger_find_function(VirtualMachine *vm, FILE *err,
     return NULL;
 }
 
-// Says why cc_lookup_symbol found no `name`; false if no file has one.
+// Says that the paused function has no frame yet, if so.
+static bool debugger_explain_entry(VirtualMachine *vm) {
+    if (cc_debug_has_frame(vm))
+        return false;
+    printf("Note: the function's frame is not set up yet; `stepi` runs the "
+           "instruction that does it\n");
+    return true;
+}
+
+// Says why cc_lookup_symbol found no `name`; false if it is unknown.
 static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
     for (int i = 0; i < vm->dbg.num_debug_symbols; i++) {
         DebugSymbol *sym = &vm->dbg.debug_symbols[i];
@@ -427,7 +436,7 @@ static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
                name);
         return true;
     }
-    return false;
+    return debugger_explain_entry(vm);
 }
 
 // Resolves a `break` argument (`line`, `file:line`, `function`,
@@ -445,7 +454,8 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
         int   line_num    = atoi(colon + 1);
 
         File *target_file = debugger_find_file(vm, filename);
-        bp_pc             = cc_find_pc_for_source(vm, target_file, line_num);
+        bp_pc             = cc_debug_body_pc(
+            vm, cc_find_pc_for_source(vm, target_file, line_num));
         if (bp_pc == CCCC_INVALID_PC) {
             printf("Error: Could not find code for %s:%d\n", filename,
                    line_num);
@@ -460,7 +470,8 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
         if (num < 10000) {
             File *current_file = NULL;
             cc_get_source_location(vm, vm->pc, &current_file, NULL, NULL);
-            bp_pc = cc_find_pc_for_source(vm, current_file, (int)num);
+            bp_pc = cc_debug_body_pc(
+                vm, cc_find_pc_for_source(vm, current_file, (int)num));
             if (bp_pc == CCCC_INVALID_PC) {
                 printf("Error: Could not find code for line %lld\n", num);
             } else {
@@ -477,7 +488,7 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
     } else {
         *out_func = debugger_find_function(vm, stdout, arg);
         if (*out_func)
-            bp_pc = (Pc)obj_fn(*out_func)->code_addr;
+            bp_pc = cc_debug_body_pc(vm, (Pc)obj_fn(*out_func)->code_addr);
     }
     return bp_pc;
 }
@@ -1526,12 +1537,12 @@ static void debugger_move_into_hole(VirtualMachine *vm, Breakpoint *bp,
                        .hole_end        = hole_end,
                        .data_hole_start = data_hole_start,
                        .data_hole_end   = data_hole_end};
-    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, true, NULL,
-                                    &hole, NULL);
+    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, !bp->at_entry,
+                                    NULL, &hole, NULL);
     if (!fn) {
         hole = (CcCodeMark){0};
-        fn = debugger_compile_expr(vm, bp->condition, scope, true, NULL,
-                                    &hole, NULL);
+        fn = debugger_compile_expr(vm, bp->condition, scope, !bp->at_entry,
+                                   NULL, &hole, NULL);
     }
     bp->cond_fn   = fn;
     hole.confined = mark->confined;
@@ -1558,8 +1569,8 @@ static bool debugger_compile_condition_once(VirtualMachine *vm,
     CcCodeMark mark     = {0};
     bool       comptime = false;
     bp->cond_fn =
-        debugger_compile_expr(vm, bp->condition, scope, true, NULL, &mark,
-                              &comptime);
+        debugger_compile_expr(vm, bp->condition, scope, !bp->at_entry, NULL,
+                              &mark, &comptime);
     if (bp->cond_fn) {
         mark.confined = cc_wrapper_is_confined(vm, bp->cond_fn, true);
         // Compiling again would run the comptime code again.
@@ -1722,6 +1733,9 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm) {
             new_pc = debugger_breakpoint_entry(vm, bp);
         else if (bp->src_file)
             new_pc = cc_find_pc_for_source(vm, bp->src_file, bp->src_line);
+
+        if (!bp->at_entry)
+            new_pc = cc_debug_body_pc(vm, new_pc);
 
         if (new_pc == CCCC_INVALID_PC) {
             printf("Breakpoint #%d was in the replaced body and has no "

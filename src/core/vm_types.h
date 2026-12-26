@@ -394,6 +394,8 @@ typedef struct Breakpoint {
     char *func; /**< `function` breakpoints: the name, re-resolved after a
                      redefinition. */
     int func_input; /**< The input file `func` is from, or -1 for any. */
+    bool  at_entry;   /**< `pc` sets up the function's frame: a condition sees no
+                           locals. */
 } Breakpoint;
 
 /*!

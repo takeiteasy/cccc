@@ -34,6 +34,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - **`cccc debug` runs exit handlers, destructors and constructors.** It ran `main` again in place of each, so a program that called `atexit` never ended. Breakpoints stop in the ones that run after `main`.
+- **A breakpoint on a function or its first line sees the function's own parameters.** `print n` and `break f if n == 3` read the caller's `n` there. The program stops just after the frame is set up.
+- The debugger's `print` and `watch` read a struct or union parameter and a `__block` variable. They read the pointer to it as its contents.
 - **`finish` runs until the function returns.** It stopped in the next function called, in another thread, or after one instruction at a function's entry. After `up` it leaves the selected frame.
 - `next` over a recursive call no longer stops in the inner call, the first `step` after a breakpoint moves, and `break main` at the first stop no longer stops there a second time.
 - **The debugger's `fix` replaces a function of any file.** It refused all but the last file's, which with `--plugin` was the plugin. `fix a.c:helper` picks one of several, and the new body sees its own file's names, types and macros. Embedders pass the same to `cc_debug_fix`.

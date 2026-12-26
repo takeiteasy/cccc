@@ -5074,6 +5074,7 @@ static inline int op_IOVFL_fn(VirtualMachine *vm) {
 // ========== Fused bp-relative (local) load/store ==========
 // These replace the common LEA3+LDR/STR two-opcode sequence for local vars.
 
+// TODO(#529): the *_LOCAL loads and stores do not check watchpoints.
 static inline int op_LDR_LOCAL_B_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd;

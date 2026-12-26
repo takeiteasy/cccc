@@ -111,7 +111,7 @@ Popping frames runs the `cleanup` handlers they still owe, innermost frame first
 warning: skipped [[cleanup]] handlers in leaf
 ```
 
-A function stopped at `break <function>` has no frame yet: `restart` jumps to its entry again (the newest body, if redefined), and `return` returns from the call about to start.
+`break <function>`, a breakpoint on a function's first line and `restart` stop just after the function's frame is set up, so its parameters have their values. `return` there leaves the function before its body runs:
 
 ```
 (cccc-dbg) break leaf
@@ -124,6 +124,7 @@ A function stopped at `break <function>` has no frame yet: `restart` jumps to it
 | Side effects of popped frames (output, heap and global writes) | Stay |
 | A frame that replaced its caller by a tail call | Appears once |
 | Frames | Stop at the root of the run: `main`, a host callback or a signal handler |
+| `watch` on a local | Stops only for writes through a pointer, not for `x = 1`[^watch] |
 | After a host signal | The debugger is inspection-only; both commands are rejected |
 
 ## Example session
@@ -161,6 +162,7 @@ New value: 10
 | [debugger-source-map.md](debugger-source-map.md) | The source-map API for IDEs and embedders |
 
 [^snapshot]: Under `cccc debug` every function entry copies the argument registers (about 200 bytes), so `restart` never depends on parameters the body has since overwritten. Sessions that enabled the debugger only for crash trapping take no snapshots.
+[^watch]: Tracked in [#529](https://github.com/takeiteasy/cccc/issues/529).
 [^cleanup]: The compiler records, per function, the code ranges in which each cleanup variable is live, and the debugger looks up the pc each popped frame resumes at. A frame paused inside one of its own handlers does not run that handler, or any that ran before it, again.
 [^macros]: A macro the file `#undef`s before its end is not available. A function typed in a REPL session sees the session's macros.
 [^comptime]: The comptime code is generated above the paused program, runs with the debugger off, and is given back before the wrapper is compiled. A condition that calls comptime code keeps its wrapper above the live code rather than moving it into a reclaimed gap, so the comptime code runs once per compile.

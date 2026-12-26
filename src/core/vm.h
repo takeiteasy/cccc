@@ -84,6 +84,7 @@ typedef enum {
 typedef enum {
     DBG_STEP_NONE,
     DBG_STEP_ENTRY,      // the first stop, in main
+    DBG_STEP_FRAME,      // the next instruction in a frame that is set up
     DBG_STEP_INSTR,      // one instruction
     DBG_STEP_INSTR_OVER, // one instruction, calls included
     DBG_STEP_OUT,        // until the frame is gone

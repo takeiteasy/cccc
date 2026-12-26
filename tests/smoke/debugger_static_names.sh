@@ -63,7 +63,7 @@ for files in "a.c b.c" "b.c a.c"; do
         'break 11 if secret == 7 && ((shape *)&box)->a == 2 && shared == 3' \
         continue bt 'print secret' continue 'print secret' 'print box' \
         'print shared' quit
-    has 'val (at entry) at a.c:6'
+    has 'val at a.c:6'
     has 'return r + shared + box.a;'
     hits 'secret = (int) 7' 2
     has 'first = 1'
@@ -72,7 +72,7 @@ for files in "a.c b.c" "b.c a.c"; do
     session "$files" 'break b.c:val' continue bt 'print secret' \
         'print box' 'break 11 if secret == 100' continue \
         'print secret' quit
-    has 'val (at entry) at b.c:7'
+    has 'val at b.c:7'
     hits 'secret = (int) 100' 2
     has 'pad'
 

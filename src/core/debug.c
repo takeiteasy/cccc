@@ -92,6 +92,24 @@ static bool frame_is_root(VirtualMachine *vm, long long ret,
     return false;
 }
 
+// Whether `pc` is a function's first instruction, which sets up its frame.
+static bool sets_up_frame(VirtualMachine *vm, Pc pc) {
+    return vm->text_seg && pc != CCCC_INVALID_PC && pc <= vm->text_ptr &&
+           vm->text_seg[pc] == ENT3;
+}
+
+static bool at_function_entry(VirtualMachine *vm) {
+    return sets_up_frame(vm, vm->pc);
+}
+
+Pc cc_debug_body_pc(VirtualMachine *vm, Pc pc) {
+    return sets_up_frame(vm, pc) ? pc + (Pc)cc_instr_words(ENT3) : pc;
+}
+
+bool cc_debug_has_frame(VirtualMachine *vm) {
+    return vm->dbg.selected_frame > 0 || !at_function_entry(vm);
+}
+
 static bool pc_is_entry(VirtualMachine *vm, Pc pc) {
     for (Obj *fn = vm->compiler.globals; fn; fn = fn->next)
         if (fn->is_function && obj_fn(fn)->body && obj_fn(fn)->code_addr == (long long)pc)
@@ -146,6 +164,8 @@ void cc_debug_active_frame(VirtualMachine *vm, long long **bp,
         *fn = active_fn;
 }
 
+extern bool param_slot_holds_pointer(Type *ty); // codegen_emit.c
+
 void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym) {
     if (!sym)
         return NULL;
@@ -156,6 +176,10 @@ void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym) {
         if (sym->align_log)
             addr =
                 (void *)cc_align_up_ll((long long)addr, 8LL << sym->align_log);
+        Obj *var = sym->var;
+        if (var && (var->ty->kind == TY_VLA || var->is_block_var ||
+                    (var->is_param && param_slot_holds_pointer(var->ty))))
+            addr = *(void **)addr;
         return addr;
     }
     return (void *)(vm->data_seg + sym->offset);
@@ -209,6 +233,7 @@ int cc_add_breakpoint(VirtualMachine *vm, Pc pc) {
             vm->dbg.breakpoints[i].src_line            = 0;
             vm->dbg.breakpoints[i].func                = NULL;
             vm->dbg.breakpoints[i].func_input          = -1;
+            vm->dbg.breakpoints[i].at_entry = sets_up_frame(vm, pc);
             vm->dbg.num_breakpoints++;
             return i;
         }
@@ -265,11 +290,6 @@ int cc_debug_run(VirtualMachine *vm) {
 
 // ---- Stepping ----
 
-static bool at_function_entry(VirtualMachine *vm) {
-    return vm->pc != CCCC_INVALID_PC && vm->pc <= vm->text_ptr &&
-           vm->text_seg[vm->pc] == ENT3;
-}
-
 // Where the running frame's return address is: the same before and after the
 // frame is set up, and for a function reached by a tail call.
 static long long *return_slot(VirtualMachine *vm) {
@@ -297,6 +317,9 @@ void cc_debug_step(VirtualMachine *vm, DbgStepKind kind, int frame) {
 bool cc_debug_step_done(VirtualMachine *vm) {
     DbgStep *s = &vm->dbg.step;
     if (s->stack != vm->stack_seg || vm->pc == CCCC_INVALID_PC)
+        return false;
+    if ((s->kind == DBG_STEP_ENTRY || s->kind == DBG_STEP_FRAME) &&
+        at_function_entry(vm))
         return false;
     long long *slot = return_slot(vm);
     if (slot > s->frame)
@@ -379,7 +402,8 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
     cc_debug_active_frame(vm, NULL, &current_fn);
 
     // Search locals in the current function first.
-    for (int i = vm->dbg.num_debug_symbols - 1; i >= 0; i--) {
+    bool locals = cc_debug_has_frame(vm);
+    for (int i = vm->dbg.num_debug_symbols - 1; locals && i >= 0; i--) {
         if (vm->dbg.debug_symbols[i].name &&
             vm->dbg.debug_symbols[i].is_local &&
             vm->dbg.debug_symbols[i].owner_fn == current_fn &&

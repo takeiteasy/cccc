@@ -27,6 +27,10 @@ int   cc_debug_check_breakpoint(VirtualMachine *vm);
 int   cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
                                 int access_type);
 Obj  *cc_debug_function_at(VirtualMachine *vm, Pc pc);
+// `pc`, or the instruction after it if it sets up a function's frame.
+Pc    cc_debug_body_pc(VirtualMachine *vm, Pc pc);
+// False at a function's entry, where vm->bp is still the caller's.
+bool  cc_debug_has_frame(VirtualMachine *vm);
 int   cc_debug_frames(VirtualMachine *vm, DbgFrame *out, int max);
 // Frame `frame`, or -1 with a diagnostic on stderr.
 int   cc_debug_frame_at(VirtualMachine *vm, int frame, DbgFrame *out);

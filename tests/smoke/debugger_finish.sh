@@ -95,7 +95,7 @@ grep -q '\*#0  main at f.c:4[45]' out.txt || { cat out.txt >&2; fail "finish in 
 
 # A breakpoint on the way still stops, and main runs to its end.
 session f.c 'break leaf' 'break mid' continue finish bt quit
-frame0 'leaf (at entry) at f.c:4'
+frame0 'leaf at f.c:4'
 rc=0
 printf 'break 39\ncontinue\nfinish\n' | "$CCCC" debug f.c >out.txt 2>&1 || rc=$?
 [ "$rc" = 42 ] || { cat out.txt >&2; fail "finish in main: exit $rc"; }

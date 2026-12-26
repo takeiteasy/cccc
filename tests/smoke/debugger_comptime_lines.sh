@@ -35,8 +35,8 @@ lacks() {
 
 session long.c bt 'break helper' continue bt \
     'break 10' 'break 52'
-has 'main (at entry) at long.c:51'
-has 'helper (at entry) at long.c:47'
+has 'main at long.c:51'
+has 'helper at long.c:47'
 has 'Could not find code for line 10'
 has 'Breakpoint #1 set'
 lacks 'At long.c:3:'
@@ -59,7 +59,7 @@ int main(void) {
 }
 C
 session checked.c bt 'break f' continue bt
-has 'main (at entry) at checked.c:6'
-has 'f (at entry) at checked.c:3'
+has 'main at checked.c:6'
+has 'f at checked.c:3'
 lacks 'pass.h'
 exit 0
