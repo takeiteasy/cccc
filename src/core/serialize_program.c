@@ -6465,6 +6465,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_c23_wcstol_shims(f, vm, prog);
     }
 
+    serialize_atomic_shims(f, vm);
+
     // After the include replay, like the shims above.
     if (!generated_only)
         serialize_canonical_const_shims(f, vm, prog);

@@ -730,7 +730,7 @@ bool is_simple_local_scalar(VirtualMachine *vm, Node *node) {
 //
 // An ND_DEREF is local only for a pointer arithmetic chain rooted in an array
 // object of this frame (`buf[i]`, `m[i][j]`, `s.arr[i]`), the debugger's own
-// frame-local derefs, and to_assign()'s `*tmp` of a local lvalue. A
+// frame-local derefs, `*&x`, and to_assign()'s `*tmp` of a local lvalue. A
 // pointer-typed base (`p[i]`) stays checked: only its runtime value says whose
 // frame it points into.
 static bool ptr_is_local_array_rooted(VirtualMachine *vm, Node *ptr) {
@@ -742,6 +742,22 @@ static bool ptr_is_local_array_rooted(VirtualMachine *vm, Node *ptr) {
            (ptr->kind == ND_VAR || ptr->kind == ND_MEMBER ||
             ptr->kind == ND_DEREF) &&
            addr_is_local_frame(vm, ptr);
+}
+
+static bool ptr_is_local_address(VirtualMachine *vm, Node *ptr) {
+    while (ptr && ptr->kind == ND_CAST)
+        ptr = ptr->lhs;
+    if (!ptr)
+        return false;
+    if (node_chk(ptr)->rmw_lvalue)
+        return addr_is_local_frame(vm, node_chk(ptr)->rmw_lvalue);
+    return ptr->kind == ND_ADDR && addr_is_local_frame(vm, ptr->lhs);
+}
+
+// Whether the pointer operand of an atomic operation needs a dangling check:
+// the address of a live local never does.
+bool atomic_pointer_checked(VirtualMachine *vm, Node *ptr) {
+    return vm->flags & CCCC_POINTER_CHECKS && !ptr_is_local_address(vm, ptr);
 }
 
 bool addr_is_local_frame(VirtualMachine *vm, Node *node) {
@@ -770,12 +786,17 @@ bool addr_is_local_frame(VirtualMachine *vm, Node *node) {
             return addr_is_local_frame(vm, node->lhs);
         case ND_COMMA:
             return addr_is_local_frame(vm, node->rhs);
+        case ND_EXCH: // a struct's old value is in a frame temporary
+            return true;
+        case ND_ALOAD:
+            return ptr_is_local_address(vm, node->lhs);
         case ND_DEREF:
             if (node->dbg_frame_local)
                 return true;
             return node_chk(node)->rmw_lvalue
                        ? addr_is_local_frame(vm, node_chk(node)->rmw_lvalue)
-                       : ptr_is_local_array_rooted(vm, node->lhs);
+                       : ptr_is_local_array_rooted(vm, node->lhs) ||
+                             ptr_is_local_address(vm, node->lhs);
         default:
             return false;
     }
@@ -1171,6 +1192,31 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             free_temp_reg(r_addr);
             return;
         }
+        case ND_ALOAD: {
+            int r_addr = alloc_temp_reg();
+            gen_expr(vm, node->lhs, r_addr);
+            emit_race_atomic(vm, node->ty, r_addr, RACE_LOAD, node->atomic_mo);
+            emit_complex_load(vm, node->ty, real_reg, imag_reg, r_addr);
+            free_temp_reg(r_addr);
+            return;
+        }
+        case ND_ASTORE: {
+            long long offset = alloc_wide_bitint_temp(vm, (node->ty->size + 7) / 8);
+            int       r_addr = alloc_temp_reg();
+            gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
+            emit_lea3(vm, r_addr, offset);
+            emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
+            gen_expr(vm, node->lhs, r_addr); // may call a function
+            mark_temp_reg_used(r_addr);
+            int r_tmp = alloc_temp_reg();
+            emit_lea3(vm, r_tmp, offset);
+            emit_complex_load(vm, node->ty, real_reg, imag_reg, r_tmp);
+            free_temp_reg(r_tmp);
+            emit_race_atomic(vm, node->ty, r_addr, RACE_STORE, node->atomic_mo);
+            emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
+            free_temp_reg(r_addr);
+            return;
+        }
         case ND_ASSIGN: {
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
             int r_addr = alloc_temp_reg();
@@ -1185,6 +1231,23 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             gen_expr(vm, node->lhs, REG_ZERO);
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
             return;
+        case ND_STMT_EXPR:
+            for (Node *n = node->body; n; n = n->next) {
+                if (!n->next && n->kind == ND_EXPR_STMT && n->lhs)
+                    gen_complex_expr(vm, n->lhs, real_reg, imag_reg);
+                else
+                    gen_stmt(vm, n);
+            }
+            return;
+        case ND_EXCH: {
+            long long offset =
+                gen_atomic_object(vm, node, node->lhs, NULL, node->rhs);
+            int r_addr = alloc_temp_reg();
+            emit_lea3(vm, r_addr, offset);
+            emit_complex_load(vm, node->ty, real_reg, imag_reg, r_addr);
+            free_temp_reg(r_addr);
+            return;
+        }
         case ND_COND: {
             int       r_cond  = alloc_temp_reg();
             PatchList to_else = {0};

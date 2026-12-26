@@ -215,8 +215,8 @@ bool is_struct_or_union(Type *ty) {
 }
 
 bool atomic_in_register(Type *ty) {
-    if (is_flonum(ty) || is_float16(ty) || is_complex(ty) || ty->is_vector ||
-        is_struct_or_union(ty))
+    if (is_flonum(ty) || is_float16(ty) || is_complex(ty) || is_decimal(ty) ||
+        ty->is_vector || is_struct_or_union(ty))
         return false;
     return ty->size == 1 || ty->size == 2 || ty->size == 4 || ty->size == 8;
 }
@@ -2056,6 +2056,12 @@ static Type *atomic_value_type(VirtualMachine *vm, Type *obj) {
     return ty;
 }
 
+// A native build needs the macros of src/shims/atomic/object.c.
+static void note_atomic_object(VirtualMachine *vm, Type *obj) {
+    if (!atomic_in_register(obj))
+        vm->compiler.atomic_objects = true;
+}
+
 // `value` converted as if assigned to the object an atomic builtin writes.
 static Node *atomic_operand(VirtualMachine *vm, Node *value, Type *obj,
                             Token *tok) {
@@ -2457,6 +2463,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             if (node_atom(node)->cas_old->ty->kind != TY_PTR)
                 error_tok(vm, node_atom(node)->cas_old->tok,
                           "pointer expected");
+            note_atomic_object(vm, node_atom(node)->cas_addr->ty->base);
             node_atom_mut(vm, node)->cas_new =
                 atomic_operand(vm, node_atom(node)->cas_new,
                                node_atom(node)->cas_addr->ty->base, node->tok);
@@ -2464,6 +2471,7 @@ void add_type(VirtualMachine *vm, Node *node) {
         case ND_EXCH:
             if (node->lhs->ty->kind != TY_PTR)
                 error_tok(vm, node->lhs->tok, "pointer expected");
+            note_atomic_object(vm, node->lhs->ty->base);
             node->rhs =
                 atomic_operand(vm, node->rhs, node->lhs->ty->base, node->tok);
             node->ty = atomic_value_type(vm, node->lhs->ty->base);

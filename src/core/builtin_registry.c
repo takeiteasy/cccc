@@ -28,15 +28,19 @@
 // Sorted by strcmp; tests/host/test_builtin_list.c checks it against the
 // parser.
 static const BuiltinDef builtins[] = {
+    {"__atomic_compare_exchange"},
     {"__atomic_compare_exchange_n"},
+    {"__atomic_exchange"},
     {"__atomic_exchange_n"},
     {"__atomic_fetch_add"},
     {"__atomic_fetch_and"},
     {"__atomic_fetch_or"},
     {"__atomic_fetch_sub"},
     {"__atomic_fetch_xor"},
+    {"__atomic_load"},
     {"__atomic_load_n"},
     {"__atomic_signal_fence"},
+    {"__atomic_store"},
     {"__atomic_store_n"},
     {"__atomic_thread_fence"},
     {"__builtin_add_overflow"},

@@ -10,6 +10,7 @@
 // Groups:
 //   native_accessor  stdin/stdout/errno, isnan/isinf/signbit/fpclassify,
 //                    FLT_ROUNDS, issignaling/iseqsig, MB_CUR_MAX
+//   atomic           exchange and compare-exchange on _Atomic objects
 //   int_ub           integer division where C leaves it undefined
 //   threads          C11 <threads.h>, ported from src/stdlib/threads.c
 //   uchar            C11/C23 <uchar.h>, ported from src/stdlib/wide.c
@@ -50,6 +51,7 @@
     X(native_accessor, __cccc_iseqsig_l)                                       \
     X(native_accessor, __cccc_mb_cur_max__linux)                               \
     X(native_accessor, __cccc_mb_cur_max__other)                               \
+    X(atomic, object)                                                          \
     X(int_ub, div)                                                             \
     X(threads, includes)                                                       \
     X(threads, thrd_trampoline)                                                \

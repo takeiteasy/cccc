@@ -249,6 +249,8 @@ Atomic load, store, and read-modify-write opcodes for concurrency. The access wi
 | `ASTR` | 3 | `*(T*)regs[rs] = regs[rd]` — atomic store; `width_enc` in i64 |
 | `AXCHG` | 2 | Atomic exchange: `old = *(T*)REG_A0; *(T*)REG_A0 = (T)REG_A1; REG_A0 = old`; `width_enc` in i64 |
 | `ACAS` | 2 | Atomic compare-and-swap: if `*(T*)REG_A0 == *(T*)REG_A1` then `*(T*)REG_A0 = (T)REG_A2; REG_A0 = 1` else `*(T*)REG_A1 = *(T*)REG_A0; REG_A0 = 0`; `width_enc` in i64 |
+| `AXCHGN` | 2 | Atomic exchange of any other object: swaps the `REG_A3` bytes at `REG_A0` with those at `REG_A1` |
+| `ACASN` | 2 | `ACAS` on the `REG_A3` bytes of any other object, with the desired value at `REG_A2` |
 
 `atomic_thread_fence`/`atomic_signal_fence` get no opcode — they lower to `ND_FENCE`, which just evaluates the `order` argument (for its side effects) and emits nothing (`RACEFENCE` under `-fthread-safety`). The GIL is held for the whole `vm_eval` and released only at explicit blocking cfunc points, never between bytecode instructions, so no cross-thread reordering of guest memory accesses is ever observable under the VM; guest signal handlers start at the dispatch loop's safe points, between instructions, so `atomic_signal_fence` needs no barrier here either. A native build has no GIL and gets a real `__atomic_thread_fence`/`__atomic_signal_fence` instead.
 

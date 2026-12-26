@@ -7,6 +7,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Added
+
+- `atomic_exchange`, `atomic_compare_exchange_*` and compound assignment (`d += 1`, `d++`) work on every `_Atomic` type: floating, `_Complex`, `__int128`, structs and unions. They were compile errors for anything but 1/2/4/8-byte integers and pointers.
+- `atomic_fetch_add` and `atomic_fetch_sub` take floating types, as in clang.
+- GCC's generic `__atomic_load`, `__atomic_store`, `__atomic_exchange` and `__atomic_compare_exchange`, which take their values by pointer.
+
 ### Changed
 
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
@@ -17,12 +23,13 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `-Wreturn-type` warns about a `noreturn` function that can return.
 - `-Wdiv-by-zero` warns about an integer `/` or `%` by a constant zero in code that can run. It is on by default; `-Wdivision-by-zero` is an alias.
 - `cccc.h` no longer defines `CCCC_WARN_NULL_DEREFERENCE`, `CCCC_WARN_RESTRICT`, `CCCC_WARN_ARRAY_BOUNDS`, `CCCC_WARN_STRINGOP_OVERFLOW` and `CCCC_WARN_STRINGOP_TRUNCATION`. Nothing reported these warnings; their `-W` names are still accepted.
-
 - Mistakes in a test's or a hook's attribute are compile errors: an unknown option (`test(retrun = 3)`), a value of the wrong kind, an option given twice, a missing comma, parameters on the function, and an attribute on something that is not a function. They were ignored.
 
 ### Fixed
 
 - `error_count` on a negative test is checked. Any count passed.
+- `atomic_load` and `atomic_store` on a `_Complex` object compile for the VM.
+- `-3` no longer reports a dangling pointer for an atomic operation on a live local variable.
 - Option values of a test may be macros (`timeout = LIMIT`) and joined strings.
 - `typedef int T; _Atomic T x;` keeps `_Atomic` in a native build. It was emitted as a plain `T`, so reading and assigning `x` was not atomic there.
 - `__atomic_store_n` on a plain struct of 3, 5–7 or 9–15 bytes wrote past it in a native build with clang.

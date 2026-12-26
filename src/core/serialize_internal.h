@@ -470,6 +470,7 @@ void serialize_native_accessor_shims(FILE *f, Obj *prog);
 void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_mem_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_int_ub_shims(FILE *f);
+void serialize_atomic_shims(FILE *f, VirtualMachine *vm);
 bool seq_pair_needs_order(SerializeContext *ctx, Node *a, Node *b);
 void serialize_c23_strtol_shims(FILE *f, VirtualMachine *vm, Obj *prog);
 void serialize_c23_wcstol_shims(FILE *f, VirtualMachine *vm, Obj *prog);

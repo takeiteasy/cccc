@@ -148,6 +148,7 @@ void patch_list_resolve(VirtualMachine *vm, PatchList *list, Pc target);
 // prototype here. Defining file noted only where not obvious from the name.
 
 bool addr_is_local_frame(VirtualMachine *vm, Node *node);
+bool atomic_pointer_checked(VirtualMachine *vm, Node *ptr);
 Obj *belongs_to_outer_function(VirtualMachine *vm, Obj *current_fn, Obj *var);
 void emit_load_safety_checks(VirtualMachine *vm, Type *ty, int rs_addr,
                              bool dangling_check);
@@ -194,6 +195,8 @@ int fop_for_type(Type *ty, int f64_op);
 int gen_flonum_arg_to_scratch(VirtualMachine *vm, Node *arg);
 int temp_regs_free(void);
 long long alloc_wide_bitint_temp(VirtualMachine *vm, int words);
+long long gen_atomic_object(VirtualMachine *vm, Node *node, Node *addr,
+                            Node *expected, Node *value);
 Obj *find_function_definition_for_patch(HashMap *fn_defs, HashMap *static_defs,
                                         Obj *target);
 void add_static_function_def(HashMap *static_defs, Obj *fn);

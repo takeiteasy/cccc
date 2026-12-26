@@ -909,6 +909,51 @@ void serialize_atomic_object_store(FILE *f, VirtualMachine *vm,
             atomic_mo_name(node->atomic_mo, 1));
 }
 
+// The address of an object declared _Atomic, or NULL for any other; notes that
+// libatomic may be needed.
+static Node *note_atomic_object_addr(VirtualMachine *vm, Node *addr) {
+    Node *declared = declared_atomic(vm, addr);
+    if (declared)
+        note_wide_atomic(vm, declared->ty->base);
+    else
+        vm->compiler.wide_atomics = true;
+    return declared;
+}
+
+static void serialize_atomic_object_exchange(FILE *f, VirtualMachine *vm,
+                                             SerializeContext *ctx,
+                                             Node *node) {
+    Node *declared = note_atomic_object_addr(vm, node->lhs);
+    serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
+    fprintf(f, " = ");
+    serialize_expr(f, vm, ctx, node->rhs, 2);
+    // Parentheses keep the commas of a compound literal out of the macro's.
+    fprintf(f, ", __cccc_atomic_o; %s((",
+            declared ? "__CCCC_ATOMIC_EXCHANGE" : "__atomic_exchange");
+    serialize_expr(f, vm, ctx, declared ? declared : node->lhs, 0);
+    fprintf(f, "), &__cccc_atomic_v, &__cccc_atomic_o, %s); __cccc_atomic_o; })",
+            atomic_mo_name(node->atomic_mo, 2));
+}
+
+static void serialize_atomic_object_cas(FILE *f, VirtualMachine *vm,
+                                        SerializeContext *ctx, Node *node) {
+    const NodeAtom *atom     = node_atom(node);
+    Node           *declared = note_atomic_object_addr(vm, atom->cas_addr);
+    Type           *obj      = atom->cas_addr->ty->base;
+    const char     *succ, *fail;
+    atomic_cas_mo_names(node, &succ, &fail);
+    serialize_atomic_temp(f, vm, ctx, obj);
+    fprintf(f, " = ");
+    serialize_expr(f, vm, ctx, atom->cas_new, 2);
+    fprintf(f, "; %s((",
+            declared ? "__CCCC_ATOMIC_CAS" : "__CCCC_ATOMIC_CAS_PLAIN");
+    serialize_expr(f, vm, ctx, declared ? declared : atom->cas_addr, 0);
+    fprintf(f, "), ((__typeof__(__cccc_atomic_v) *)");
+    serialize_expr(f, vm, ctx, atom->cas_old, get_precedence(ND_CAST));
+    fprintf(f, "), &__cccc_atomic_v, %d, %s, %s); })",
+            node->atomic_weak ? 1 : 0, succ, fail);
+}
+
 // Whether a packed struct on the way to `addr` may misalign what it points to.
 static bool is_misaligned_address(Node *addr) {
     for (; addr; addr = addr->lhs) {
@@ -3122,8 +3167,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_EXCH:
-            // codegen rejects float/odd-size pointees outright for exchange and
-            // compare-and-swap, so these two map 1:1 with no fallback arm.
+            if (!atomic_serializable_pointee(node->lhs)) {
+                serialize_atomic_object_exchange(f, vm, ctx, node);
+                break;
+            }
             fprintf(f, "__atomic_exchange_n(");
             // strip _Atomic from the operand's static type.
             serialize_atomic_addr(f, vm, ctx, node->lhs);
@@ -3133,6 +3180,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_CAS: {
+            if (!atomic_serializable_pointee(node_atom(node)->cas_addr)) {
+                serialize_atomic_object_cas(f, vm, ctx, node);
+                break;
+            }
             // (obj, *expected, desired) -> bool, matching codegen's ACAS
             // contract: cas_old is a *pointer* to the expected value, as
             // __atomic_compare_ exchange_n also takes.

@@ -84,4 +84,29 @@ int array_elements(void) {
                : 1;
 }
 
+// Only the value is exchanged and compared, not the padding after it.
+[[cccc::test(return = 42)]]
+int exchange(void) {
+    _Atomic S3 t;
+    atomic_init(&t, ((S3){{1, 2, 3}}));
+    struct { S3 seen; char after[5]; } e = {{{9, 9, 9}}, {4, 4, 4, 4, 4}};
+    S3 old = atomic_exchange(&t, ((S3){{4, 5, 6}}));
+    if (old.c[0] != 1 || old.c[2] != 3)
+        return 1;
+    if (atomic_compare_exchange_strong(&t, &e.seen, old) || e.seen.c[2] != 6)
+        return 2;
+    if (!atomic_compare_exchange_strong(&t, &e.seen, old))
+        return 3;
+    for (int i = 0; i < 5; i++)
+        if (e.after[i] != 4)
+            return 4;
+    _Atomic I3 w;
+    atomic_init(&w, ((I3){1, 2, 3}));
+    I3 was = atomic_exchange(&w, ((I3){4, 5, 6})), seen = {4, 5, 6};
+    if (was.c != 3 || !atomic_compare_exchange_strong(&w, &seen, was))
+        return 5;
+    I3 now = w;
+    return now.a == 1 && now.c == 3 ? 42 : 6;
+}
+
 #pragma cccc suite end

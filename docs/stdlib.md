@@ -150,15 +150,18 @@ These require `ap` to be of type `va_list` (the struct defined in `<stdarg.h>`).
 | `__builtin_atomic_thread_fence(order)` | Cross-thread memory fence; no VM opcode, lowers to `__atomic_thread_fence(order)` under a native build |
 | `__builtin_atomic_signal_fence(order)` | Compiler-only (signal-handler) fence; no VM opcode, lowers to `__atomic_signal_fence(order)` under a native build |
 
-GCC's `__atomic_*` builtins work on 1/2/4/8-byte integer and pointer objects; `__atomic_load_n` and `__atomic_store_n` also take floating types, structs and unions. The VM runs every operation sequentially consistent. A native build and `--emit=expanded` emit the constant memory-order and `weak` arguments of `__atomic_*` (an order the builtin rejects, such as a release load, becomes `seq_cst`, as does a computed one), and emit a fetch-and-op as the single host builtin (`ldadd` on arm64) for 1/2/4/8-byte integers and for pointer add/sub; a `_Bool`, float or wider operand keeps a compare-exchange loop. `_Atomic` compound assignment and `++`/`--` (`+ - & | ^` with an integer operand, including a struct member) take the same builtin; `* / % << >>`, a float operand and an `_Atomic` ntarray element keep the loop. A pointer moves by bytes in `__atomic_*` and by its pointee size in `<stdatomic.h>`.
+GCC's `__atomic_*` builtins take integers, pointers, floating and `_Complex` types, structs and unions. `__atomic_fetch_{add,sub}` take integers, pointers and floating types, and the bitwise ones integers only. The VM runs every operation sequentially consistent. A native build and `--emit=expanded` emit the constant memory-order and `weak` arguments of `__atomic_*` (an order the builtin rejects, such as a release load, becomes `seq_cst`, as does a computed one), and emit a fetch-and-op as the single host builtin (`ldadd` on arm64) for 1/2/4/8-byte integers and for pointer add/sub; a `_Bool`, float or wider operand keeps a compare-exchange loop. `_Atomic` compound assignment and `++`/`--` (`+ - & | ^` with an integer operand, including a struct member) take the same builtin; `* / % << >>`, a float operand and an `_Atomic` ntarray element keep the loop. A pointer moves by bytes in `__atomic_*` and by its pointee size in `<stdatomic.h>`.
 
 | Builtin | Description |
 |---------|-------------|
 | `__atomic_load_n` / `__atomic_store_n` / `__atomic_exchange_n` / `__atomic_compare_exchange_n` | Value forms |
+| `__atomic_load(p, ret, order)` / `__atomic_store(p, val, order)` / `__atomic_exchange(p, val, ret, order)` / `__atomic_compare_exchange(p, expected, desired, weak, success, failure)` | Generic forms: values are passed by pointer, and the pointers must point to the same type |
 | `__atomic_fetch_{add,sub,and,or,xor}` | Return the old value |
 | `__atomic_thread_fence` / `__atomic_signal_fence` | Fences |
 
 All of them are reported by `__has_builtin`.
+
+Compare-exchange compares bytes, not values: `-0.0` and `0.0` differ, and so do two structs whose padding differs. An x86-64 `long double` has padding too, so a native compare-exchange on one can fail for equal values; a retry loop succeeds, because a failure copies the object's bytes to `expected`.
 
 #### Bit-Manipulation Builtins
 
@@ -267,7 +270,7 @@ CCCC provides the C23 library headers, `<dlfcn.h>` and a set of POSIX headers ov
 | Header | Status | Notes |
 |---|---|---|
 | `<stdalign.h>` | ✓ | |
-| `<stdatomic.h>` | ~ | Header present; the fetch, load, store, exchange and compare-exchange operations (and their `_explicit` forms) are genuinely atomic cross-thread on both the VM and a native build, no GIL/mutex needed. Loads and stores take any type, structs and unions included; exchange and compare-exchange take 1/2/4/8-byte integers and pointers. The VM runs every operation at `__ATOMIC_SEQ_CST`; a native build emits a constant `order` and the `weak` flag of an `_explicit` call. [^n26] |
+| `<stdatomic.h>` | ~ | Header present; the fetch, load, store, exchange and compare-exchange operations (and their `_explicit` forms) are atomic between threads in the VM and a native build. Loads, stores, exchange and compare-exchange take any type, structs and unions included. The VM runs every operation at `__ATOMIC_SEQ_CST`; a native build emits a constant `order` and the `weak` flag of an `_explicit` call. [^n26] |
 | `<stdnoreturn.h>` | ✓ | |
 | `<threads.h>` | ✓ | Thread lifecycle (`thrd_create/join/exit/detach/yield/sleep/current/equal`), mutex (`mtx_init/lock/trylock/timedlock/unlock/destroy`), condition variables (`cnd_init/wait/signal/broadcast/timedwait/destroy`), thread-specific storage (`tss_create/get/set/delete`), and `call_once`; backed by host pthreads. Status codes: `thrd_success` 0, `thrd_busy` 1, `thrd_error` 2, `thrd_nomem` 3, `thrd_timedout` 4. [^n27] |
 | `<uchar.h>` | ✓ | `char8_t`, `char16_t`, `char32_t` defined; `mbrtoc16`/`c16rtomb`/`mbrtoc32`/`c32rtomb`/`mbrtoc8`/`c8rtomb` registered (native on glibc where available, shimmed via `mbrtowc`/`wcrtomb` elsewhere). [^n28] |

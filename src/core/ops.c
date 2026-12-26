@@ -5235,6 +5235,54 @@ static int op_RACEFENCE_fn(VirtualMachine *vm) {
     return 0;
 }
 
+// Exchange and compare-exchange of an object that no register holds:
+// [AXCHGN|ACASN] [order bits:64]. A0 is its address and A3 its size in bytes.
+
+// Swaps the object with the value at A1.
+static int op_AXCHGN_fn(VirtualMachine *vm) {
+    long long orders = cc_read_i64(vm);
+    char  *obj = (char *)vm->regs[REG_A0];
+    char  *val = (char *)vm->regs[REG_A1];
+    size_t sz  = (size_t)vm->regs[REG_A3];
+    COMPTIME_CONTAIN_BLOCK(vm, obj, sz, true);
+    COMPTIME_CONTAIN_BLOCK(vm, val, sz, true);
+    if (__builtin_expect(vm->race_on, 0))
+        cc_race_atomic(vm, obj, sz, RACE_RMW,
+                       (int)(orders >> RACE_ORDER_SHIFT) & 0xff);
+    for (size_t i = 0; i < sz; i++) {
+        char old = obj[i];
+        obj[i]   = val[i];
+        val[i]   = old;
+    }
+    return 0;
+}
+
+// A1 is the expected value's address and A2 the new value's.
+static int op_ACASN_fn(VirtualMachine *vm) {
+    long long operand = cc_read_i64(vm);
+    char  *obj  = (char *)vm->regs[REG_A0];
+    char  *exp  = (char *)vm->regs[REG_A1];
+    char  *val  = (char *)vm->regs[REG_A2];
+    size_t sz   = (size_t)vm->regs[REG_A3];
+    size_t step = operand & ATOMIC_HALF_VALUE ? 16 : sz ? sz : 1;
+    size_t len  = operand & ATOMIC_HALF_VALUE ? 8 : step;
+    COMPTIME_CONTAIN_BLOCK(vm, obj, sz, true);
+    COMPTIME_CONTAIN_BLOCK(vm, exp, sz, true);
+    COMPTIME_CONTAIN_BLOCK(vm, val, sz, false);
+    bool same = true;
+    for (size_t i = 0; same && i < sz; i += step)
+        same = !memcmp(obj + i, exp + i, len);
+    if (__builtin_expect(vm->race_on, 0)) {
+        int orders = (int)(operand >> (same ? RACE_ORDER_SHIFT
+                                              : RACE_FAIL_ORDER_SHIFT));
+        cc_race_atomic(vm, obj, sz, same ? RACE_RMW : RACE_LOAD, orders & 0xf);
+        cc_race_access(vm, exp, sz, same ? RACE_READ : RACE_WRITE);
+    }
+    memmove(same ? obj : exp, same ? val : obj, sz);
+    vm->regs[REG_A0] = same;
+    return 0;
+}
+
 // The check opcodes (XS in OPS_X) the dispatch loop reaches through its single
 // `op_safety` label. They sit here, beside the handlers they call.
 int cc_safety_exec_ops(VirtualMachine *vm, int op) {
@@ -5254,6 +5302,8 @@ int cc_safety_exec_ops(VirtualMachine *vm, int op) {
         case RACECHK: return op_RACECHK_fn(vm);
         case RACEATOM: return op_RACEATOM_fn(vm);
         case RACEFENCE: return op_RACEFENCE_fn(vm);
+        case AXCHGN: return op_AXCHGN_fn(vm);
+        case ACASN: return op_ACASN_fn(vm);
     }
     return cc_safety_exec(vm, op);
 }

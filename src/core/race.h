@@ -17,6 +17,10 @@ typedef enum { RACE_LOAD, RACE_STORE, RACE_RMW } RaceAtomicOp;
 #define RACE_ORDER_SHIFT      8
 #define RACE_FAIL_ORDER_SHIFT 12
 
+// Set when the value is the first 8 bytes of each 16: the VM keeps a long
+// double as a double.
+#define ATOMIC_HALF_VALUE (1LL << 16)
+
 // RACECHK's operand: the bytes to check, [offset:16][length:32], and how many
 // of the following accesses at the register's address it stands for.
 #define RACECHK_IMM(offset, len, covers)                                       \

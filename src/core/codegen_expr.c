@@ -140,6 +140,73 @@ static long long order_bits(VirtualMachine *vm, const Node *node) {
            (long long)node->atomic_mo_fail << RACE_FAIL_ORDER_SHIFT;
 }
 
+// Stores the value of `value`, a `ty`, in the frame at `offset`.
+static void gen_value_to_frame(VirtualMachine *vm, Node *value, Type *ty,
+                               long long offset) {
+    int r_addr = alloc_temp_reg();
+    mark_temp_reg_used(r_addr);
+    int r_val = alloc_temp_reg();
+    if (is_complex(ty)) {
+        int r_imag = alloc_temp_reg();
+        gen_complex_expr(vm, value, r_val, r_imag);
+        mark_temp_reg_used(r_val);
+        mark_temp_reg_used(r_imag);
+        emit_lea3(vm, r_addr, offset);
+        emit_complex_store(vm, ty, r_val, r_imag, r_addr);
+        free_temp_reg(r_imag);
+    } else {
+        gen_expr(vm, value, r_val);
+        mark_temp_reg_used(r_val);
+        emit_lea3(vm, r_addr, offset);
+        if (is_struct_or_union(ty)) {
+            emit_mov3(vm, REG_A0, r_addr);
+            emit_mov3(vm, REG_A1, r_val);
+            emit_li3(vm, REG_A2, ty->size);
+            emit(vm, MCPY);
+            emit_mem_shadow(vm, CHKT3_MODE_MCPY);
+        } else {
+            emit_store_ex(vm, ty, r_val, r_addr, false);
+        }
+    }
+    free_temp_reg(r_val);
+    free_temp_reg(r_addr);
+}
+
+// Exchange, or compare-exchange when `expected` is given, on an object that no
+// register holds. Returns the frame offset of the new value, which an exchange
+// replaces with the old one.
+long long gen_atomic_object(VirtualMachine *vm, Node *node, Node *addr,
+                            Node *expected, Node *value) {
+    Type *ty = unqualified(vm, addr->ty->base);
+    if (ty->is_vector || ty->kind == TY_VOID || ty->size < 0)
+        error_tok(vm, node->tok, "atomic operation on an unsupported type");
+    reset_temp_regs();
+    gen_expr(vm, addr, REG_A0);
+    emit_psh3(vm, REG_A0);
+    if (expected) {
+        gen_expr(vm, expected, REG_A0);
+        emit_psh3(vm, REG_A0);
+    }
+    long long offset = alloc_wide_bitint_temp(vm, (ty->size + 7) / 8);
+    gen_value_to_frame(vm, value, ty, offset);
+    if (expected)
+        emit_pop3(vm, REG_A1);
+    emit_pop3(vm, REG_A0);
+    for (int i = 0; i < (expected ? 2 : 1); i++) {
+        if (atomic_pointer_checked(vm, i ? expected : addr))
+            emit_rr(vm, CHKP3, REG_A0 + i, 0);
+        if (vm->flags & CCCC_BOUNDS_CHECKS)
+            emit_rri(vm, CHKD, REG_A0 + i, 0, (long long)ty->size);
+    }
+    emit_lea3(vm, expected ? REG_A2 : REG_A1, offset);
+    emit_li3(vm, REG_A3, ty->size);
+    Type *part = is_complex(ty) ? ty->base : ty;
+    bool  half = part && part->kind == TY_LDOUBLE && part->size == 16;
+    emit_with_arg(vm, expected ? ACASN : AXCHGN,
+                  order_bits(vm, node) | (half ? ATOMIC_HALF_VALUE : 0));
+    return offset;
+}
+
 // A _Float16 is its bit pattern in an integer register; add_type lowers every
 // arithmetic use to float casts, so an operand of any of these kinds is a bug.
 static bool float16_operand_leaked(const Node *node) {
@@ -2778,7 +2845,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 if (is_struct_or_union(base_ty))
                     emit_mov3(vm, dest_reg, r_addr);
                 else
-                    emit_load(vm, unqualified(vm, base_ty), dest_reg, r_addr);
+                    emit_load_ex(vm, unqualified(vm, base_ty), dest_reg, r_addr,
+                                 atomic_pointer_checked(vm, node->lhs));
             }
             free_temp_reg(r_addr);
             return;
@@ -2800,10 +2868,11 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             Type *base_ty = node->lhs->ty->base;
             int   sz      = atomic_value(base_ty)->size;
             if (is_struct_or_union(base_ty)) {
-                if (vm->flags & CCCC_POINTER_CHECKS) {
+                if (atomic_pointer_checked(vm, node->lhs))
                     emit_rr(vm, CHKP3, r_addr, 0);
+                if (vm->flags & CCCC_POINTER_CHECKS &&
+                    !addr_is_local_frame(vm, node->rhs))
                     emit_rr(vm, CHKP3, r_val, 0);
-                }
                 if (vm->flags & CCCC_BOUNDS_CHECKS) {
                     emit_rri(vm, CHKD, r_addr, 0, (long long)sz);
                     emit_rri(vm, CHKD, r_val, 0, (long long)sz);
@@ -2824,7 +2893,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_rri(vm, ASTR, r_val, r_addr, width_enc);
             } else {
                 emit_race_atomic(vm, base_ty, r_addr, RACE_STORE, node->atomic_mo);
-                emit_store(vm, unqualified(vm, base_ty), r_val, r_addr);
+                emit_store_ex(vm, unqualified(vm, base_ty), r_val, r_addr,
+                              atomic_pointer_checked(vm, node->lhs));
             }
             if (dest_reg != r_val)
                 emit_mov3(vm, dest_reg, r_val);
@@ -2859,10 +2929,19 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             // Operands in REG_A0 (addr), REG_A1 (new value); result in REG_A0.
             Type *base_ty = node->lhs->ty->base;
             int   sz      = base_ty->size;
-            if (!atomic_in_register(base_ty))
-                error_tok(vm, node->tok,
-                          "atomic_exchange: unsupported type (must be "
-                          "1/2/4/8-byte integer or pointer)");
+            if (!atomic_in_register(base_ty)) {
+                long long offset =
+                    gen_atomic_object(vm, node, node->lhs, NULL, node->rhs);
+                int r_addr = alloc_temp_reg();
+                emit_lea3(vm, r_addr, offset);
+                if (is_struct_or_union(base_ty))
+                    emit_mov3(vm, dest_reg, r_addr);
+                else
+                    emit_load_ex(vm, unqualified(vm, base_ty), dest_reg, r_addr,
+                                 false);
+                free_temp_reg(r_addr);
+                return;
+            }
             long long width_enc =
                 ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
                 order_bits(vm, node);
@@ -2884,10 +2963,14 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             //           REG_A2 = desired (T); result bool in REG_A0.
             Type *base_ty = node_atom(node)->cas_addr->ty->base;
             int   sz      = base_ty->size;
-            if (!atomic_in_register(base_ty))
-                error_tok(vm, node->tok,
-                          "compare_and_swap: unsupported type (must be "
-                          "1/2/4/8-byte integer or pointer)");
+            if (!atomic_in_register(base_ty)) {
+                gen_atomic_object(vm, node, node_atom(node)->cas_addr,
+                                  node_atom(node)->cas_old,
+                                  node_atom(node)->cas_new);
+                if (dest_reg != REG_A0)
+                    emit_mov3(vm, dest_reg, REG_A0);
+                return;
+            }
             long long width_enc =
                 ((long long)sz << 1) | (base_ty->is_unsigned ? 1 : 0) |
                 order_bits(vm, node);

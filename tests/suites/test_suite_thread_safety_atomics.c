@@ -152,3 +152,18 @@ static int read_int(void *arg) {
 }
 [[cccc::test(return = 42, expect_stderr = "DATA RACE DETECTED")]]
 int plain_int_races(void) { return with(store_int, NULL, read_int); }
+
+static double unmarked;
+static int store_double(void *arg) {
+    (void)arg;
+    unmarked = 42;
+    return 0;
+}
+static int exchange_double(void *arg) {
+    (void)arg;
+    double one = 1, old;
+    __atomic_exchange(&unmarked, &one, &old, __ATOMIC_SEQ_CST);
+    return 42;
+}
+[[cccc::test(return = 42, expect_stderr = "MIXED ATOMIC/NON-ATOMIC")]]
+int object_exchange_after_plain_store(void) { return with(store_double, NULL, exchange_double); }

@@ -765,6 +765,11 @@ void serialize_c23_math_shims(FILE *f, VirtualMachine *vm, Obj *prog) {
         fprintf(f, "%s\n", CCCC_SHIM_c23_math_runtime);
 }
 
+void serialize_atomic_shims(FILE *f, VirtualMachine *vm) {
+    if (vm->compiler.atomic_objects)
+        fprintf(f, "%s\n", CCCC_SHIM_atomic_object);
+}
+
 // Integer division the way the VM does it; see src/shims/int_ub/div.c.
 void serialize_int_ub_shims(FILE *f) {
     fprintf(f, "%s\n", CCCC_SHIM_int_ub_div);

@@ -124,12 +124,12 @@ static Node *compare_call(VirtualMachine *vm, Token **rest, Token *tok) {
 
 // A struct or union load as a value of its own: codegen gives an aggregate's
 // address, which would read the object again.
-static Node *atomic_load_value(VirtualMachine *vm, Node *load) {
+static Node *atomic_result(VirtualMachine *vm, Node *load) {
     add_type(vm, load);
     if (!is_struct_or_union(load->ty))
         return load;
     if (!vm->compiler.current_fn)
-        error_tok(vm, load->tok, "atomic load outside a function");
+        error_tok(vm, load->tok, "atomic operation outside a function");
     Obj  *copy = new_lvar(vm, "", 0, unqualified(vm, load->ty));
     Node *set  = new_binary(vm, ND_ASSIGN, new_var_node(vm, copy, load->tok),
                             load, load->tok);
@@ -2107,6 +2107,72 @@ static uint8_t atomic_load_order(uint8_t mo) {
                      : mo; // acq_rel -> acquire, release -> relaxed
 }
 
+// `*ptr` for a value argument of a generic __atomic_* builtin on `obj`.
+static Node *atomic_generic_value(VirtualMachine *vm, Node *obj, Node *ptr) {
+    add_type(vm, obj);
+    add_type(vm, ptr);
+    cc_reject_dependent(vm, obj);
+    cc_reject_dependent(vm, ptr);
+    if (obj->ty->kind != TY_PTR)
+        error_tok(vm, obj->tok, "pointer expected");
+    if (ptr->ty->kind != TY_PTR)
+        error_tok(vm, ptr->tok, "pointer expected");
+    if (obj->ty->base->kind == TY_VOID ||
+        !is_compatible(unqualified(vm, obj->ty->base),
+                       unqualified(vm, ptr->ty->base)))
+        error_tok(vm, ptr->tok,
+                  "this pointer and the atomic object's point to different "
+                  "types");
+    return new_unary(vm, ND_DEREF, ptr, ptr->tok);
+}
+
+// The generic builtins, whose values are passed by address, in terms of the
+// `_n` nodes: `__atomic_exchange(p, v, r, mo)` is `*r = exchange_n(p, *v, mo)`.
+// NULL when `tok` is none of them.
+static Node *atomic_generic(VirtualMachine *vm, Token **rest, Token *tok) {
+    NodeKind kind = equal(tok, "__atomic_load")       ? ND_ALOAD
+                    : equal(tok, "__atomic_store")    ? ND_ASTORE
+                    : equal(tok, "__atomic_exchange") ? ND_EXCH
+                    : equal(tok, "__atomic_compare_exchange") ? ND_CAS
+                                                              : ND_NULL_EXPR;
+    if (kind == ND_NULL_EXPR)
+        return NULL;
+    Node *node = new_node(vm, kind, tok), *arg[3] = {0};
+    int   nargs = kind == ND_ALOAD || kind == ND_ASTORE ? 2 : 3;
+    tok         = skip(vm, tok->next, "(");
+    for (int i = 0; i < nargs; i++) {
+        arg[i] = assign(vm, &tok, tok);
+        add_type(vm, arg[i]);
+        if (arg[i]->ty->kind == TY_ARRAY)
+            arg[i] = new_cast(vm, arg[i], pointer_to(vm, arg[i]->ty->base));
+        tok = skip(vm, tok, ",");
+    }
+    if (kind == ND_CAS) {
+        atomic_generic_value(vm, arg[0], arg[1]);
+        node->atomic_weak = atomic_weak_arg(vm, &tok, tok);
+        tok               = skip(vm, tok, ",");
+        node->atomic_mo   = atomic_order_arg(vm, &tok, tok);
+        tok               = skip(vm, tok, ",");
+        node->atomic_mo_fail             = atomic_order_arg(vm, &tok, tok);
+        node_atom_mut(vm, node)->cas_addr = arg[0];
+        node_atom_mut(vm, node)->cas_old  = arg[1];
+        node_atom_mut(vm, node)->cas_new =
+            atomic_generic_value(vm, arg[0], arg[2]);
+        *rest = skip(vm, tok, ")");
+        return node;
+    }
+    node->atomic_mo = atomic_order_arg(vm, &tok, tok);
+    *rest           = skip(vm, tok, ")");
+    node->lhs       = arg[0];
+    if (kind != ND_ALOAD)
+        node->rhs = atomic_generic_value(vm, arg[0], arg[1]);
+    if (kind != ND_ASTORE)
+        node = new_binary(vm, ND_ASSIGN,
+                          atomic_generic_value(vm, arg[0], arg[nargs - 1]),
+                          atomic_result(vm, node), node->tok);
+    return new_cast(vm, node, ty_void);
+}
+
 // shared CAS-retry-loop desugar for the __atomic_fetch_* builtin
 // family (primary()'s "__atomic_fetch_{add,sub,and,or,xor}" arm below). Same
 // shape as to_assign()'s `_Atomic x op= y` desugar (src/core/parse_expr.c),
@@ -2133,6 +2199,14 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
     Type *pointee   = copy_type(vm, unqualified(vm, obj->ty->base));
     pointee->origin = NULL;
     bool  is_ptr    = pointee->kind == TY_PTR;
+    bool  add_sub   = op_kind == ND_ADD || op_kind == ND_SUB;
+    if (!is_ptr && !is_integer(pointee) && !(add_sub && is_flonum(pointee)))
+        error_tok(vm, tok, "atomic fetch-and-%s on an unsupported type",
+                  op_kind == ND_ADD      ? "add"
+                  : op_kind == ND_SUB    ? "sub"
+                  : op_kind == ND_BITAND ? "and"
+                  : op_kind == ND_BITOR  ? "or"
+                                         : "xor");
     Type *val_ty    = is_ptr ? ty_long : pointee;
 
     Node  head    = {};
@@ -2540,7 +2614,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok->next, "(");
         node->lhs  = assign(vm, &tok, tok);
         *rest      = skip(vm, tok, ")");
-        return atomic_load_value(vm, node);
+        return atomic_result(vm, node);
     }
 
     // __builtin_atomic_store(addr, val) — atomic tagged store; emits ASTR
@@ -2586,7 +2660,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok, ",");
         node->atomic_mo = atomic_order_arg(vm, &tok, tok);
         *rest = skip(vm, tok, ")");
-        return atomic_load_value(vm, node);
+        return atomic_result(vm, node);
     }
 
     if (equal(tok, "__atomic_store_n")) {
@@ -2610,7 +2684,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         tok        = skip(vm, tok, ",");
         node->atomic_mo = atomic_order_arg(vm, &tok, tok);
         *rest = skip(vm, tok, ")");
-        return node;
+        return atomic_result(vm, node);
     }
 
     if (equal(tok, "__atomic_compare_exchange_n")) {
@@ -2633,6 +2707,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         *rest = skip(vm, tok, ")");
         return node;
     }
+
+    Node *generic = atomic_generic(vm, rest, tok);
+    if (generic)
+        return generic;
 
     // __atomic_thread_fence/__atomic_signal_fence: identical signature to
     // the __builtin_* spellings above, just the GCC name.

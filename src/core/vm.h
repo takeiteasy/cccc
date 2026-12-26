@@ -388,6 +388,7 @@ typedef struct Compiler {
     int         input_macro_count;
     bool    any_block_type; // Set by block_type(); never cleared
     bool    wide_atomics;   // the lowered C may call libatomic
+    bool    atomic_objects; // an exchange on an object no register holds
     // depth counter incremented around the recursive preprocess2 call
     // eval_const_expr makes to evaluate a #if/#elif expression. defined(...)
     // and __has_include(...) splice in synthetic tokens minted via a fresh

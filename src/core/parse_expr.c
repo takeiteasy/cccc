@@ -328,6 +328,8 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
         Obj  *addr = new_lvar(vm, "", 0, pointer_to(vm, binary->lhs->ty));
         Type *held = binary->lhs->ty;
+        if (!atomic_in_register(held))
+            held = unqualified(vm, held);
         Obj  *val  = new_lvar(vm, "", 0, binary->rhs->ty);
         Obj  *old  = new_lvar(vm, "", 0, held);
         Obj  *new  = new_lvar(vm, "", 0, held);
@@ -346,11 +348,11 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
                                  binary->rhs, tok),
                       tok);
 
-        cur = cur->next = new_unary(
+        Node *load = new_unary(vm, ND_DEREF, new_var_node(vm, addr, tok), tok);
+        node_chk_mut(vm, load)->rmw_lvalue = binary->lhs;
+        cur = cur->next                    = new_unary(
             vm, ND_EXPR_STMT,
-            new_binary(
-                vm, ND_ASSIGN, new_var_node(vm, old, tok),
-                new_unary(vm, ND_DEREF, new_var_node(vm, addr, tok), tok), tok),
+            new_binary(vm, ND_ASSIGN, new_var_node(vm, old, tok), load, tok),
             tok);
 
         Node *loop       = new_node(vm, ND_DO, tok);
@@ -368,6 +370,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
         Node *cas        = new_node(vm, ND_CAS, tok);
         node_atom_mut(vm, cas)->cas_addr = new_var_node(vm, addr, tok);
+        node_chk_mut(vm, node_atom(cas)->cas_addr)->rmw_lvalue = binary->lhs;
         node_atom_mut(vm, cas)->cas_old =
             new_unary(vm, ND_ADDR, new_var_node(vm, old, tok), tok);
         node_atom_mut(vm, cas)->cas_new = new_var_node(vm, new, tok);

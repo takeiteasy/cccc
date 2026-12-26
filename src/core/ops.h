@@ -376,7 +376,11 @@
     /* Race checks, emitted under -fthread-safety (race.h). */                    \
     XS(RACECHK, 3)   /* Check part of regs[rs]'s object: [rs|kind] bytes */        \
     XS(RACEATOM, 3)  /* Atomic access with no opcode of its own: [rs|op] size */   \
-    XS(RACEFENCE, 2) /* atomic_thread_fence: order */
+    XS(RACEFENCE, 2) /* atomic_thread_fence: order */                              \
+    /* AXCHG and ACAS on the regs[A3] bytes of an object, by address: rare, and   \
+       a call in the hot handlers slows them */                                  \
+    XS(AXCHGN, 2) /* swap *A0 with *A1 */                                         \
+    XS(ACASN, 2)  /* desired value at *A2, else as ACAS */
 
 typedef uint32_t InstrWord;
 #define CCCC_INVALID_PC UINT32_MAX
