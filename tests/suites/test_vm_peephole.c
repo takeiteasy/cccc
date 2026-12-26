@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: exercises the VM's wrap-around of signed overflow
+// CCCC_SAFETY_OFF: overflow -- checks that int results wrap
 // The always-on bytecode clean-up (immediate operands, discarded increments,
 // copy propagation, dead definitions, redundant extensions) must compute what
 // the same code computes through variables.

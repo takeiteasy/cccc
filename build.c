@@ -17,7 +17,7 @@
 //   bench              hyperfine benchmark
 //   bench_compare{,_quick,_json}, profile_cpu, profile_mem, dsym
 //   clean, host_tests (also run by test), fuzz_replay, test_smoke,
-//   test_leaks,
+//   test_leaks, test_safety (the suites with -3 added; part of test_extra),
 //   test / test_vm /
 //   test_native / test_release / test_msan / test_ubsan /
 //   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
@@ -616,7 +616,7 @@ static void suite_command(char *cmd, size_t cap, const char *cccc_path,
                           const char *flags, const char *file, int native) {
     int  n = snprintf(cmd, cap, "env CCCC_NO_CONFIG=1 \"%s\" --testing -I./include%s",
                       cccc_path, native ? " --native" : "");
-    char copy[512];
+    char copy[1100];
     snprintf(copy, sizeof(copy), "%s", flags);
     for (char *tok = strtok(copy, " \t"); tok; tok = strtok(NULL, " \t"))
         if (strcmp(tok, "--testing") != 0)
@@ -844,6 +844,46 @@ BuildTarget *test_release(Builder *ctx) {
     return make_test_step(
         ctx, make_cccc_exe_named_opt(ctx, bt, "cccc-release", "-O2", true),
         "test-release");
+}
+
+// "overflow, format -- reason" as " --safety=-overflow,-format".
+static void safety_off_option(const char *off, char *out, size_t cap) {
+    int         n   = 0;
+    const char *end = strstr(off, "--");
+    char        copy[256];
+    snprintf(copy, sizeof(copy), "%.*s", end ? (int)(end - off) : 255, off);
+    for (char *tok = strtok(copy, ", \t"); tok; tok = strtok(NULL, ", \t"))
+        n += snprintf(out + n, cap - n, "%s-%s", n ? "," : " --safety=", tok);
+}
+
+// Every suite in the VM with -3 added. A suite that misbehaves on purpose names
+// the detectors to leave off: `// CCCC_SAFETY_OFF: overflow -- <reason>`.
+static BuildTarget *make_test_safety(Builder *ctx, BuildTarget *cccc) {
+    BuildTarget *agg   = RunCustom(ctx, "test-safety", "true");
+    const char **files = GlobFiles(ctx, "tests/suites/test_*.c");
+    for (int i = 0; files[i]; i++) {
+        char flags[256], off[256], added[768] = "", cmd[1536], name[160];
+        if (!suite_header_value(files[i], "CCCC_FLAGS", flags, sizeof(flags)))
+            flags[0] = '\0';
+        if (suite_header_value(files[i], "CCCC_SAFETY_OFF", off, sizeof(off)))
+            safety_off_option(off, added, sizeof(added));
+        char all[1100];
+        snprintf(all, sizeof(all), "%s -3%s", flags, added);
+        suite_command(cmd, sizeof(cmd), TargetOutput(cccc), all, files[i], 0);
+        const char *base = strrchr(files[i], '/');
+        snprintf(name, sizeof(name), "test-safety-%s", base ? base + 1 : files[i]);
+        BuildTarget *step = RunCustom(ctx, name, cmd);
+        StepTimeout(step, 300);
+        DependsOn(step, cccc);
+        DependsOn(agg, step);
+    }
+    return agg;
+}
+
+@build
+BuildTarget *test_safety(Builder *ctx) {
+    BuildTarget *bt = make_libbacktrace(ctx);
+    return make_test_safety(ctx, make_cccc_exe_named(ctx, bt, "cccc"));
 }
 
 @build
@@ -1088,6 +1128,7 @@ BuildTarget *test_extra(Builder *ctx) {
         DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_VM));
     DependsOn(all, native_loose_tests(ctx, cccc, check));
     DependsOn(all, make_smoke(ctx, cccc));
+    DependsOn(all, make_test_safety(ctx, cccc));
     return all;
 }
 

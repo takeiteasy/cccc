@@ -60,6 +60,7 @@ A suite's leading comment takes two optional lines (full table in
 - `// CCCC_FLAGS: <flags>` — flags for the suite (default `--testing`, which the runner turns into `cccc --testing`); in the
   native pass `--testing` becomes `cccc --testing --native`.
 - `// CCCC_NATIVE_SKIP: <reason>` — leave the suite out of the native pass.
+- `// CCCC_SAFETY_OFF: overflow, format -- <reason>` — detectors `test_safety` leaves off for a suite that misbehaves on purpose.
 
 A suite has no platform or compiler-family keyed skips: it is either in the
 native pass or carries `CCCC_NATIVE_SKIP`. A loose test can skip itself under
@@ -119,6 +120,7 @@ A test that passes `--timeout` (600s by default) is killed together with every p
 | `test_misc` | everything else |
 | `test_native_loose` | every loose test again, built natively |
 | `test_smoke` | `tests/smoke/*.sh` multi-step checks |
+| `test_safety` | every suite in the VM with `-3` added, so a false report from a detector fails |
 | `test_extra` | all of the above plus `test_smoke` |
 
 These are secondary: run the matching target when work touches that area, not

@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+// CCCC_SAFETY_OFF: overflow -- adds past the range of a small _BitInt
 // Consolidated suite: C23: _BitInt, auto, nullptr, constexpr, char8_t, embed,
 // literals Source tests: test_c23_attributes, test_c23_auto, test_c23_bitint,
 // test_c23_bitint_wide,

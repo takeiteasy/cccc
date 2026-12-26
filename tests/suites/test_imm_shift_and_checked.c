@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing --safety=bounds
+// CCCC_SAFETY_OFF: overflow -- checks that a multiply wraps
 
 // The bit-field, _BitInt and over-aligned-local sequences use the shift and
 // AND immediates under the safety flags too; the user-level fusions do not.

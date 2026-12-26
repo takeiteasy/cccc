@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+// CCCC_SAFETY_OFF: bounds -- overruns rows that checked pointers leave alone
 // Suite: checked arrays, whose length is part of their type: locals, statics,
 // members, rows, variable lengths, terminators and parameters.
 

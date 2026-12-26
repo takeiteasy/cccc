@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: exercises the VM's wrap-around of signed overflow
+// CCCC_SAFETY_OFF: overflow -- checks that int results wrap
 // Operations on constants held in registers are folded by the bytecode
 // clean-up. Each result must equal the same operation on values the optimiser
 // cannot see. Only a local used in a loop lives in a register, so every

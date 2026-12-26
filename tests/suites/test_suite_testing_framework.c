@@ -1,5 +1,6 @@
 // CCCC_FLAGS: --testing
 // CCCC_NATIVE_SKIP: uses test_setup/teardown and negative (error=) tests
+// CCCC_SAFETY_OFF: uaf, bounds, dangling, tagging -- a test reads through a null pointer for its signal
 // Consolidated suite: [[cccc::test]] framework self-tests.
 // Source tests: test_framework, test_error_count_ops, test_exit_code,
 //   test_include_route_test, test_return_assertion, test_return_epsilon,

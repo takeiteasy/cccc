@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+// CCCC_SAFETY_OFF: overflow -- checks that a multiply wraps
 
 // Shifts and AND by a constant take an immediate. Each case checks the
 // constant form against the same operation with the count or mask in a

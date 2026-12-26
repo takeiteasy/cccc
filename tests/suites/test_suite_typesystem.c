@@ -1,4 +1,5 @@
 // CCCC_FLAGS: --testing
+// CCCC_SAFETY_OFF: overflow -- checks that int results wrap
 // Consolidated suite: type system: typedef, typeof, generics, int128, unsigned,
 // bitwise Source tests: test_bitwise, test_generic, test_int128,
 // test_int_sizes, test_keywords_accepted, test_keywords_simple,

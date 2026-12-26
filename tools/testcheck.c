@@ -41,6 +41,7 @@
 //   CCCC_EXPECT_LEAK[: reason]     a leak found by --leaks is not a failure
 //   CCCC_LEAKS_KEEP_VM_HEAP        --leaks does not inject -V
 //   CCCC_LEAKS_SKIP: reason        left out of the --leaks pass
+//   CCCC_SAFETY_OFF: names -- why  suites only: detectors test_safety leaves off
 // Otherwise the program must exit 42 (see pass_rule()).
 //
 // EXPECT patterns for TAP `ok N` lines are written `^ok N`; an unanchored `ok`
@@ -230,6 +231,8 @@ static char *apply_directive(Header *h, char *p, const char *file) {
             h->leaks_skip = strdup(*v ? v : "CCCC_LEAKS_SKIP");
             return NULL;
         }
+        if (!strcmp(name, "CCCC_SAFETY_OFF")) // read by build.c's test_safety
+            return NULL;
         if (!strcmp(name, "CCCC_EXPECT_LEAK")) {
             h->expect_leak = 1;
             return NULL;
