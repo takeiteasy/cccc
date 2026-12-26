@@ -45,6 +45,10 @@ When files share a name, such as a `static int count` in each, `print`, `watch`,
 
 If several other files have it, the debugger picks none of them: use `break file.c:helper` for a function, or select a frame of the right file. A condition also sees its file's own types and enumerators.
 
+### Before and after `main`
+
+The first stop is in `main`, after the constructors have run, so a breakpoint cannot stop in one. Breakpoints do stop in `atexit` handlers, destructors and the destructors of `tss_create`.
+
 ## Commands
 
 | Command | Short | Description |

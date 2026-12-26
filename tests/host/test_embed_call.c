@@ -121,7 +121,22 @@ static void faults_reach_the_host(void) {
     }
 }
 
+// With the debugger on, a call runs the function named, not main.
+static void calls_with_the_debugger(void) {
+    VirtualMachine *vm = cc_new(CCCC_ENABLE_DEBUGGER);
+    CHECK(cc_compile_string(vm, "debug.c",
+                            "static int runs;\n"
+                            "int seven(void) { return 7; }\n"
+                            "int count(void) { return runs; }\n"
+                            "int main(void) { return ++runs; }\n") == 0);
+    long long ret = 0;
+    CHECK(cc_call(vm, "seven", NULL, &ret, NULL) == 0 && ret == 7);
+    CHECK(cc_call(vm, "count", NULL, &ret, NULL) == 0 && ret == 0);
+    cc_free(vm);
+}
+
 int main(void) {
+    calls_with_the_debugger();
     faults_reach_the_host();
     calls_beside_threads();
     VirtualMachine *vm = cc_new(0);

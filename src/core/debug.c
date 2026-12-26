@@ -261,22 +261,8 @@ int cc_debug_check_breakpoint(VirtualMachine *vm) {
     return -1;
 }
 
-// Runs the program from main, stopping at its entry first.
+// Runs main, which cc_run_at has set up, stopping at its entry first.
 int cc_debug_run(VirtualMachine *vm) {
-    Obj *main_fn = NULL;
-    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {
-        if (obj->is_function && obj->name && STREQ_LIT(obj->name, "main")) {
-            main_fn = obj;
-            break;
-        }
-    }
-
-    if (!main_fn) {
-        fprintf(stderr, "error: main function not found\n");
-        return -1;
-    }
-    // cc_run_at has set up the stack, registers and sentinel return address.
-    vm->pc = (Pc)obj_fn(main_fn)->code_addr;
     cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_ENTRY});
     return vm_eval(vm);
 }

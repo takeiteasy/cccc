@@ -3085,9 +3085,10 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     // ENT will push old_bp and set bp=sp; ret_addr sits at bp[+1] after ENT.
     *--vm->sp = 0;
 
-    int rc = ((vm->flags & CCCC_ENABLE_DEBUGGER) && !vm->dbg.crash_debug_auto)
-                 ? cc_debug_run(vm)
-                 : vm_eval(vm);
+    // Constructors, exit handlers and cc_call run without the first stop.
+    bool stop_first = (vm->flags & CCCC_ENABLE_DEBUGGER) &&
+                      !vm->dbg.crash_debug_auto && entry == vm->text_seg[0];
+    int  rc         = stop_first ? cc_debug_run(vm) : vm_eval(vm);
     if (rc == CCCC_HOST_SIGNAL_RC && vm->dbg.host_fault_signal > 0)
         rc = 128 + vm->dbg.host_fault_signal;
     if (result)
@@ -3122,8 +3123,7 @@ int cc_run_at_result(VirtualMachine *vm, Pc entry, int argc, char **argv,
 // cc_run_at(main) has already returned -- the GIL is released and there is
 // no live vm_eval on the C stack, so cccc_call_guest_callback's nested-
 // reentry mechanism does not apply (same reasoning as cc_run_atexit_entries
-// just below). Under the debugger, cc_debug_run starts at "main" whatever
-// entry was requested, as for every other non-main cc_run_at caller.
+// just below).
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg) {
     return cc_run_at_regs(vm, entry, (long long)arg, 0, NULL, NULL);
 }
