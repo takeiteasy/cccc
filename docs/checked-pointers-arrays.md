@@ -124,7 +124,7 @@ struct packet {
 | Case | Example |
 |---|---|
 | Terminators inside a larger write are not guarded | `memcpy(s, src, sizeof s)` over `char s[2][4]`; `memcpy(&v, src, 4)` over a struct |
-| Compound literals and type names cannot be checked: `custom attribute 'array' is not valid here` | `(int _Checked[2]){1, 2}` |
+| Compound literals of arrays, and array type names, cannot be checked: `custom attribute 'array' is not valid here` | `(int _Checked[2]){1, 2}` |
 | An `extern` array with no length in the file indexing it is unchecked | `extern int e[] @array;` |
 | A plain array is not checked, nor is a pointer taken from it | `int a[3]; a[3] = 1;` |
 | A plain pointer to rows that is a parameter, global or member is unchecked | `void f(int (*r)[4]) { r[0][4] = 1; }` |

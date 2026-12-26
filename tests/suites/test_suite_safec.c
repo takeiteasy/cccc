@@ -144,3 +144,15 @@ static int plain(const int *__indexable p, int *_Nonnull q) {
 @test(return = 42) int unchecked_marks(void) {
     return locked() + plain(g, g) == 2 ? 42 : 1;
 }
+
+TRAPS int cast_traps(void) {
+    int *raw = g;
+    return ((int *__counted_by(4))raw)[4];
+}
+@test(return = 42) int marks_in_type_names(void) {
+    char  s[2] = "*";
+    char *p    = s;
+    if (sizeof(char *_Owned) != sizeof p)
+        return 1;
+    return _Generic(p, char *_Nonnull: *(char *_Nullable)p, default: 2);
+}

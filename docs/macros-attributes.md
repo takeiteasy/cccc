@@ -89,7 +89,7 @@ macros. The target helpers are:
 
 | Helper | Description |
 |---|---|
-| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, `ATTR_TARGET_PARAM`, `ATTR_TARGET_LOCAL` or `ATTR_TARGET_RETURN` |
+| `AttrTargetKind(target)` | `ATTR_TARGET_TYPE`, `ATTR_TARGET_FUNCTION`, `ATTR_TARGET_GLOBAL`, `ATTR_TARGET_TYPEDEF`, `ATTR_TARGET_MEMBER`, `ATTR_TARGET_PARAM`, `ATTR_TARGET_LOCAL`, `ATTR_TARGET_RETURN` or `ATTR_TARGET_TYPE_NAME` |
 | `AttrTargetName(target)` | Source name when available |
 | `AttrTargetNamespace(target)` | Namespace of the attribute that reached the handler, `"cccc"` for `@name` |
 | `AttrTargetSpelling(target)` | Its name without the namespace, as `"column"` for `@db::column` |
@@ -121,7 +121,8 @@ void bounds(AttrTarget *t, Node *first, ...) {
 | Local variable | `LOCAL` | after the enclosing function |
 | Return value, after the `*` (`int * @x f(void)`) | `RETURN`; `AttrTargetType` is the pointer | after the declaration |
 | Member, parameter | `MEMBER`, `PARAM` | after the declaration; after the enclosing function for a local struct |
-| Cast, other type name, statement | none: a compile error | |
+| Type name, after the `*`: a cast `(int * @x)p`, `sizeof`, `_Generic`, `typeof`, a compound literal | `TYPE_NAME`; `AttrTargetType` is the pointer and there is no name | after the enclosing function or declaration |
+| Array type name, block literal's return type, statement | none: a compile error | |
 
 On a pointer or array variable, a pointer return value, or a pointer or array typedef, the attribute stays on the type, where `ParamHasAttr` and the other `ParamAttr*` helpers read it. `typeof` of an expression, `auto` and `__auto_type` do not copy it. Declarations that repeat an attribute on an object, return value or parameter must give it the same arguments. On the pointers of an array of pointers (`int * @attr a[2]`) the handler runs with the element's pointer type as the target type, and on an array behind a pointer (`int (*r)[4] @attr`) with the array type.
 

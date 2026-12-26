@@ -109,7 +109,6 @@ use `--plugin=safec`: cccc's definitions win either way.
 
 | Not accepted | Instead |
 |---|---|
-| A mark inside a cast, `sizeof` or `_Generic`, `(char *_Nullable)p` | Leave the mark out |
 | A mark after a qualifier, `char *const _Nullable p` | Mark first, `char *_Nullable const p` |
 | `__counted_by(n)` between an array's brackets, `int v[__counted_by(n)]` | A pointer, `int *__counted_by(n) v` |
 

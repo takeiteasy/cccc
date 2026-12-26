@@ -40,17 +40,22 @@
 #endif
 #include <cccc/reflection.h>
 
+// What messages call `target`; a parameter or type name may have no name.
+[[cccc::comptime]] const char *__cccc_target_name(AttrTarget *target) {
+    const char *name = AttrTargetName(target);
+    return name ? name : "(unnamed)";
+}
+
 [[cccc::comptime]] void __cccc_need_pointer(AttrTarget *target,
                                             const char *attribute) {
     if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': write a return value's @%s after the '*'",
-                     AttrTargetName(target), attribute);
-    Type       *type = AttrTargetType(target);
-    const char *name = AttrTargetName(target);
+                     __cccc_target_name(target), attribute);
+    Type *type = AttrTargetType(target);
     if (!type || (TypeKind(type) != TK_PTR &&
                   (TypeKind(type) != TK_BLOCK || strcmp(attribute, "nullable"))))
         MacroErrorAt(0, "'%s': @%s needs a pointer",
-                     name ? name : "(unnamed)", attribute);
+                     __cccc_target_name(target), attribute);
 }
 
 [[cccc::comptime(attribute("owned"))]] void __cccc_owned(AttrTarget *target, ...) {
@@ -65,11 +70,9 @@ __cccc_nullable(AttrTarget *target) {
 [[cccc::comptime(attribute("noescape"))]] void
 __cccc_noescape(AttrTarget *target) {
     __cccc_need_pointer(target, "noescape");
-    if (AttrTargetKind(target) != ATTR_TARGET_PARAM) {
-        const char *name = AttrTargetName(target);
+    if (AttrTargetKind(target) != ATTR_TARGET_PARAM)
         MacroErrorAt(0, "'%s': @noescape is for parameters",
-                     name ? name : "(unnamed)");
-    }
+                     __cccc_target_name(target));
 }
 
 // `@from()` points into none of the arguments. For a struct result it is written
@@ -81,11 +84,9 @@ __cccc_noescape(AttrTarget *target) {
             return;
     }
     __cccc_need_pointer(target, "from");
-    if (AttrTargetKind(target) != ATTR_TARGET_RETURN) {
-        const char *name = AttrTargetName(target);
+    if (AttrTargetKind(target) != ATTR_TARGET_RETURN)
         MacroErrorAt(0, "'%s': @from is for a function's result",
-                     name ? name : "(unnamed)");
-    }
+                     __cccc_target_name(target));
 }
 
 [[cccc::comptime(region("unsafe", "unsafe"))]] void

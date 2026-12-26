@@ -110,9 +110,7 @@ __cccc_region_declaration(AttrTarget *target) {
     if (d.member && d.type != MemberType(d.member))
         d.member = 0;
     Node       *at   = SetToken(MakeIntLiteral(0), where);
-    const char *name = AttrTargetName(target);
-    if (!name)
-        name = "(unnamed)";
+    const char *name = __cccc_target_name(target);
     if (cc_is_array(d.type)) {
         // jmp_buf and its like, which cannot be written checked.
         if (TypeInSystemHeader(d.type))
@@ -265,7 +263,7 @@ struct CcTrusted {
 __cccc_attr_trusted(AttrTarget *target) {
     if (AttrTargetKind(target) != ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': [[cccc::trusted]] goes on a function",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     cc_is_trusted(AttrTargetObj(target), true);
 }
 

@@ -16,6 +16,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `atomic_fetch_add` and `atomic_fetch_sub` take floating types, as in clang.
 - GCC's generic `__atomic_load`, `__atomic_store`, `__atomic_exchange` and `__atomic_compare_exchange`, which take their values by pointer.
 - `auto int g(int);` in a function declares a nested function ahead of its definition, which mutually recursive ones need, as in GCC.
+- Custom attributes may follow a `*` in a type name: a cast, `sizeof`, `_Generic`, `typeof`, `va_arg` or a compound literal. A cast to a marked pointer, `(int *@array @count(n))p`, is checked like a cast to a typedef with those marks. Handlers see the new target kind `ATTR_TARGET_TYPE_NAME`.
 
 ### Changed
 

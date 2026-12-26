@@ -10,14 +10,21 @@
 }
 
 [[cccc::test(error = "custom attribute 'len' is not valid here")]]
-void test_cast(void) {
-    int *p = (int * @len(3))0;
-    (void)p;
+void test_array_type_name(void) {
+    (void)sizeof(int[2] @len(3));
 }
 
 [[cccc::test(error = "custom attribute 'len' is not valid here")]]
-void test_type_name(void) {
-    (void)sizeof(int * @len(3));
+void test_block_return(void) {
+    int *(^b)(void) = ^int * @len(3) (void) {
+        return 0;
+    };
+    (void)b;
+}
+
+[[cccc::test(error = "undefined variable 'missing'")]]
+void test_type_name_argument(void) {
+    (void)sizeof(int * @len(missing));
 }
 
 [[cccc::test(error = "custom attribute 'len' is not valid on a statement")]]

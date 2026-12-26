@@ -338,10 +338,10 @@ struct CcScope {
     if (AttrTargetKind(target) == ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': write a return value's checked attribute after "
                         "the '*'",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     if (!d.type || (TypeKind(d.type) != TK_PTR && !cc_is_array(d.type)))
         MacroErrorAt(0, "'%s': a checked attribute needs a pointer or an array",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     return d;
 }
 
@@ -358,28 +358,28 @@ struct CcScope {
     struct CcDecl d = cc_target(target);
     if (cc_has(d, "single") + cc_has(d, "array") + cc_has(d, "ntarray") > 1)
         MacroErrorAt(0, "'%s': a pointer has one checked kind",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     Type *elem = TypeBase(d.type);
     if (cc_is_array(d.type)) {
         if (cc_has(d, "single"))
             MacroErrorAt(0, "'%s': [[cccc::single]] needs a pointer",
-                         AttrTargetName(target));
+                         __cccc_target_name(target));
         if (cc_has(d, "ntarray") && TypeKind(d.type) == TK_ARRAY &&
             !TypeArrayLen(d.type) && !d.member)
             MacroErrorAt(0, "'%s': an ntarray needs room for its terminator",
-                         AttrTargetName(target));
+                         __cccc_target_name(target));
         if (d.member && TypeKind(d.type) == TK_ARRAY &&
             TypeArrayLen(d.type) <= 0 && !cc_has(d, "count") &&
             !cc_has(d, "byte_count") && !cc_has(d, "bounds"))
             MacroErrorAt(0, "'%s': a checked flexible array member needs "
                             "bounds",
-                         AttrTargetName(target));
+                         __cccc_target_name(target));
         while (cc_is_array(elem))
             elem = TypeBase(elem);
     } else if (!d.member && ParamArrayBound(d.type) &&
                cc_has_effects(ParamArrayBound(d.type))) {
         MacroErrorAt(0, "'%s': an array length cannot have side effects",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     }
     if (!cc_is_array(d.type) && !d.member && ParamArrayBound(d.type))
         while (cc_is_array(elem))
@@ -388,7 +388,7 @@ struct CcScope {
     if (cc_has(d, "ntarray") && (base == TK_STRUCT || base == TK_UNION ||
                                  base == TK_ARRAY || base == TK_VLA))
         MacroErrorAt(0, "'%s': an ntarray's elements must be scalars",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
 }
 
 [[cccc::comptime]] void cc_check_bounds_attr(AttrTarget *target, Node *a,
@@ -399,18 +399,18 @@ struct CcScope {
     if (!cc_has(d, "array") && !cc_has(d, "ntarray"))
         MacroErrorAt(0, "'%s': bounds need [[cccc::array]] or "
                         "[[cccc::ntarray]]",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     if (cc_is_array(d.type) &&
         (TypeKind(d.type) == TK_VLA || TypeArrayLen(d.type) > 0))
         MacroErrorAt(0, "'%s': an array is bounded by its length; bounds on "
                         "a pointer to arrays follow its '*'",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     if (cc_has(d, "count") + cc_has(d, "byte_count") + cc_has(d, "bounds") > 1)
         MacroErrorAt(0, "'%s': a pointer has one bounds expression",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     if (cc_has_effects(a) || (b && cc_has_effects(b)))
         MacroErrorAt(0, "'%s': a bounds expression cannot have side effects",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
 }
 
 [[cccc::comptime(attribute("single"))]] void
@@ -447,7 +447,7 @@ __cccc_attr_bounds(AttrTarget *target, Node *lo, ...) {
                                    : ParamAttrArgCount(d.type, "bounds");
     if (count != (cc_unknown(d) ? 1 : 2))
         MacroErrorAt(0, "'%s': write bounds(lo, hi) or bounds(unknown)",
-                     AttrTargetName(target));
+                     __cccc_target_name(target));
     cc_check_bounds_attr(target, lo, count == 2 ? cc_arg(d, "bounds", 1) : 0);
 }
 

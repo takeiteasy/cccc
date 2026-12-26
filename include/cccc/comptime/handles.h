@@ -208,6 +208,7 @@ typedef enum {
     ATTR_TARGET_PARAM    = 6,
     ATTR_TARGET_LOCAL    = 7,
     ATTR_TARGET_RETURN   = 8,
+    ATTR_TARGET_TYPE_NAME = 9, ///< a type name: a cast, `sizeof`, `typeof`
 } AttrTargetKind;
 
 #endif // CCCC_REFLECTION_PROTOTYPES_ONLY

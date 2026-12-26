@@ -222,14 +222,15 @@ dynamic_check(i < n);                          // traps when false
 
 With `--plugin-opt=checked=off` the casts give back `p`, `dynamic_check` does nothing, and the casts' compile errors stay.
 
-## Casts to a Typedef
+## Casts to a Marked Type
 
-A written cast to a typedef with bounds is compared and checked like a store into a variable of that type.
+A written cast to a pointer type with marks, or to a typedef with bounds, is compared and checked like a store into a variable of that type.
 
 ```c
 typedef int * @array @count(2) two_ints;
 
 ((two_ints)raw)[5] = 1;        // traps: two elements
+((int * @array @count(n))raw)[n] = 1; // traps: n elements
 two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 ```
 

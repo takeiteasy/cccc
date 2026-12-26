@@ -822,6 +822,7 @@ static Type *compound_literal_type(VirtualMachine *vm, Token **rest, Token *tok,
 
     ty = abstract_declarator(vm, rest, tok, ty);
     reject_type_name_attrs(vm, *rest);
+    queue_type_name_attrs(vm, ty);
     if (attr->is_constexpr) {
         ty           = copy_type(vm, ty);
         ty->is_const = true;

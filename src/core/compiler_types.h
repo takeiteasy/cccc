@@ -33,6 +33,7 @@ typedef enum {
     ATTR_TARGET_PARAM    = 6,
     ATTR_TARGET_LOCAL    = 7,
     ATTR_TARGET_RETURN   = 8,
+    ATTR_TARGET_TYPE_NAME = 9,
 } AttrTargetKind;
 
 typedef struct AttrTarget {

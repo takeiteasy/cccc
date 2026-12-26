@@ -1600,6 +1600,7 @@ Type *typename(VirtualMachine *vm, Token **rest, Token *tok) {
     ty = abstract_declarator(vm, rest, tok, ty);
     vm->compiler.in_type_name--;
     reject_type_name_attrs(vm, *rest);
+    queue_type_name_attrs(vm, ty);
     return ty;
 }
 
@@ -1610,6 +1611,11 @@ Type *return_typename(VirtualMachine *vm, Token **rest, Token *tok) {
     vm->compiler.in_type_name++;
     ty = pointers(vm, rest, tok, ty, NULL);
     vm->compiler.in_type_name--;
+    for (Type *t = ty; t->kind == TY_PTR; t = t->base)
+        if (has_unhandled_attrs(type_attrs(t)->custom_attrs))
+            error_tok(vm, type_attrs(t)->custom_attrs->tok,
+                      "custom attribute '%s' is not valid here",
+                      type_attrs(t)->custom_attrs->name);
     return ty;
 }
 
@@ -2987,7 +2993,7 @@ static void record_custom_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
     CustomAttrUse **list = attr ? &attr->custom_attrs
                            : ty ? &type_attrs_mut(vm, ty)->custom_attrs
                                 : NULL;
-    if (!list || (vm->compiler.in_type_name && ty && ty->kind == TY_PTR))
+    if (!list)
         error_tok(vm, name_tok, "custom attribute '%.*s' is not valid here",
                   name_tok->len, name_tok->loc);
     append_custom_attr(vm, list, ns, name_tok, args, arg_count)->args_tok =

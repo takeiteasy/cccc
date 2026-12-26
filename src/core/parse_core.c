@@ -864,6 +864,46 @@ void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
     p->param_index  = param_index;
 }
 
+// Whether two tokens are one place in the source. A macro such as va_arg
+// repeats its arguments.
+static bool same_written_token(Token *a, Token *b) {
+    while (a && b && a->loc == b->loc) {
+        a = a->origin;
+        b = b->origin;
+    }
+    return !a && !b;
+}
+
+static bool type_name_attrs_queued(VirtualMachine *vm, Token *tok) {
+    for (PendingAttrs *p = vm->compiler.pending_attrs; p; p = p->next)
+        if (p->kind == ATTR_TARGET_TYPE_NAME && same_written_token(p->tok, tok))
+            return true;
+    return false;
+}
+
+// Queues the handlers of the attributes on the pointers a type name writes.
+// The type's own list is marked handled, so a declaration that takes the type
+// (`typeof(int *@x) p;`) does not run them again; a type name that is parsed
+// twice queues them once.
+void queue_type_name_attrs(VirtualMachine *vm, Type *ty) {
+    // No handler runs for a declaration in comptime code either.
+    if (vm->compiler.in_type_lookahead || vm->compiler.comptime.in_macro_mode)
+        return;
+    for (; ty; ty = ty->kind == TY_FUNC || ty->kind == TY_BLOCK ? ty->return_ty
+                                                                : ty->base) {
+        CustomAttrUse *uses = type_attrs(ty)->custom_attrs;
+        if (!has_unhandled_attrs(uses))
+            continue;
+        resolve_attr_args(vm, uses);
+        if (!type_name_attrs_queued(vm, uses->tok))
+            queue_region_attr(vm, clone_custom_attr_list(vm, uses),
+                              ATTR_TARGET_TYPE_NAME, NULL, ty, NULL, uses->tok,
+                              NULL, NULL, 0);
+        for (CustomAttrUse *use = uses; use; use = use->next)
+            use->handled = true;
+    }
+}
+
 static void queue_written_local_attrs(VirtualMachine *vm, Obj *var,
                                       CustomAttrUse *attrs) {
     resolve_type_attr_args(vm, var->ty);
