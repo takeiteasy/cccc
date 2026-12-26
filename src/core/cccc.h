@@ -601,7 +601,9 @@ int cc_load_libc(VirtualMachine *vm);
  @param vm The VM, holding compiled bytecode.
  @param argc Argument count to pass to the program's main().
  @param argv Argument vector (NUL-terminated array of strings).
- @return Program exit code returned by main().
+ @return Program exit code returned by main(), or -1 when a runtime error
+         stopped any part of the program: main(), a callback, a thread, a
+         constructor or an atexit handler.
 */
 int cc_run(VirtualMachine *vm, int argc, char **argv);
 

@@ -64,10 +64,8 @@ static void *cccc_block_copy_impl(void *desc) {
 // The slot is saved/restored around each host call rather than written
 // once, because a guest comparator that itself calls qsort()/bsearch() (a
 // nested sort) would otherwise clobber the outer call's callback mid-sort.
-// If the guest comparator faults, qsort_compar_trampoline can't propagate
-// that through qsort()'s void return, so it latches the failure and returns
-// 0 (keeping the sort well-defined) and wrap_qsort/wrap_bsearch surface it
-// via errno after the host call returns.
+// A comparator that cannot be called compares equal, and errno says so after
+// the host call returns; one that faults unwinds the thread (host.h).
 static _Thread_local long long g_qsort_compar_value;
 static _Thread_local int       g_qsort_compar_faulted;
 
@@ -179,10 +177,8 @@ static void drain_exit_handlers_nested(VirtualMachine *vm, long long **list_ptr,
         long long fn_value = (*list_ptr)[--*count];
         long long ignored;
         cccc_call_guest_callback(vm, fn_value, NULL, 0, &ignored);
-        /* A faulting handler doesn't abort the drain -- the remaining
-           handlers still deserve a chance to run, matching how a real
-           atexit handler that segfaults doesn't retroactively un-register
-           the ones registered before it. */
+        // The remaining handlers still run.
+        vm->run_faulted |= cccc_thread_take_fault();
     }
 }
 
@@ -212,8 +208,7 @@ static void drain_destructors_nested(VirtualMachine *vm) {
         // as a byte offset here first.
         cccc_call_guest_callback(
             vm, cc_pc_to_byte_offset((Pc)list[i].code_addr), NULL, 0, &ignored);
-        /* A faulting destructor doesn't abort the drain, matching
-           drain_exit_handlers_nested's identical policy above. */
+        vm->run_faulted |= cccc_thread_take_fault();
     }
 }
 
@@ -235,18 +230,39 @@ static bool ends_run(VirtualMachine *vm) {
     return vm && vm->exit_ends_run;
 }
 
+// Everything exit() runs before the process ends; returns its status.
+static int run_exit_handlers(VirtualMachine *vm, int status) {
+    __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);
+    drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
+    drain_destructors_nested(vm);
+    void (*hook)(VirtualMachine *, void *) = vm->on_guest_exit;
+    vm->on_guest_exit                      = NULL;
+    if (hook)
+        hook(vm, vm->on_guest_exit_ctx);
+    return vm->run_faulted ? 255 : status;
+}
+
 void cccc_guest_exit(int status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
-    if (vm) {
-        __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);
-        drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
-        drain_destructors_nested(vm);
-        void (*hook)(VirtualMachine *, void *) = vm->on_guest_exit;
-        vm->on_guest_exit                      = NULL;
-        if (hook)
-            hook(vm, vm->on_guest_exit_ctx);
-    }
-    exit(status);
+    exit(vm ? run_exit_handlers(vm, status) : status);
+}
+
+void cccc_thread_fault_report(VirtualMachine *vm, bool host_thread) {
+    if (!vm->run_started)
+        return;
+    vm->run_faulted = true;
+    // A thread already in exit() reports the fault in its status.
+    if (!vm->fault_ends_process ||
+        __atomic_load_n(&vm->exit_started, __ATOMIC_ACQUIRE))
+        return;
+    cccc_ffi_vm_set(vm);
+    int status = run_exit_handlers(vm, 255);
+    if (vm->on_fault_exit)
+        vm->on_fault_exit(status);
+    if (!host_thread)
+        exit(status);
+    fflush(NULL);
+    _exit(status);
 }
 
 static long long wrap_exit(long long status) {
@@ -254,7 +270,7 @@ static long long wrap_exit(long long status) {
     if (ends_run(vm)) {
         drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
         drain_destructors_nested(vm);
-        return end_run(vm, (int)status);
+        return end_run(vm, vm->run_faulted ? 255 : (int)status);
     }
     cccc_guest_exit((int)status);
     return 0; /* unreachable */
@@ -267,6 +283,8 @@ static long long wrap_quick_exit(long long status) {
     if (vm)
         drain_exit_handlers_nested(vm, &vm->at_quick_exit_handlers,
                                    &vm->at_quick_exit_count);
+    if (vm && vm->run_faulted)
+        status = 255;
     if (ends_run(vm))
         return end_run(vm, (int)status);
     quick_exit((int)status);

@@ -307,7 +307,7 @@ static int zero;
 static void divide(int v) { zero = v / zero; }
 int main(void) { fire_on_thread(divide); return 42; }
 C
-expect_exit 1 "$CCCC" run -L . -l cb threadfault.c
+expect_exit 255 "$CCCC" run -L . -l cb threadfault.c
 grep -q "DIVISION BY ZERO" out.txt err.txt || fail "thread fault not reported"
 
 # The program ends while a library thread is still in a callback that is

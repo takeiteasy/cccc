@@ -36,8 +36,6 @@ typedef struct GuestClosure {
     pthread_t            retired_by; // the thread that destroyed the VM
 } GuestClosure;
 
-static _Thread_local int t_closure_faulted;
-
 // Closures of destroyed VMs, kept so a host library still holding one gets a
 // diagnostic instead of a jump into freed memory.
 static GuestClosure   *retired;
@@ -102,28 +100,25 @@ static void refuse(const GuestClosure *gc, const char *when) {
 
 // A callback on a thread that already runs the VM, or one parked in a host
 // call it made, continues that thread; any other thread gets a guest thread
-// of its own.
-static int run_guest(VirtualMachine *vm, const GuestClosure *gc,
+// of its own. A fault is handled by the thread's unwinding.
+static void run_guest(VirtualMachine *vm, const GuestClosure *gc,
                      const CcArgs *a, long long *ival, double *fval) {
     long long fn_value = gc->fn_value;
-    if (cccc_gil_held(vm))
-        return cccc_call_guest_function(vm, fn_value, a, ival, fval);
+    if (cccc_gil_held(vm)) {
+        cccc_call_guest_function(vm, fn_value, a, ival, fval);
+        return;
+    }
     CcHostCall *call = cccc_host_call_current(vm);
     if (call) {
         cccc_host_call_end(vm, call);
-        int rc = cccc_call_guest_function(vm, fn_value, a, ival, fval);
+        cccc_call_guest_function(vm, fn_value, a, ival, fval);
         cccc_host_call_begin(vm, call);
-        return rc;
+        return;
     }
     // A comptime host call keeps the GIL, so this thread could never take it.
     if (__atomic_load_n(&vm->comptime_depth, __ATOMIC_RELAXED))
         refuse(gc, "from another thread while compile-time code ran");
-    // The fault is reported, but no guest frame on this thread can stop.
-    if (cccc_thrd_call_adopted(vm, fn_value, a, ival, fval) != 0) {
-        fflush(NULL);
-        _exit(1);
-    }
-    return 0;
+    cccc_thrd_call_adopted(vm, fn_value, a, ival, fval);
 }
 
 // A library thread calling back after the program ended waits forever, never
@@ -178,8 +173,7 @@ static void closure_entry(ffi_cif *cif, void *ret, void **args, void *data) {
     cccc_msan_unpoison_callback_args(a.ints, a.nints);
     long long ival = 0;
     double    fval = 0;
-    if (run_guest(vm, gc, &a, &ival, &fval) != 0)
-        t_closure_faulted = 1;
+    run_guest(vm, gc, &a, &ival, &fval);
 
     if (foreign)
         cc_ffi_gate_leave(gc->gate);
@@ -299,12 +293,6 @@ int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
         return -1;
     }
     return 0;
-}
-
-bool cc_ffi_callback_take_fault(void) {
-    bool faulted      = t_closure_faulted;
-    t_closure_faulted = 0;
-    return faulted;
 }
 
 static int retire_closure(char *key, int keylen, void *val, void *user_data) {

@@ -19,6 +19,13 @@ void           cccc_ffi_vm_set(VirtualMachine *vm);
 void cccc_thread_exit_begin(void);
 bool cccc_thread_exiting(void);
 void cccc_thread_exit_end(void);
+// The same unwinding, started by a runtime error in a callback. The run then
+// looks like a clean return, so whoever started it asks for the fault.
+void cccc_thread_fault_begin(void);
+bool cccc_thread_faulted(void);
+// Ends the unwinding of a faulted callback, so that later ones run; returns
+// whether there was one.
+bool cccc_thread_take_fault(void);
 
 //
 // host_signal.c

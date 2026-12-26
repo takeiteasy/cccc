@@ -4208,8 +4208,6 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     if (__builtin_expect(vm->comptime_depth != 0, 0))
         cccc_host_native_enter(name);
 
-    if (callback_ptrs)
-        cc_ffi_callback_take_fault();
     // A host holding one of the program's callbacks can call back from a
     // thread of its own, and a host call that blocks must leave the program's
     // other threads running. A comptime run, or a thread holding the GIL more
@@ -4278,10 +4276,6 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         vm->regs[REG_A0] = result;
     }
 
-    // A guest callback that faulted already reported its error; the host
-    // function's result is not trusted.
-    if (callback_ptrs && cc_ffi_callback_take_fault())
-        status_code = -1;
 #ifdef CCCC_MSAN
     ffi_msan_unpoison_written(vm, name, args, actual_nargs, double_arg_mask,
                               float_arg_mask);
@@ -4748,7 +4742,6 @@ static inline int op_BTRAP_fn(VirtualMachine *vm) {
         return 0;
     }
     fprintf(stderr, "BTRAP: trap executed at PC %u\n", vm->pc);
-    // TODO(#391): inside a library callback this ends only the callback.
     return -1;
 }
 

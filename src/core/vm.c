@@ -1579,6 +1579,7 @@ void cccc_gil_release_to(VirtualMachine *vm, int depth) {
 
 // Per host thread: every guest thread shares one VirtualMachine.
 static _Thread_local bool t_thread_exiting;
+static _Thread_local bool t_thread_faulted;
 
 void cccc_thread_exit_begin(void) {
     t_thread_exiting = true;
@@ -1590,6 +1591,23 @@ bool cccc_thread_exiting(void) {
 
 void cccc_thread_exit_end(void) {
     t_thread_exiting = false;
+    t_thread_faulted = false;
+}
+
+void cccc_thread_fault_begin(void) {
+    t_thread_exiting = true;
+    t_thread_faulted = true;
+}
+
+bool cccc_thread_faulted(void) {
+    return t_thread_faulted;
+}
+
+bool cccc_thread_take_fault(void) {
+    bool faulted = t_thread_faulted;
+    if (faulted)
+        cccc_thread_exit_end();
+    return faulted;
 }
 
 _Thread_local CcSlotSave *cccc_slot_saves;
@@ -2907,6 +2925,8 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
+    if (cccc_thread_take_fault())
+        eval_rc = -1;
     // A thread of this run (or an outer one) failed; a fault it hit is the
     // caller's to report.
     int failed_level = vm->comptime_failed_level;
@@ -2947,7 +2967,7 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 static void read_run_result(VirtualMachine *vm, CcRunResult *result) {
     result->ival        = vm->regs[REG_A0];
     result->fval        = cccc_freg_get_f64(vm, FREG_A0);
-    result->returned    = vm->pc == CCCC_INVALID_PC;
+    result->returned    = vm->pc == CCCC_INVALID_PC && !cccc_thread_faulted();
     result->fault       = vm->runtime_fault;
     result->fault_op    = vm->runtime_fault_op;
     result->fault_pc    = vm->runtime_fault_pc;
@@ -3045,6 +3065,12 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
         rc = 128 + vm->dbg.host_fault_signal;
     if (result)
         read_run_result(vm, result);
+    bool stopped = vm->pc != CCCC_INVALID_PC;
+    if (cccc_thread_take_fault()) {
+        rc      = -1;
+        stopped = true;
+    }
+    vm->run_faulted |= stopped && vm->run_started;
     // A worker may run before the next top-level run starts.
     if (vm->gil_depth == 1)
         cccc_thrd_main_unwinding(vm);
@@ -3123,6 +3149,19 @@ int cccc_call_guest_callback(VirtualMachine *vm, long long fn_value,
     return cccc_call_guest_function(vm, fn_value, &a, out_ival, &fval);
 }
 
+// A callback faulted and the VM is back at the host call. Stops in the debugger
+// there when it is attached to crashes, and otherwise unwinds the thread.
+static __attribute__((noinline, cold)) int
+callback_fault(VirtualMachine *vm, long long *out_ival, double *out_fval) {
+    *out_ival = 0;
+    *out_fval = 0;
+    if (vm_fault_trap(vm))
+        return 0;
+    cccc_thread_fault_begin();
+    vm->pc = CCCC_INVALID_PC;
+    return -1;
+}
+
 int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
                              const CcArgs *a, long long *out_ival,
                              double *out_fval) {
@@ -3137,7 +3176,7 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
         *out_ival = 0;
         *out_fval = 0;
         vm->pc    = CCCC_INVALID_PC;
-        return 0;
+        return cccc_thread_faulted() ? -1 : 0;
     }
 
     long long saved_regs[NUM_REGS];
@@ -3155,8 +3194,10 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     long long *saved_step_out_bp           = vm->dbg.step_out_bp;
     int        saved_debugger_attached     = vm->dbg.debugger_attached;
 
-    if (check_stack_overflow(vm, 1 + a->nstack))
-        return -1;
+    if (check_stack_overflow(vm, 1 + a->nstack)) {
+        cccc_vm_note_fault(vm, "callback");
+        return callback_fault(vm, out_ival, out_fval);
+    }
 
     CcCallbackFrame frame = {.previous = t_callback_frame,
                              .floor_bp = saved_bp,
@@ -3222,10 +3263,10 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
         *out_ival = 0;
         *out_fval = 0;
         vm->pc    = CCCC_INVALID_PC;
-        return 0;
+        return cccc_thread_faulted() ? -1 : 0;
     }
     if (!completed_cleanly)
-        return -1;
+        return callback_fault(vm, out_ival, out_fval);
     *out_ival = ival;
     *out_fval = fval;
     return 0;
@@ -3246,6 +3287,13 @@ static void cc_run_init_entries(VirtualMachine *vm, CCCCInitEntry *list,
                                 int count) {
     for (int i = 0; i < count; i++)
         cc_run_at(vm, list[i].code_addr, 0, NULL);
+}
+
+// Stops at the first constructor that faults; returns whether one did.
+static bool run_constructors(VirtualMachine *vm) {
+    for (int i = 0; i < vm->compiler.ctor_count && !vm->run_faulted; i++)
+        cc_run_at(vm, vm->compiler.ctor_list[i].code_addr, 0, NULL);
+    return vm->run_faulted;
 }
 
 // Drain vm->atexit_handlers in LIFO order on normal return from main
@@ -3313,9 +3361,12 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     // gates wrap_exit's (stdlib.c) destructor drain -- see the comment
     // on run_started/dtors_drained in vm.h.
     vm->run_started = true;
+    vm->run_faulted = false;
 
-    cc_run_init_entries(vm, vm->compiler.ctor_list, vm->compiler.ctor_count);
-    int rc = cc_run_at(vm, vm->text_seg[0], argc, argv);
+    int rc = run_constructors(vm)
+                 ? -1
+                 : cc_run_at(vm, vm->text_seg[0], argc, argv);
+    bool signalled = vm->dbg.host_fault_signal > 0;
     // pthread_exit() called on the main thread reaches here the same way a
     // plain `return` from main() does (wrap_pthread_exit just sets pc =
     // CCCC_INVALID_PC), but POSIX/glibc DO run TSS/pthread-key destructors
@@ -3339,7 +3390,8 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
     // return vs. wrap_exit) got here first -- nothing reads it after this.
     vm->dtors_drained = true;
     cc_run_init_entries(vm, vm->compiler.dtor_list, vm->compiler.dtor_count);
-    return rc;
+    // main's own host signal is its status already.
+    return vm->run_faulted && !signalled ? -1 : rc;
 }
 
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
@@ -3354,8 +3406,9 @@ int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
         fesetround(FE_TONEAREST);
         feclearexcept(FE_ALL_EXCEPT);
         vm->run_started = true;
-        cc_run_init_entries(vm, vm->compiler.ctor_list,
-                            vm->compiler.ctor_count);
+        vm->run_faulted = false;
+        if (run_constructors(vm))
+            return -1;
     }
     CcRunResult result = {0};
     cc_run_at_regs(vm, entry, 0, 0, args, &result);

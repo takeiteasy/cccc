@@ -15,6 +15,7 @@
 #include "lang.h"
 #include "vm_runtime.h"
 #include "debug.h"
+#include "host.h"
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)
 
@@ -389,7 +390,7 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->dbg.cond_depth++;
     vm_eval(vm);
     vm->dbg.cond_depth--;
-    int rc = vm->pc == CCCC_INVALID_PC ? 0 : -1;
+    int rc = vm->pc == CCCC_INVALID_PC && !cccc_thread_take_fault() ? 0 : -1;
     *ival  = vm->regs[REG_A0];
     *fval  = vm->fregs[FREG_A0].f64;
 

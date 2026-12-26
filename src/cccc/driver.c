@@ -599,8 +599,9 @@ int __builtin_run_vm(Program *p, const RunOptions *o) {
             int fatal[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
             for (size_t i = 0; i < sizeof fatal / sizeof *fatal; i++)
                 signal(fatal[i], SIG_DFL);
-            p->vm.exit_ends_run = true;
-            int code            = cc_run(&p->vm, argc, argv);
+            p->vm.exit_ends_run      = true;
+            p->vm.fault_ends_process = true;
+            int code                 = cc_run(&p->vm, argc, argv);
             fflush(NULL);
             _exit(code & 0xff);
         }

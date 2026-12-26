@@ -798,6 +798,14 @@ static int report_vm_profile(VirtualMachine *vm, const VmProfileReport *r,
     return exit_code;
 }
 
+// How a run under --watch ends.
+static void watch_after_run(int status) {
+    fflush(NULL);
+    fprintf(stderr, "watch: exited with %d; waiting for changes\n", status);
+    cc_watch_wait();
+    cc_watch_reexec();
+}
+
 static void report_vm_profile_on_exit(VirtualMachine *vm, void *ctx) {
     fflush(stdout);
     report_vm_profile(vm, ctx, 0);
@@ -2521,6 +2529,7 @@ int main(int argc, const char *argv[]) {
         }
         if (pid == 0) {
             alarm(test_timeout > 0 ? (unsigned)test_timeout : 30);
+            vm.fault_ends_process = true;
             int rc = cc_run(&vm, prog_argc, prog_argv);
             fflush(NULL); // _exit() would drop the violation report
             _exit(rc);
@@ -2801,16 +2810,13 @@ int main(int argc, const char *argv[]) {
         vm.on_guest_exit     = report_vm_profile_on_exit;
         vm.on_guest_exit_ctx = &profile_ctx;
     }
+    vm.fault_ends_process = true;
+    vm.on_fault_exit      = watch ? watch_after_run : NULL;
     exit_code      = cc_run(&vm, prog_argc, prog_argv);
     vm_profile_ran = 1;
     free(prog_argv);
-    if (watch) {
-        fflush(NULL);
-        fprintf(stderr, "watch: exited with %d; waiting for changes\n",
-                exit_code);
-        cc_watch_wait();
-        cc_watch_reexec();
-    }
+    if (watch)
+        watch_after_run(exit_code);
 
 BAIL:
     // A compile error (or a failed build) under --watch waits for the fix.

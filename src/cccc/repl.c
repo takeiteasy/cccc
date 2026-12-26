@@ -749,9 +749,9 @@ bool cc_expr_exec_wrapper(VirtualMachine *vm, Obj *fn, long long *out_i,
     if (!held)
         cccc_gil_acquire(vm);
     int rc = vm_eval(vm);
-    // A fault stops short of the wrapper's return; one inside a nested run,
-    // such as a callback's, does not.
-    bool faulted = vm->pc != CCCC_INVALID_PC;
+    // A fault stops short of the wrapper's return, or unwinds from a callback.
+    bool faulted = vm->pc != CCCC_INVALID_PC || cccc_thread_faulted();
+    cccc_thread_exit_end();
     if (!held)
         cccc_gil_release(vm);
     cc_running_vm = NULL;

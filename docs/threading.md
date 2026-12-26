@@ -65,6 +65,11 @@ When `main` returns, `atexit` handlers and destructors run while the remaining
 threads keep taking turns: a handler that blocks lets them run. They end with
 the process. Join a thread whose work has to finish.
 
+### Errors in a thread
+
+A runtime error in a thread ends the whole program with status 255, even while
+`main` waits or sleeps. See [where an error ends the program](safety.md#where-an-error-ends-the-program).
+
 ## Mutexes and once
 
 `mtx_init` takes `mtx_plain`, `mtx_timed`, or either one or-ed with

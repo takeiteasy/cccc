@@ -82,7 +82,10 @@ is given up on: its thread stops before running any more of your code and
 waits forever, and the program exits with its own status[^blocked].
 
 A runtime error inside the callback (a division by zero, a failed check) is
-reported and ends the program, as it would outside a callback. `longjmp` out
+reported and [ends the program](safety.md#where-an-error-ends-the-program), as
+it would outside a callback. The library call finishes first, without calling
+back again. On a library's own thread the program ends at once, and the
+library's `atexit` handlers do not run. `longjmp` out
 of a callback works on the thread that made the host call.
 
 ## Callbacks the host hands back

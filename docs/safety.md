@@ -52,6 +52,20 @@ Each level adds detectors and cost. `-2` suits development and testing.
 
 A violation prints a report and ends the program with status 255. With a terminal attached, [debug-on-crash](debugger-crash.md#auto-debug-on-crash) stops at the faulting instruction instead.
 
+### Where an error ends the program
+
+A runtime error (a violation, a trap, a division by zero) ends the whole program wherever it happens:
+
+| The error is in | What happens |
+|---|---|
+| `main` or a function it calls | The program ends |
+| A library callback (`qsort`, `call_once`) | The library call finishes without calling back again, then the program ends |
+| A thread | The program ends, even while `main` is blocked |
+| A constructor | `main` does not run |
+| An `atexit` handler or destructor | The remaining ones still run |
+
+In each case the remaining `atexit` handlers and destructors run first, and the status is 255. In [test mode](testing-negative.md#runtime-errors) only the running test fails, and in the [REPL](repl.md) only the evaluation.
+
 ## Smoke-testing before a compile
 
 `--test-run[=LEVEL]` runs the program once under the VM and builds the native binary only if it ran clean. `LEVEL` is `none`, `basic`, `standard`, `max` or `0` to `3`, and defaults to `max`.

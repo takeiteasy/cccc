@@ -67,7 +67,7 @@ The emitted C behaves as the VM does, except:
 | Extended `asm` / `asm goto` | No-op; outputs keep their value | Emitted verbatim with qualifiers, operands, clobbers, labels |
 | `__builtin_return_address(n)` | VM bytecode offset | Real host address |
 | `__builtin_dynamic_object_size` | Exact from the allocation header | Host builtin: exact only when the optimizer sees the allocation (`-O2`) |
-| `__builtin_unreachable`, `__builtin_trap` | Trap | `__builtin_trap()` |
+| `__builtin_unreachable`, `__builtin_trap` | Trap, exit 255 after the `atexit` handlers and destructors | `__builtin_trap()`: the process dies and no handler runs |
 | Call through a null function pointer | `call through a null function pointer`, exit 255 | `SIGSEGV`/`SIGBUS` |
 | Call through an invalid function pointer | `invalid indirect call target`, exit 255 | `SIGSEGV`/`SIGBUS` |
 | `__builtin_alloca` with a VLA in a loop | Fresh address per call | Host-defined; clang `-O0` may reuse a slot |

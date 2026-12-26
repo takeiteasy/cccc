@@ -501,7 +501,7 @@ static int check_lock_safety(VirtualMachine *vm, ThreadRecord *tr,
     return 0;
 }
 
-static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
+static bool run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
 
 static void *vm_thread_start(void *arg) {
     ThreadRecord   *rec = arg;
@@ -538,6 +538,7 @@ static void *vm_thread_start(void *arg) {
     // A compile error in a comptime thread unwinds to its own handler.
     CcUnwindPoint unwind;
     cccc_unwind_point_save(vm, &unwind);
+    long long    *stack_top = vm->sp;
     jmp_buf       error_jb;
     volatile int  rc      = 0;
     volatile bool errored = false;
@@ -552,10 +553,11 @@ static void *vm_thread_start(void *arg) {
         errored = true;
     }
     vm->error_jmp_buf = NULL;
+    bool callback_faulted = cccc_thread_faulted();
     // Before the TSS destructors, which call back into the guest.
     cccc_thread_exit_end();
     cccc_heap_marks_unwind_thread(vm);
-    rec->vm_rc  = errored                    ? -1
+    rec->vm_rc  = errored || callback_faulted ? -1
                   : vm->pc == CCCC_INVALID_PC ? 0
                                               : (rc ? rc : -1);
     if (rec->vm_rc && rec->comptime_level)
@@ -563,12 +565,17 @@ static void *vm_thread_start(void *arg) {
     // thrd_exit recorded its code; REG_A0 may be a restored callback frame's.
     if (!rec->exited_via_thrd_exit)
         rec->res = (int)vm->regs[REG_A0];
+    if (rec->vm_rc && !rec->comptime_level) {
+        // The fault may be an overflow of this stack.
+        vm->sp = vm->bp = stack_top;
+        cccc_thread_fault_report(vm, false);
+    }
     // The destructors run while active_thread, current_tls_seg and sp/bp are
     // still this thread's, which cccc_call_guest_callback needs. The thread
     // counts as live until they return: a thrd_detach in between must not
     // free the record.
-    if (!rec->abandoned)
-        run_tss_destructors(vm, rec);
+    if (!rec->abandoned && run_tss_destructors(vm, rec) && !rec->comptime_level)
+        cccc_thread_fault_report(vm, false);
     rec->exited = 1;
     cccc_exec_state_save(vm, &rec->exec);
     vm->active_thread    = saved_active;
@@ -758,21 +765,23 @@ static ThreadRecord *adopt_thread(VirtualMachine *vm) {
     return rec;
 }
 
-int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
-                              const CcArgs *a, long long *out_ival,
-                              double *out_fval) {
+void cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
+                            const CcArgs *a, long long *out_ival,
+                            double *out_fval) {
     cccc_gil_acquire(vm);
     ThreadRecord *rec = adopt_thread(vm);
     if (!rec) {
-        cccc_gil_release(vm);
-        return -1;
+        fprintf(stderr, "error: out of memory for a library thread's stack\n");
+        fflush(NULL);
+        _exit(255);
     }
     AdoptedRun run;
     adopted_enter(vm, rec, &run);
-    int rc = cccc_call_guest_function(vm, fn_value, a, out_ival, out_fval);
+    cccc_call_guest_function(vm, fn_value, a, out_ival, out_fval);
+    if (cccc_thread_take_fault())
+        cccc_thread_fault_report(vm, true);
     adopted_leave(vm, rec, &run);
     cccc_gil_release(vm);
-    return rc;
 }
 
 void cccc_thrd_stop_for_teardown(VirtualMachine *vm) {
@@ -1099,7 +1108,9 @@ static long long wrap_tss_set(long long key, long long value) {
 // Runs mid-vm_eval with the GIL held and rec == vm->active_thread (the
 // cccc_call_guest_callback contract in internal.h); the only caller is
 // vm_thread_start.
-static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
+// Returns whether a destructor faulted.
+static bool run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
+    bool faulted = false;
     for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
         int ran_any = 0;
         for (TssValue *value = rec->values; value;
@@ -1115,13 +1126,14 @@ static void run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
             long long ignored;
             cccc_call_guest_callback(vm, keyrec->destructor_value, args, 1,
                                      &ignored);
-            /* A faulting destructor doesn't abort the remaining keys, same
-               rationale as drain_exit_handlers_nested (stdlib.c). */
-            ran_any = 1;
+            // The remaining keys' destructors still run.
+            faulted |= cccc_thread_take_fault();
+            ran_any  = 1;
         }
         if (!ran_any)
             break;
     }
+    return faulted;
 }
 
 // A destructor that is a host function, registered or from a library (as in
@@ -1170,6 +1182,7 @@ static void call_tss_destructor_top_level(VirtualMachine *vm,
 static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     AdoptedRun run;
     adopted_enter(vm, rec, &run);
+    bool faulted = false;
     for (int pass = 0; pass < CCCC_TSS_DTOR_ITERATIONS; pass++) {
         int ran_any = 0;
         for (TssValue *value = rec->values; value;
@@ -1188,12 +1201,15 @@ static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
                 double      fval;
                 cccc_call_guest_function(vm, keyrec->destructor_value, &a,
                                          &ival, &fval);
+                faulted |= cccc_thread_take_fault();
             }
             ran_any = 1;
         }
         if (!ran_any)
             break;
     }
+    if (faulted)
+        cccc_thread_fault_report(vm, true);
     adopted_leave(vm, rec, &run);
 }
 

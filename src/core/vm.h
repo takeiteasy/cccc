@@ -1237,6 +1237,12 @@ struct VirtualMachine {
     bool                 exit_ends_run;
     bool                 run_ended;     // an exit call has ended the run
     int                  run_end_status; // the first such call's status
+    // A runtime error outside main's own call chain ends the process, as
+    // exit(255) does; the command line sets it. on_fault_exit, if any, runs
+    // just before.
+    bool                 fault_ends_process;
+    void               (*on_fault_exit)(int status);
+    bool                 run_faulted; // some part of the program has faulted
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)
     // Lock graph for lock-order inversion detection: parallel arrays of

@@ -78,7 +78,51 @@ static void calls_beside_threads(void) {
     cc_free(vm);
 }
 
+// A runtime error outside main's own calls is cc_run's result; the host goes on.
+static void faults_reach_the_host(void) {
+    static const char *const where[] = {"CALLBACK", "THREAD", "HANDLER",
+                                        "CONSTRUCTOR"};
+    for (int i = 0; i < 4; i++) {
+        VirtualMachine *vm = cc_new(0);
+        char            src[1200];
+        snprintf(src, sizeof src,
+                 "#define %s 1\n"
+                 "#include <stdlib.h>\n"
+                 "#include <threads.h>\n"
+                 "static int order(const void *a, const void *b) {\n"
+                 "    __builtin_trap();\n"
+                 "}\n"
+                 "static int work(void *arg) { __builtin_trap(); }\n"
+                 "static void bye(void) { __builtin_trap(); }\n"
+                 "#ifdef CONSTRUCTOR\n"
+                 "[[gnu::constructor]] static void init(void) { bye(); }\n"
+                 "#endif\n"
+                 "int fine(void) { return 5; }\n"
+                 "int main(void) {\n"
+                 "#ifdef CALLBACK\n"
+                 "    int v[2] = {2, 1};\n"
+                 "    qsort(v, 2, sizeof *v, order);\n"
+                 "#elifdef THREAD\n"
+                 "    thrd_t t;\n"
+                 "    thrd_create(&t, work, 0);\n"
+                 "    thrd_join(t, 0);\n"
+                 "#elifdef HANDLER\n"
+                 "    atexit(bye);\n"
+                 "#endif\n"
+                 "    return 3;\n"
+                 "}\n",
+                 where[i]);
+        CHECK(cc_compile_string(vm, "fault.c", src) == 0);
+        char *argv[] = {"fault", NULL};
+        CHECK(cc_run(vm, 1, argv) == -1);
+        long long ret = 0;
+        CHECK(cc_call(vm, "fine", NULL, &ret, NULL) == 0 && ret == 5);
+        cc_free(vm);
+    }
+}
+
 int main(void) {
+    faults_reach_the_host();
     calls_beside_threads();
     VirtualMachine *vm = cc_new(0);
     CHECK(vm);

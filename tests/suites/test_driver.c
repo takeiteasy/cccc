@@ -46,6 +46,24 @@ Node *status_abort(void) {
                                    NULL));
 }
 
+// A runtime error in a thread or a callback ends the run, not the compile.
+[[cccc::comptime]]
+Node *status_faults(void) {
+    int rc = run_text("#include <threads.h>\n"
+                      "static int work(void *p) { __builtin_trap(); }\n"
+                      "int main(void) { thrd_t t; thrd_create(&t, work, 0);"
+                      " thrd_join(t, 0); return 7; }",
+                      NULL);
+    if (rc == -1)
+        rc = run_text("#include <stdlib.h>\n"
+                      "static int c(const void *a, const void *b)"
+                      " { __builtin_trap(); }\n"
+                      "int main(void) { int v[2] = {2, 1};"
+                      " qsort(v, 2, 4, c); return 7; }",
+                      NULL);
+    return MakeIntLiteral(rc);
+}
+
 // atexit handlers run before exit ends the run.
 [[cccc::comptime]]
 Node *status_atexit(void) {
@@ -322,6 +340,7 @@ static const int detected = unit_option_safety();
 
 static const int returned = status_return(), exited = status_exit(),
                  aborted = status_abort(), atexit_ran = status_atexit(),
+                 faulted = status_faults(),
                  args_seen = status_args(), not_compiled = status_compile_error(),
                  once = runs_once(), defined = defines_and_includes(),
                  passed = pass_from_source(),
@@ -349,6 +368,7 @@ void unit_option_enables_safety_detectors(void) {
 [[cccc::test]]
 void exit_runs_atexit_handlers(void) {
     AssertEq(atexit_ran, 6);
+    AssertEq(faulted, -1);
 }
 
 [[cccc::test]]

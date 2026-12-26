@@ -161,8 +161,6 @@ long long cc_ffi_closure_guest_fn(VirtualMachine *vm, long long value);
 // The entry of the guest function `value` names, a byte offset or a closure
 // handed back by the host; CCCC_INVALID_PC for anything else.
 Pc cc_guest_fn_entry(VirtualMachine *vm, long long value);
-// Reads and clears this thread's "a closure's guest function faulted" latch.
-bool cc_ffi_callback_take_fault(void);
 // Retires the VM's closures, waiting up to CCCC_ENDED_GRACE_MS for callbacks
 // still running on other threads; a later call of one never enters the VM.
 void cc_ffi_closures_free(VirtualMachine *vm);
@@ -198,7 +196,7 @@ void cccc_ffi_vm_reset(void);
 //
 // cccc_call_guest_callback takes up to 8 integer/pointer arguments and
 // returns REG_A0 in *out_ival. Both return -1 when fn_value is not callable
-// or the guest function faults.
+// or the guest function faults; after a fault the thread unwinds (host.h).
 void cccc_msan_unpoison_callback_args(const long long *args, int nargs);
 // Marks host-written memory as initialised for MSan.
 void cccc_msan_unpoison(const void *p, size_t size);
@@ -350,8 +348,8 @@ void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call);
 CcHostCall *cccc_host_call_current(VirtualMachine *vm);
 // Runs guest function `fn_value` on a host thread with no guest frame (a
 // library's own thread), giving the thread a stack and thread-local storage
-// of its own on first use. Returns cccc_call_guest_function's result.
-int cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
+// of its own on first use. A fault there goes to cccc_thread_fault_report.
+void cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
                               const CcArgs *a, long long *out_ival,
                               double *out_fval);
 // Marks the adopted threads blocked inside a callback: they never run in the
@@ -500,6 +498,11 @@ void register_fenv_functions(VirtualMachine *vm);
 void register_locale_functions(VirtualMachine *vm);
 // exit() after the guest's atexit handlers and destructors have run.
 void cccc_guest_exit(int status);
+// A thread other than main's faulted. Records it, and ends the process if
+// vm->fault_ends_process. Call with the GIL held and the thread's stack usable.
+// On a thread the host made, the host's own exit handlers are skipped: one may
+// be waiting for this thread.
+void cccc_thread_fault_report(VirtualMachine *vm, bool host_thread);
 void register_math_functions(VirtualMachine *vm);
 void register_fpclass_functions(VirtualMachine *vm);
 bool cc_is_fpclass_function(const char *name);
