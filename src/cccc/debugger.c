@@ -17,6 +17,7 @@
 #include "tooling.h"
 #include "tooling.h"
 #include "ast_walk.h"
+#include "parse_internal.h"
 
 #define STREQ_LIT(s, lit) (strncmp((s), (lit), sizeof(lit)) == 0)
 
@@ -1397,6 +1398,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     Scope other_scope = {.next = vm->compiler.scope, .vars = other_vars};
     Scope file_scope  = {0};
     int   input       = cc_obj_input(vm, scope_fn);
+    int   errors      = vm->error_count;
     if (input >= 0 && cc_tooling(vm)->input_scopes[input]) {
         file_scope      = *cc_tooling(vm)->input_scopes[input];
         file_scope.next = &other_scope;
@@ -1423,6 +1425,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         Node  *expr          = cc_parse_expr(vm, &rest, tok);
         if (!expr)
             error_tok(vm, tok, "failed to parse the expression");
+        cc_stop_after_errors(vm, errors);
         if (rest->kind != TK_EOF)
             error_tok(vm, rest, "unexpected token after expression: '%.*s'",
                       rest->len, rest->loc);
@@ -1485,8 +1488,14 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     debugger_free_condition_scope(other_vars);
     hashmap_deinit_borrowed(&parse_scope.var_map);
     hashmap_deinit_borrowed(&parse_scope.tag_map);
-    printf("Error: %s\n", vm->error_message ? vm->error_message
-                                            : "failed to compile expression");
+    if (vm->errors) { // the program's run collects them
+        cc_print_all_errors(vm);
+        cc_clear_errors(vm);
+    } else {
+        printf("Error: %s\n", vm->error_message
+                                  ? vm->error_message
+                                  : "failed to compile expression");
+    }
     vm->error_message = NULL;
     cc_expr_snapshot_restore(vm, &snap);
     cc_code_discard(vm, mark);
@@ -1754,35 +1763,6 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm) {
     }
 }
 
-// The function `name` as the parser would resolve it from the file scope that
-// is still open: the last file's, so a function of an earlier file is not
-// reachable.
-static Obj *debugger_find_reachable_function(VirtualMachine *vm,
-                                             const char     *name) {
-    size_t len = strlen(name);
-    for (Scope *sc = vm->compiler.scope; sc; sc = sc->next)
-        for (VarScopeNode *n = sc->vars; n; n = n->next)
-            if (n->name_len == (int)len && !strncmp(n->name, name, len))
-                return n->var && n->var->is_function ? n->var : NULL;
-    return NULL;
-}
-
-// The file-scope definition `name` that `fix` may replace, or NULL after
-// printing why not.
-static Obj *debugger_fix_target(VirtualMachine *vm, const char *name) {
-    Obj *old = debugger_find_reachable_function(vm, name);
-    // An earlier input's function, declared here, would not be replaced.
-    if (!old || !old->is_function || !old->is_definition ||
-        cc_from_earlier_input(vm, old)) {
-        fprintf(stderr,
-                "error: %s is not a function defined in this file (fix "
-                "reaches the last file's functions)\n",
-                name);
-        return NULL;
-    }
-    return old;
-}
-
 const char *cc_function_source(const Obj *fn, size_t *len) {
     const Token *b = obj_fn(fn)->def_begin, *e = obj_fn(fn)->def_end;
     if (!b || !e || b->origin || e->origin || !b->file || b->file != e->file ||
@@ -1796,21 +1776,44 @@ const char *cc_function_source(const Obj *fn, size_t *len) {
     return begin;
 }
 
+extern Obj *fn_canonical(Obj *fn); // codegen_regalloc.c
+
+// Whether a definition of `fn` parsed now replaces it. Not so for a function of
+// an earlier file when the host linked the files itself (cc_pass_input_parsed).
+static bool debugger_in_open_scope(VirtualMachine *vm, Obj *fn) {
+    for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
+        VarScope *v = scope_find_var(sc, fn->name, (int)strlen(fn->name));
+        if (v)
+            return v->var && v->var->is_function && v->var->is_definition &&
+                   fn_canonical(v->var) == fn_canonical(fn);
+    }
+    return false;
+}
+
 int cc_debug_fix(VirtualMachine *vm, const char *name, const char *src) {
     if (!cc_debug_can_resume(vm, "fix")) // host fault: nothing resumes
         return -1;
-    Obj *old = debugger_fix_target(vm, name);
+    Obj *old = debugger_find_function(vm, stderr, name);
     if (!old)
         return -1;
-    if (cc_redefine_function(vm, src))
+    int input = cc_obj_input(vm, old);
+    if (input < 0 && !debugger_in_open_scope(vm, old)) {
+        fprintf(stderr, "error: the file that defines %s is not known\n",
+                old->name);
+        return -1;
+    }
+    Obj *head = vm->compiler.globals;
+    if (cc_redefine_in_input(vm, src, input))
         return -1;
 
-    Obj *now = NULL;
-    for (Obj *fn = vm->compiler.globals; fn && !now; fn = fn->next)
-        if (fn->is_function && obj_fn(fn)->body && fn->name && !strcmp(fn->name, name))
-            now = fn;
-    if (!now || now == old) {
-        fprintf(stderr, "error: the new source does not define %s\n", name);
+    bool found = false;
+    for (Obj *fn = vm->compiler.globals; fn && fn != head; fn = fn->next)
+        if (fn->is_function && obj_fn(fn)->body && fn->name &&
+            !strcmp(fn->name, old->name))
+            found = true;
+    if (!found) {
+        fprintf(stderr, "error: the new source does not define %s\n",
+                old->name);
         return -1;
     }
     debugger_reresolve_breakpoints(vm);
@@ -1845,7 +1848,7 @@ int cc_debug_fix_edit(VirtualMachine *vm, const char *name,
                       const char *editor) {
     if (!cc_debug_can_resume(vm, "fix"))
         return -1;
-    Obj *old = debugger_fix_target(vm, name);
+    Obj *old = debugger_find_function(vm, stderr, name);
     if (!old)
         return -1;
 
@@ -1858,7 +1861,8 @@ int cc_debug_fix_edit(VirtualMachine *vm, const char *name,
         size_t n = strlen(name) + 64;
         prefill  = malloc(n);
         snprintf(prefill, n,
-                 "/* source unavailable: write a definition of %s */\n", name);
+                 "/* source unavailable: write a definition of %s */\n",
+                 old->name);
     }
 
     const char *tmpdir = getenv("TMPDIR");

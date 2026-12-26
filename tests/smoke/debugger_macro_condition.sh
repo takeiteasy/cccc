@@ -50,7 +50,7 @@ expect_return 'break 10' continue
 
 # A directive in a condition fails it and leaves the macros alone.
 expect_return 'break 10 if #define THREE 5' 'break 12' continue
-grep -q 'failed to compile' out.txt || fail "the directive compiled"
+grep -q 'error: expected an expression' err.txt || fail "the directive compiled"
 
 # A condition sees its own file's macros, not the last file's.
 cat >other.c <<'C'

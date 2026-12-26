@@ -6430,22 +6430,6 @@ int cc_obj_input(VirtualMachine *vm, const Obj *obj) {
            1;
 }
 
-bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj) {
-    int last = cc_tooling(vm)->input_scope_count - 1;
-    // An external function declared in the last input has its definition, and
-    // so its input, on another Obj.
-    for (const Obj *o = obj->is_static ? obj : vm->compiler.globals; o;
-         o            = obj->is_static ? NULL : o->next) {
-        if (o != obj && (o->is_static || !o->is_function ||
-                         strcmp(o->name, obj->name) || !obj_fn(o)->body))
-            continue;
-        int input = cc_obj_input(vm, o);
-        if (input >= 0 && input < last)
-            return true;
-    }
-    return false;
-}
-
 // What a pass displaced, to put back when it returns.
 typedef struct {
     Scope *scope, *file_scope;

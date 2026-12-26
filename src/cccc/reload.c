@@ -372,10 +372,7 @@ static Scope **input_scope_slot(VirtualMachine *vm, int input) {
                : NULL;
 }
 
-// Makes the file's new definitions reachable by name: from the live scope, which
-// is the last input's, and from the scope of the file's own input. A static
-// stays in its own input's.
-static void publish_new(VirtualMachine *vm, Obj *old_head, int input) {
+void cc_publish_new(VirtualMachine *vm, Obj *old_head, int input) {
     Scope **slot = input_scope_slot(vm, input);
     Scope  *live = vm->compiler.scope;
     Scope  *own  = slot && *slot != live ? *slot : NULL;
@@ -643,7 +640,7 @@ static int reload_locked(VirtualMachine *vm, const char *path,
         note_removed(vm, old_head, resolved, path, &st);
         if (ctr.rebuilt)
             note_stale_callers(vm, old_head, resolved);
-        publish_new(vm, old_head, input);
+        cc_publish_new(vm, old_head, input);
         Scope **own = input_scope_slot(vm, input);
         if (own)
             keep_names(vm, fresh, *own);

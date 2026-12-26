@@ -121,6 +121,11 @@ typedef struct {
     int          n;
 } CcScopeMarks;
 
+// Makes the new definitions of input `input`, the globals before `old_head`,
+// reachable by name: from the live scope, which is the last input's, and from
+// the scope of their own input. A static stays in its own input's.
+void cc_publish_new(VirtualMachine *vm, Obj *old_head, int input);
+
 CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm);
 void         cc_input_scopes_discard(CcScopeMarks *m);
 void         cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m);
@@ -131,8 +136,6 @@ void cc_pass_input_new(VirtualMachine *vm, int input, const Obj *old_head);
 // The input `obj` is from, or -1: unknown, or a build of one input.
 int cc_obj_input(VirtualMachine *vm, const Obj *obj);
 
-// Whether `obj` is from an input before the last of a build of several.
-bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj);
 
 // Makes `body` (wrapped in a block if it is not one) the body of `fn`: types
 // it and binds spliced label references.
@@ -412,9 +415,11 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
 /*!
  @brief Replaces the function `name` with the definition in `src` while the
            program is paused or running.
+ @param name A function name, or `file:function`. Of same-named functions, the
+           one in the selected frame's file is meant, then an external one.
  @return 0 on success, nonzero with a diagnostic on stderr if `name` is not a
-           function of the last file, `src` fails to compile or does not
-           define `name`, or after a host fault.
+           function of the program or names several, `src` fails to compile or
+           does not define it, or after a host fault.
  @details Wraps cc_redefine_function and moves breakpoints that pointed into
              the replaced body onto the new one (dropping those whose line is
              gone). Frames already running the old body finish in it; combine
@@ -469,6 +474,10 @@ void cc_repl_init(VirtualMachine *vm);
              running guest code.
  */
 int cc_redefine_function(VirtualMachine *vm, const char *src);
+
+// The same for a function of input `input`, whose names, macros and syntax
+// macros `src` uses; -1 is the last input.
+int cc_redefine_in_input(VirtualMachine *vm, const char *src, int input);
 
 /*!
  @brief Reloads a source file of the running program: re-reads it, redefines

@@ -1286,6 +1286,65 @@ static void test_file_scope_globals(bool by_arg, bool reloaded_first) {
     cc_destroy(&vm);
 }
 
+static bool ff_known;
+
+static long long ff_hook(void) {
+    const char *src = "static int val(void) { return K * 10; }";
+    int         rc  = cc_debug_fix(&vm, "ff_a.c:val", src);
+    if (!ff_known) {
+        CHECK(rc != 0, "fix without the function's file is refused");
+        CHECK(eval("a_val()") == 2, "nothing changed");
+        return 0;
+    }
+    CHECK(rc == 0, "fix in the first file");
+    CHECK(eval("a_val()") == 20, "with that file's macro: %lld", eval("a_val()"));
+    CHECK(eval("val()") == 3, "the other file's static stays");
+    CHECK(cc_debug_fix(&vm, "ff_b.c:val", src) == 0, "fix in the last file");
+    CHECK(eval("val()") == 30 && eval("a_val()") == 20, "only that one");
+    CHECK(cc_debug_fix(&vm, "none.c:val", src) != 0, "no such file");
+    return 0;
+}
+
+// cc_debug_fix(vm, "file:function", source) in a program of two files.
+static void test_fix_in_file(bool known) {
+    ff_known             = known;
+    const char *paths[2] = {
+        write_file("ff_a.c", "#define K 2\n"
+                             "static int val(void) { return K; }\n"
+                             "int a_val(void) { return val(); }\n"),
+        write_file("ff_b.c", "#define K 3\n"
+                             "static int val(void) { return K; }\n"
+                             "int a_val(void);\n"
+                             "int reload_hook(void);\n"
+                             "int main(void) { reload_hook(); return val() * 0; "
+                             "}\n")};
+    cc_init(&vm, 0);
+    vm.collect_errors = true;
+    init_mode_macros(&vm, NULL);
+    cc_register_cfunc(&vm, "reload_hook", (void *)ff_hook, 0, 0);
+    Token *toks[2];
+    Obj   *progs[2];
+    for (int i = 0; i < 2; i++) {
+        vm.compiler.comptime.cur_input = i;
+        toks[i]                        = cc_preprocess(&vm, paths[i]);
+        cc_syntax_end_input(&vm, i, toks[i]);
+    }
+    cc_execute_inline_macros(&vm, toks, 2);
+    for (int i = 0; i < 2; i++) {
+        if (i)
+            cc_leave_top_file_scope(&vm);
+        vm.compiler.comptime.cur_input = i;
+        progs[i]                       = cc_parse(&vm, toks[i]);
+        if (known)
+            cc_pass_input_parsed(&vm, i, 2, progs[i]);
+    }
+    Obj *merged = cc_link_progs(&vm, progs, 2);
+    cc_expand_macros(&vm, merged);
+    cc_compile(&vm, merged);
+    CHECK(cc_run_at(&vm, (Pc)vm.text_seg[0], 0, NULL) == 0, "program runs");
+    cc_destroy(&vm);
+}
+
 // Reloads rerun a file-scope call that splices a definition, on an unchanged
 // comptime program. A build without the call compiles that program after the
 // parse, over the live file scope; one with it, before.
@@ -1569,6 +1628,8 @@ int main(void) {
     test_syntax_reload_build();
     for (int i = 0; i < 4; i++)
         test_file_scope_globals(i & 1, i & 2);
+    test_fix_in_file(true);
+    test_fix_in_file(false);
 
     if (!failed)
         printf("PASS: debugger reload\n");

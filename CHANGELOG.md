@@ -33,6 +33,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- **The debugger's `fix` replaces a function of any file.** It refused all but the last file's, which with `--plugin` was the plugin. `fix a.c:helper` picks one of several, and the new body sees its own file's names, types and macros. Embedders pass the same to `cc_debug_fix`.
+- `fix` refuses a body that uses an undeclared name; it accepted it and the function returned garbage. A breakpoint condition that does not compile shows the compiler's error.
 - **The debugger tells apart same-named statics of several files.** `print`, `watch`, a condition, `return <expr>` and `break <function>` use the paused function's own file first; they silently used the last file's. `break a.c:helper` names a function of one file, and in `break a.c:5` an exact file name wins over `data.c`.
 - `watch` takes a variable whose name reads as a hexadecimal number, such as `box`, and `return <expr>` refuses a struct where a number is expected.
 - **A native build keeps the conditionals of an emit block.** `#ifdef _WIN32` around `#include <windows.h>` was dropped and the include kept, so the build failed on other systems.

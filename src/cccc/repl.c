@@ -953,17 +953,59 @@ char *cc_repl_read_unit_stdin(const char *prompt) {
 // Core: parse + classify + (compile and) evaluate one unit of input.
 // ---------------------------------------------------------------------
 
+// The open file scope and declarations are the last input's. While a unit for
+// an earlier one runs, that input's take their place.
+typedef struct {
+    bool    active;
+    Scope  *scope, *file_scope;
+    HashMap decls;
+} InputSwap;
+
+static void input_swap_in(VirtualMachine *vm, InputSwap *s, int input) {
+    CcTooling *tl = cc_tooling(vm);
+    if (input < 0 || input >= tl->input_scope_count ||
+        input >= vm->compiler.input_macro_count || !tl->input_scopes[input] ||
+        tl->input_scopes[input] == vm->compiler.scope)
+        return;
+    *s = (InputSwap){true, vm->compiler.scope, vm->compiler.runtime_file_scope,
+                     vm->compiler.global_decl_map};
+    vm->compiler.scope = tl->input_scopes[input];
+    if (s->file_scope)
+        vm->compiler.runtime_file_scope = vm->compiler.scope;
+    HashMap decls = {0};
+    for (VarScopeNode *v = vm->compiler.scope->vars; v; v = v->next)
+        if (v->var && !hashmap_get2(&decls, v->name, v->name_len))
+            hashmap_put2(&decls, v->name, v->name_len, v->var);
+    vm->compiler.global_decl_map = decls;
+}
+
+static void input_swap_out(VirtualMachine *vm, InputSwap *s) {
+    if (!s->active)
+        return;
+    hashmap_deinit(&vm->compiler.global_decl_map);
+    vm->compiler.global_decl_map    = s->decls;
+    vm->compiler.scope              = s->scope;
+    vm->compiler.runtime_file_scope = s->file_scope;
+}
+
 // Parses, compiles and runs one unit. Returns 0 on success, 1 on a recoverable
 // error (diagnostic printed, session state rolled back). A non-NULL `result`
 // receives an expression's integer value instead of it being printed; with
-// `decls_only`, an expression is an error.
+// `decls_only`, an expression is an error. With `expand_macros` the text is
+// more of the program's file `file`, or of its last one if that is -1.
 static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
-                         bool expand_macros, long long *result) {
+                         bool expand_macros, int file, long long *result) {
     bool                entered = cccc_main_enter(vm);
+    InputSwap           swap    = {0};
+    input_swap_in(vm, &swap, file);
     CcExprSnapshot      snap    = cc_expr_snapshot(vm);
     // `fix` runs passes, which declare in their own input's scope.
     CcScopeMarks        inputs  = cc_input_scopes_mark(vm);
     CcPreprocessorState pp      = cc_preprocessor_save(vm);
+    if (swap.active)
+        hashmap_restore(&vm->compiler.macros,
+                        hashmap_snapshot(&vm->compiler.input_macros[file]));
+    Obj                *old_globals   = vm->compiler.globals;
     jmp_buf             jb;
     jmp_buf            *saved_jmp_buf = vm->error_jmp_buf;
     vm->error_jmp_buf                 = &jb;
@@ -984,6 +1026,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.comptime_pending_includes.len;
     Obj             *old_macro_globals = vm->compiler.comptime.macro_globals;
     int              old_forwards      = vm->compiler.runtime_forwards;
+    int              old_errors        = vm->error_count;
     int              old_input         = vm->compiler.comptime.cur_input;
     int old_passes[CC_PASS_KINDS];
     memcpy(old_passes, cc_tooling(vm)->num_passes, sizeof old_passes);
@@ -992,8 +1035,9 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     CcSyntaxMark     syntax            = cc_syntax_mark(vm);
     CcRegionCarry    regions           = cc_tooling(vm)->regions;
     HashMap         *deps              = vm->compiler.deps.dep_set;
-    // `fix` text is the program's, and uses its last file's syntax macros.
-    int input = expand_macros && old_input >= 0 ? old_input : CC_SESSION_INPUT;
+    // `fix` text uses its file's syntax macros.
+    int own_input = swap.active ? file : old_input;
+    int input = expand_macros && own_input >= 0 ? own_input : CC_SESSION_INPUT;
     vm->compiler.comptime.cur_input = input;
 
     cc_session_comptime_begin(vm);
@@ -1057,8 +1101,11 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                 snap.uninit[i].obj->init_data)
                 snap.uninit[i].obj->init_added = true;
 
-        if (expand_macros) // `fix` reaches the last input
-            cc_pass_input_new(vm, cc_tooling(vm)->input_scope_count - 1,
+        if (expand_macros)
+            cc_pass_input_new(vm,
+                              swap.active
+                                  ? file
+                                  : cc_tooling(vm)->input_scope_count - 1,
                               snap.globals_head);
 
         if (kind != REPL_UNIT_EMPTY)
@@ -1081,6 +1128,7 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
                                             __builtin_ast_return(expr_node));
             cc_session_expand_macros(vm, decls_head, NULL);
         }
+        cc_stop_after_errors(vm, old_errors); // `fix` runs while collecting
         cc_session_comptime_end(vm);
 
         switch (kind) {
@@ -1136,7 +1184,13 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         vm->compiler.locals     = saved_locals;
         cc_expr_snapshot_discard(&snap);
         cc_input_scopes_discard(&inputs);
-        cc_preprocessor_discard(&pp);
+        if (swap.active)
+            cc_preprocessor_restore(vm, pp);
+        else
+            cc_preprocessor_discard(&pp);
+        input_swap_out(vm, &swap);
+        if (swap.active)
+            cc_publish_new(vm, old_globals, file);
         cc_comptime_reload_commit(&ctr);
         cc_session_add_input(vm, tok);
         vm->compiler.comptime.cur_input        = old_input;
@@ -1166,28 +1220,33 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
     cc_expr_snapshot_restore(vm, &snap);
     cc_input_scopes_restore(vm, &inputs);
     cc_preprocessor_restore(vm, pp);
+    input_swap_out(vm, &swap);
     cccc_main_leave(vm, entered);
     return 1;
 }
 
 static void repl_process_unit(VirtualMachine *vm, const char *text) {
-    repl_run_unit(vm, text, false, false, NULL);
+    repl_run_unit(vm, text, false, false, -1, NULL);
 }
 
 int cc_redefine_function(VirtualMachine *vm, const char *src) {
+    return cc_redefine_in_input(vm, src, -1);
+}
+
+int cc_redefine_in_input(VirtualMachine *vm, const char *src, int input) {
     if (vm->compiler.compile_only) {
         fprintf(stderr, "error: hot reload is VM-only\n");
         return 1;
     }
     bool saved                         = vm->compiler.allow_fn_redefinition;
     vm->compiler.allow_fn_redefinition = true;
-    int rc = repl_run_unit(vm, src, true, true, NULL);
+    int rc = repl_run_unit(vm, src, true, true, input, NULL);
     vm->compiler.allow_fn_redefinition = saved;
     return rc;
 }
 
 int cc_repl_eval(VirtualMachine *vm, const char *expr, long long *result) {
-    return repl_run_unit(vm, expr, false, false, result);
+    return repl_run_unit(vm, expr, false, false, -1, result);
 }
 
 // ---------------------------------------------------------------------
@@ -1242,7 +1301,7 @@ int cc_run_repl(VirtualMachine *vm, const char *const *startup,
                 int startup_count) {
     cc_repl_init(vm);
     for (int i = 0; i < startup_count; i++)
-        if (repl_run_unit(vm, startup[i], false, false, NULL))
+        if (repl_run_unit(vm, startup[i], false, false, -1, NULL))
             return 1;
 
     printf("CCCC interactive REPL. Type :help for session commands, :quit to "

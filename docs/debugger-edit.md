@@ -24,10 +24,11 @@ With `$VISUAL` or `$EDITOR` set and a terminal on stdin and stdout, `fix` opens 
 | Rule | Detail |
 |---|---|
 | Signature | Return type, parameters and `static` must match the old definition |
-| Scope | Functions of the last file only; the new source sees that file's declarations |
+| Which function | Any file's, `--plugin` files included. Of several with the name, the [selected function's file](debugger.md#programs-of-several-files) wins; `fix file.c:helper` picks one |
+| Scope | The new source sees the declarations of the function's file |
 | Source lines | The new body belongs to the file `<repl>`: `break <repl>:2` |
 | Breakpoints | `break <function>` follows the new body. A `file:line` breakpoint inside the old body is removed with a message; set it again on `<repl>:line` |
-| Macros | The last file's macros expand; `#` directives are rejected, and a macro the file later `#undef`s is unavailable |
+| Macros | The macros of the function's file expand; `#` directives are rejected, and a macro the file later `#undef`s is unavailable |
 | Statics | A block-scope `static`, `_Thread_local` included, keeps its storage when the new body declares one of the same name and type |
 
 ## Reloading a file

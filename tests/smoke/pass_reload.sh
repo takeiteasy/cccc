@@ -141,12 +141,12 @@ int more_hooked(void) { return 2; }" 59 "fix after a refused reload"
 grep -q "more_hooked replaced" out.txt || { cat out.txt >&2; fail "fix did not run"; }
 cp d.orig d.c
 
-# `fix` reaches the last file only.
+# A `fix` in an earlier file runs the pass too.
 session "pass.c use.c main.c" "fix a_hooked
 int a_hooked(void) { return 9; }" \
     30 "fix of an earlier file's function"
-grep -q "not a function defined in this file" out.txt ||
-    { cat out.txt >&2; fail "fix of an earlier file was accepted"; }
+grep -q "a_hooked replaced" out.txt ||
+    { cat out.txt >&2; fail "fix of an earlier file did not run"; }
 
 # A `static` the reload adds, which only the pass quotes, for a new function.
 cat >qp.c <<'END'
@@ -221,13 +221,11 @@ session "pass.c inc.c" "reload h.h" 30 "reload of a header"
 grep -q "reloaded inc.c: 1 changed" out.txt ||
     { cat out.txt >&2; fail "the header was not reloaded"; }
 
-# Nor one the last file only declares.
+# It replaces the definition of a function the last file only declares.
 printf 'int val(void) { return 1; }\n' >a.c
 printf 'int val(void);\nstatic void stop(void) {}\nint main(void) { stop(); return val(); }\n' >v.c
 session "a.c v.c" "fix val
-int val(void) { return 9; }" 1 "fix of a function the last file declares"
-grep -q "not a function defined in this file" out.txt ||
-    { cat out.txt >&2; fail "fix of a declared function was accepted"; }
+int val(void) { return 9; }" 9 "fix of a function the last file declares"
 
 # What a reload changes or adds in the pass's file is what a later `fix` gets.
 cat >l.c <<'END'
