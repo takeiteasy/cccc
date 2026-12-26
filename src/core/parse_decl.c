@@ -904,6 +904,8 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
+    if (attr->is_auto)
+        check_auto_declarator(vm, attr, ty, dn.tok, false);
     reject_fn_initializer(vm, ty, dn, tok);
     char *name_str = get_ident(vm, dn.tok);
 

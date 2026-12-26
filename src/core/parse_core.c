@@ -831,6 +831,10 @@ Type *object_declspec(VirtualMachine *vm, Token **rest, Token *tok,
     vm->compiler.defer_attr_args++;
     Type *ty = declspec(vm, rest, tok, attr);
     vm->compiler.defer_attr_args--;
+    if (attr->auto_tok && !attr->is_auto && !vm->compiler.current_fn &&
+        vm->compiler.c_std >= CCCC_STD_C23)
+        error_tok(vm, attr->auto_tok,
+                  "'auto' beside a type is not allowed at file scope");
     resolve_type_attr_args(vm, ty);
     return ty;
 }

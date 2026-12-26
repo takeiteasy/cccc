@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `auto` beside a type is a storage class in C23 mode: `auto int x = 42;`, `int auto x`, `for (auto int i = 0; ...)`. It was an error.
 - `--safety=tagging` (`-3`) reuses the blocks freed longest ago when the heap is full. A program that allocated and freed often got `NULL` from `malloc` once every block had been used.
 - `--safety=types` (`-2` and up) no longer reports a member read next to a bit-field that was just written.
 - `--safety=alignment` (`-3`) accepts a member of a packed struct accessed by name, such as `p.i`, `q->i++` or `p.a[i]`. A pointer to such a member, `int *ip = &p.i`, is still reported when it is used.

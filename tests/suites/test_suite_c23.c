@@ -1985,6 +1985,44 @@ int test_constexpr_auto_is_constant(void) {
     return 42;
 }
 
+// Beside a type `auto` is a storage class; alone it infers one.
+typedef int            AutoT;
+typedef struct { int a; } AutoS;
+
+[[cccc::test(return = 42)]]
+int test_auto_beside_a_type(void) {
+    auto int            a = 1;
+    int auto            b = 2;
+    const auto unsigned c = 3;
+    auto int            v[2] = {4, 5}, *p = v;
+    auto AutoT          t = 6;
+    AutoT auto          u = 7;
+    auto AutoT         *q = &t;
+    auto AutoS          s = {8};
+    auto struct { int b; } w = {9};
+    auto int            late;
+    late    = 10;
+    int sum = 0;
+    for (auto int i = 0; i < 3; i++)
+        sum += i;
+    if (a != 1 || b != 2 || c != 3 || p[1] != 5 || t != 6 || u != 7)
+        return 1;
+    if (*q != 6 || s.a != 8 || w.b != 9 || late != 10 || sum != 3)
+        return 2;
+    return 42;
+}
+
+[[cccc::test(return = 42)]]
+int test_auto_infers_without_a_type(void) {
+    auto AutoT = 2.5; // the typedef's name is declared again
+    auto static n = 40L;
+    auto const  k = 1;
+    if (AutoT != 2.5 || sizeof AutoT != sizeof(double) ||
+        sizeof n != sizeof(long))
+        return 1;
+    return n + k + 1;
+}
+
 // alignas and alignof are C23 keywords
 alignas(16) int ka_global;
 struct KaMember {

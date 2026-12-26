@@ -309,10 +309,37 @@ void test_c23_auto_bad_ptr(void) {
     (void)p;
 }
 
-[[cccc::test(expect_compile_error = true)]]
-void test_c23_auto_combined_type(void) {
-    auto int x = 5;
+[[cccc::test(error = "cannot be combined with another storage class")]]
+void test_c23_auto_combined_static(void) {
+    auto static int x = 5;
     (void)x;
+}
+
+[[cccc::test(error = "cannot be combined with another storage class")]]
+void test_c23_auto_combined_typedef(void) {
+    typedef auto int T;
+}
+
+[[cccc::test(error = "storage class specifier is not allowed in this context")]]
+void test_c23_auto_type_name(void) {
+    (void)sizeof(auto int);
+}
+
+[[cccc::test(error = "storage class specifier is not allowed in this context")]]
+void test_c23_auto_member(void) {
+    struct S {
+        auto int x;
+    };
+}
+
+[[cccc::test(error = "invalid storage class for a parameter")]]
+void test_c23_auto_parameter(void) {
+    int f(int auto x);
+}
+
+[[cccc::test(error = "cannot use 'auto' with array or function declarator")]]
+void test_c23_auto_function(void) {
+    auto f(int);
 }
 
 [[cccc::test(expect_compile_error = true)]]

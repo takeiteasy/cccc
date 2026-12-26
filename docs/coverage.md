@@ -56,7 +56,7 @@ See [threading.md](threading.md). Per-feature rows are below and in [stdlib.md](
 | `const` | ✓ | |
 | `volatile` | ✓ | Volatile locals routed via generic LDR/STR (watchpoint-safe, C11 §6.7.3p7) |
 | `register` | ~ | Parsed and accepted; ignored |
-| `auto` (storage class) | ~ | Parsed and accepted; ignored — deprecated in C23 (use `auto` type inference instead) |
+| `auto` (storage class) | ✓ | Beside a type (`auto int x`) it has no effect; without one it [infers the type](types.md#inferred-declarations) in C23 |
 | String literals and concatenation | ✓ | |
 | `L"..."` wide string literals | ✓ | Parsed; stored as UTF-32 |
 | `L'...'` wide character literals | ✓ | |

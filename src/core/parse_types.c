@@ -275,6 +275,38 @@ static Type  *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
 static void   add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
                          Token *start, Token *end, const char *suffix);
 
+// Whether `tok`, a typedef name after `auto`, is the name being declared
+// (`auto T = 1;`) and not the type (`auto T x = 1;`).
+static bool names_inferred_object(Token *tok) {
+    tok = tok->next;
+    for (;;) {
+        if (equal(tok, "[") && equal(tok->next, "[")) {
+            int depth = 0;
+            do {
+                depth += equal(tok, "[") - equal(tok, "]");
+                tok = tok->next;
+            } while (depth > 0 && tok->kind != TK_EOF);
+        } else if (equal(tok, "__attribute__")) {
+            tok = skip_optional_args(tok->next);
+        } else {
+            return equal(tok, "=");
+        }
+    }
+}
+
+// `auto` as a storage class, beside a type.
+static void check_auto_storage_class(VirtualMachine *vm, const VarAttr *attr,
+                                     Token *tok) {
+    if (!attr || attr->in_member_list)
+        error_tok(vm, tok,
+                  "storage class specifier is not allowed in this context");
+    if (attr->is_typedef || attr->is_static || attr->is_extern ||
+        attr->is_register || attr->is_tls || attr->is_constexpr)
+        error_tok(vm, tok,
+                  "'auto' beside a type cannot be combined with another "
+                  "storage class");
+}
+
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     Token *start = tok;
     // A type-name has no VarAttr, but its cleanup attribute still applies.
@@ -307,6 +339,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     bool      is_atomic    = false;
     bool      is_const     = false;
     bool      is_volatile  = false;
+    Token    *auto_tok     = NULL;
 
     // once a type specifier is already established (counter != 0), the
     // token being probed here can only be this declaration's own declarator
@@ -403,17 +436,8 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 tok         = tok->next;
                 continue;
             case DK_AUTO:
-                if (vm->compiler.c_std >= CCCC_STD_C23) {
-                    if (counter != 0)
-                        error_tok(
-                            vm, tok,
-                            "cannot combine 'auto' with other type specifiers");
-                    if (attr)
-                        attr->is_auto = true;
-                    ty      = ty_auto;
-                    counter = OTHER;
-                }
-                tok = tok->next;
+                auto_tok = tok;
+                tok      = tok->next;
                 continue;
             case DK_AUTO_TYPE:
                 if (counter != 0)
@@ -505,7 +529,9 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
             case DK_DECIMAL128:
             case DK_FLOAT16: {
                 Type *ty2 = (dk == DK_NONE) ? find_typedef(vm, tok) : NULL;
-                if (counter)
+                if (counter || (dk == DK_NONE && auto_tok &&
+                                vm->compiler.c_std >= CCCC_STD_C23 &&
+                                names_inferred_object(tok)))
                     goto declspec_done;
                 // C11 6.7.2.3p7: a lone `struct S;` declares S in this scope.
                 bool bare_decl = attr && !attr->in_member_list && tok == start;
@@ -706,6 +732,19 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
         tok = tok->next;
     }
 declspec_done:
+    // Without a type `auto` infers one, beside a type it is a storage class.
+    if (auto_tok && vm->compiler.c_std >= CCCC_STD_C23) {
+        if (counter == 0) {
+            if (attr)
+                attr->is_auto = true;
+            ty      = ty_auto;
+            counter = OTHER;
+        } else {
+            check_auto_storage_class(vm, attr, auto_tok);
+        }
+    }
+    if (attr)
+        attr->auto_tok = auto_tok;
     if (counter == 0 && tok->kind == TK_IDENT &&
         (tok->next->kind == TK_IDENT || equal(tok->next, "*")))
         error_tok(vm, tok, "unknown type name '%.*s'", tok->len, tok->loc);
@@ -834,6 +873,10 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
             tok            = tok->next;
         } else {
             ty2 = declspec(vm, &tok, tok, &attr);
+            if (attr.auto_tok && !attr.is_auto &&
+                vm->compiler.c_std >= CCCC_STD_C23)
+                error_tok(vm, attr.auto_tok,
+                          "invalid storage class for a parameter");
             ty2 = declarator(vm, &tok, tok, ty2, &dn);
         }
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);

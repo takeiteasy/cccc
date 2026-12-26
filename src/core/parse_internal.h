@@ -144,6 +144,7 @@ typedef struct VarAttr {
     int  alloc_size_idx2;
     bool is_malloc;
     bool is_register;
+    Token *auto_tok; // the `auto`; with is_auto it infers the type
 
     // __attribute__((cleanup(fn)))
     Obj   *cleanup_fn;

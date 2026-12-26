@@ -220,6 +220,7 @@ of `-Wall`) flags the gcc-rejected forms:
 | `auto *p = &x;` / `__auto_type *p = &x;` | warns |
 | `auto a = 1, b = 2;` | warns |
 | `auto a = 1, b = 2.0;` | error |
+| `auto int x = 1;` | ✓, infers nothing: beside a type `auto` is a storage class, for variables in a function |
 
 `-Werror=auto-declarator` turns the warning into an error, for code that must
 also build with gcc.
