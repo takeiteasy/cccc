@@ -62,6 +62,8 @@
 #include <fcntl.h>      // host POSIX headers, for init_posix_macros
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <pthread.h>
+#include <sched.h>
 #include <spawn.h>
 #include <dirent.h>
 #include <ftw.h>
@@ -8503,6 +8505,19 @@ static void init_posix_macros(VirtualMachine *vm) {
                  arena_format(vm, "%d", (int)_Alignof(type)))
     SZ("POSIX_SPAWN_FILE_ACTIONS_T", posix_spawn_file_actions_t);
     SZ("POSIX_SPAWNATTR_T", posix_spawnattr_t);
+    SZ("PTHREAD_ATTR_T", pthread_attr_t);
+    SZ("PTHREAD_MUTEX_T", pthread_mutex_t);
+    SZ("PTHREAD_MUTEXATTR_T", pthread_mutexattr_t);
+    SZ("PTHREAD_COND_T", pthread_cond_t);
+    SZ("PTHREAD_CONDATTR_T", pthread_condattr_t);
+    SZ("PTHREAD_RWLOCK_T", pthread_rwlock_t);
+    SZ("PTHREAD_RWLOCKATTR_T", pthread_rwlockattr_t);
+#ifdef __APPLE__
+    SZ("PTHREAD_ONCE_T", pthread_once_t);
+#else
+    SZ("PTHREAD_BARRIER_T", pthread_barrier_t);
+    SZ("PTHREAD_BARRIERATTR_T", pthread_barrierattr_t);
+#endif
 #undef SZ
 #else
     (void)vm;

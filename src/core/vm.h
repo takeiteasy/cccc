@@ -1229,6 +1229,7 @@ struct VirtualMachine {
     ThreadRecord        *adopted_threads;
     struct CallbackGate *callback_gate;
     bool                 callbacks_orphaned; // teardown gave up on one
+    bool                 threads_outlive; // set by teardown: some still run
     int                  teardown_stop; // other threads stop at their next instruction
     int                  exit_started;       // guest exit() is running
     // exit, _Exit, quick_exit and abort end the run (cc_run returns the

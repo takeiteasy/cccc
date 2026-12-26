@@ -28,6 +28,7 @@ int main(void) {
 | `<ftw.h>` | `ftw`, `nftw`, `struct FTW`, `FTW_*` |
 | `<glob.h>` | `glob`, `globfree`, `glob_t`, `GLOB_*` |
 | `<search.h>` | `tsearch`, `tfind`, `tdelete`, `twalk`, `lfind`, `lsearch`, `VISIT` |
+| `<pthread.h>`, `<sched.h>` | POSIX threads; see [threading-pthread.md](threading-pthread.md) |
 | `<sys/types.h>` | `pid_t`, `off_t`, `mode_t`, `ssize_t`, `uid_t`, ... |
 
 The C23 headers also declare the POSIX functions that belong to them:
@@ -45,7 +46,7 @@ A header is added when something needs it.
 
 ## Values and layouts
 
-Constants (`O_*`, `E*`, `S_I*`, `_SC_*`, `CLOCK_*`, ...) take the host's values, and so do the sizes of opaque types such as `posix_spawnattr_t`. A constant the host lacks is undefined, so using it is a compile error.
+Constants (`O_*`, `E*`, `S_I*`, `_SC_*`, `CLOCK_*`, ...) take the host's values, and so do the sizes of opaque types such as `posix_spawnattr_t` and `pthread_mutex_t`. A constant the host lacks is undefined, so using it is a compile error.
 
 The `struct` layouts (`struct stat`, `struct dirent`, `struct flock`) and the scalar types (`off_t`, `ino_t`, ...) are written out per platform.[^layout]
 
@@ -79,7 +80,7 @@ A call that blocks in the host (`read` on a pipe, `waitpid`, `nanosleep`) leaves
 
 | | |
 |---|---|
-| `<pthread.h>`, `qsort_r` | No header yet ([#373](https://github.com/takeiteasy/cccc/issues/373)); use [`<threads.h>`](threading.md) for threads |
+| `qsort_r` | Not declared |
 | `fork` | `posix_spawn` starts a process. A `fork` you declare yourself reaches the host like any libc name; `--ffi-deny=fork` blocks it |
 | `sigaction` handlers, async signal delivery | Only the C signals in `<signal.h>` |
 | Sockets, `poll`, `termios`, `mmap` | No header yet |

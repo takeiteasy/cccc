@@ -1,4 +1,7 @@
-// GIL-backed C11 threads for CCCC VM code, on host pthreads.
+// GIL-backed C11 threads and pthreads for CCCC VM code, on host pthreads.
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1 // pthread_setname_np
+#endif
 #include "cccc.h"
 #include "bytecode.h"
 #include "vm_runtime.h"
@@ -8,6 +11,7 @@
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <string.h>
 
 // The constants below repeat include/threads.h: this file is compiled apart
@@ -23,6 +27,8 @@ enum {
 };
 
 enum { MTX_RECURSIVE = 1, MTX_TIMED = 2 };
+
+typedef void *(*StartRoutine)(void *);
 
 // The guest's mtx_t and cnd_t. The host mutex or condition variable is a
 // SyncHandle, made on first use.
@@ -59,15 +65,18 @@ struct ThreadRecord {
     ExecState            exec;
     long long            start_fn;
     void                *arg;
-    int                  res; // the start function's return, or thrd_exit's code
+    long long            res; // what the start function or the exit call gave
     int                  vm_rc;
     int                  exited;
     int                  detached;
     int                  joined;
+    // Its creator still uses the record, and frees it if `freed` is set.
+    bool                 being_created;
+    bool                 freed;
     TssValue            *values;
     struct ThreadRecord *next;
     // Lock-order tracking (-fthread-safety)
-    void **held_locks; // the mtx_t addresses this thread holds
+    void **held_locks; // the mutexes and write locks this thread holds
     int    held_locks_count;
     int    held_locks_cap;
     int    race_slot; // race.h
@@ -161,8 +170,7 @@ static ThreadState *thread_state(VirtualMachine *vm) {
         vm->thread_state = calloc(1, sizeof(ThreadState));
         if (!vm->thread_state)
             return NULL;
-        vm->thread_state->main_thread.vm          = vm;
-        vm->thread_state->main_thread.host_thread = pthread_self();
+        vm->thread_state->main_thread.vm = vm;
         pthread_mutex_init(&vm->thread_state->ended_lock, NULL);
         pthread_cond_init(&vm->thread_state->ended, NULL);
     }
@@ -215,6 +223,9 @@ void cccc_thrd_main_unwinding(VirtualMachine *vm) {
 // Start of a top-level run on main: a worker that ran since main last held
 // the GIL left its own stack, TLS and epochs in the VM's fields.
 void cccc_thrd_main_reclaim(VirtualMachine *vm) {
+    ThreadState *state = t_locals.self ? NULL : thread_state(vm);
+    if (state)
+        state->main_thread.host_thread = pthread_self();
     MainSnapshot *snap = vm->main_snapshot;
     if (t_locals.self || !snap || !snap->released)
         return;
@@ -379,6 +390,10 @@ static void free_race_and_tls(ThreadRecord *rec) {
 static void free_thread_record(ThreadRecord *rec) {
     if (!rec)
         return;
+    if (rec->being_created) {
+        rec->freed = true;
+        return;
+    }
     if (rec->epoch && rec->vm) {
         ThreadRecord **cur = &rec->vm->test_threads;
         while (*cur && *cur != rec)
@@ -472,39 +487,39 @@ static void lock_graph_forget(VirtualMachine *vm, void *mutex) {
     vm->lock_graph_size = kept;
 }
 
-// Returns 1 if the lock attempt should be abandoned (a thread locking a
-// non-recursive mutex it holds would block forever), 0 otherwise.
-static int check_lock_safety(VirtualMachine *vm, ThreadRecord *tr,
-                             void *mutex) {
-    for (int i = 0; i < tr->held_locks_count; i++) {
-        if (tr->held_locks[i] == mutex) {
-            if (((GuestMtx *)mutex)->type & MTX_RECURSIVE)
-                return 0;
-            fprintf(stderr,
-                    "\n====== DEADLOCK: double-lock detected ======\n"
-                    "Thread %p attempted to lock mutex %p a second time\n"
-                    "without an intervening unlock (non-recursive mutex).\n"
-                    "============================================\n",
-                    (void *)tr, mutex);
-            return 1;
-        }
-    }
-    // Lock-order inversion check: for each lock H currently held, see if the
-    // reverse edge (mutex -> H) already exists in the graph.
+static bool holds_lock(const ThreadRecord *tr, const void *lock) {
+    for (int i = 0; i < tr->held_locks_count; i++)
+        if (tr->held_locks[i] == lock)
+            return true;
+    return false;
+}
+
+static void report_double_lock(const ThreadRecord *tr, const void *mutex) {
+    fprintf(stderr,
+            "\n====== DEADLOCK: double-lock detected ======\n"
+            "Thread %p attempted to lock mutex %p a second time\n"
+            "without an intervening unlock (non-recursive mutex).\n"
+            "============================================\n",
+            (const void *)tr, mutex);
+}
+
+// For each lock held, reports it when some thread took the two the other way
+// round, and records this order.
+static void check_lock_order(VirtualMachine *vm, ThreadRecord *tr,
+                             void *lock) {
     for (int i = 0; i < tr->held_locks_count; i++) {
         void *held = tr->held_locks[i];
-        if (lock_graph_has_edge(vm, mutex, held)) {
+        if (lock_graph_has_edge(vm, lock, held)) {
             fprintf(stderr,
                     "\n====== LOCK ORDER INVERSION detected ======\n"
                     "Thread %p is acquiring mutex %p while holding %p,\n"
                     "but another thread previously acquired them in the "
                     "opposite order.\nThis is a potential deadlock.\n"
                     "===========================================\n",
-                    (void *)tr, mutex, held);
+                    (void *)tr, lock, held);
         }
-        lock_graph_add_edge(vm, held, mutex);
+        lock_graph_add_edge(vm, held, lock);
     }
-    return 0;
 }
 
 static bool run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
@@ -544,6 +559,8 @@ static void *vm_thread_start(void *arg) {
     cccc_unwind_hold_begin();
     cccc_gil_take_held(vm, rec->gil);
     cccc_unwind_hold_end();
+    // Its creator may not have run since: the thread can already use its handle.
+    rec->host_thread = pthread_self();
     if (rec->comptime_ended)
         return end_comptime_thread(vm, rec);
     ThreadRecord *saved_active  = vm->active_thread;
@@ -594,7 +611,7 @@ static void *vm_thread_start(void *arg) {
         comptime_thread_failed(vm, rec);
     // thrd_exit recorded its code; REG_A0 may be a restored callback frame's.
     if (!rec->exited_via_thrd_exit)
-        rec->res = (int)vm->regs[REG_A0];
+        rec->res = vm->regs[REG_A0];
     if (rec->vm_rc && !rec->comptime_level) {
         // The fault may be an overflow of this stack.
         vm->sp = vm->bp = stack_top;
@@ -845,28 +862,41 @@ void cccc_thrd_release_adopted(VirtualMachine *vm) {
     pthread_mutex_unlock(&adopted_lock);
 }
 
-// The record behind a handle the guest passed. NULL for one never made here or
-// already freed, and for main.
+// The record behind a C11 handle the guest passed. NULL for one never made here
+// or already freed.
 static ThreadRecord *find_thread(VirtualMachine *vm, long long handle) {
+    ThreadState *state = thread_state(vm);
+    if (state && (long long)&state->main_thread == handle)
+        return &state->main_thread;
     for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
         if ((long long)rec == handle)
             return rec;
     return NULL;
 }
 
-static long long wrap_thrd_create(long long thrp, long long func,
-                                  long long arg) {
-    VirtualMachine *vm = current_vm();
-    if (!vm || !thrp || !func)
-        return THRD_ERROR;
+// The same for a pthread handle. NULL for a library's own thread.
+static ThreadRecord *find_pthread(VirtualMachine *vm, pthread_t thread) {
+    ThreadState *state = thread_state(vm);
+    if (state && pthread_equal(state->main_thread.host_thread, thread))
+        return &state->main_thread;
+    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
+        if (pthread_equal(rec->host_thread, thread))
+            return rec;
+    return NULL;
+}
 
-    Pc entry = cc_guest_fn_entry(vm, func);
+// Starts a guest thread and returns 0 or an errno value. `*handle` is the C11
+// handle and `*host` the pthread one; either may be NULL.
+static int create_thread(VirtualMachine *vm, long long func, long long arg,
+                         const pthread_attr_t *attr, void **handle,
+                         pthread_t *host) {
+    Pc entry = func ? cc_guest_fn_entry(vm, func) : CCCC_INVALID_PC;
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
-        return THRD_ERROR;
+        return EINVAL;
 
     ThreadRecord *rec = calloc(1, sizeof(*rec));
     if (!rec)
-        return THRD_NOMEM;
+        return ENOMEM;
     rec->vm       = vm;
     rec->gil      = vm->gil_mutex;
     rec->start_fn = func;
@@ -876,7 +906,7 @@ static long long wrap_thrd_create(long long thrp, long long func,
     rec->epoch = self && self->epoch ? self->epoch : vm->thread_epoch;
     if (cccc_exec_state_alloc_stack(vm, &rec->exec) != 0) {
         free(rec);
-        return THRD_NOMEM;
+        return ENOMEM;
     }
     // The thread's TLS copy starts from the creator's template. LDTLS3 needs
     // the base itself aligned, not just the offset into it.
@@ -892,7 +922,7 @@ static long long wrap_thrd_create(long long thrp, long long func,
                            rec->tls_size) != 0) {
             cccc_exec_state_release_stack(vm, &rec->exec);
             free(rec);
-            return THRD_NOMEM;
+            return ENOMEM;
         }
         memcpy(rec->tls_seg, tmpl, rec->tls_size);
     }
@@ -901,104 +931,128 @@ static long long wrap_thrd_create(long long thrp, long long func,
         rec->test_next   = vm->test_threads;
         vm->test_threads = rec;
     }
+    int detach_state = PTHREAD_CREATE_JOINABLE;
+    if (attr)
+        pthread_attr_getdetachstate(attr, &detach_state);
+    rec->detached = detach_state == PTHREAD_CREATE_DETACHED;
     link_thread(vm, rec);
     rec->race_slot = cc_race_thread_new(vm, false);
 
+    pthread_t thread;
+    rec->being_created = true;
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
-    int rc = pthread_create(&rec->host_thread, NULL, vm_thread_start, rec);
+    int rc = pthread_create(&thread, attr, vm_thread_start, rec);
     acquire_and_restore_gil(vm, &caller_state);
+    rec->being_created = false;
 
     if (rc != 0) {
         unlink_thread(vm, rec);
         free_thread_record(rec);
-        return rc == ENOMEM ? THRD_NOMEM : THRD_ERROR;
+        return rc;
     }
-
-    *(void **)thrp = rec;
-    return THRD_SUCCESS;
+    if (handle)
+        *handle = rec;
+    if (host)
+        *host = thread;
+    if (rec->freed)
+        free_thread_record(rec);
+    else
+        rec->host_thread = thread;
+    return 0;
 }
 
-// Main's host thread is not one to join: it goes on to end the program.
-static bool join_main(VirtualMachine *vm) {
-    ThreadRecord *rec = &vm->thread_state->main_thread;
-    if (rec->joined || rec->detached || current_thread(vm) == rec)
-        return false;
+static long long wrap_thrd_create(long long thrp, long long func,
+                                  long long arg) {
+    VirtualMachine *vm = current_vm();
+    if (!vm || !thrp)
+        return THRD_ERROR;
+    int rc = create_thread(vm, func, arg, NULL, (void **)thrp, NULL);
+    return rc == 0 ? THRD_SUCCESS : rc == ENOMEM ? THRD_NOMEM : THRD_ERROR;
+}
+
+// Joins a thread of the program: 0 or an errno value.
+static int join_thread(VirtualMachine *vm, ThreadRecord *rec,
+                       long long *result) {
+    if (rec == current_thread(vm))
+        return EDEADLK;
+    if (rec->joined || rec->detached)
+        return EINVAL;
+    // Claimed before the GIL goes: a second joiner is turned away.
     rec->joined = 1;
-    while (!rec->exited)
-        wait_thread_end(vm);
-    cc_race_acquire(vm, rec);
-    return true;
+    if (rec == &vm->thread_state->main_thread) {
+        // Its host thread goes on to end the program.
+        while (!rec->exited)
+            wait_thread_end(vm);
+        cc_race_acquire(vm, rec);
+        *result = rec->res;
+        return 0;
+    }
+    pthread_t thread = rec->host_thread; // the thread itself sets it too
+    GilPause  caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = pthread_join(thread, NULL);
+    acquire_and_restore_gil(vm, &caller_state);
+    if (rc != 0) {
+        rec->joined = 0;
+        return rc;
+    }
+    cc_race_thread_join(vm, rec->race_slot);
+    *result = rec->res;
+    unlink_thread(vm, rec);
+    free_thread_record(rec);
+    return 0;
 }
 
-static bool is_main_handle(VirtualMachine *vm, long long thr) {
-    return vm->thread_state && thr == (long long)&vm->thread_state->main_thread;
+static int detach_thread(VirtualMachine *vm, ThreadRecord *rec) {
+    if (rec->joined || rec->detached)
+        return EINVAL;
+    if (rec != &vm->thread_state->main_thread) {
+        int rc = pthread_detach(rec->host_thread);
+        if (rc != 0)
+            return rc;
+    }
+    rec->detached = 1;
+    if (rec->exited && rec != &vm->thread_state->main_thread) {
+        unlink_thread(vm, rec);
+        free_thread_record(rec);
+    }
+    return 0;
 }
 
 static long long wrap_thrd_join(long long thr, long long resp) {
     VirtualMachine *vm  = current_vm();
-    if (vm && is_main_handle(vm, thr)) {
-        if (!join_main(vm))
-            return THRD_ERROR;
-        if (resp)
-            *(int *)resp = vm->thread_state->main_thread.res;
-        return THRD_SUCCESS;
-    }
     ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
-    if (!rec || rec->joined || rec->detached)
+    long long       result;
+    if (!rec || join_thread(vm, rec, &result) != 0)
         return THRD_ERROR;
-
-    // Claimed before the GIL goes: a second joiner is turned away.
-    rec->joined = 1;
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc = pthread_join(rec->host_thread, NULL);
-    acquire_and_restore_gil(vm, &caller_state);
-    if (rc != 0) {
-        rec->joined = 0;
-        return THRD_ERROR;
-    }
-    cc_race_thread_join(vm, rec->race_slot);
     if (resp)
-        *(int *)resp = rec->res;
-    unlink_thread(vm, rec);
-    free_thread_record(rec);
+        *(int *)resp = (int)result;
     return THRD_SUCCESS;
 }
 
 static long long wrap_thrd_detach(long long thr) {
-    VirtualMachine *vm = current_vm();
-    if (vm && is_main_handle(vm, thr)) {
-        ThreadRecord *main_thread = &vm->thread_state->main_thread;
-        if (main_thread->joined || main_thread->detached)
-            return THRD_ERROR;
-        main_thread->detached = 1;
-        return THRD_SUCCESS;
+    VirtualMachine *vm  = current_vm();
+    ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
+    return rec && detach_thread(vm, rec) == 0 ? THRD_SUCCESS : THRD_ERROR;
+}
+
+// Ends the calling thread, or on a library's thread the current callback.
+static void exit_thread(VirtualMachine *vm, long long result) {
+    ThreadRecord *rec = current_thread(vm);
+    if (rec) {
+        rec->res                  = result;
+        rec->exited_via_thrd_exit = 1;
     }
-    ThreadRecord *rec = vm ? find_thread(vm, thr) : NULL;
-    if (!rec || rec->joined || rec->detached ||
-        pthread_detach(rec->host_thread) != 0)
-        return THRD_ERROR;
-    rec->detached = 1;
-    if (rec->exited) {
-        unlink_thread(vm, rec);
-        free_thread_record(rec);
-    }
-    return THRD_SUCCESS;
+    vm->regs[REG_A0] = result;
+    vm->pc           = CCCC_INVALID_PC;
+    cccc_thread_exit_begin();
 }
 
 static long long wrap_thrd_exit(long long code) {
     VirtualMachine *vm = current_vm();
-    if (!vm)
-        return 0;
-    ThreadRecord *rec = current_thread(vm);
-    if (rec) {
-        rec->res                    = (int)code;
-        rec->exited_via_thrd_exit = 1;
-    }
-    vm->regs[REG_A0] = code;
-    vm->pc           = CCCC_INVALID_PC;
-    cccc_thread_exit_begin();
+    if (vm)
+        exit_thread(vm, code);
     return 0;
 }
 
@@ -1323,10 +1377,6 @@ void cccc_thrd_finish_main(VirtualMachine *vm) {
     cccc_main_leave(vm, entered);
 }
 
-// ---- C11 <threads.h> natives ----
-
-#include <sched.h>
-
 static void yield_gil(VirtualMachine *vm) {
     GilPause pause;
     save_and_release_gil(vm, &pause);
@@ -1405,52 +1455,58 @@ static void note_locked(VirtualMachine *vm, void *mutex) {
         thread_add_held_lock(tr, mutex);
 }
 
-static long long wrap_mtx_lock(long long mtxp) {
-    VirtualMachine  *vm   = current_vm();
-    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
-    if (!vm || !host)
-        return THRD_ERROR;
+static void note_unlocked(VirtualMachine *vm, void *mutex) {
+    if (!(vm->flags & CCCC_THREAD_SAFETY))
+        return;
+    cc_race_release(vm, mutex);
+    ThreadRecord *tr = current_thread(vm);
+    if (tr)
+        thread_remove_held_lock(tr, mutex);
+}
+
+// The cores below return 0 or an errno value. `key` is the lock's address in
+// the guest, which -fthread-safety knows it by.
+
+static int lock_mutex(VirtualMachine *vm, void *key, pthread_mutex_t *host) {
     if (vm->flags & CCCC_THREAD_SAFETY) {
         ThreadRecord *tr = current_thread(vm);
-        if (tr && check_lock_safety(vm, tr, (void *)mtxp))
-            return THRD_ERROR;
+        if (tr && holds_lock(tr, key)) {
+            // The host gives the owner only a recursive mutex.
+            if (pthread_mutex_trylock(host) != 0) {
+                report_double_lock(tr, key);
+                return EDEADLK;
+            }
+            note_locked(vm, key);
+            return 0;
+        }
+        if (tr)
+            check_lock_order(vm, tr, key);
     }
     GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc = pthread_mutex_lock(host);
     acquire_and_restore_gil(vm, &caller_state);
-    if (rc != 0)
-        return THRD_ERROR;
-    note_locked(vm, (void *)mtxp);
-    return THRD_SUCCESS;
+    if (rc == 0)
+        note_locked(vm, key);
+    return rc;
 }
 
-static long long wrap_mtx_trylock(long long mtxp) {
-    VirtualMachine  *vm   = current_vm();
-    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
-    if (!vm || !host)
-        return THRD_ERROR;
+static int trylock_mutex(VirtualMachine *vm, void *key,
+                         pthread_mutex_t *host) {
     int rc = pthread_mutex_trylock(host);
-    if (rc == EBUSY)
-        return THRD_BUSY;
-    if (rc != 0)
-        return THRD_ERROR;
-    note_locked(vm, (void *)mtxp);
-    return THRD_SUCCESS;
+    if (rc == 0)
+        note_locked(vm, key);
+    return rc;
 }
 
-static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
-    VirtualMachine  *vm   = current_vm();
-    GuestMtx        *mtx  = (GuestMtx *)mtxp;
-    pthread_mutex_t *host = ensure_mtx(mtx);
-    if (!vm || !host || !tsp || !(mtx->type & MTX_TIMED))
-        return THRD_ERROR;
-    const struct timespec *abs_ts = (const struct timespec *)tsp;
-    GilPause               caller_state;
+static int timedlock_mutex(VirtualMachine *vm, void *key,
+                           pthread_mutex_t       *host,
+                           const struct timespec *deadline) {
+    GilPause caller_state;
     save_and_release_gil(vm, &caller_state);
     int rc;
 #if defined(__linux__)
-    rc = pthread_mutex_timedlock(host, abs_ts);
+    rc = pthread_mutex_timedlock(host, deadline);
 #else
     // macOS has no pthread_mutex_timedlock: poll every millisecond.
     for (;;) {
@@ -1459,8 +1515,9 @@ static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
             break;
         struct timespec now;
         clock_gettime(CLOCK_REALTIME, &now);
-        if (now.tv_sec > abs_ts->tv_sec ||
-            (now.tv_sec == abs_ts->tv_sec && now.tv_nsec >= abs_ts->tv_nsec)) {
+        if (now.tv_sec > deadline->tv_sec ||
+            (now.tv_sec == deadline->tv_sec &&
+             now.tv_nsec >= deadline->tv_nsec)) {
             rc = ETIMEDOUT;
             break;
         }
@@ -1469,28 +1526,74 @@ static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
     }
 #endif
     acquire_and_restore_gil(vm, &caller_state);
-    if (rc == ETIMEDOUT)
-        return THRD_TIMEDOUT;
-    if (rc != 0)
+    if (rc == 0)
+        note_locked(vm, key);
+    return rc;
+}
+
+static int unlock_mutex(VirtualMachine *vm, void *key, pthread_mutex_t *host) {
+    int rc = pthread_mutex_unlock(host);
+    if (rc == 0)
+        note_unlocked(vm, key);
+    return rc;
+}
+
+static int wait_cond(VirtualMachine *vm, pthread_cond_t *cond, void *key,
+                     pthread_mutex_t *host, const struct timespec *deadline) {
+    cc_race_release(vm, key);
+    GilPause caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = deadline ? pthread_cond_timedwait(cond, host, deadline)
+                      : pthread_cond_wait(cond, host);
+    acquire_and_restore_gil(vm, &caller_state);
+    cc_race_acquire(vm, key);
+    return rc;
+}
+
+static int thrd_status(int rc) {
+    switch (rc) {
+    case 0:         return THRD_SUCCESS;
+    case EBUSY:     return THRD_BUSY;
+    case ETIMEDOUT: return THRD_TIMEDOUT;
+    default:        return THRD_ERROR;
+    }
+}
+
+static long long wrap_mtx_lock(long long mtxp) {
+    VirtualMachine  *vm   = current_vm();
+    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
+    return vm && host ? thrd_status(lock_mutex(vm, (void *)mtxp, host))
+                      : THRD_ERROR;
+}
+
+static long long wrap_mtx_trylock(long long mtxp) {
+    VirtualMachine  *vm   = current_vm();
+    pthread_mutex_t *host = ensure_mtx((GuestMtx *)mtxp);
+    return vm && host ? thrd_status(trylock_mutex(vm, (void *)mtxp, host))
+                      : THRD_ERROR;
+}
+
+static long long wrap_mtx_timedlock(long long mtxp, long long tsp) {
+    VirtualMachine  *vm   = current_vm();
+    GuestMtx        *mtx  = (GuestMtx *)mtxp;
+    pthread_mutex_t *host = ensure_mtx(mtx);
+    if (!vm || !host || !tsp || !(mtx->type & MTX_TIMED))
         return THRD_ERROR;
-    note_locked(vm, (void *)mtxp);
-    return THRD_SUCCESS;
+    return thrd_status(
+        timedlock_mutex(vm, mtx, host, (const struct timespec *)tsp));
 }
 
 static long long wrap_mtx_unlock(long long mtxp) {
     VirtualMachine *vm  = current_vm();
     GuestMtx       *mtx = (GuestMtx *)mtxp;
-    if (!mtx || !mtx->handle)
+    if (!vm || !mtx || !mtx->handle)
         return THRD_ERROR;
-    if (pthread_mutex_unlock((pthread_mutex_t *)mtx->handle) != 0)
-        return THRD_ERROR;
-    if (vm && (vm->flags & CCCC_THREAD_SAFETY)) {
-        cc_race_release(vm, mtx);
-        ThreadRecord *tr = current_thread(vm);
-        if (tr)
-            thread_remove_held_lock(tr, (void *)mtxp);
-    }
-    return THRD_SUCCESS;
+    return thrd_status(unlock_mutex(vm, mtx, (pthread_mutex_t *)mtx->handle));
+}
+
+static void forget_lock(VirtualMachine *vm, void *key, size_t size) {
+    lock_graph_forget(vm, key);
+    cc_race_forget(vm, key, size);
 }
 
 static long long wrap_mtx_destroy(long long mtxp) {
@@ -1500,44 +1603,30 @@ static long long wrap_mtx_destroy(long long mtxp) {
         return 0;
     pthread_mutex_destroy((pthread_mutex_t *)mtx->handle);
     sync_handle_free(vm, mtx->handle);
-    lock_graph_forget(vm, mtx);
-    cc_race_forget(vm, mtx, sizeof(*mtx));
+    forget_lock(vm, mtx, sizeof(*mtx));
     mtx->handle = NULL;
     mtx->state  = 0;
     return 0;
 }
 
-static long long wrap_cnd_wait(long long condp, long long mtxp) {
+static long long cnd_wait_until(long long condp, long long mtxp,
+                                const struct timespec *deadline) {
     VirtualMachine  *vm    = current_vm();
     pthread_cond_t  *cond  = ensure_cond((GuestCnd *)condp);
     pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
     if (!vm || !cond || !mutex)
         return THRD_ERROR;
-    cc_race_release(vm, (void *)mtxp);
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc = pthread_cond_wait(cond, mutex);
-    acquire_and_restore_gil(vm, &caller_state);
-    cc_race_acquire(vm, (void *)mtxp);
-    return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
+    return thrd_status(wait_cond(vm, cond, (void *)mtxp, mutex, deadline));
+}
+
+static long long wrap_cnd_wait(long long condp, long long mtxp) {
+    return cnd_wait_until(condp, mtxp, NULL);
 }
 
 static long long wrap_cnd_timedwait(long long condp, long long mtxp,
                                     long long tsp) {
-    VirtualMachine  *vm    = current_vm();
-    pthread_cond_t  *cond  = ensure_cond((GuestCnd *)condp);
-    pthread_mutex_t *mutex = ensure_mtx((GuestMtx *)mtxp);
-    if (!vm || !cond || !mutex || !tsp)
-        return THRD_ERROR;
-    cc_race_release(vm, (void *)mtxp);
-    GilPause caller_state;
-    save_and_release_gil(vm, &caller_state);
-    int rc = pthread_cond_timedwait(cond, mutex, (const struct timespec *)tsp);
-    acquire_and_restore_gil(vm, &caller_state);
-    cc_race_acquire(vm, (void *)mtxp);
-    if (rc == ETIMEDOUT)
-        return THRD_TIMEDOUT;
-    return rc == 0 ? THRD_SUCCESS : THRD_ERROR;
+    return tsp ? cnd_wait_until(condp, mtxp, (const struct timespec *)tsp)
+               : THRD_ERROR;
 }
 
 // The flag is 0 (not run), 1 (running) or 2 (done); a caller that loses the
@@ -1564,7 +1653,458 @@ static long long wrap_call_once(long long flagp, long long func) {
     return 0;
 }
 
+// ---- <pthread.h> natives ----
+//
+// They work on the host's own objects in guest memory, so a lock can be shared
+// with a C library, and return errno values.
+
+// A thread's interpreter runs on its host stack, so a stack is never smaller
+// than the default, nor memory the guest picked. The rest is as asked.
+static int host_attr_init(pthread_attr_t *host, const pthread_attr_t *guest) {
+    int rc = pthread_attr_init(host);
+    if (rc != 0)
+        return rc;
+    int                value;
+    size_t             size, own_size;
+    struct sched_param param;
+    pthread_attr_getdetachstate(guest, &value);
+    pthread_attr_setdetachstate(host, value);
+    pthread_attr_getguardsize(guest, &size);
+    pthread_attr_setguardsize(host, size);
+    pthread_attr_getstacksize(guest, &size);
+    pthread_attr_getstacksize(host, &own_size);
+    if (size > own_size)
+        pthread_attr_setstacksize(host, size);
+    pthread_attr_getscope(guest, &value);
+    pthread_attr_setscope(host, value);
+    pthread_attr_getinheritsched(guest, &value);
+    pthread_attr_setinheritsched(host, value);
+    pthread_attr_getschedpolicy(guest, &value);
+    pthread_attr_setschedpolicy(host, value);
+    pthread_attr_getschedparam(guest, &param);
+    pthread_attr_setschedparam(host, &param);
+    return 0;
+}
+
+static long long wrap_pthread_create(long long threadp, long long attrp,
+                                     long long func, long long arg) {
+    VirtualMachine *vm = current_vm();
+    if (!vm || !threadp)
+        return EINVAL;
+    pthread_attr_t attr;
+    if (attrp) {
+        int rc = host_attr_init(&attr, (const pthread_attr_t *)attrp);
+        if (rc != 0)
+            return rc;
+    }
+    int rc = create_thread(vm, func, arg, attrp ? &attr : NULL, NULL,
+                           (pthread_t *)threadp);
+    if (attrp)
+        pthread_attr_destroy(&attr);
+    return rc;
+}
+
+static long long wrap_pthread_join(long long thr, long long resp) {
+    VirtualMachine *vm = current_vm();
+    if (!vm)
+        return EINVAL;
+    ThreadRecord *rec = find_pthread(vm, (pthread_t)thr);
+    long long     result;
+    int           rc;
+    if (rec) {
+        rc = join_thread(vm, rec, &result);
+    } else {
+        void    *host_result;
+        GilPause caller_state;
+        save_and_release_gil(vm, &caller_state);
+        rc = pthread_join((pthread_t)thr, &host_result);
+        acquire_and_restore_gil(vm, &caller_state);
+        cc_race_acquire(vm, NULL);
+        result = (long long)host_result;
+    }
+    if (rc == 0 && resp)
+        *(void **)resp = (void *)result;
+    return rc;
+}
+
+static long long wrap_pthread_detach(long long thr) {
+    VirtualMachine *vm  = current_vm();
+    ThreadRecord   *rec = vm ? find_pthread(vm, (pthread_t)thr) : NULL;
+    return rec ? detach_thread(vm, rec) : pthread_detach((pthread_t)thr);
+}
+
+static long long wrap_pthread_exit(long long result) {
+    VirtualMachine *vm = current_vm();
+    if (vm)
+        exit_thread(vm, result);
+    return 0;
+}
+
+static long long wrap_pthread_self(void) {
+    return (long long)pthread_self();
+}
+
+static long long wrap_pthread_equal(long long a, long long b) {
+    return pthread_equal((pthread_t)a, (pthread_t)b);
+}
+
+static long long wrap_pthread_mutex_lock(long long m) {
+    VirtualMachine *vm = current_vm();
+    return vm ? lock_mutex(vm, (void *)m, (pthread_mutex_t *)m) : EINVAL;
+}
+
+static long long wrap_pthread_mutex_trylock(long long m) {
+    VirtualMachine *vm = current_vm();
+    return vm ? trylock_mutex(vm, (void *)m, (pthread_mutex_t *)m) : EINVAL;
+}
+
+static long long wrap_pthread_mutex_unlock(long long m) {
+    VirtualMachine *vm = current_vm();
+    return vm ? unlock_mutex(vm, (void *)m, (pthread_mutex_t *)m) : EINVAL;
+}
+
+static long long wrap_pthread_mutex_destroy(long long m) {
+    VirtualMachine *vm = current_vm();
+    int             rc = pthread_mutex_destroy((pthread_mutex_t *)m);
+    if (rc == 0 && vm)
+        forget_lock(vm, (void *)m, sizeof(pthread_mutex_t));
+    return rc;
+}
+
+static long long wrap_pthread_cond_wait(long long cond, long long m) {
+    VirtualMachine *vm = current_vm();
+    return vm ? wait_cond(vm, (pthread_cond_t *)cond, (void *)m,
+                          (pthread_mutex_t *)m, NULL)
+              : EINVAL;
+}
+
+static long long wrap_pthread_cond_timedwait(long long cond, long long m,
+                                             long long deadline) {
+    VirtualMachine *vm = current_vm();
+    return vm && deadline
+               ? wait_cond(vm, (pthread_cond_t *)cond, (void *)m,
+                           (pthread_mutex_t *)m,
+                           (const struct timespec *)deadline)
+               : EINVAL;
+}
+
+// Readers and writers pass on two clocks, so that readers do not order each
+// other. A writer is known by the lock's address, the readers by the next byte.
+static void *readers_of(void *lock) {
+    return (char *)lock + 1;
+}
+
+static void note_rwlocked(VirtualMachine *vm, void *lock, bool write) {
+    if (!(vm->flags & CCCC_THREAD_SAFETY))
+        return;
+    cc_race_acquire(vm, lock);
+    if (!write)
+        return;
+    cc_race_acquire(vm, readers_of(lock));
+    ThreadRecord *tr = current_thread(vm);
+    if (tr)
+        thread_add_held_lock(tr, lock);
+}
+
+typedef int (*RwlockFn)(pthread_rwlock_t *);
+
+static int lock_rwlock(void *lock, bool write, RwlockFn fn) {
+    VirtualMachine *vm = current_vm();
+    if (!vm)
+        return EINVAL;
+    ThreadRecord *tr =
+        vm->flags & CCCC_THREAD_SAFETY ? current_thread(vm) : NULL;
+    if (tr && write && !holds_lock(tr, lock))
+        check_lock_order(vm, tr, lock);
+    GilPause caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = fn(lock);
+    acquire_and_restore_gil(vm, &caller_state);
+    if (rc == 0)
+        note_rwlocked(vm, lock, write);
+    return rc;
+}
+
+static int trylock_rwlock(void *lock, bool write, RwlockFn fn) {
+    VirtualMachine *vm = current_vm();
+    int             rc = fn(lock);
+    if (rc == 0 && vm)
+        note_rwlocked(vm, lock, write);
+    return rc;
+}
+
+static long long wrap_pthread_rwlock_rdlock(long long lock) {
+    return lock_rwlock((void *)lock, false, pthread_rwlock_rdlock);
+}
+
+static long long wrap_pthread_rwlock_wrlock(long long lock) {
+    return lock_rwlock((void *)lock, true, pthread_rwlock_wrlock);
+}
+
+static long long wrap_pthread_rwlock_tryrdlock(long long lock) {
+    return trylock_rwlock((void *)lock, false, pthread_rwlock_tryrdlock);
+}
+
+static long long wrap_pthread_rwlock_trywrlock(long long lock) {
+    return trylock_rwlock((void *)lock, true, pthread_rwlock_trywrlock);
+}
+
+static long long wrap_pthread_rwlock_unlock(long long lock) {
+    VirtualMachine *vm = current_vm();
+    int             rc = pthread_rwlock_unlock((pthread_rwlock_t *)lock);
+    if (rc != 0 || !vm || !(vm->flags & CCCC_THREAD_SAFETY))
+        return rc;
+    ThreadRecord *tr = current_thread(vm);
+    if (tr && holds_lock(tr, (void *)lock))
+        note_unlocked(vm, (void *)lock);
+    else
+        cc_race_release(vm, readers_of((void *)lock));
+    return 0;
+}
+
+static long long wrap_pthread_rwlock_destroy(long long lock) {
+    VirtualMachine *vm = current_vm();
+    int             rc = pthread_rwlock_destroy((pthread_rwlock_t *)lock);
+    if (rc == 0 && vm)
+        forget_lock(vm, (void *)lock, sizeof(pthread_rwlock_t));
+    return rc;
+}
+
+// The guest function a pthread_once on this thread is to call. The host makes
+// the other callers wait, so the GIL is free meanwhile.
+typedef struct {
+    VirtualMachine *vm;
+    long long       func;
+    const void     *flag;
+    GilPause        pause;
+} OnceCall;
+static _Thread_local OnceCall *t_once;
+
+static void run_once(void) {
+    OnceCall *call = t_once;
+    acquire_and_restore_gil(call->vm, &call->pause);
+    long long ignored;
+    cccc_call_guest_callback(call->vm, call->func, NULL, 0, &ignored);
+    cc_race_release(call->vm, call->flag);
+    save_and_release_gil(call->vm, &call->pause);
+}
+
+static long long wrap_pthread_once(long long flag, long long func) {
+    VirtualMachine *vm = current_vm();
+    if (!vm || !flag || !func)
+        return EINVAL;
+    OnceCall  call  = {.vm = vm, .func = func, .flag = (void *)flag};
+    OnceCall *outer = t_once;
+    t_once          = &call;
+    save_and_release_gil(vm, &call.pause);
+    int rc = pthread_once((pthread_once_t *)flag, run_once);
+    acquire_and_restore_gil(vm, &call.pause);
+    t_once = outer;
+    cc_race_acquire(vm, (void *)flag);
+    return rc;
+}
+
+// Keys are the VM's own, as its threads run the destructors.
+static long long wrap_pthread_key_create(long long keyp, long long dtor) {
+    unsigned int key;
+    long long    status = wrap_tss_create((long long)&key, dtor);
+    if (!keyp || status != THRD_SUCCESS)
+        return status == THRD_NOMEM ? ENOMEM : EINVAL;
+    *(pthread_key_t *)keyp = key;
+    return 0;
+}
+
+static long long wrap_pthread_key_delete(long long key) {
+    VirtualMachine *vm  = current_vm();
+    TssKey         *rec = vm ? find_key(vm, (int)key) : NULL;
+    if (!rec || rec->deleted)
+        return EINVAL;
+    rec->deleted = 1;
+    return 0;
+}
+
+static long long wrap_pthread_setspecific(long long key, long long value) {
+    long long status = wrap_tss_set(key, value);
+    return status == THRD_SUCCESS ? 0 : status == THRD_NOMEM ? ENOMEM : EINVAL;
+}
+
+static long long wrap_sched_yield(void) {
+    return wrap_thrd_yield();
+}
+
+#if defined(__linux__)
+static long long wrap_pthread_mutex_timedlock(long long m, long long deadline) {
+    VirtualMachine *vm = current_vm();
+    return vm && deadline
+               ? timedlock_mutex(vm, (void *)m, (pthread_mutex_t *)m,
+                                 (const struct timespec *)deadline)
+               : EINVAL;
+}
+
+static int timedlock_rwlock(void *lock, const struct timespec *deadline,
+                            bool write) {
+    VirtualMachine *vm = current_vm();
+    if (!vm || !deadline)
+        return EINVAL;
+    GilPause caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = write ? pthread_rwlock_timedwrlock(lock, deadline)
+                   : pthread_rwlock_timedrdlock(lock, deadline);
+    acquire_and_restore_gil(vm, &caller_state);
+    if (rc == 0)
+        note_rwlocked(vm, lock, write);
+    return rc;
+}
+
+static long long wrap_pthread_rwlock_timedrdlock(long long lock,
+                                                 long long deadline) {
+    return timedlock_rwlock((void *)lock, (const struct timespec *)deadline,
+                            false);
+}
+
+static long long wrap_pthread_rwlock_timedwrlock(long long lock,
+                                                 long long deadline) {
+    return timedlock_rwlock((void *)lock, (const struct timespec *)deadline,
+                            true);
+}
+
+static long long wrap_pthread_barrier_wait(long long barrier) {
+    VirtualMachine *vm = current_vm();
+    if (!vm)
+        return EINVAL;
+    cc_race_release(vm, (void *)barrier);
+    GilPause caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = pthread_barrier_wait((pthread_barrier_t *)barrier);
+    acquire_and_restore_gil(vm, &caller_state);
+    cc_race_acquire(vm, (void *)barrier);
+    return rc;
+}
+
+static long long wrap_pthread_barrier_destroy(long long barrier) {
+    VirtualMachine *vm = current_vm();
+    int             rc = pthread_barrier_destroy((pthread_barrier_t *)barrier);
+    if (rc == 0 && vm)
+        cc_race_forget(vm, (void *)barrier, sizeof(pthread_barrier_t));
+    return rc;
+}
+
+static long long wrap_pthread_spin_lock(long long lock) {
+    VirtualMachine *vm = current_vm();
+    if (!vm)
+        return EINVAL;
+    GilPause caller_state;
+    save_and_release_gil(vm, &caller_state);
+    int rc = pthread_spin_lock((pthread_spinlock_t *)lock);
+    acquire_and_restore_gil(vm, &caller_state);
+    if (rc == 0)
+        cc_race_acquire(vm, (void *)lock);
+    return rc;
+}
+
+static long long wrap_pthread_spin_trylock(long long lock) {
+    VirtualMachine *vm = current_vm();
+    int             rc = pthread_spin_trylock((pthread_spinlock_t *)lock);
+    if (rc == 0 && vm)
+        cc_race_acquire(vm, (void *)lock);
+    return rc;
+}
+
+static long long wrap_pthread_spin_unlock(long long lock) {
+    VirtualMachine *vm = current_vm();
+    if (vm)
+        cc_race_release(vm, (void *)lock);
+    return pthread_spin_unlock((pthread_spinlock_t *)lock);
+}
+#else
+static long long wrap_pthread_cond_timedwait_relative_np(long long cond,
+                                                         long long m,
+                                                         long long wait) {
+    if (!wait)
+        return EINVAL;
+    const struct timespec *rel = (const struct timespec *)wait;
+    struct timespec        until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec  += rel->tv_sec;
+    until.tv_nsec += rel->tv_nsec;
+    if (until.tv_nsec >= 1000000000) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000;
+    }
+    return wrap_pthread_cond_timedwait(cond, m, (long long)&until);
+}
+#endif
+
+// Calls that neither block nor order anything go to the host as they are.
+#define HOST1(name, A)                                                         \
+    static long long wrap_##name(long long a) {                                \
+        return name((A)a);                                                     \
+    }
+#define HOST2(name, A, B)                                                      \
+    static long long wrap_##name(long long a, long long b) {                   \
+        return name((A)a, (B)b);                                               \
+    }
+#define HOST3(name, A, B, C)                                                   \
+    static long long wrap_##name(long long a, long long b, long long c) {      \
+        return name((A)a, (B)b, (C)c);                                         \
+    }
+typedef struct sched_param SchedParam;
+#include "pthread_host_calls.inc"
+#undef HOST1
+#undef HOST2
+#undef HOST3
+
+static void register_pthread_functions(VirtualMachine *vm) {
+#define WRAPPED(name, nargs)                                                   \
+    cc_register_cfunc(vm, #name, (void *)wrap_##name, nargs, 0);
+#define HOST1(name, A)       WRAPPED(name, 1)
+#define HOST2(name, A, B)    WRAPPED(name, 2)
+#define HOST3(name, A, B, C) WRAPPED(name, 3)
+#include "pthread_host_calls.inc"
+#undef HOST1
+#undef HOST2
+#undef HOST3
+    WRAPPED(pthread_create, 4)
+    WRAPPED(pthread_join, 2)
+    WRAPPED(pthread_detach, 1)
+    WRAPPED(pthread_exit, 1)
+    WRAPPED(pthread_self, 0)
+    WRAPPED(pthread_equal, 2)
+    WRAPPED(pthread_mutex_lock, 1)
+    WRAPPED(pthread_mutex_trylock, 1)
+    WRAPPED(pthread_mutex_unlock, 1)
+    WRAPPED(pthread_mutex_destroy, 1)
+    WRAPPED(pthread_cond_wait, 2)
+    WRAPPED(pthread_cond_timedwait, 3)
+    WRAPPED(pthread_rwlock_rdlock, 1)
+    WRAPPED(pthread_rwlock_wrlock, 1)
+    WRAPPED(pthread_rwlock_tryrdlock, 1)
+    WRAPPED(pthread_rwlock_trywrlock, 1)
+    WRAPPED(pthread_rwlock_unlock, 1)
+    WRAPPED(pthread_rwlock_destroy, 1)
+    WRAPPED(pthread_once, 2)
+    WRAPPED(pthread_key_create, 2)
+    WRAPPED(pthread_key_delete, 1)
+    WRAPPED(pthread_setspecific, 2)
+    cc_register_cfunc(vm, "pthread_getspecific", (void *)wrap_tss_get, 1, 0);
+    WRAPPED(sched_yield, 0)
+#if defined(__linux__)
+    WRAPPED(pthread_mutex_timedlock, 2)
+    WRAPPED(pthread_rwlock_timedrdlock, 2)
+    WRAPPED(pthread_rwlock_timedwrlock, 2)
+    WRAPPED(pthread_barrier_wait, 1)
+    WRAPPED(pthread_barrier_destroy, 1)
+    WRAPPED(pthread_spin_lock, 1)
+    WRAPPED(pthread_spin_trylock, 1)
+    WRAPPED(pthread_spin_unlock, 1)
+#else
+    WRAPPED(pthread_cond_timedwait_relative_np, 3)
+#endif
+#undef WRAPPED
+}
+
 void register_threads_functions(VirtualMachine *vm) {
+    register_pthread_functions(vm);
     cc_register_cfunc(vm, "thrd_create", (void *)wrap_thrd_create, 3, 0);
     cc_register_cfunc(vm, "thrd_join", (void *)wrap_thrd_join, 2, 0);
     cc_register_cfunc(vm, "thrd_exit", (void *)wrap_thrd_exit, 1, 0);
@@ -1693,6 +2233,7 @@ void cccc_thrd_cleanup(VirtualMachine *vm) {
         }
         rec = next;
     }
+    vm->threads_outlive = live_threads;
     if (live_threads)
         cccc_gil_abandon(vm);
     else if (entered)

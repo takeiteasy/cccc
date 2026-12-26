@@ -18,7 +18,7 @@ Off by default and not part of any level.
 
 | Check | Reported as |
 |---|---|
-| A thread locks a non-recursive mutex it already holds (`mtx_lock` then returns `thrd_error`) | `DEADLOCK: double-lock detected` |
+| A thread locks a non-recursive mutex it already holds (`mtx_lock` then returns `thrd_error`, `pthread_mutex_lock` `EDEADLK`) | `DEADLOCK: double-lock detected` |
 | Locks acquired in the opposite order to one seen before | `LOCK ORDER INVERSION detected` |
 | Two threads access the same memory, at least one writes, and nothing [orders](#what-orders-two-accesses) them | `DATA RACE DETECTED` |
 | The same, when only one of the accesses is atomic | `MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED` |
@@ -40,10 +40,12 @@ Threads are numbered in the order they start. The program keeps running.
 
 | First | Then |
 |---|---|
-| Anything before `thrd_create` | The new thread |
-| Anything the thread did, `tss_create` destructors included | After `thrd_join` returns |
-| Anything before `mtx_unlock` | After the next lock of the same mutex, `cnd_wait` included |
-| The function `call_once` runs | After any `call_once` with that flag returns |
+| Anything before `thrd_create` or `pthread_create` | The new thread |
+| Anything the thread did, `tss_create` and key destructors included | After the join returns |
+| Anything before a mutex unlock | After the next lock of the same mutex, condition waits included |
+| Anything before a read-write lock's write unlock | After the next lock of either kind |
+| Anything before its read unlock | After the next write lock; readers do not order each other |
+| The function `call_once` or `pthread_once` runs | After any call with that flag returns |
 | Anything before an atomic store | After an atomic load that sees it |
 | Anything before a [POSIX](posix.md) or `-l` library call | After such a call in another thread[^host] |
 

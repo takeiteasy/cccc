@@ -32,6 +32,7 @@ ERANGE ETIMEDOUT EWOULDBLOCK EXDEV EILSEQ
 {
     cat <<'C'
 #ifdef __linux__
+#define _GNU_SOURCE 1
 #define _DEFAULT_SOURCE 1
 #define _XOPEN_SOURCE 700
 #endif
@@ -41,6 +42,8 @@ ERANGE ETIMEDOUT EWOULDBLOCK EXDEV EILSEQ
 #include <ftw.h>
 #include <glob.h>
 #include <limits.h>
+#include <pthread.h>
+#include <sched.h>
 #include <search.h>
 #include <spawn.h>
 #include <stddef.h>
@@ -56,6 +59,9 @@ ERANGE ETIMEDOUT EWOULDBLOCK EXDEV EILSEQ
 #define SG(t) printf("signed(" #t ") %d\n", (t)-1 < 0)
 #define OFF(t, m) printf("offsetof(" #t "." #m ") %zu\n", offsetof(t, m))
 #define V(c) printf(#c " %lld\n", (long long)(c))
+#define BYTES(t, init) { t v = init; printf(#init); \
+    for (size_t i = 0; i < sizeof v; i++) printf(" %02x", ((unsigned char *)&v)[i]); \
+    puts(""); }
 
 int main(void) {
     SZ(dev_t); SZ(ino_t); SZ(mode_t); SZ(nlink_t); SZ(uid_t); SZ(gid_t);
@@ -82,6 +88,40 @@ int main(void) {
     V(preorder); V(postorder); V(endorder); V(leaf);
     SZ(posix_spawnattr_t); AL(posix_spawnattr_t);
     SZ(posix_spawn_file_actions_t); AL(posix_spawn_file_actions_t);
+    SZ(pthread_t); AL(pthread_t);
+    SZ(pthread_key_t); AL(pthread_key_t);
+    SZ(pthread_attr_t); AL(pthread_attr_t);
+    SZ(pthread_mutex_t); AL(pthread_mutex_t);
+    SZ(pthread_mutexattr_t); AL(pthread_mutexattr_t);
+    SZ(pthread_cond_t); AL(pthread_cond_t);
+    SZ(pthread_condattr_t); AL(pthread_condattr_t);
+    SZ(pthread_rwlock_t); AL(pthread_rwlock_t);
+    SZ(pthread_rwlockattr_t); AL(pthread_rwlockattr_t);
+    SZ(pthread_once_t); AL(pthread_once_t);
+    SZ(struct sched_param); OFF(struct sched_param, sched_priority);
+#ifdef __linux__
+    SZ(pthread_barrier_t); AL(pthread_barrier_t); SZ(pthread_barrierattr_t);
+    SZ(pthread_spinlock_t); V(PTHREAD_BARRIER_SERIAL_THREAD);
+#endif
+    BYTES(pthread_mutex_t, PTHREAD_MUTEX_INITIALIZER)
+    BYTES(pthread_cond_t, PTHREAD_COND_INITIALIZER)
+    BYTES(pthread_rwlock_t, PTHREAD_RWLOCK_INITIALIZER)
+    BYTES(pthread_once_t, PTHREAD_ONCE_INIT)
+#ifdef __APPLE__
+    BYTES(pthread_mutex_t, PTHREAD_RECURSIVE_MUTEX_INITIALIZER)
+    BYTES(pthread_mutex_t, PTHREAD_ERRORCHECK_MUTEX_INITIALIZER)
+#else
+    BYTES(pthread_mutex_t, PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP)
+    BYTES(pthread_mutex_t, PTHREAD_ERRORCHECK_MUTEX_INITIALIZER_NP)
+#endif
+    /* glibc has some of these as enumerators, which #ifdef cannot see. */
+    V(PTHREAD_CREATE_JOINABLE); V(PTHREAD_CREATE_DETACHED); V(PTHREAD_INHERIT_SCHED);
+    V(PTHREAD_EXPLICIT_SCHED); V(PTHREAD_SCOPE_SYSTEM); V(PTHREAD_SCOPE_PROCESS);
+    V(PTHREAD_PROCESS_SHARED); V(PTHREAD_PROCESS_PRIVATE); V(PTHREAD_PRIO_NONE);
+    V(PTHREAD_PRIO_INHERIT); V(PTHREAD_PRIO_PROTECT); V(PTHREAD_MUTEX_NORMAL);
+    V(PTHREAD_MUTEX_ERRORCHECK); V(PTHREAD_MUTEX_RECURSIVE); V(PTHREAD_MUTEX_DEFAULT);
+    V(PTHREAD_KEYS_MAX); V(PTHREAD_DESTRUCTOR_ITERATIONS); V(PTHREAD_STACK_MIN);
+    V(SCHED_OTHER); V(SCHED_FIFO); V(SCHED_RR);
 C
     for n in $consts; do
         printf '#ifdef %s\n    V(%s);\n#else\n    printf("%s missing\\n");\n#endif\n' "$n" "$n" "$n"

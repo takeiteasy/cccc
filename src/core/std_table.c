@@ -35,6 +35,9 @@
     X(std_locale_h, "locale.h", "include/locale.h",                            \
       "register_locale_functions")                                             \
     X(std_math_h, "math.h", "include/math.h", "register_math_functions")       \
+    X(std_pthread_h, "pthread.h", "include/pthread.h",                         \
+      "register_threads_functions")                                            \
+    X(std_sched_h, "sched.h", "include/sched.h", "register_threads_functions") \
     X(std_search_h, "search.h", "include/search.h", 0)                         \
     X(std_setjmp_h, "setjmp.h", "include/setjmp.h", 0)                         \
     X(std_signal_h, "signal.h", "include/signal.h",                            \

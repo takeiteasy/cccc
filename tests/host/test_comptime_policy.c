@@ -144,6 +144,7 @@ int main(void) {
         "include/unistd.h",   "include/fcntl.h",   "include/dirent.h",
         "include/spawn.h",    "include/sys/stat.h", "include/sys/wait.h",
         "include/ftw.h",      "include/glob.h",     "include/search.h",
+        "include/pthread.h",  "include/sched.h",
     };
     for (size_t i = 0; i < sizeof POSIX_HEADERS / sizeof *POSIX_HEADERS; i++)
         check_header_functions(POSIX_HEADERS[i]);

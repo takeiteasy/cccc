@@ -1739,19 +1739,22 @@ void cc_destroy(VirtualMachine *vm) {
     if (vm->text_seg)
         cccc_vm_release(vm->text_seg,
                         (size_t)vm->poolsize_max * sizeof(InstrWord));
-    if (vm->data_seg)
+    // A thread that still runs may be in a host call on the program's memory,
+    // such as a timed wait on a condition variable there.
+    bool keep = vm->threads_outlive;
+    if (vm->data_seg && !keep)
         cccc_vm_release(vm->data_seg, (size_t)vm->poolsize_max);
-    if (vm->stack_seg)
+    if (vm->stack_seg && !keep)
         cccc_vm_release(vm->stack_seg,
                         (size_t)vm->poolsize_max * sizeof(long long));
-    if (vm->heap_seg)
+    if (vm->heap_seg && !keep)
         cccc_vm_release(vm->heap_seg, (size_t)vm->poolsize_max);
     // TLS templates (malloc'd) and main-thread copies (reserved)
     free(vm->tls_template);
     vm->tls_template      = NULL;
     vm->tls_template_size = 0;
     vm->tls_template_cap  = 0;
-    if (vm->main_tls_seg)
+    if (vm->main_tls_seg && !keep)
         cccc_vm_release(vm->main_tls_seg, (size_t)vm->poolsize_max);
     vm->main_tls_seg    = NULL;
     vm->tls_live_size   = 0;

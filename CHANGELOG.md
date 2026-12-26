@@ -9,6 +9,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- **`<pthread.h>` and `<sched.h>`**, in the VM and native builds: threads and their attributes, mutexes, condition variables, read-write locks, `pthread_once`, keys, and on Linux barriers, spinlocks and the timed locks. The objects are the host's, so a lock can be shared with a C library, and `-fthread-safety` follows the calls. See [threading-pthread.md](docs/threading-pthread.md).
+- The borrow checker knows the `<threads.h>` and `<pthread.h>` calls: `mtx_lock(m)` on a borrowed `m` was an error in `@borrowed` code.
 - `atomic_exchange`, `atomic_compare_exchange_*` and compound assignment (`d += 1`, `d++`) work on every `_Atomic` type: floating, `_Complex`, `__int128`, structs and unions. They were compile errors for anything but 1/2/4/8-byte integers and pointers.
 - `atomic_fetch_add` and `atomic_fetch_sub` take floating types, as in clang.
 - GCC's generic `__atomic_load`, `__atomic_store`, `__atomic_exchange` and `__atomic_compare_exchange`, which take their values by pointer.

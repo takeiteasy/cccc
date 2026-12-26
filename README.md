@@ -229,6 +229,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [safety.md](docs/safety.md) | *hub* — `-0`..`-3`, `--safety=`, `--test-run`, the detectors |
 | [warnings.md](docs/warnings.md) | `-W` categories, `-Werror`, pragma suppression |
 | [threading.md](docs/threading.md) | Threads, the global lock, `-fthread-safety`, `<threads.h>`, atomics |
+| [threading-pthread.md](docs/threading-pthread.md) | `<pthread.h>` and `<sched.h>` |
 
 **Native output and headers**
 

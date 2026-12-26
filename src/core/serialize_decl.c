@@ -1718,56 +1718,6 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
 }
 
 // Serialize global variable
-// `include/pthread.h` hands off `a native build`'s replayed
-// `#include <pthread.h>` to the real host header (-style
-// #include_next guard), so a static of type pthread_mutex_t/pthread_cond_t
-// initialized with PTHREAD_MUTEX_INITIALIZER/PTHREAD_COND_INITIALIZER can no
-// longer be serialized as CCCC's own projected designated-initializer image
-// (`{ .__handle = 0, .__state = 0, .__type = 0 }`) -- the real host struct
-// doesn't have those members at all. Narrow, type-keyed fix (not the general
-// macro-provenance annotation, per user sign-off): if the global's
-// type is one of these `from_include` pthread types and its init image is
-// all-zero -- the only image CCCC's own macros ever produce -- print the
-// bare host macro name instead of walking the projected members. Known
-// limitation, documented rather than silently assumed away: a user's own
-// literal `= {0}` on one of these types is indistinguishable from the macro
-// and also becomes the macro spelling -- semantically equivalent either way
-// (both are "the type's zero/default-initialized state"), so this is a safe
-// over-approximation, not a soundness gap.
-static const char *pthread_initializer_macro(SerializeContext *ctx, Obj *var) {
-    if (!var->ty || !var->init_data)
-        return NULL;
-    TypeName *tn = find_typedef_name(ctx, var->ty);
-    if (!tn || !tn->from_include)
-        return NULL;
-
-    // Only pthread_mutex_t/pthread_cond_t are declared in include/pthread.h
-    // today -- rwlock/once have no CCCC type or FFI wrappers at all yet, so
-    // there's no initializer image for either to collide with.
-    static const struct {
-        const char *type_name;
-        const char *macro;
-    } table[] = {
-        {"pthread_mutex_t", "PTHREAD_MUTEX_INITIALIZER"},
-        {"pthread_cond_t", "PTHREAD_COND_INITIALIZER"},
-    };
-    const char *macro = NULL;
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
-        if (tn->name_len == (int)strlen(table[i].type_name) &&
-            !strncmp(tn->name, table[i].type_name, tn->name_len)) {
-            macro = table[i].macro;
-            break;
-        }
-    }
-    if (!macro)
-        return NULL;
-
-    for (int i = 0; i < var->ty->size; i++)
-        if (var->init_data[i] != 0)
-            return NULL;
-    return macro;
-}
-
 // an explicit _Alignas(N) (Obj.align) requesting more than the
 // type's own natural alignment is otherwise dropped by a native build -- neither
 // _Alignas nor __attribute__((aligned)) was emitted anywhere in this file,
@@ -1897,11 +1847,7 @@ static void serialize_var_definition(FILE *f, VirtualMachine *vm,
     ctx->patches_len       = 0;
     if (var->init_data) {
         fprintf(f, " = ");
-        const char *pthread_init_macro = pthread_initializer_macro(ctx, var);
-        if (pthread_init_macro)
-            fprintf(f, "%s", pthread_init_macro);
-        else
-            serialize_init_bytes(f, vm, ctx, var, var->ty, 0);
+        serialize_init_bytes(f, vm, ctx, var, var->ty, 0);
     }
 
     fprintf(f, ";\n");

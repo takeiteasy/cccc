@@ -29,6 +29,7 @@ cccc threads.c               # native: threads run in parallel
 |---|---|---|
 | Execution | One thread at a time | Parallel |
 | `<threads.h>` | VM wrappers over host pthreads | A shim over the host pthreads[^1] |
+| [`<pthread.h>`](threading-pthread.md) | The same wrappers, on the host's own objects | The host's pthreads |
 | `_Thread_local`, `__thread` | Private copy per thread | Host thread-local storage |
 | `<stdatomic.h>` | Real atomic operations | Real atomic operations |
 | Data races | Mostly hidden | Real |
@@ -43,8 +44,8 @@ These release the lock while they wait:
 
 | Area | Calls |
 |---|---|
-| Threads | `thrd_join`, `thrd_sleep`, `thrd_yield` |
-| Locks | `mtx_lock`, `mtx_timedlock`, `cnd_wait`, `cnd_timedwait` |
+| Threads | `thrd_join`, `thrd_sleep`, `thrd_yield`, `pthread_join`, `sched_yield` |
+| Locks | `mtx_lock`, `mtx_timedlock`, `cnd_wait`, `cnd_timedwait` and their `pthread_` counterparts |
 | Host libraries | any `-l` or `dlsym` function, and any [POSIX](posix.md) call, once the program has a second thread or has passed one a [callback](ffi-callbacks.md#when-the-host-calls-back) |
 
 ### Spinning
@@ -57,7 +58,8 @@ while (!atomic_load(&flag)) {}               // hangs in the VM
 while (!atomic_load(&flag)) thrd_yield();    // works
 ```
 
-Wait with a mutex and condition variable, or call `thrd_yield()` in the loop.
+Wait with a mutex and condition variable, or call `thrd_yield()` or
+`sched_yield()` in the loop.
 
 ### Threads that outlive `main`
 
@@ -65,7 +67,7 @@ When `main` returns, `atexit` handlers and destructors run while the remaining
 threads keep taking turns: a handler that blocks lets them run. They end with
 the process. Join a thread whose work has to finish.
 
-`thrd_exit` in `main` ends only that thread: the program waits for the others,
+`thrd_exit` or `pthread_exit` in `main` ends only that thread: the program waits for the others,
 runs the `atexit` handlers and exits with status 0.
 
 ### Errors in a thread
@@ -126,6 +128,7 @@ it with real parallelism, inside C libraries too.
 
 | Feature | Guide |
 |---|---|
+| `<pthread.h>`, `<sched.h>` | [threading-pthread.md](threading-pthread.md) |
 | `-fthread-safety`, `-ftrap-fp-divzero` | [safety-threads.md](safety-threads.md) |
 | `<threads.h>` and `<stdatomic.h>` coverage | [stdlib.md](stdlib.md) |
 | `_Thread_local`, `_Atomic` coverage | [coverage.md](coverage.md) |
