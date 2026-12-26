@@ -6,7 +6,7 @@
 > [!NOTE]
 > This project was made largely or entirely with AI.
 
-`CCCC` (**C**omprehensive **C** **C**ompensation **C**ompiler) is a C23 compiler. It compiles C to custom bytecode and runs it in a built-in VM, or lowers the program to portable C for a native compiler (`cc` / `clang` / `gcc`) to build. CCCC is not designed to be a replacement for those compilers, instead it's a drop-in frontend for them.
+`CCCC` (**C**omprehensive **C** **C**ompiler **C**ompanion) is a C23 compiler. It compiles C to custom bytecode and runs it in a built-in VM, or lowers the program to portable C for a native compiler (`cc` / `clang` / `gcc`) to build. CCCC is not designed to be a replacement for those compilers, instead it's a drop-in frontend for them.
 
 CCCC adds compile-time macro expansion and AST building on top of the existing toolchain: functions marked `[[cccc::comptime]]` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
 

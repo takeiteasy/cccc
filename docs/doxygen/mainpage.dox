@@ -1,7 +1,7 @@
 /*!
 @mainpage CCCC
 
-CCCC (**C**omprehensive **C** **C**ompensation **C**ompiler) compiles C to
+CCCC (**C**omprehensive **C** **C**ompiler **C**ompanion) compiles C to
 bytecode and runs it in a built-in VM. It is a drop-in frontend for `cc`,
 `clang` and `gcc`: a compile-time pass between the preprocessor and the parser
 runs `[[cccc::comptime]]` functions and expands their results, and
