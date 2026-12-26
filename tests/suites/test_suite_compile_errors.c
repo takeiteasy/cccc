@@ -499,7 +499,7 @@ void test_rvalue_call_member_address(void) {
 
 [[cccc::test(expect_compile_error = true)]]
 void test_constexpr_div_zero(void) {
-    int a[1 / 0];
+    static int a[1 / 0];
     (void)a;
 }
 

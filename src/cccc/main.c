@@ -624,7 +624,7 @@ static void parse_warning_option(const char *arg, uint64_t *warnings,
     if (strncmp(arg, "error=", 6) == 0) {
         const char *name = arg + 6;
         uint64_t    mask = cccc_warning_mask_for_name(name);
-        if (!mask || cccc_warning_is_group_name(name)) {
+        if (!cccc_warning_is_known(name) || cccc_warning_is_group_name(name)) {
             fprintf(stderr, "error: unknown warning option '-Werror=%s'\n",
                     name);
             exit(1);
@@ -639,7 +639,7 @@ static void parse_warning_option(const char *arg, uint64_t *warnings,
     if (strncmp(arg, "no-error=", 9) == 0) {
         const char *name = arg + 9;
         uint64_t    mask = cccc_warning_mask_for_name(name);
-        if (!mask || cccc_warning_is_group_name(name)) {
+        if (!cccc_warning_is_known(name) || cccc_warning_is_group_name(name)) {
             fprintf(stderr, "error: unknown warning option '-Wno-error=%s'\n",
                     name);
             exit(1);
@@ -661,7 +661,7 @@ static void parse_warning_option(const char *arg, uint64_t *warnings,
     }
 
     uint64_t mask = cccc_warning_mask_for_name(name);
-    if (!mask) {
+    if (!cccc_warning_is_known(name)) {
         fprintf(stderr, "error: unknown warning option '-W%s'\n", arg);
         exit(1);
     }

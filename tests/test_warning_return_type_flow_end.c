@@ -1,4 +1,4 @@
-// CCCC_FLAGS: -Wreturn-type
+// CCCC_FLAGS: -Wreturn-type -Wno-div-by-zero
 // CCCC_EXPECT_STDERR: 23 warnings generated
 // CCCC_EXPECT_STDERR: function declared 'noreturn' can return
 #include <stdlib.h>

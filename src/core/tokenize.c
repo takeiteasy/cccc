@@ -89,11 +89,14 @@ static const WarningInfo warning_infos[] = {
     {"static-array-size", CCCC_WARN_STATIC_ARRAY_SIZE, false},
     {"strict-prototypes", CCCC_WARN_STRICT_PROTOTYPES, false},
     {"discarded-qualifiers", CCCC_WARN_DISCARDED_QUALIFIERS, false},
-    {"null-dereference", CCCC_WARN_NULL_DEREFERENCE, false},
-    {"restrict", CCCC_WARN_RESTRICT, false},
-    {"array-bounds", CCCC_WARN_ARRAY_BOUNDS, false},
-    {"stringop-overflow", CCCC_WARN_STRINGOP_OVERFLOW, false},
-    {"stringop-truncation", CCCC_WARN_STRINGOP_TRUNCATION, false},
+    {"div-by-zero", CCCC_WARN_DIV_BY_ZERO, false},
+    {"division-by-zero", CCCC_WARN_DIV_BY_ZERO, false},
+    // Accepted, but nothing reports them.
+    {"null-dereference", 0, false},
+    {"restrict", 0, false},
+    {"array-bounds", 0, false},
+    {"stringop-overflow", 0, false},
+    {"stringop-truncation", 0, false},
     {"duplicated-branches", CCCC_WARN_DUPLICATED_BRANCHES, false},
     {"duplicated-cond", CCCC_WARN_DUPLICATED_COND, false},
     {"unused-value", CCCC_WARN_UNUSED_VALUE, false},
@@ -144,6 +147,13 @@ const char *cccc_warning_name(CCCCWarning warning) {
         if (!warning_infos[i].is_group && warning_infos[i].mask == mask)
             return warning_infos[i].name;
     return NULL;
+}
+
+bool cccc_warning_is_known(const char *name) {
+    for (size_t i = 0; i < sizeof(warning_infos) / sizeof(*warning_infos); i++)
+        if (strcmp(warning_infos[i].name, name) == 0)
+            return true;
+    return false;
 }
 
 uint64_t cccc_warning_mask_for_name(const char *name) {

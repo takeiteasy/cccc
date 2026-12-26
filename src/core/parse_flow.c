@@ -17,8 +17,8 @@
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Whether control can reach the end of a function body: -Wreturn-type and the
-// `return 0` appended where it can.
+// Which parts of a function body control can reach: -Wreturn-type and the
+// `return 0` appended where the end can be reached, and -Wdiv-by-zero.
 
 #include "./parse_internal.h"
 
@@ -35,6 +35,9 @@ typedef struct {
     Node   *entry;    // the only label entered, for a constant condition
     bool    again;    // a label already passed became live
     bool    comptime; // a comptime call is still to be expanded
+    bool    divides;  // a reachable division by zero
+    bool    report;   // the last pass, which warns about them
+    HashMap reported;
 } Flow;
 
 typedef struct {
@@ -132,6 +135,29 @@ static Live flow_list(Flow *f, Node *node, Live live) {
     return live;
 }
 
+static bool is_zero(VirtualMachine *vm, Node *node) {
+    return node && is_const_expr(vm, node) && !eval_truthy(vm, node);
+}
+
+static void check_divisor(Flow *f, Node *div) {
+    if (!div->ty || !is_integer(div->ty) || !is_zero(f->vm, div->rhs))
+        return;
+    // The difference of two pointers to a type of size zero.
+    Node *diff = div->lhs;
+    while (diff->kind == ND_CAST)
+        diff = diff->lhs;
+    if (diff->kind == ND_SUB && diff->lhs->ty && diff->lhs->ty->base)
+        return;
+    f->divides = true;
+    // A loop's condition is passed more than once.
+    if (!f->report ||
+        hashmap_get_int(&f->reported, (long long)(intptr_t)div))
+        return;
+    hashmap_put_int(&f->reported, (long long)(intptr_t)div, div);
+    warn_tok(f->vm, div->tok, CCCC_WARN_DIV_BY_ZERO, "%s by zero",
+             div->kind == ND_DIV ? "division" : "remainder");
+}
+
 static Live flow_expr(Flow *f, Node *node, Live live) {
     if (!node)
         return live;
@@ -150,9 +176,10 @@ static Live flow_expr(Flow *f, Node *node, Live live) {
         case ND_LOGAND:
         case ND_LOGOR: {
             live       = flow_expr(f, node->lhs, live);
-            Live right = flow_expr(f, node->rhs, live);
             int  on    = node->kind == ND_LOGAND;
-            return constant_condition(f, node->lhs) == on ? right : live;
+            int  value = constant_condition(f, node->lhs);
+            Live right = flow_expr(f, node->rhs, value == !on ? DEAD : live);
+            return value == on ? right : live;
         }
         case ND_COND: {
             Node *cond = node_ctl(node)->cond;
@@ -170,6 +197,13 @@ static Live flow_expr(Flow *f, Node *node, Live live) {
             for (Node *arg = node->args; arg; arg = arg->next)
                 live = flow_expr(f, arg, live);
             return cc_call_is_noreturn(f->vm, node) ? DEAD : live;
+        case ND_DIV:
+        case ND_MOD:
+            live = flow_expr(f, node->lhs, live);
+            live = flow_expr(f, node->rhs, live);
+            if (live == LIVE)
+                check_divisor(f, node);
+            return live;
         default:
             live = flow_expr(f, node->lhs, live);
             return flow_expr(f, node->rhs, live);
@@ -319,6 +353,12 @@ static Live flow_function(VirtualMachine *vm, Obj *fn, bool *comptime) {
         f.again = false;
         end     = flow_stmt(&f, obj_fn(fn)->body, LIVE);
     } while (f.again);
+    // An expansion can change what is reachable, so its walk reports.
+    if (f.divides && !f.comptime) {
+        f.report = true;
+        flow_stmt(&f, obj_fn(fn)->body, LIVE);
+        hashmap_deinit_borrowed(&f.reported);
+    }
     hashmap_deinit_borrowed(&f.labels);
     *comptime = f.comptime;
     return end;
@@ -346,10 +386,6 @@ static void append_return_zero(VirtualMachine *vm, Obj *fn, Token *tok) {
 
 void cc_check_function_end(VirtualMachine *vm, Obj *fn, Token *tok) {
     Type *ty = fn->ty->return_ty;
-    if (!fn->is_noreturn &&
-        (ty->kind == TY_VOID || strcmp(fn->name, "main") == 0))
-        return;
-
     bool comptime;
     Live end = flow_function(vm, fn, &comptime);
     // The call may expand to a `return`.
@@ -357,7 +393,9 @@ void cc_check_function_end(VirtualMachine *vm, Obj *fn, Token *tok) {
         obj_fn_mut(vm, fn)->unchecked_end = tok;
         return;
     }
-    if (end == DEAD)
+    if (end == DEAD ||
+        (!fn->is_noreturn &&
+         (ty->kind == TY_VOID || strcmp(fn->name, "main") == 0)))
         return;
 
     if (fn->is_noreturn) {

@@ -1,6 +1,6 @@
 # Warnings and Diagnostics
 
-gcc/clang-style warning categories. Everything is off by default except `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types`, and `-Wincompatible-pointer-types` and `-Wint-conversion`, which are errors (`-Wno-error=<name>` makes one a warning).
+gcc/clang-style warning categories. Everything is off by default except `-Wdiv-by-zero`, `-Wattributes`, `-Wunknown-attributes`, `-Wdesignated-init`, `-Wtentative-definition-array`, the empty-declaration half of `-Wmissing-declarations`, `-Wdiscarded-qualifiers`, `-Wcompare-distinct-pointer-types`, and `-Wincompatible-pointer-types` and `-Wint-conversion`, which are errors (`-Wno-error=<name>` makes one a warning).
 
 Warnings inside cccc's own headers, including `testing.h`, are not reported. Neither are `-Wpedantic` warnings for what their macros expand to in your code. Headers of your own warn as usual.
 
@@ -124,6 +124,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `float-equal` | A | `==` or `!=` on floating-point operands |
 | `shift-negative-value` | A | Negative constant shift amount |
 | `shift-overflow` | A | Shift amount at or past the promoted type's width |
+| `div-by-zero` | A D | Integer `/` or `%` by a constant zero, where control can reach it[^div]. `division-by-zero`, Clang's name, is an alias |
 | `logical-op` | A | Constant operand of `&&` or `||` |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
@@ -149,6 +150,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 Accepted, but nothing reports them: `null-dereference`, `restrict`, `array-bounds`, `stringop-overflow`, `stringop-truncation`.
 
 [^return]: Control reaching the end counts, not the last statement: a function may end in a call to a `noreturn` function, an endless loop, a `switch` with a `default`, or a `goto`. Constant conditions such as `while (1)` are followed. A `switch` that names every enumerator needs no `default`. Where the end can be reached, the function returns 0, or a struct of zeros. A body holding comptime calls is checked once they are expanded.
+[^div]: Silent in code a constant condition skips (`0 ? 1 / 0 : 2`, `if (0)`), after a `return`, and in `sizeof`. The program compiles, and the VM stops with an error if it runs the division. A local `int a[1 / 0];` has a run-time length. Where C requires a constant (`enum`, `case`, `_Static_assert`, a static initializer) the division is an error.
 [^implicit]: A hard, unsuppressible error at `--std=c99` and later (and the `gnu` forms), as ISO C99 6.5.2.2p1 requires; `-Wno-implicit-function-declaration` only silences it at `--std=c89`/`gnu89`, where the call resolves as a variadic `int f(...)`. Under a native build it is always a hard error, because the guessed signature is never emitted into the generated C.
 
 [^multichar]: A plain constant is read as bytes, first byte highest: `'ab'` is `0x6162`, and a UTF-8 `'é'` is two bytes, `0xc3a9`. Past four bytes the last four are kept and the constant also warns as too long. More than one character in a `u8`, `u`, `U` or `L` constant is an error.

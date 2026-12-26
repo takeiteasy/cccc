@@ -128,13 +128,8 @@ typedef enum {
         (1ULL << 24), // const/volatile/restrict discarded in pointer assignment
 
     // lower-priority / safety-overlap flags
-    // The five names below are accepted but never emitted (runtime safety
-    // covers them at -S2/-S3), so they share one bit.
-    CCCC_WARN_NULL_DEREFERENCE    = (1ULL << 25),
-    CCCC_WARN_RESTRICT            = CCCC_WARN_NULL_DEREFERENCE,
-    CCCC_WARN_ARRAY_BOUNDS        = CCCC_WARN_NULL_DEREFERENCE,
-    CCCC_WARN_STRINGOP_OVERFLOW   = CCCC_WARN_NULL_DEREFERENCE,
-    CCCC_WARN_STRINGOP_TRUNCATION = CCCC_WARN_NULL_DEREFERENCE,
+    CCCC_WARN_DIV_BY_ZERO =
+        (1ULL << 25), // integer `/` or `%` by a constant zero; on by default
     // An unregistered [[cccc::name]] attribute (on by default)
     CCCC_WARN_UNKNOWN_ATTRIBUTES  = (1ULL << 26),
     CCCC_WARN_EMPTY_DECLARATION =
@@ -245,7 +240,8 @@ typedef enum {
         CCCC_WARN_OVERRIDE_INIT | CCCC_WARN_NONNULL | CCCC_WARN_SENTINEL |
         CCCC_WARN_INT_CONVERSION | CCCC_WARN_NATIVE_NAME_COLLISION |
         CCCC_WARN_EXCESS_INIT | CCCC_WARN_AUTO_DECLARATOR |
-        CCCC_WARN_POINTER_SIGN | CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES,
+        CCCC_WARN_POINTER_SIGN | CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES |
+        CCCC_WARN_DIV_BY_ZERO,
     CCCC_WARN_EXTRA = CCCC_WARN_SHADOW | CCCC_WARN_SIGN_COMPARE |
         CCCC_WARN_CONVERSION | CCCC_WARN_POINTER_ARITH | CCCC_WARN_FALLTHROUGH |
         CCCC_WARN_STRICT_PROTOTYPES | CCCC_WARN_OLD_STYLE_DEFINITION |
@@ -262,7 +258,8 @@ typedef enum {
      (uint64_t)CCCC_WARN_COMPARE_DISTINCT_POINTER_TYPES |                      \
      (uint64_t)CCCC_WARN_DESIGNATED_INIT |                                     \
      (uint64_t)CCCC_WARN_EMPTY_DECLARATION |                                   \
-     (uint64_t)CCCC_WARN_TENTATIVE_DEFINITION_ARRAY)
+     (uint64_t)CCCC_WARN_TENTATIVE_DEFINITION_ARRAY |                          \
+     (uint64_t)CCCC_WARN_DIV_BY_ZERO)
 #define CCCC_WARN_ERROR_BY_DEFAULT                                             \
     ((uint64_t)CCCC_WARN_INCOMPATIBLE_POINTER_TYPES |                          \
      (uint64_t)CCCC_WARN_INT_CONVERSION)

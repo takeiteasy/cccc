@@ -6176,7 +6176,7 @@ static Token *handle_gcc_diagnostic(VirtualMachine *vm, Token *tok) {
         name[namelen] = '\0';
 
         uint64_t mask = cccc_warning_mask_for_name(name);
-        if (!mask) {
+        if (!cccc_warning_is_known(name)) {
             // Suppress the "unknown warning" diagnostic when compiling a system
             // header: they routinely suppress Clang-specific warnings that
             // CCCC does not recognise, and these would just be noise.
@@ -9214,7 +9214,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
             } else if (strncmp(arg, "error=", 6) == 0) {
                 const char *name = arg + 6;
                 uint64_t    mask = cccc_warning_mask_for_name(name);
-                if (!mask || cccc_warning_is_group_name(name)) {
+                if (!cccc_warning_is_known(name) || cccc_warning_is_group_name(name)) {
                     char bad[256];
                     snprintf(bad, sizeof(bad), "%s", tok);
                     free(buf);
@@ -9231,7 +9231,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
             } else if (strncmp(arg, "no-error=", 9) == 0) {
                 const char *name = arg + 9;
                 uint64_t    mask = cccc_warning_mask_for_name(name);
-                if (!mask || cccc_warning_is_group_name(name)) {
+                if (!cccc_warning_is_known(name) || cccc_warning_is_group_name(name)) {
                     char bad[256];
                     snprintf(bad, sizeof(bad), "%s", tok);
                     free(buf);
@@ -9247,7 +9247,7 @@ void cc_parse_test_flags(VirtualMachine *vm, Token *src_tok,
                 bool        disable = (strncmp(arg, "no-", 3) == 0);
                 const char *name    = disable ? arg + 3 : arg;
                 uint64_t    mask    = cccc_warning_mask_for_name(name);
-                if (!mask) {
+                if (!cccc_warning_is_known(name)) {
                     char bad[256];
                     snprintf(bad, sizeof(bad), "%s", tok);
                     free(buf);

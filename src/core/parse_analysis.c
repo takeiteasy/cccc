@@ -450,7 +450,10 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                           "division by zero in constant expression");
             if (node->ty->is_unsigned)
                 return (uint64_t)eval(vm, node->lhs) / (uint64_t)rhs;
-            return eval(vm, node->lhs) / rhs;
+            int64_t lhs = eval(vm, node->lhs);
+            // INT64_MIN / -1 wraps, as in the VM.
+            return wrap_to_int_type(
+                node->ty, rhs == -1 ? (int64_t)(0 - (uint64_t)lhs) : lhs / rhs);
         }
         case ND_NEG:
             return wrap_to_int_type(node->ty, -eval(vm, node->lhs));
@@ -461,7 +464,8 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                           "division by zero in constant expression");
             if (node->ty->is_unsigned)
                 return (uint64_t)eval(vm, node->lhs) % (uint64_t)rhs;
-            return eval(vm, node->lhs) % rhs;
+            int64_t lhs = eval(vm, node->lhs);
+            return rhs == -1 ? 0 : lhs % rhs;
         }
         case ND_BITAND:
             return eval(vm, node->lhs) & eval(vm, node->rhs);
@@ -648,8 +652,13 @@ static bool is_offsetof_chain(VirtualMachine *vm, Node *node) {
     }
 }
 
-bool is_const_expr(VirtualMachine *vm, Node *node) {
+// `evaluated` is false in the operand a constant `&&` or `||` skips, where
+// `1/0` does no harm.
+static bool is_const_operand(VirtualMachine *vm, Node *node, bool evaluated) {
     add_type(vm, node);
+    // eval() has no value for one.
+    if (node->ty && node->ty->kind == TY_BITINT && node->ty->size > 16)
+        return false;
 
     switch (node->kind) {
         case ND_ADDR:
@@ -657,8 +666,6 @@ bool is_const_expr(VirtualMachine *vm, Node *node) {
         case ND_ADD:
         case ND_SUB:
         case ND_MUL:
-        case ND_DIV:
-        case ND_MOD:
         case ND_BITAND:
         case ND_BITOR:
         case ND_BITXOR:
@@ -668,22 +675,41 @@ bool is_const_expr(VirtualMachine *vm, Node *node) {
         case ND_NE:
         case ND_LT:
         case ND_LE:
+            return is_const_operand(vm, node->lhs, evaluated) &&
+                   is_const_operand(vm, node->rhs, evaluated);
+        case ND_DIV:
+        case ND_MOD:
+            return is_const_operand(vm, node->lhs, evaluated) &&
+                   is_const_operand(vm, node->rhs, evaluated) &&
+                   !(evaluated && is_integer(node->ty) &&
+                     !eval_truthy(vm, node->rhs));
         case ND_LOGAND:
         case ND_LOGOR:
-            return is_const_expr(vm, node->lhs) && is_const_expr(vm, node->rhs);
-        case ND_COND:
-            if (!is_const_expr(vm, node_ctl(node)->cond))
+            if (!is_const_operand(vm, node->lhs, evaluated))
                 return false;
-            return is_const_expr(vm, eval(vm, node_ctl(node)->cond)
-                                         ? node_ctl(node)->then
-                                         : node_ctl(node)->els);
+            return is_const_operand(
+                vm, node->rhs,
+                evaluated &&
+                    eval_truthy(vm, node->lhs) == (node->kind == ND_LOGAND));
+        case ND_COND:
+            if (!is_const_operand(vm, node_ctl(node)->cond, evaluated))
+                return false;
+            if (!evaluated)
+                return is_const_operand(vm, node_ctl(node)->then, false) &&
+                       is_const_operand(vm, node_ctl(node)->els, false);
+            return is_const_operand(vm,
+                                    eval_truthy(vm, node_ctl(node)->cond)
+                                        ? node_ctl(node)->then
+                                        : node_ctl(node)->els,
+                                    true);
         case ND_COMMA:
-            return is_const_expr(vm, node->lhs) && is_const_expr(vm, node->rhs);
+            return is_const_operand(vm, node->lhs, evaluated) &&
+                   is_const_operand(vm, node->rhs, evaluated);
         case ND_NEG:
         case ND_NOT:
         case ND_BITNOT:
         case ND_CAST:
-            return is_const_expr(vm, node->lhs);
+            return is_const_operand(vm, node->lhs, evaluated);
         case ND_NUM:
             return true;
         case ND_VAR:
@@ -696,6 +722,11 @@ bool is_const_expr(VirtualMachine *vm, Node *node) {
         default:
             return false;
     }
+}
+
+// True only for what eval() folds without an error.
+bool is_const_expr(VirtualMachine *vm, Node *node) {
+    return is_const_operand(vm, node, true);
 }
 
 // eval() drops a comma's lhs, so a user-written `(f(), 5)` must not reach it.

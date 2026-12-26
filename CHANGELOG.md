@@ -15,6 +15,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A `static` array in a function, an array member of a struct or union, an array compound literal and an array type named at file scope must have a constant length. `static int a[n];`, `struct { int a[n]; }` and `(int[n]){}` compiled and crashed when used.
 - A function returning a struct whose end can be reached gives a `-Wreturn-type` warning and returns zeros, like a scalar one. It was an error.
 - `-Wreturn-type` warns about a `noreturn` function that can return.
+- `-Wdiv-by-zero` warns about an integer `/` or `%` by a constant zero in code that can run. It is on by default; `-Wdivision-by-zero` is an alias.
+- `cccc.h` no longer defines `CCCC_WARN_NULL_DEREFERENCE`, `CCCC_WARN_RESTRICT`, `CCCC_WARN_ARRAY_BOUNDS`, `CCCC_WARN_STRINGOP_OVERFLOW` and `CCCC_WARN_STRINGOP_TRUNCATION`. Nothing reported these warnings; their `-W` names are still accepted.
 
 ### Fixed
 
@@ -27,6 +29,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - An element of an `_Atomic` array, and `p[i]` through an `_Atomic` pointer, is read and assigned atomically in a native build. It was a plain access.
 - An element of a `volatile` array, and `p[i]` through a `volatile` pointer, stays `volatile` in a native build. The host compiler could drop or merge such reads and writes.
 - Atomic operations on an array element (`a[i] += 1`, `atomic_fetch_add(&a[i], 1)`) compile to instructions in a native build with clang. They called libatomic.
+- A division by zero in a constant expression is an error only where C requires a constant. `char x = 1/0;`, `c << (1/0)` and a local `int a[1/0];` did not compile, nor did `if (1/0)` under `-Wall`. A condition with a `_BitInt` wider than 128 bits also failed under `-Wall`.
+- `LLONG_MIN / -1` and `LLONG_MIN % -1` in a constant expression could crash the compiler on x86-64.
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 
 ## [0.40.0] - 2026-12-25
