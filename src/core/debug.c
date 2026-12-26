@@ -560,8 +560,12 @@ static int run_owed(VirtualMachine *vm, const DbgOwed *o) {
     int       ffi = ffi_index_for_callee(vm, obj_attr(var)->cleanup_fn);
     if (ffi >= 0) {
         long long ignored;
-        return cccc_call_guest_callback(vm, CCCC_FFI_TOKEN_BASE - ffi, &arg, 1,
-                                        &ignored);
+        uint32_t  flags  = vm->flags;
+        vm->flags       &= ~CCCC_ENABLE_DEBUGGER;
+        int rc = cccc_call_guest_callback(vm, CCCC_FFI_TOKEN_BASE - ffi, &arg,
+                                          1, &ignored);
+        vm->flags = flags;
+        return rc;
     }
     Obj *def = handler_definition(vm, obj_attr(var)->cleanup_fn);
     if (!def)

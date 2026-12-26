@@ -123,7 +123,7 @@ warning: skipped [[cleanup]] handlers in leaf
 |---|---|
 | Side effects of popped frames (output, heap and global writes) | Stay |
 | A frame that replaced its caller by a tail call | Appears once |
-| Frames | Stop at the root of the run: `main`, a host callback or a signal handler |
+| Frames | Stop at the root of the run: `main`, a function a library calls back or a signal handler. `finish` there goes on to the code that called the library |
 | `watch` on a local | Stops only for writes through a pointer, not for `x = 1`[^watch] |
 | After a host signal | The debugger is inspection-only; both commands are rejected |
 

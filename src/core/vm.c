@@ -3194,7 +3194,6 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     long long *saved_bp                    = vm->bp;
     long long *saved_sp                    = vm->sp;
     uint32_t   saved_flags                 = vm->flags;
-    int        saved_debugger_attached     = vm->dbg.debugger_attached;
 
     if (check_stack_overflow(vm, 1 + a->nstack)) {
         cccc_vm_note_fault(vm, "callback");
@@ -3207,8 +3206,12 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     cccc_unwind_point_save(vm, &frame.unwind);
     t_callback_frame          = &frame;
 
-    vm->flags                 &= ~CCCC_ENABLE_DEBUGGER;
-    vm->dbg.debugger_attached  = 0;
+    // On only to catch a crash, the debugger would slow a sort down for
+    // nothing: a fault stops at the host call instead.
+    const DebuggerState *d = &vm->dbg;
+    if (d->crash_debug_auto && !d->num_breakpoints && !d->num_watchpoints &&
+        !d->step.kind)
+        vm->flags &= ~CCCC_ENABLE_DEBUGGER;
 
     for (int i = 0; i < a->nints; i++)
         vm->regs[REG_A0 + i] = a->ints[i];
@@ -3222,9 +3225,17 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
         *--vm->sp = a->stack[i];
 
     *--vm->sp = 0; // sentinel return address, recognized by op_LEV3_fn
-    vm->pc    = entry;
+    long long *ret_slot = vm->sp;
+    vm->pc              = entry;
     vm_eval(vm);
     t_callback_frame = frame.previous;
+    // The library's next call reuses the frame's address: a step out of this
+    // one goes on to the code around the library call.
+    DbgStep *step = &vm->dbg.step;
+    if (step->kind && step->stack == vm->stack_seg && step->frame <= ret_slot) {
+        step->kind  = DBG_STEP_OUT;
+        step->frame = ret_slot;
+    }
     // vm_eval()'s return value is not a status code on the path taken by a
     // normal return -- when the dispatch loop's LEV handler pops the
     // sentinel return address (0) pushed above, it sets vm->pc to
@@ -3250,7 +3261,6 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
     vm->flags                     = saved_flags;
-    vm->dbg.debugger_attached     = saved_debugger_attached;
 
     // The callback ended its thread: restoring saved_pc would resume it.
     if (cccc_thread_exiting()) {
