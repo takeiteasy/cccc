@@ -194,8 +194,9 @@ static void print_help(bool inspect_only) {
         printf("  unavailable         - Host faults cannot be resumed\n");
     } else {
         printf("  continue/c         - Continue execution\n");
-        printf("  step/s             - Single step (into functions)\n");
-        printf("  next/n             - Step over (skip function calls)\n");
+        printf("  step/s             - Next source line (into functions)\n");
+        printf("  next/n             - Next source line (over function calls)\n");
+        printf("  stepi/si, nexti/ni - The same, by VM instruction\n");
         printf("  finish/f           - Run until the selected frame returns\n");
     }
     if (!inspect_only) {
@@ -589,6 +590,8 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                    (STREQ_LIT(cmd, "continue") || STREQ_LIT(cmd, "c") ||
                     STREQ_LIT(cmd, "step") || STREQ_LIT(cmd, "s") ||
                     STREQ_LIT(cmd, "next") || STREQ_LIT(cmd, "n") ||
+                    STREQ_LIT(cmd, "stepi") || STREQ_LIT(cmd, "si") ||
+                    STREQ_LIT(cmd, "nexti") || STREQ_LIT(cmd, "ni") ||
                     STREQ_LIT(cmd, "finish") || STREQ_LIT(cmd, "f") ||
                     STREQ_LIT(cmd, "return") || STREQ_LIT(cmd, "restart") ||
                     STREQ_LIT(cmd, "fix"))) {
@@ -601,11 +604,17 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
         }
         // Single step
         else if (STREQ_LIT(cmd, "step") || STREQ_LIT(cmd, "s")) {
+            cc_debug_step(vm, DBG_STEP_LINE, 0);
+            break;
+        } else if (STREQ_LIT(cmd, "stepi") || STREQ_LIT(cmd, "si")) {
             cc_debug_step(vm, DBG_STEP_INSTR, 0);
             break;
         }
         // Step over
         else if (STREQ_LIT(cmd, "next") || STREQ_LIT(cmd, "n")) {
+            cc_debug_step(vm, DBG_STEP_LINE_OVER, 0);
+            break;
+        } else if (STREQ_LIT(cmd, "nexti") || STREQ_LIT(cmd, "ni")) {
             cc_debug_step(vm, DBG_STEP_INSTR_OVER, 0);
             break;
         }

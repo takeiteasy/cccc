@@ -21,6 +21,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- **The debugger's `step` and `next` move by source line.** They moved one VM instruction, about ten to a line. The new `stepi` (`si`) and `nexti` (`ni`) do that.
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
 - **`_Atomic` objects have the system compiler's size and alignment.** An `_Atomic` struct, union or `_Complex` of 2, 4, 8 or 16 bytes is aligned to its size, and on macOS one of 3, 5–7 or 9–15 bytes is padded to the next of those. A native build stopped with a layout error on such a member and used a wrong `sizeof` elsewhere. Building with a compiler that disagrees is now an error for any use of the type.
 - **Accessing a member of an `_Atomic` struct or union is an error**, as in clang. C leaves it undefined, and a native build with clang gave wrong values without a message. Copy the struct to a plain one first; `sizeof l.a` and `typeof(l.a)` still work.

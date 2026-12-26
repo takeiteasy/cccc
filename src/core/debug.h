@@ -27,6 +27,8 @@ int   cc_debug_check_breakpoint(VirtualMachine *vm);
 int   cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
                                 int access_type);
 Obj  *cc_debug_function_at(VirtualMachine *vm, Pc pc);
+// The source map entry that covers `pc`, or NULL.
+const SourceMap *cc_source_entry(VirtualMachine *vm, Pc pc);
 // `pc`, or the instruction after it if it sets up a function's frame.
 Pc    cc_debug_body_pc(VirtualMachine *vm, Pc pc);
 // False at a function's entry, where vm->bp is still the caller's.

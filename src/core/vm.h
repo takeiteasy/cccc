@@ -87,6 +87,8 @@ typedef enum {
     DBG_STEP_FRAME,      // the next instruction in a frame that is set up
     DBG_STEP_INSTR,      // one instruction
     DBG_STEP_INSTR_OVER, // one instruction, calls included
+    DBG_STEP_LINE,       // to another source line, into calls
+    DBG_STEP_LINE_OVER,  // to another source line, calls included
     DBG_STEP_OUT,        // until the frame is gone
 } DbgStepKind;
 
@@ -97,6 +99,8 @@ typedef struct {
     long long  *frame;     // address of the frame's return slot
     int         sig_depth;
     long long   fn_start, fn_end; // code of the frame's function
+    struct File *file;            // the line it starts on
+    int          line;
 } DbgStep;
 
 typedef struct DebuggerState {

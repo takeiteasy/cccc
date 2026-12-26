@@ -12,7 +12,7 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Breakpoints | `break 42`, `break test.c:42`, `break main`, `break test.c:helper`, or a raw bytecode offset |
 | Conditional breakpoints | `break 22 if x > 5` |
 | Watchpoints | `watch <var\|addr>` (write), `rwatch <addr>` (read), `awatch <addr>` (either) |
-| Execution control | `step`, `next`, `finish`, `continue` |
+| Execution control | `step`, `next`, `stepi`, `nexti`, `finish`, `continue` |
 | Inspection | Registers, call stack, raw memory, locals and globals by name |
 | Edit and continue | [`fix` and `reload`](debugger-edit.md) |
 
@@ -54,8 +54,9 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 | Command | Short | Description |
 |---|---|---|
 | `continue` | `c` | Run to the next breakpoint or watchpoint |
-| `step` | `s` | Step into calls |
-| `next` | `n` | Step over calls |
+| `step` | `s` | Run to the next source line, into calls |
+| `next` | `n` | Run to the next source line, over calls |
+| `stepi`, `nexti` | `si`, `ni` | The same for one VM instruction |
 | `finish` | `f` | Run until the selected frame returns to its caller |
 | `break <loc>` | `b` | Breakpoint at `<line>`, `<file:line>`, `<func>`, `<file:func>` or `<offset>` |
 | `break <loc> if <expr>` | | Conditional breakpoint |
@@ -76,6 +77,10 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 | `print <var>` | `p` | Print a value; `print <hex_addr>` also works |
 | `help` | `h`, `?` | Help |
 | `quit` | `q` | Exit and terminate the program |
+
+### Stepping
+
+`step` stops in a called function once its parameters are set, and in the caller when the function returns. Both commands pass over signal handlers and the run-time helpers of cccc's own headers, and stop early at a breakpoint or watchpoint on the way. A loop written on one line counts as one line.
 
 ## Call frames
 
@@ -129,28 +134,33 @@ warning: skipped [[cleanup]] handlers in leaf
 
 ## Example session
 
+Each stop also prints the registers and the next VM instruction, left out here.
+
 ```
-$ ./cccc debug test_debugger_enhanced.c
-(cccc-dbg) break 20            # breakpoint at line 20
-Breakpoint #0 set at test_debugger_enhanced.c:20
-
+$ cccc debug sum.c
+At sum.c:10:14
+    10:     int x = 3;
+(cccc-dbg) break square if n > 3
+Breakpoint #0 set at PC 164
 (cccc-dbg) continue
-Breakpoint #0 hit at test_debugger_enhanced.c:20
-    20:     int x = 10;
-
-(cccc-dbg) watch x
-Watchpoint #0: watch x
-
-(cccc-dbg) step                # the assignment to x
-Watchpoint #0 hit: write to x at 0x7ffeea28d3f8
-Old value: 0
-New value: 10
-
-(cccc-dbg) stack 3
-=== Stack (top 3 entries) ===
-  sp[0] = 0x000000000000000a  (10)
-
+Breakpoint hit at PC 164
+At sum.c:6:5
+     6:     return n * n;
+(cccc-dbg) print n
+n = (int) 4
+(cccc-dbg) finish
+At sum.c:11:26
+    11:     int y = square(x + 1);
+(cccc-dbg) next
+At sum.c:12:5
+    12:     total = x + y;
+(cccc-dbg) next
+At sum.c:13:5
+    13:     printf("%d\n", total);
+(cccc-dbg) print total
+total = (int) 19
 (cccc-dbg) continue
+19
 ```
 
 ## More

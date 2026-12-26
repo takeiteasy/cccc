@@ -650,6 +650,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             if (node_ctl(node)->cond) {
                 reset_temp_regs();
                 int r_cond = alloc_temp_reg();
+                emit_source_location(vm, node_ctl(node)->cond);
                 gen_branch(vm, node_ctl(node)->cond, false, r_cond, &to_end);
                 free_temp_reg(r_cond);
             }
@@ -666,6 +667,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             // Increment
             if (node_ctl(node)->inc) {
                 reset_temp_regs();
+                emit_source_location(vm, node_ctl(node)->inc);
                 gen_expr(vm, node_ctl(node)->inc, REG_ZERO);
             }
 
@@ -707,6 +709,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             reset_temp_regs();
             int r_cond = alloc_temp_reg();
             PatchList to_start = {0};
+            emit_source_location(vm, node_ctl(node)->cond);
             gen_branch(vm, node_ctl(node)->cond, true, r_cond, &to_start);
             patch_list_resolve(vm, &to_start, loop_start);
             free_temp_reg(r_cond);

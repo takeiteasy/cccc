@@ -312,6 +312,27 @@ void cc_debug_step(VirtualMachine *vm, DbgStepKind kind, int frame) {
         s->fn_start = obj_fn(fn)->code_addr;
         s->fn_end   = obj_fn(fn)->code_end_addr;
     }
+    cc_get_source_location(vm, vm->pc, &s->file, &s->line, NULL);
+}
+
+// Whether the frame of a function that has source lines was just set up. The
+// run-time helpers of cccc's own headers do not count.
+static bool entered_source_function(VirtualMachine *vm) {
+    Pc entry = vm->pc - (Pc)cc_instr_words(ENT3);
+    if (entry >= vm->pc || vm->text_seg[entry] != ENT3)
+        return false;
+    Obj *fn = cc_debug_function_at(vm, entry);
+    if (!fn || (Pc)obj_fn(fn)->code_addr != entry)
+        return false;
+    const SourceMap *e = cc_source_entry(vm, obj_fn(fn)->code_end_addr - 1);
+    return e && e->pc_offset >= (long long)entry && e->file &&
+           !e->file->is_cccc_api;
+}
+
+static bool at_other_line(VirtualMachine *vm, const DbgStep *s) {
+    const SourceMap *e = cc_source_entry(vm, vm->pc);
+    return e && e->pc_offset == (long long)vm->pc &&
+           (e->file != s->file || e->line_no != s->line);
 }
 
 bool cc_debug_step_done(VirtualMachine *vm) {
@@ -326,10 +347,16 @@ bool cc_debug_step_done(VirtualMachine *vm) {
         return true;
     if (s->kind == DBG_STEP_OUT || vm->sig_depth > s->sig_depth)
         return false;
-    if (s->kind != DBG_STEP_INSTR_OVER)
+    if (s->kind == DBG_STEP_LINE && entered_source_function(vm))
         return true;
     // A function reached by a tail call has the frame of its caller.
-    return slot == s->frame && vm->pc >= s->fn_start && vm->pc < s->fn_end;
+    bool same = slot == s->frame && vm->pc >= s->fn_start && vm->pc < s->fn_end;
+    switch (s->kind) {
+    case DBG_STEP_INSTR_OVER: return same;
+    case DBG_STEP_LINE:
+    case DBG_STEP_LINE_OVER:  return same && at_other_line(vm, s);
+    default:                  return true;
+    }
 }
 
 // ---- Source map ----

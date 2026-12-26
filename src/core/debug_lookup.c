@@ -45,45 +45,29 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
 
 // ---- Source map ----
 
+const SourceMap *cc_source_entry(VirtualMachine *vm, Pc pc) {
+    int left = 0, right = vm->dbg.source_map ? vm->dbg.source_map_count : 0;
+    while (left < right) {
+        int mid = left + (right - left) / 2;
+        if (vm->dbg.source_map[mid].pc_offset <= (long long)pc)
+            left = mid + 1;
+        else
+            right = mid;
+    }
+    return left ? &vm->dbg.source_map[left - 1] : NULL;
+}
+
 int cc_get_source_location(VirtualMachine *vm, Pc pc, File **out_file,
                            int *out_line, int *out_col) {
-    if (!vm->dbg.source_map || vm->dbg.source_map_count == 0) {
+    const SourceMap *e = cc_source_entry(vm, pc);
+    if (!e)
         return 0;
-    }
-
-    long long pc_offset = pc;
-
-    // Binary search for the source mapping
-    // Find the largest offset <= pc_offset
-    int left     = 0;
-    int right    = vm->dbg.source_map_count - 1;
-    int best_idx = -1;
-
-    while (left <= right) {
-        int mid = left + (right - left) / 2;
-        if (vm->dbg.source_map[mid].pc_offset <= pc_offset) {
-            best_idx = mid;
-            left     = mid + 1;
-        } else {
-            right = mid - 1;
-        }
-    }
-
-    if (best_idx == -1) {
-        return 0; // No mapping found
-    }
-
-    // Return the found mapping
-    if (out_file) {
-        *out_file = vm->dbg.source_map[best_idx].file;
-    }
-    if (out_line) {
-        *out_line = vm->dbg.source_map[best_idx].line_no;
-    }
-    if (out_col) {
-        *out_col = vm->dbg.source_map[best_idx].col_no;
-    }
-
+    if (out_file)
+        *out_file = e->file;
+    if (out_line)
+        *out_line = e->line_no;
+    if (out_col)
+        *out_col = e->col_no;
     return 1;
 }
 
