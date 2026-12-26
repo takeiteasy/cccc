@@ -1083,6 +1083,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
     if (consume(vm, &tok, tok, ";")) {
         run_fn_custom_attrs(vm, fn, ty, attr);
+        check_test_params(vm, fn->name, ty, dn.tok->file, dn.tok);
         region_function(vm, fn, ty, dn.tok);
         return tok;
     }
@@ -1305,6 +1306,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // treated the same as recoverable errors: the function body is
     // entered, any error terminates it, and the error is counted and matched
     // normally.
+    check_test_params(vm, fn->name, ty, dn.tok->file, dn.tok);
     resolve_test_returns(vm, fn->name, ty->return_ty);
     TestFnRecord *neg_rec = find_neg_test_record(vm, fn->name);
     if (neg_rec) {

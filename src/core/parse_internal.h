@@ -460,6 +460,8 @@ void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst);
 Node *expr(VirtualMachine *vm, Token **rest, Token *tok);
 MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok);
 TestFnRecord *find_neg_test_record(VirtualMachine *vm, const char *name);
+void check_test_params(VirtualMachine *vm, const char *name, Type *ty,
+                       File *file, Token *tok);
 void resolve_test_returns(VirtualMachine *vm, const char *name,
                           Type *return_ty);
 Type *find_tag(VirtualMachine *vm, Token *tok);

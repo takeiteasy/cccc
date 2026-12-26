@@ -45,7 +45,7 @@ This is more explicit than `error = ""` (empty string, which matches any message
 
 ### Expected error count
 
-Add `error_count` with a comparison operator to assert something about the number of compilation errors produced. The supported operators are `=` (or `==`), `!=`, `<`, `<=`, `>`, and `>=`. When no operator is written, `=` is assumed:
+Add `error_count` with a comparison operator to assert something about the number of compilation errors produced. The supported operators are `=` (or `==`), `!=`, `<`, `<=`, `>`, and `>=`:
 
 ```c
 [[cccc::test(error = "undefined variable", error_count = 1)]]

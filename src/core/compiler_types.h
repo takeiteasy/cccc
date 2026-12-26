@@ -311,6 +311,7 @@ typedef struct {
 typedef struct TestFnRecord TestFnRecord;
 struct TestFnRecord {
     char *name;        // C function name (used for address lookup)
+    File *file;        // where the attribute is
     char
         *display_name; // human-readable name from name = "..."; NULL = use name
     char *suite;       // NULL if no suite assigned
@@ -369,6 +370,7 @@ struct TestFnRecord {
 typedef struct TestSetupRecord TestSetupRecord;
 struct TestSetupRecord {
     char *fn_name;     // C function name (address lookup in prog)
+    File *file;        // where the attribute is
     char *name_pat;    // NULL = all tests; fnmatch glob on test display name
     char *suite;       // NULL = all suites; exact suite name to match
     bool  once;        // run once at suite boundary (suite) or first/last match

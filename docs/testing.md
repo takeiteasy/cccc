@@ -149,6 +149,13 @@ void test_add_commutative(void) {
 
 `name`, `suite`, `error`, `exit_code`, `timeout`, `error_count`, `return`, `return_epsilon`, `flags`, `expect_stderr`, `reject_stderr`, `expect_stdout`, and `reject_stdout` may all be combined in one attribute (with the exception that `exit_code` is mutually exclusive with `error` and `return`).
 
+Values may be macros, and adjacent strings are joined. An unknown option, a value of the wrong kind, an option given twice and a test or hook with parameters are compile errors:
+
+```c
+[[cccc::test(retrun = 3)]]   // error: test has no option 'retrun'
+int test_typo(void) { return 3; }
+```
+
 
 ## Limitations
 

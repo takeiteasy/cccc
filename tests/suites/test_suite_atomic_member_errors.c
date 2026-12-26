@@ -11,16 +11,16 @@ struct Item { _Atomic Pair m; int k; };
 void store(void) { _Atomic Pair l; l.a = 1; }
 
 [[cccc::test(error = "member of an _Atomic struct cannot be accessed")]]
-int load(_Atomic Pair *p) { return p->a; }
+int load(void) { _Atomic Pair *p = 0; return p->a; }
 
 [[cccc::test(error = "member of an _Atomic union cannot be accessed")]]
-void increment(_Atomic Num *p) { p->a++; }
+void increment(void) { _Atomic Num *p = 0; p->a++; }
 
 [[cccc::test(error = "member of an _Atomic struct cannot be accessed")]]
-int *address(struct Item *i) { return (int *)&i->m.b; }
+int *address(void) { struct Item *i = 0; return (int *)&i->m.b; }
 
 [[cccc::test(error = "member of an _Atomic struct cannot be accessed")]]
-int element(_Atomic Pair *p) { return p[1].b; }
+int element(void) { _Atomic Pair *p = 0; return p[1].b; }
 
 [[cccc::test(error = "member of an _Atomic struct cannot be accessed")]]
 unsigned long offset(void) { return __builtin_offsetof(_Atomic Pair, b); }

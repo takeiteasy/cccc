@@ -506,10 +506,10 @@ int test_thread_safety_atomic_mix_runtime(void) {
 }
 
 // [from test_stack_overflow_large_frame]
-// Large stack frame (500 000 longs) should trigger stack overflow detection.
-[[cccc::test(expect_runtime_error = true)]]
+// A frame larger than the stack can grow to.
+[[cccc::test(exit_code = 255)]]
 int test_stack_overflow_large_frame(void) {
-    long long arr[500000];
+    long long arr[200000000];
     arr[0] = 42;
     return (int)arr[0];
 }

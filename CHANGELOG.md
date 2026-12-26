@@ -18,8 +18,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `-Wdiv-by-zero` warns about an integer `/` or `%` by a constant zero in code that can run. It is on by default; `-Wdivision-by-zero` is an alias.
 - `cccc.h` no longer defines `CCCC_WARN_NULL_DEREFERENCE`, `CCCC_WARN_RESTRICT`, `CCCC_WARN_ARRAY_BOUNDS`, `CCCC_WARN_STRINGOP_OVERFLOW` and `CCCC_WARN_STRINGOP_TRUNCATION`. Nothing reported these warnings; their `-W` names are still accepted.
 
+- Mistakes in a test's or a hook's attribute are compile errors: an unknown option (`test(retrun = 3)`), a value of the wrong kind, an option given twice, a missing comma, parameters on the function, and an attribute on something that is not a function. They were ignored.
+
 ### Fixed
 
+- `error_count` on a negative test is checked. Any count passed.
+- Option values of a test may be macros (`timeout = LIMIT`) and joined strings.
 - `typedef int T; _Atomic T x;` keeps `_Atomic` in a native build. It was emitted as a plain `T`, so reading and assigning `x` was not atomic there.
 - `__atomic_store_n` on a plain struct of 3, 5–7 or 9–15 bytes wrote past it in a native build with clang.
 - A global `_Atomic` struct with a brace initializer compiles in a native build with clang.

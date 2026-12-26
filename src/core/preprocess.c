@@ -4685,101 +4685,148 @@ static TestRetField *parse_ret_init_list(VirtualMachine *vm, Token **p_ptr,
     return fields;
 }
 
+// A test or hook attribute's argument list, read option by option.
+typedef struct {
+    Token      *tok;  // the next token
+    Token      *name; // the current option
+    const char *seen[16];
+    int         seen_len;
+} TestOptions;
+
+// Whether the next option is `name`; moves past the name.
+static bool test_option(VirtualMachine *vm, TestOptions *o, const char *name) {
+    if (!equal(o->tok, name))
+        return false;
+    for (int i = 0; i < o->seen_len; i++)
+        if (!strcmp(o->seen[i], name))
+            error_tok(vm, o->tok, "'%s' is given twice", name);
+    o->seen[o->seen_len++] = name;
+    o->name                = o->tok;
+    o->tok                 = o->tok->next;
+    return true;
+}
+
+// Moves to the next option, past the comma; false at the end of the list.
+static bool next_test_option(VirtualMachine *vm, TestOptions *o) {
+    if (equal(o->tok, ")"))
+        return false;
+    if (o->name) {
+        o->tok = skip(vm, o->tok, ",");
+        if (equal(o->tok, ")"))
+            return false;
+    }
+    return true;
+}
+
+static CmpOp test_option_op(VirtualMachine *vm, TestOptions *o) {
+    static const struct {
+        const char *text;
+        CmpOp       op;
+    } ops[] = {{"=", CMP_EQ},  {"==", CMP_EQ}, {"!=", CMP_NE}, {"<=", CMP_LE},
+               {"<", CMP_LT},  {">=", CMP_GE}, {">", CMP_GT}};
+    for (size_t i = 0; i < sizeof(ops) / sizeof(*ops); i++)
+        if (equal(o->tok, ops[i].text)) {
+            o->tok = o->tok->next;
+            return ops[i].op;
+        }
+    error_tok(vm, o->tok, "'%.*s' needs a value", o->name->len, o->name->loc);
+}
+
+// The macro-expanded value of the current option.
+static Token *test_option_value(VirtualMachine *vm, TestOptions *o) {
+    Token *start = o->tok;
+    o->tok       = scan_ret_operand(start, ")");
+    if (o->tok == start)
+        error_tok(vm, o->name, "'%.*s' needs a value", o->name->len,
+                  o->name->loc);
+    return expand_ret_operand(vm, start, o->tok);
+}
+
+static const char *test_option_string(VirtualMachine *vm, TestOptions *o) {
+    Token *start = o->tok;
+    Token *val   = test_option_value(vm, o);
+    if (val->kind != TK_STR || tok_lit(val)->ty->base->size != 1)
+        error_tok(vm, start, "'%.*s' takes a string", o->name->len,
+                  o->name->loc);
+    if (val->next->kind != TK_EOF)
+        error_tok(vm, val->next, "expected ','");
+    return tok_lit(val)->str;
+}
+
+static const char *test_option_eq_string(VirtualMachine *vm, TestOptions *o) {
+    o->tok = skip(vm, o->tok, "=");
+    return test_option_string(vm, o);
+}
+
+// A number, which cannot be negative.
+static Token *test_option_number(VirtualMachine *vm, TestOptions *o,
+                                 bool allow_float) {
+    Token *start = o->tok;
+    Token *val   = test_option_value(vm, o);
+    if (val->kind != TK_NUM ||
+        (!allow_float && is_flonum(tok_lit(val)->ty)))
+        error_tok(vm, start, "'%.*s' takes a%s number", o->name->len,
+                  o->name->loc, allow_float ? "" : " whole");
+    if (val->next->kind != TK_EOF)
+        error_tok(vm, val->next, "expected ','");
+    return val;
+}
+
+static long test_option_int(VirtualMachine *vm, TestOptions *o, long max) {
+    Token   *start = o->tok;
+    long long val  = tok_lit(test_option_number(vm, o, false))->val;
+    if (val < 0 || val > max)
+        error_tok(vm, start, "'%.*s' is at most %ld", o->name->len,
+                  o->name->loc, max);
+    return (long)val;
+}
+
+static void unknown_test_option(VirtualMachine *vm, Token *tok,
+                                const char *attr) {
+    error_tok(vm, tok, "%s has no option '%.*s'", attr, tok->len, tok->loc);
+}
+
 // Parse test(...) argument list. *p_ptr must point to the first token inside
 // the opening "("; on return it points to the closing ")".
 static void parse_test_args(VirtualMachine *vm, Token **p_ptr, TestArgs *out) {
-    Token *p = *p_ptr;
-    while (p && !equal(p, ")") && p->kind != TK_EOF) {
-        if (equal(p, "suite") && p->next && equal(p->next, "=") &&
-            p->next->next && p->next->next->kind == TK_STR) {
-            out->suite_name = tok_lit(p->next->next)->str;
-            p               = p->next->next->next;
-        } else if (equal(p, "error")) {
-            p        = p->next;
-            bool neg = p && equal(p, "!=");
-            if (neg || (p && equal(p, "=")))
-                p = p->next;
-            if (p && p->kind == TK_STR) {
-                out->error_pat        = tok_lit(p)->str;
-                out->error_pat_negate = neg;
-                p                     = p->next;
+    TestOptions o = {.tok = *p_ptr};
+    while (next_test_option(vm, &o)) {
+        if (test_option(vm, &o, "suite")) {
+            out->suite_name = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "name")) {
+            out->test_name = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "error")) {
+            Token *op_tok = o.tok;
+            CmpOp  op     = test_option_op(vm, &o);
+            if (op != CMP_EQ && op != CMP_NE)
+                error_tok(vm, op_tok, "'error' supports only '=' and '!='");
+            out->error_pat        = test_option_string(vm, &o);
+            out->error_pat_negate = op == CMP_NE;
+        } else if (test_option(vm, &o, "expect_compile_error")) {
+            out->expect_compile_error = true;
+            if (equal(o.tok, "=")) {
+                o.tok = o.tok->next;
+                if (!equal(o.tok, "true") && !equal(o.tok, "false"))
+                    error_tok(vm, o.tok,
+                              "'expect_compile_error' takes true or false");
+                out->expect_compile_error = equal(o.tok, "true");
+                o.tok                     = o.tok->next;
             }
-        } else if (equal(p, "expect_compile_error")) {
-            p = p->next;
-            if (p && equal(p, "="))
-                p = p->next;
-            if (p && equal(p, "true")) {
-                out->expect_compile_error = true;
-                p                         = p->next;
-            } else if (p && equal(p, "false")) {
-                out->expect_compile_error = false;
-                p                         = p->next;
-            } else {
-                out->expect_compile_error = true;
-            }
-        } else if (equal(p, "name") && p->next && equal(p->next, "=") &&
-                   p->next->next && p->next->next->kind == TK_STR) {
-            out->test_name = tok_lit(p->next->next)->str;
-            p              = p->next->next->next;
-        } else if (equal(p, "timeout") && p->next && equal(p->next, "=") &&
-                   p->next->next &&
-                   (p->next->next->kind == TK_NUM ||
-                    p->next->next->kind == TK_PP_NUM)) {
-            Token *vt = p->next->next;
-            char   _buf[64];
-            int    _n = vt->len < 63 ? (int)vt->len : 63;
-            memcpy(_buf, vt->loc, _n);
-            _buf[_n]        = '\0';
-            out->timeout_ms = strtoll(_buf, NULL, 0);
-            p               = p->next->next->next;
-        } else if (equal(p, "error_count")) {
-            p        = p->next;
-            CmpOp op = CMP_EQ;
-            if (p && (equal(p, "=") || equal(p, "==") || equal(p, "!=") ||
-                      equal(p, "<") || equal(p, "<=") || equal(p, ">") ||
-                      equal(p, ">="))) {
-                if (equal(p, "!="))
-                    op = CMP_NE;
-                else if (equal(p, "<="))
-                    op = CMP_LE;
-                else if (equal(p, "<"))
-                    op = CMP_LT;
-                else if (equal(p, ">="))
-                    op = CMP_GE;
-                else if (equal(p, ">"))
-                    op = CMP_GT;
-                p = p->next;
-            }
-            if (p && p->kind == TK_NUM) {
-                out->error_count    = (int)tok_lit(p)->val;
-                out->error_count_op = op;
-                p                   = p->next;
-            }
-        } else if (equal(p, "return")) {
-            Token *ret_tok = p;
-            p              = p->next;
-            CmpOp op       = CMP_EQ;
-            if (p && (equal(p, "=") || equal(p, "==") || equal(p, "!=") ||
-                      equal(p, "<") || equal(p, "<=") || equal(p, ">") ||
-                      equal(p, ">="))) {
-                if (equal(p, "!="))
-                    op = CMP_NE;
-                else if (equal(p, "<="))
-                    op = CMP_LE;
-                else if (equal(p, "<"))
-                    op = CMP_LT;
-                else if (equal(p, ">="))
-                    op = CMP_GE;
-                else if (equal(p, ">"))
-                    op = CMP_GT;
-                p = p->next;
-            }
+        } else if (test_option(vm, &o, "timeout")) {
+            o.tok           = skip(vm, o.tok, "=");
+            out->timeout_ms = test_option_int(vm, &o, LONG_MAX);
+        } else if (test_option(vm, &o, "error_count")) {
+            out->error_count_op = test_option_op(vm, &o);
+            out->error_count    = (int)test_option_int(vm, &o, INT_MAX);
+        } else if (test_option(vm, &o, "return")) {
+            CmpOp  op = test_option_op(vm, &o);
+            Token *p  = o.tok;
             Token *opnd_end = scan_ret_operand(p, ")");
             if (opnd_end == p)
-                error_tok(vm, ret_tok, "return= needs a value");
+                error_tok(vm, o.name, "return= needs a value");
             char  *opnd_text = ret_operand_text(p, opnd_end);
             Token *x         = expand_ret_operand(vm, p, opnd_end);
-            p                = opnd_end;
+            o.tok            = opnd_end;
 
             // Compound literal: (struct|union TAG){...} or (TYPEDEF){...}
             Token *lit_type = NULL;
@@ -4813,87 +4860,50 @@ static void parse_test_args(VirtualMachine *vm, Token **p_ptr, TestArgs *out) {
                 out->ret_expr = x;
                 free(opnd_text);
             }
-        } else if (equal(p, "exit_code") && p->next && equal(p->next, "=") &&
-                   p->next->next &&
-                   (p->next->next->kind == TK_NUM ||
-                    p->next->next->kind == TK_PP_NUM)) {
-            Token *vt = p->next->next;
-            char   _buf[64];
-            int    _n = vt->len < 63 ? (int)vt->len : 63;
-            memcpy(_buf, vt->loc, _n);
-            _buf[_n]           = '\0';
-            out->exit_code_val = (int)strtoll(_buf, NULL, 0);
-            p                  = p->next->next->next;
-        } else if (equal(p, "return_epsilon") && p->next &&
-                   equal(p->next, "=") && p->next->next &&
-                   (p->next->next->kind == TK_NUM ||
-                    p->next->next->kind == TK_PP_NUM)) {
-            Token *vt = p->next->next;
-            char   _buf[64];
-            int    _n = vt->len < 63 ? (int)vt->len : 63;
-            memcpy(_buf, vt->loc, _n);
-            _buf[_n]             = '\0';
-            out->ret_epsilon_val = strtod(_buf, NULL);
-            p                    = p->next->next->next;
-        } else if (equal(p, "flags") && p->next && equal(p->next, "=") &&
-                   p->next->next && p->next->next->kind == TK_STR) {
-            out->flags = tok_lit(p->next->next)->str;
-            p          = p->next->next->next;
-        } else if (equal(p, "expect_stderr") && p->next &&
-                   equal(p->next, "=") && p->next->next &&
-                   p->next->next->kind == TK_STR) {
-            out->expect_stderr = tok_lit(p->next->next)->str;
-            p                  = p->next->next->next;
-        } else if (equal(p, "reject_stderr") && p->next &&
-                   equal(p->next, "=") && p->next->next &&
-                   p->next->next->kind == TK_STR) {
-            out->reject_stderr = tok_lit(p->next->next)->str;
-            p                  = p->next->next->next;
-        } else if (equal(p, "expect_stdout") && p->next &&
-                   equal(p->next, "=") && p->next->next &&
-                   p->next->next->kind == TK_STR) {
-            out->expect_stdout = tok_lit(p->next->next)->str;
-            p                  = p->next->next->next;
-        } else if (equal(p, "reject_stdout") && p->next &&
-                   equal(p->next, "=") && p->next->next &&
-                   p->next->next->kind == TK_STR) {
-            out->reject_stdout = tok_lit(p->next->next)->str;
-            p                  = p->next->next->next;
+        } else if (test_option(vm, &o, "exit_code")) {
+            o.tok              = skip(vm, o.tok, "=");
+            out->exit_code_val = (int)test_option_int(vm, &o, 255);
+        } else if (test_option(vm, &o, "return_epsilon")) {
+            o.tok       = skip(vm, o.tok, "=");
+            Token *val  = test_option_number(vm, &o, true);
+            out->ret_epsilon_val = is_flonum(tok_lit(val)->ty)
+                                       ? (double)tok_lit(val)->fval
+                                       : (double)tok_lit(val)->val;
+        } else if (test_option(vm, &o, "flags")) {
+            out->flags = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "expect_stderr")) {
+            out->expect_stderr = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "reject_stderr")) {
+            out->reject_stderr = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "expect_stdout")) {
+            out->expect_stdout = test_option_eq_string(vm, &o);
+        } else if (test_option(vm, &o, "reject_stdout")) {
+            out->reject_stdout = test_option_eq_string(vm, &o);
         } else {
-            p = p->next;
+            unknown_test_option(vm, o.tok, "test");
         }
-        if (p && equal(p, ","))
-            p = p->next;
     }
-    *p_ptr = p;
+    *p_ptr = o.tok;
 }
 
 // Parse test_setup/teardown(...) argument list. *p_ptr must point to the first
 // token inside the opening "("; on return it points to the closing ")".
-static void parse_test_setup_args(Token **p_ptr, TestSetupArgs *out) {
-    Token *p = *p_ptr;
-    while (p && !equal(p, ")") && p->kind != TK_EOF) {
-        if (equal(p, "name") && p->next && equal(p->next, "=") &&
-            p->next->next && p->next->next->kind == TK_STR) {
-            out->name_pat = tok_lit(p->next->next)->str;
-            p             = p->next->next->next;
-        } else if (equal(p, "suite") && p->next && equal(p->next, "=") &&
-                   p->next->next && p->next->next->kind == TK_STR) {
-            out->suite = tok_lit(p->next->next)->str;
-            p          = p->next->next->next;
-        } else if (equal(p, "once")) {
+static void parse_test_setup_args(VirtualMachine *vm, Token **p_ptr,
+                                  TestSetupArgs *out, const char *attr) {
+    TestOptions o = {.tok = *p_ptr};
+    while (next_test_option(vm, &o)) {
+        if (test_option(vm, &o, "name"))
+            out->name_pat = test_option_eq_string(vm, &o);
+        else if (test_option(vm, &o, "suite"))
+            out->suite = test_option_eq_string(vm, &o);
+        else if (test_option(vm, &o, "once"))
             out->once = true;
-            p         = p->next;
-        } else if (equal(p, "inherit")) {
+        else if (test_option(vm, &o, "inherit"))
             out->inherit = true;
-            p            = p->next;
-        } else {
-            p = p->next;
-        }
-        if (p && equal(p, ","))
-            p = p->next;
+        else
+            unknown_test_option(vm, o.tok, attr);
     }
-    *p_ptr = p;
+    *p_ptr = o.tok;
 }
 
 // Scan the attribute argument list of a GNU __attribute__(( ... )) or C23
@@ -5538,7 +5548,9 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                 else
                     is_setup_kind = true;
                 if (args)
-                    parse_test_setup_args(&args, &tsa);
+                    parse_test_setup_args(
+                        vm, &args, &tsa,
+                        is_teardown_kind ? "test_teardown" : "test_setup");
                 break;
             case ATTR_MARK_BUILD:
                 is_build_kind = true;
@@ -5640,8 +5652,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // stream.
     if (is_test_kind) {
         Token *probe = declared_function_name(attr_end);
-        if (probe) {
+        if (!probe)
+            error_tok(vm, tok, "a test must be a function");
+        else {
             TestFnRecord *rec = calloc(1, sizeof(TestFnRecord));
+            rec->file         = probe->file;
             rec->name         = strndup(probe->loc, probe->len);
             rec->display_name = ta.test_name ? strdup(ta.test_name) : NULL;
             // Suite: explicit attribute arg takes priority, then active
@@ -5732,8 +5747,11 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // stream.
     if (is_setup_kind || is_teardown_kind) {
         Token *probe = declared_function_name(attr_end);
-        if (probe) {
+        if (!probe)
+            error_tok(vm, tok, "a test hook must be a function");
+        else {
             TestSetupRecord *rec = calloc(1, sizeof(TestSetupRecord));
+            rec->file            = probe->file;
             rec->fn_name         = strndup(probe->loc, probe->len);
             rec->name_pat    = tsa.name_pat ? strdup(tsa.name_pat) : NULL;
             rec->suite       = tsa.suite ? strdup(tsa.suite) : NULL;

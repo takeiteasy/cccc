@@ -265,6 +265,27 @@ void resolve_test_returns(VirtualMachine *vm, const char *name,
     }
 }
 
+// Nothing passes an argument to a test or a hook. `file` tells apart static
+// functions of one name.
+void check_test_params(VirtualMachine *vm, const char *name, Type *ty,
+                       File *file, Token *tok) {
+    if (!ty || ty->is_unprototyped || (!ty->params && !ty->is_variadic))
+        return;
+    const char *what = NULL;
+    for (TestFnRecord *r = vm->compiler.test.test_fns; r && !what; r = r->next)
+        if (r->file == file && !strcmp(r->name, name))
+            what = "test";
+    for (TestSetupRecord *r = vm->compiler.test.test_setups; r && !what;
+         r                  = r->next)
+        if (r->file == file && !strcmp(r->fn_name, name))
+            what = "test hook";
+    if (what)
+        error_tok(vm,
+                  ty->params && ty->params->param_name ? ty->params->param_name
+                                                       : tok,
+                  "a %s takes no parameters", what);
+}
+
 int align_down(int n, int align) {
     return align_to(n - align + 1, align);
 }
@@ -1380,6 +1401,8 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
     // function.
     Token *tok_ptr = toks;
     if (try_extract_attr_macro(vm, &tok_ptr, /*emit_scan=*/true)) {
+        check_test_params(vm, fn->name, fn->ty, toks->file,
+                          site_tok ? site_tok : toks);
         resolve_test_returns(vm, fn->name, fn->ty ? fn->ty->return_ty : NULL);
         return;
     }
