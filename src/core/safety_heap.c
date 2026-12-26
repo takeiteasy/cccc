@@ -9,8 +9,8 @@
 
 // ---- uaf / tagging: freed blocks held back from reuse ----
 
-// uaf holds the most recent frees; tagging never gives a block back, so a
-// stale pointer can never alias a newer allocation.
+// uaf holds the most recent frees; tagging holds them all until the heap is
+// full (cc_safety_reclaim).
 #define QUARANTINE_BYTES ((size_t)1 << 20)
 
 static void shadow_clear(VirtualMachine *vm, const void *p, size_t len);
@@ -32,6 +32,21 @@ static void quarantine_push(VirtualMachine *vm, void *p) {
     q->ptrs[(q->head + q->count++) % q->cap] = p;
 }
 
+// Gives the block freed longest ago back to the heap; false when none is held.
+bool cc_safety_reclaim(VirtualMachine *vm) {
+    typeof(vm->quarantine) *q = &vm->quarantine;
+    if (!q->count)
+        return false;
+    void *old = q->ptrs[q->head];
+    q->head   = (q->head + 1) % q->cap;
+    q->count--;
+    HeapBlockInfo info;
+    if (heap_alloc_find(vm->heap_alloc, old, &info))
+        q->bytes -= info.size;
+    heap_alloc_free(vm->heap_alloc, old);
+    return true;
+}
+
 // The program released a block: give it back, or hold it as freed.
 void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
     shadow_clear(vm, info->base, info->size);
@@ -41,20 +56,12 @@ void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
         return;
     }
     heap_alloc_set_freed(vm->heap_alloc, info->base);
-    if (vm->flags & CCCC_MEMORY_TAGGING)
-        return;
     quarantine_push(vm, info->base);
     vm->quarantine.bytes += info->size;
-    while (vm->quarantine.bytes > QUARANTINE_BYTES && vm->quarantine.count) {
-        typeof(vm->quarantine) *q = &vm->quarantine;
-        void *old = q->ptrs[q->head];
-        q->head   = (q->head + 1) % q->cap;
-        q->count--;
-        HeapBlockInfo oi;
-        if (heap_alloc_find(vm->heap_alloc, old, &oi))
-            q->bytes -= oi.size;
-        heap_alloc_free(vm->heap_alloc, old);
-    }
+    if (vm->flags & CCCC_MEMORY_TAGGING)
+        return;
+    while (vm->quarantine.bytes > QUARANTINE_BYTES && cc_safety_reclaim(vm))
+        ;
 }
 
 // A frame's alloca/VLA block ends (never held back).

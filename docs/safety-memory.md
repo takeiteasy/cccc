@@ -39,4 +39,4 @@ free(p);
 
 ## Tagging
 
-`--safety=tagging` reports the same errors as `uaf`, and never reuses a freed block, so a stale pointer is caught however late it is used. Heap use grows with every `free`. Use it to chase a use after free that the 1 MiB window misses.
+`--safety=tagging` reports the same errors as `uaf`, and reuses a freed block only when the heap is full, the one freed longest ago first. A stale pointer is caught until then. Heap use grows with every `free`. Use it to chase a use after free that the 1 MiB window misses.

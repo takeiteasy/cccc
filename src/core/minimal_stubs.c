@@ -68,6 +68,11 @@ void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
     (void)vm, (void)info;
 }
 
+bool cc_safety_reclaim(VirtualMachine *vm) {
+    (void)vm;
+    return false;
+}
+
 void cc_safety_release_frame(VirtualMachine *vm, void *p) {
     (void)vm, (void)p;
 }

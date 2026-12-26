@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `--safety=tagging` (`-3`) reuses the blocks freed longest ago when the heap is full. A program that allocated and freed often got `NULL` from `malloc` once every block had been used.
 - `--safety=types` (`-2` and up) no longer reports a member read next to a bit-field that was just written.
 - `--safety=alignment` (`-3`) accepts a member of a packed struct accessed by name, such as `p.i`, `q->i++` or `p.a[i]`. A pointer to such a member, `int *ip = &p.i`, is still reported when it is used.
 - `(void)g;` on a global or `static` variable is not a null pointer dereference under `-2`, and `(void)t;` on an unset local is not an uninitialized read.

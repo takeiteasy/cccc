@@ -2421,10 +2421,13 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
                                      size_t alignment, AllocKind kind) {
     if (requested_size <= 0)
         return NULL;
-    bool canary = kind == ALLOC_KIND_USER && (vm->flags & CCCC_HEAP_CANARIES);
-    void *ptr   = heap_alloc_alloc(
-        vm->heap_alloc, (size_t)requested_size + (canary ? CANARY_BYTES : 0),
-        alignment, kind, vm->text_seg ? (long long)vm->pc : 0);
+    bool canary     = kind == ALLOC_KIND_USER && (vm->flags & CCCC_HEAP_CANARIES);
+    size_t    bytes = (size_t)requested_size + (canary ? CANARY_BYTES : 0);
+    long long pc    = vm->text_seg ? (long long)vm->pc : 0;
+    void     *ptr   = heap_alloc_alloc(vm->heap_alloc, bytes, alignment, kind, pc);
+    // Freed blocks held back for uaf and tagging make room before it fails.
+    while (!ptr && bytes < vm->heap_committed && cc_safety_reclaim(vm))
+        ptr = heap_alloc_alloc(vm->heap_alloc, bytes, alignment, kind, pc);
     if (!ptr)
         return NULL;
     if (vm->comptime_depth)

@@ -28,6 +28,7 @@ int  cc_safety_exec(VirtualMachine *vm, int op);
 int  cc_safety_exec_heap(VirtualMachine *vm, int op);
 int  cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr);
 void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info);
+bool cc_safety_reclaim(VirtualMachine *vm);
 void cc_safety_release_frame(VirtualMachine *vm, void *p);
 void cc_safety_heap_destroy(VirtualMachine *vm);
 void cc_safety_clear_host_args(VirtualMachine *vm, const long long *args, int n);
