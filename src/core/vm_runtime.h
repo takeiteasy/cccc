@@ -300,7 +300,6 @@ typedef struct ExecState {
     FrameEpochs        frame_epochs;
     ShadowStack        cfi_shadow;
     HashMap            live_epochs;
-    HashMap            stack_ptr_epochs;
     StackIntervals     stack_intervals;
     ComptimeFrames     comptime_frames;
     FrameRecords       frame_records;

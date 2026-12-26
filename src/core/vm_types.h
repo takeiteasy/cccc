@@ -223,8 +223,21 @@ typedef struct {
     int         capacity;
 } ShadowStack;
 
-/*! @brief Stack address ranges tagged by STKTAG, kept after their frame dies.
- *  Sorted by `lo` and disjoint: a later range replaces what it overlaps. */
+/*! @brief Memory a frame uses: `size` bytes from slot `offset` of its bp. */
+typedef struct {
+    int offset;
+    int size;
+} FrameRange;
+
+typedef struct {
+    FrameRange *at;
+    int         count;
+    int         capacity;
+} FrameRanges;
+
+/*! @brief Stack address ranges marked by STKTAG and FRMENT, kept after their
+ *  frame dies. Disjoint: a later range replaces what it overlaps. Addresses are
+ *  negated and sorted, so the ranges of a deeper frame go last. */
 typedef struct {
     struct {
         long long          lo, hi; // [lo, hi)

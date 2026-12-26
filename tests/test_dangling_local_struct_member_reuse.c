@@ -1,14 +1,6 @@
 // CCCC_FLAGS: -3
-// a local struct/union member access (t.a) always lowers
-// through gen_addr()+emit_load/emit_store, same as a genuine pointer
-// dereference, so CHKP3 used to run unconditionally on the computed
-// bp+offset address. dead()'s escaping local `s` gets an exact stack_ptr_epochs
-// tag; after dead() returns, live()'s non-escaping local `t` can reuse the
-// same physical stack address. t.a/t.b are plain ND_MEMBER accesses on a
-// local -- never a pointer *value* dereference -- so CHKP3 finding dead's
-// stale exact tag there was a false positive. addr_is_local_frame
-// (src/codegen.c) now recognizes this and skips CHKP3 entirely for member
-// chains rooted at the current frame's own local.
+// live()'s struct reuses the stack address of dead()'s, whose address escaped.
+// Accessing a member of a live local is never reported.
 typedef struct {
     long a;
     long b;

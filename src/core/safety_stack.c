@@ -143,115 +143,19 @@ void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp) {
         sh->count--;
 }
 
-// FRMENT [flags|spill_count<<8]: runs right after ENT3 in a function with frame
-// checks. Spilled parameters move down one slot to make room for the canary at
-// bp[-1]; the epoch flags are patched in once the body is generated.
-static int cc_op_FRMENT(VirtualMachine *vm) {
-    InstrWord word  = cc_read_word(vm);
-    int       spill = (int)(word >> FRMENT_SPILL_SHIFT);
-    if (word & FRMENT_CANARY) {
-        for (int i = spill - 1; i >= 0; i--)
-            vm->bp[-2 - i] = vm->bp[-1 - i];
-        vm->bp[-1] = vm->stack_canary;
-    }
-    // Only a frame that owns an escaping local needs an epoch: STKTAG and a
-    // recorded LEA3R are the sole readers of the current one, and every frame
-    // exit pops by bp, so frames that skip the push stay in step.
-    if (word & FRMENT_CFI)
-        cfi_shadow_push(vm);
-    if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)
-        for (long long *a = vm->sp; a < vm->bp; a++) // the new frame's slots
-            hashmap_delete_int(&vm->init_state, (long long)a);
-    if ((word & FRMENT_EPOCH_AGG) ||
-        ((word & FRMENT_EPOCH_SCALAR) && (vm->flags & CCCC_DANGLING_DETECT)))
-        frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter, 0);
-
-    if (vm->flags & CCCC_STACK_INSTR) {
-        // Past 75% of the initial stack is a warning, or an error under
-        // stack-errors.
-        long long used = (char *)vm->initial_sp - (char *)vm->sp;
-        if (used > (long long)(vm->poolsize * sizeof(long long) * 3 / 4)) {
-            if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
-                printf("\n===========================================\n");
-                printf("STACK OVERFLOW: Stack usage exceeded 75%% threshold\n");
-                printf("  Stack used: %lld bytes\n", used);
-                printf("  Stack size: %lld bytes\n",
-                       (long long)(vm->poolsize * sizeof(long long)));
-                printf("===========================================\n");
-                return -1;
-            } else if (vm->debug_vm) {
-                printf("WARNING: Stack usage %lld bytes exceeds threshold\n",
-                       used);
-            }
-        }
-    }
-    return 0;
-}
-
-// FRMEXIT [flags]: runs before the frame is torn down by LEV3 or CALLT.
-static int cc_op_FRMEXIT(VirtualMachine *vm) {
-    long long flags = cc_read_word(vm);
-    if ((flags & FRMEXIT_CANARY) && (vm->flags & CCCC_STACK_CANARIES) &&
-        vm->bp[-1] != vm->stack_canary) {
-        printf("\n========== STACK OVERFLOW DETECTED ==========\n");
-        printf("Stack canary corrupted!\n");
-        printf("Expected: 0x%llx\n", vm->stack_canary);
-        printf("Found:    0x%llx\n", vm->bp[-1]);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("This indicates a stack buffer overflow.\n");
-        printf("=============================================\n");
-        return -1;
-    }
-    if (flags & FRMEXIT_EPOCH)
-        frame_epoch_pop_if_owner(vm);
-    if (flags & FRMEXIT_CFI)
-        return cfi_shadow_check(vm);
-    return 0;
-}
-
-// LEA3R: LEA3 that also tags the address with the epoch of the scope that owns
-// the local, so a pointer to a local can be recognised as dangling after its
-// frame or block has gone, even once a deeper call's frame has re-covered the
-// address.
-static int cc_op_LEA3R(VirtualMachine *vm) {
-    long long operands = cc_read_word(vm);
-    int       rd;
-    DECODE_R(operands, rd);
-    bool      no_record = (operands & LEA3_NO_RECORD) != 0;
-    int align_log = (int)((operands >> LEA3_ALIGN_SHIFT) & LEA3_ALIGN_MASK);
-    int scope     = (int)(operands >> LEA3_SCOPE_SHIFT);
-    long long offset    = cc_read_i64(vm);
-
-    if (rd == REG_ZERO)
-        return 0;
-    long long addr = (long long)(vm->bp + offset);
-    if (align_log)
-        addr = cc_align_up_ll(addr, 8LL << align_log);
-    vm->regs[rd] = addr;
-
-    if (!(vm->flags & CCCC_DANGLING_DETECT))
-        return 0;
-    if (!no_record) {
-        unsigned long long epoch;
-        if (scope_epoch(vm, scope, &epoch))
-            hashmap_put_int(&vm->stack_ptr_epochs, addr,
-                            (void *)(intptr_t)epoch);
-    } else if (vm->stack_ptr_epochs.used > 0) {
-        // A live frame owns addr now, so a tag a dead frame left is stale.
-        hashmap_delete_int(&vm->stack_ptr_epochs, addr);
-    }
-    return 0;
-}
+// The epoch of a range a live frame uses but does not track.
+#define EPOCH_IN_USE 0ULL
 
 // Retained stack address ranges. Stack addresses are reused across frames, so
-// a range is kept after its frame dies. Ranges are disjoint and sorted: the
-// newest range wins where two overlap, because a live frame's locals never
-// overlap a deeper, newer frame's.
+// a range is kept after its frame dies. The newest range wins where two overlap,
+// because a live frame's locals never overlap a deeper, newer frame's.
 static void stack_interval_insert(VirtualMachine *vm, long long lo,
                                   long long hi, unsigned long long epoch) {
     if (hi <= lo)
         return;
+    long long neg = -lo; // see StackIntervals
+    lo            = -hi;
+    hi            = neg;
     StackIntervals *si = &vm->stack_intervals;
     typedef typeof(*si->iv) Iv;
 
@@ -311,9 +215,85 @@ static void stack_interval_insert(VirtualMachine *vm, long long lo,
     si->count = need;
 }
 
+// FRMENT [flags|spill_count<<8] [ranges]: runs right after ENT3 in a function
+// with frame checks. Spilled parameters move down one slot to make room for the canary at
+// bp[-1]; the epoch flags are patched in once the body is generated.
+static int cc_op_FRMENT(VirtualMachine *vm) {
+    InstrWord word  = cc_read_word(vm);
+    int       spill = (int)(word >> FRMENT_SPILL_SHIFT);
+    InstrWord ranges = cc_read_word(vm);
+    if (word & FRMENT_CANARY) {
+        for (int i = spill - 1; i >= 0; i--)
+            vm->bp[-2 - i] = vm->bp[-1 - i];
+        vm->bp[-1] = vm->stack_canary;
+    }
+    // Only a frame that owns an escaping local needs an epoch: STKTAG is the sole
+    // reader of the current one, and every frame exit pops by bp, so frames that
+    // skip the push stay in step.
+    if (word & FRMENT_CFI)
+        cfi_shadow_push(vm);
+    if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)
+        for (long long *a = vm->sp; a < vm->bp; a++) // the new frame's slots
+            hashmap_delete_int(&vm->init_state, (long long)a);
+    if (word & FRMENT_EPOCH)
+        frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter, 0);
+    if (ranges && (vm->flags & CCCC_DANGLING_DETECT)) {
+        const FrameRange *r = &vm->frame_ranges.at[ranges];
+        for (int n = r->size; n > 0; n--) {
+            r++;
+            long long lo = (long long)(vm->bp + r->offset);
+            stack_interval_insert(vm, lo, lo + r->size, EPOCH_IN_USE);
+        }
+    }
+
+    if (vm->flags & CCCC_STACK_INSTR) {
+        // Past 75% of the initial stack is a warning, or an error under
+        // stack-errors.
+        long long used = (char *)vm->initial_sp - (char *)vm->sp;
+        if (used > (long long)(vm->poolsize * sizeof(long long) * 3 / 4)) {
+            if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
+                printf("\n===========================================\n");
+                printf("STACK OVERFLOW: Stack usage exceeded 75%% threshold\n");
+                printf("  Stack used: %lld bytes\n", used);
+                printf("  Stack size: %lld bytes\n",
+                       (long long)(vm->poolsize * sizeof(long long)));
+                printf("===========================================\n");
+                return -1;
+            } else if (vm->debug_vm) {
+                printf("WARNING: Stack usage %lld bytes exceeds threshold\n",
+                       used);
+            }
+        }
+    }
+    return 0;
+}
+
+// FRMEXIT [flags]: runs before the frame is torn down by LEV3 or CALLT.
+static int cc_op_FRMEXIT(VirtualMachine *vm) {
+    long long flags = cc_read_word(vm);
+    if ((flags & FRMEXIT_CANARY) && (vm->flags & CCCC_STACK_CANARIES) &&
+        vm->bp[-1] != vm->stack_canary) {
+        printf("\n========== STACK OVERFLOW DETECTED ==========\n");
+        printf("Stack canary corrupted!\n");
+        printf("Expected: 0x%llx\n", vm->stack_canary);
+        printf("Found:    0x%llx\n", vm->bp[-1]);
+        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+               (long long)vm->pc);
+        printf("This indicates a stack buffer overflow.\n");
+        printf("=============================================\n");
+        return -1;
+    }
+    if (flags & FRMEXIT_EPOCH)
+        frame_epoch_pop_if_owner(vm);
+    if (flags & FRMEXIT_CFI)
+        return cfi_shadow_check(vm);
+    return 0;
+}
+
 // The epoch of the range holding `ptr`.
 static bool stack_interval_stab(VirtualMachine *vm, long long ptr,
                                 unsigned long long *out_epoch) {
+    ptr = -ptr - 1; // see StackIntervals
     const StackIntervals *si = &vm->stack_intervals;
     int                   a = 0, b = si->count;
     while (a < b) { // first range ending past ptr
@@ -329,8 +309,9 @@ static bool stack_interval_stab(VirtualMachine *vm, long long ptr,
     return true;
 }
 
-// STKTAG: tag an escaping aggregate's extent with its scope's epoch so an
-// interior pointer (`&arr[i]`, never recorded by LEA3R) resolves to it.
+// STKTAG: tag an escaping local's extent with its scope's epoch, so a pointer
+// into it is recognised as dangling after its frame or block has gone, even once
+// a deeper call's frame has re-covered the address.
 // Format: [STKTAG] [align:..|scope:..] [offset:i64] [size:i64]
 static int cc_op_STKTAG(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
@@ -338,49 +319,37 @@ static int cc_op_STKTAG(VirtualMachine *vm) {
     int scope     = (int)(operands >> LEA3_SCOPE_SHIFT);
     long long offset = cc_read_i64(vm);
     long long size   = cc_read_i64(vm);
+    if (!(vm->flags & CCCC_DANGLING_DETECT))
+        return 0;
+    if (operands & STKTAG_AT_SP) {
+        long long sp = (long long)vm->sp;
+        stack_interval_insert(vm, sp, sp + size, EPOCH_IN_USE);
+        return 0;
+    }
 
     unsigned long long epoch;
-    if ((vm->flags & CCCC_DANGLING_DETECT) &&
-        scope_epoch(vm, scope, &epoch)) {
-        long long lo = (long long)(vm->bp + offset);
-        if (align_log)
-            lo = cc_align_up_ll(lo, 8LL << align_log);
-        stack_interval_insert(vm, lo, lo + size, epoch);
-    }
+    if (!scope_epoch(vm, scope, &epoch))
+        epoch = EPOCH_IN_USE; // a jump into the block skipped its SCOPEIN
+    long long lo = (long long)(vm->bp + offset);
+    if (align_log)
+        lo = cc_align_up_ll(lo, 8LL << align_log);
+    stack_interval_insert(vm, lo, lo + size, epoch);
     return 0;
 }
 
 int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
     // Two layers. A stack address below sp belongs to a frame that has
     // returned. One at or above sp may belong to a returned frame whose
-    // address a deeper call has re-covered; that is found through the
-    // epoch tagged on the exact address (LEA3R), or on the range holding
-    // it (STKTAG, for `&arr[i]`).
-    uintptr_t p              = (uintptr_t)ptr;
-    bool      range_dangling = p >= (uintptr_t)vm->stack_seg &&
+    // address a deeper call has re-covered; that is found through the epoch
+    // of the range holding it.
+    uintptr_t          p              = (uintptr_t)ptr;
+    bool               range_dangling = p >= (uintptr_t)vm->stack_seg &&
                                p < (uintptr_t)vm->sp;
-    bool      epoch_dangling = false;
-    bool      interior       = false;
-    if (!range_dangling) {
-        void              *tagged = hashmap_get_int(&vm->stack_ptr_epochs,
-                                                    ptr);
-        unsigned long long iv_epoch;
-        if (tagged) {
-            // A dead frame's exact tag can sit where a live frame's
-            // object now is: prefer a live range holding the address.
-            epoch_dangling =
-                !hashmap_get_int(&vm->live_epochs,
-                                 (long long)(intptr_t)tagged) &&
-                !(stack_interval_stab(vm, ptr, &iv_epoch) &&
-                  hashmap_get_int(&vm->live_epochs, (long long)iv_epoch));
-        } else if (stack_interval_stab(vm, ptr, &iv_epoch) &&
-                   !hashmap_get_int(&vm->live_epochs,
-                                    (long long)iv_epoch)) {
-            epoch_dangling = interior = true;
-        }
-    }
-    // TODO(#400): a struct passed by value under -3 is reported here falsely.
-    if (range_dangling || epoch_dangling) {
+    unsigned long long epoch;
+    if (range_dangling || (stack_interval_stab(vm, ptr, &epoch) &&
+                           epoch != EPOCH_IN_USE &&
+                           !hashmap_get_int(&vm->live_epochs,
+                                            (long long)epoch))) {
         printf("\n========== DANGLING STACK POINTER ==========\n");
         printf("Dereferenced a pointer to a local whose frame has returned "
                "or whose block has ended\n");
@@ -390,9 +359,7 @@ int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
                    "frame is dead)\n",
                    (unsigned long long)(uintptr_t)vm->sp);
         else
-            printf("The scope that owns it is no longer live "
-                   "(%s pointer)\n",
-                   interior ? "an interior" : "an exact");
+            printf("The scope that owns it is no longer live\n");
         printf("Current PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
                (long long)vm->pc);
         printf("============================================\n");
@@ -458,7 +425,6 @@ int cc_safety_exec(VirtualMachine *vm, int op) {
     switch (op) {
         case FRMENT:   return cc_op_FRMENT(vm);
         case FRMEXIT:  return cc_op_FRMEXIT(vm);
-        case LEA3R:    return cc_op_LEA3R(vm);
         case STKTAG:   return cc_op_STKTAG(vm);
         case SCOPEIN:  return cc_op_SCOPEIN(vm);
         case SCOPEOUT: return cc_op_SCOPEOUT(vm);

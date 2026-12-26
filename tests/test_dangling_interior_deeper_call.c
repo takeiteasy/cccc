@@ -10,7 +10,7 @@ int *get_local(int i) {
 void use(int *p) {
     int pad[8];  // match get_local's frame depth to defeat the range check
     pad[0] = 0;
-    int y  = *p; // not caught by the range check or the exact tag; the STKTAG range is dead
+    int y  = *p; // above sp, so only the tagged range shows it is dead
     (void)y;
     (void)pad;
 }

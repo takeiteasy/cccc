@@ -234,6 +234,22 @@ static inline int frame_canary_bias(VirtualMachine *vm) {
 // LEA3 for a user local's own storage that honours its over-alignment,
 // unlike emit_lea3(var->offset).
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var);
+void frame_range_add(VirtualMachine *vm, long long offset, long long size);
+void frame_range_add_var(VirtualMachine *vm, Obj *var);
+void mark_frame_value(VirtualMachine *vm, Node *node);
+void gen_deref_operand(VirtualMachine *vm, Node *deref, int dest_reg);
+void emit_mark_stack_args(VirtualMachine *vm, Type *func_ty, int count);
+static inline void frame_ranges_push(FrameRanges *fr, FrameRange r) {
+    if (fr->count == fr->capacity) {
+        int   cap = fr->capacity ? fr->capacity * 2 : 32;
+        void *at  = realloc(fr->at, (size_t)cap * sizeof *fr->at);
+        if (!at)
+            error("out of memory");
+        fr->at       = at;
+        fr->capacity = cap;
+    }
+    fr->at[fr->count++] = r;
+}
 // LEA3 at a scratch-pool offset rounded up to 8<<align_log.
 Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
                      int align_log);

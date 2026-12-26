@@ -913,10 +913,9 @@ typedef struct Compiler {
     // ENT3 stack patching for inlined locals
     Pc  ent3_stack_loc;   // PC of ENT3 stack_size low word (for patching)
     Pc  frame_enter_loc;  // PC of FRMENT's operand word (epoch-push bits)
-    // This function's body emits STKTAG for an escaping aggregate / a recorded
-    // LEA3 for an escaping scalar, so its frame must push an epoch.
-    bool frame_has_esc_agg;
-    bool frame_has_esc_scalar;
+    bool frame_needs_epoch;   // the frame itself owns an escaping local
+    FrameRanges frame_ranges; // memory FRMENT marks as in use
+    Obj *direct_var;          // local whose element is being accessed
     bool in_union_member_access; // generating a union member access (types)
     int  block_depth;  // Blocks with their own epoch now open (--safety=dangling)
     int  epoch_blocks; // Blocks with their own epoch emitted so far
@@ -1273,14 +1272,14 @@ struct VirtualMachine {
     unsigned char *data_shadow;
 
     // --safety=dangling: the running thread's frame epochs (swapped with
-    // ExecState). stack_ptr_epochs maps a recorded &local to its frame's epoch;
-    // live_epochs holds the epoch of every frame still on the stack.
+    // ExecState). live_epochs holds the epoch of every frame still on the
+    // stack; frame_ranges the ranges FRMENT marks, each list behind its count.
     unsigned long long frame_epoch_counter;
     FrameEpochs        frame_epochs;
     ShadowStack        cfi_shadow;
     HashMap            live_epochs;
-    HashMap            stack_ptr_epochs;
     StackIntervals     stack_intervals;
+    FrameRanges        frame_ranges;
 
     // -fthread-safety (race.h). race_on: the program has had a second thread.
     struct RaceState *race;

@@ -364,9 +364,8 @@
     XS(MARKP, 4) /* Record provenance: [rs_ptr:8|rs_base:8] origin size */         \
     /* Stack checks, emitted under --safety=stack-canaries, dangling and stack.  \
        XS opcodes (every safety opcode) share one dispatch label, so they cost the -0 loop nothing. */ \
-    XS(FRMENT, 1)  /* After ENT3: reserve the canary slot, push the frame epoch */ \
+    XS(FRMENT, 2)  /* After ENT3: reserve the canary slot, push the frame epoch */ \
     XS(FRMEXIT, 1) /* Before LEV3/CALLT: check the canary, retire the epoch */    \
-    XS(LEA3R, 3)   /* LEA3 that tags the address with its scope's epoch */       \
     XS(STKTAG, 5)  /* Tag [bp+off, +size) with its scope's epoch: [align|scope] off size */ \
     XS(SCOPEIN, 1)  /* Enter a block with its own epoch: [depth] */               \
     XS(SCOPEOUT, 1) /* Leave the block at depth, retiring its epoch: [depth] */   \

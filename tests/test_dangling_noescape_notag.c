@@ -1,11 +1,6 @@
 // CCCC_FLAGS: -3
-// LEA3 no longer records into vm->stack_ptr_epochs for a local
-// whose address is proven (via the post-parse mark_addr_escapes pass) never
-// to escape its creating frame -- it isn't passed to a call, returned, or
-// stored into a pointer/aggregate lvalue. This must not change behavior:
-// the pointer is dereferenced only within its own still-live frame, so it
-// should run to completion exactly as it did when every &local was recorded
-// unconditionally.
+// A pointer to a local that never escapes is only used while the frame is live, so
+// it is never reported.
 static int accumulate(int n) {
     int total = 0;
     for (int i = 0; i < n; i++) {

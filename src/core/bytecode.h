@@ -158,21 +158,20 @@
 #define LEA3_ALIGN_SHIFT 9
 #define LEA3_ALIGN_MASK  15
 
-// LEA3R operand-word bit: the address stays unrecorded, and any stale tag a
-// dead frame left there is dropped.
-#define LEA3_NO_RECORD ((InstrWord)(1 << 8))
+// STKTAG operand-word bit: the range starts at sp and is only marked as in use.
+#define STKTAG_AT_SP ((InstrWord)(1 << 8))
 
-// LEA3R and STKTAG operand words: the depth of the block whose epoch tags the
-// address (0 = the frame's), above the alignment field.
+// STKTAG operand word: the depth of the block whose epoch tags the address (0 =
+// the frame's), above the alignment field.
 #define LEA3_SCOPE_SHIFT 13
 #define MAX_BLOCK_EPOCH_DEPTH 255
 
 // FRMENT operand: flags in the low byte, the spilled parameter count above.
 #define FRMENT_CANARY       ((InstrWord)1)
-#define FRMENT_EPOCH_AGG    ((InstrWord)2)
-#define FRMENT_EPOCH_SCALAR ((InstrWord)4)
+#define FRMENT_EPOCH        ((InstrWord)2)
 #define FRMENT_CFI          ((InstrWord)8)
 #define FRMENT_SPILL_SHIFT  8
+// A second word indexes vm->frame_ranges (0 = none).
 
 // FRMEXIT operand bits.
 #define FRMEXIT_CANARY 1

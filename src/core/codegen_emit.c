@@ -211,21 +211,11 @@ Pc emit_lta3(VirtualMachine *vm, int rd, long long offset) {
     return emit_ri(vm, LTA3, rd, offset);
 }
 
-// LEA3: rd = bp + offset, rounded up to the 8<<align_log alignment. Under
-// --safety=dangling it is LEA3R, which tags the address with the frame's epoch
-// when `record` (an address that may outlive the frame) and otherwise drops a
-// stale tag a dead frame left there.
-static Pc emit_lea3_ex(VirtualMachine *vm, int rd, long long offset,
-                       int align_log, bool record, int scope) {
-    InstrWord word = ENCODE_R(rd) | ((InstrWord)align_log << LEA3_ALIGN_SHIFT);
-    if (vm->flags & CCCC_DANGLING_DETECT) {
-        emit_word(vm, LEA3R);
-        word |= (record ? 0 : LEA3_NO_RECORD) |
-                ((InstrWord)scope << LEA3_SCOPE_SHIFT);
-    } else {
-        emit_word(vm, LEA3);
-    }
-    emit_word(vm, word);
+// LEA3: rd = bp + offset, rounded up to the 8<<align_log alignment.
+Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
+                     int align_log) {
+    emit_word(vm, LEA3);
+    emit_word(vm, ENCODE_R(rd) | ((InstrWord)align_log << LEA3_ALIGN_SHIFT));
     return emit_i64(vm, offset);
 }
 
@@ -238,6 +228,17 @@ Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
                       ((InstrWord)scope << LEA3_SCOPE_SHIFT));
     emit_i64(vm, offset);
     return emit_i64(vm, size);
+}
+
+// Marks the variadic arguments just pushed: va_arg reads them by raw address.
+void emit_mark_stack_args(VirtualMachine *vm, Type *func_ty, int count) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT) || !count || !func_ty ||
+        !func_ty->is_variadic)
+        return;
+    emit_word(vm, STKTAG);
+    emit_word(vm, STKTAG_AT_SP);
+    emit_i64(vm, 0);
+    emit_i64(vm, 8LL * count);
 }
 
 // log2(align/8) for an alignment already normalised by cc_effective_align.
@@ -268,36 +269,97 @@ int local_align_log(Obj *var) {
 }
 
 Pc emit_lea3(VirtualMachine *vm, int rd, long long offset) {
-    return emit_lea3_ex(vm, rd, offset, 0, false, 0);
+    return emit_lea3_aligned(vm, rd, offset, 0);
+}
+
+// Bytes of the frame `var` occupies: some slots hold a pointer to the value.
+static long long local_slot_size(Obj *var) {
+    if (var->is_block_var || var->ty->kind == TY_VLA ||
+        (var->is_param && param_slot_holds_pointer(var->ty)))
+        return 8;
+    return var->ty->size;
+}
+
+// --safety=dangling: FRMENT marks [bp+offset, +size) as in use, so a tag a dead
+// frame left there is not taken for a live object's.
+void frame_range_add(VirtualMachine *vm, long long offset, long long size) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT) || size <= 0)
+        return;
+    FrameRanges *fr = &vm->compiler.frame_ranges;
+    for (int i = fr->count - 1; i >= 0 && i >= fr->count - 8; i--)
+        if (fr->at[i].offset == offset && fr->at[i].size == size)
+            return;
+    frame_ranges_push(fr, (FrameRange){(int)offset, (int)size});
+}
+
+void frame_range_add_var(VirtualMachine *vm, Obj *var) {
+    // An over-aligned local floats within its padding.
+    frame_range_add(vm, var->offset,
+                    local_slot_size(var) + (8LL << local_align_log(var)) - 8);
+}
+
+// The frame local the storage of lvalue `n` belongs to, or NULL.
+static Obj *frame_root_var(VirtualMachine *vm, Node *n) {
+    if (!addr_is_local_frame(vm, n))
+        return NULL;
+    while (n && n->kind != ND_VAR) {
+        if (n->kind != ND_MEMBER && n->kind != ND_DEREF && n->kind != ND_ADD &&
+            n->kind != ND_SUB && n->kind != ND_CAST)
+            return NULL;
+        n = n->lhs;
+    }
+    return n ? n->var : NULL;
+}
+
+// A local array, struct or wide _BitInt used as a value is an address that
+// checked accesses may go through. `buf[i]` itself is not checked, so `buf`
+// needs no range for it (see gen_deref_operand).
+void mark_frame_value(VirtualMachine *vm, Node *node) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT) ||
+        (node->kind != ND_VAR && node->kind != ND_MEMBER &&
+         node->kind != ND_DEREF) ||
+        !node->ty ||
+        (node->ty->kind != TY_ARRAY && !is_struct_or_union(node->ty) &&
+         !is_wide_bitint(node->ty)))
+        return;
+    Obj *var = frame_root_var(vm, node);
+    if (var && var != vm->compiler.direct_var && !var->addr_escapes)
+        frame_range_add_var(vm, var);
+}
+
+// The pointer operand of a dereference that loads or stores an element.
+void gen_deref_operand(VirtualMachine *vm, Node *deref, int dest_reg) {
+    Obj *saved = vm->compiler.direct_var;
+    if (deref->ty->kind != TY_ARRAY && deref->ty->kind != TY_VLA)
+        vm->compiler.direct_var = vm->flags & CCCC_DANGLING_DETECT
+                                      ? frame_root_var(vm, deref)
+                                      : NULL;
+    gen_expr(vm, deref->lhs, dest_reg);
+    vm->compiler.direct_var = saved;
 }
 
 // LEA3 for a local Obj's own base address, e.g. `&var`/array-or-struct
-// base materialization. Recorded when the address escapes the function. An
-// escaping array or struct also gets STKTAG, so an interior pointer computed
-// at run time (`&arr[i]`) resolves to the scope that owns it: the block that
-// declares it when that block has an epoch of its own, else the frame. A
+// base materialization. An address that escapes the function also gets STKTAG,
+// so any pointer into the local resolves to the scope that owns it: the block
+// that declares it when that block has an epoch of its own, else the frame. A
 // frame-scoped one means the frame needs an epoch, which gen_function patches
 // into FRMENT.
 Pc emit_lea3_var(VirtualMachine *vm, int rd, Obj *var) {
-    int  align_log = local_align_log(var);
-    int  scope     = var->is_local ? obj_attr(var)->scope_depth : 0;
-    Pc   pc = emit_lea3_ex(vm, rd, var->offset, align_log, var->addr_escapes,
-                           scope);
-    if (!(vm->flags & CCCC_DANGLING_DETECT) || !var->addr_escapes)
+    int align_log = local_align_log(var);
+    Pc  pc        = emit_lea3_aligned(vm, rd, var->offset, align_log);
+    if (!(vm->flags & CCCC_DANGLING_DETECT))
         return pc;
-    if (var->ty->kind == TY_ARRAY || var->ty->kind == TY_STRUCT ||
-        var->ty->kind == TY_UNION) {
-        emit_stktag(vm, var->offset, var->ty->size, align_log, scope);
-        vm->compiler.frame_has_esc_agg |= scope == 0;
-    } else {
-        vm->compiler.frame_has_esc_scalar |= scope == 0;
+    if (!var->addr_escapes) {
+        // Accesses named after the local itself are not checked; an unnamed
+        // one, such as a compound literal, is reached through its address.
+        if (var->addr_taken || !var->name || !*var->name)
+            frame_range_add_var(vm, var);
+        return pc;
     }
+    int scope = var->is_local ? obj_attr(var)->scope_depth : 0;
+    emit_stktag(vm, var->offset, local_slot_size(var), align_log, scope);
+    vm->compiler.frame_needs_epoch |= scope == 0;
     return pc;
-}
-
-Pc emit_lea3_aligned(VirtualMachine *vm, int rd, long long offset,
-                     int align_log) {
-    return emit_lea3_ex(vm, rd, offset, align_log, false, 0);
 }
 
 // FRMEXIT before a frame is torn down (LEV3 or CALLT) in a function that began

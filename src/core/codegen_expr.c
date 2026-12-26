@@ -2293,6 +2293,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 }
             }
 
+            emit_mark_stack_args(vm, node->func_ty, num_stack_args);
+
             // spill the callee now -- after the overflow-arg pushes
             // (which op_CALLN_fn reads via vm->sp[i-8], so nothing may
             // intervene between them and CALLN except a strictly-balanced
@@ -3051,6 +3053,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             // Load address of the pre-allocated stack descriptor slot
             int r_desc = alloc_temp_reg();
             emit_lea3(vm, r_desc, node_misc(node)->block_desc_var->offset);
+            frame_range_add_var(vm, node_misc(node)->block_desc_var);
             mark_temp_reg_used(r_desc);
 
             // Load function address (will be patched later)
@@ -3381,6 +3384,8 @@ static void emit_aggregate_race_check(VirtualMachine *vm, Node *node,
 }
 
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
+    if (node && dest_reg != REG_ZERO)
+        mark_frame_value(vm, node);
     gen_expr_value(vm, node, dest_reg);
     if (vm->flags & CCCC_THREAD_SAFETY)
         emit_aggregate_race_check(vm, node, dest_reg);

@@ -39,10 +39,10 @@
 // codegen_stmt.c and codegen_func.c); defined here.
 CleanupScopeEntry *g_cleanup_scope = NULL;
 
-// Emit address-of a local variable into dest_reg. Untagged: the frame may not
-// push an epoch, and a recorded tag would then name a stale one.
+// Emit the address of a local variable that is handed to its cleanup handler.
 static void emit_local_addr(VirtualMachine *vm, Obj *var, int dest_reg) {
     emit_lea3_var(vm, dest_reg, var);
+    frame_range_add_var(vm, var);
 }
 
 // Records where each cleanup handler is owed (see CleanupRange). Positions are
@@ -1021,7 +1021,7 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
                 node->lhs->deref_bytes = node->ty->size;
                 mark_row_accesses(node->lhs);
             }
-            gen_expr(vm, node->lhs, dest_reg);
+            gen_deref_operand(vm, node, dest_reg);
             return;
 
         case ND_MEMBER:

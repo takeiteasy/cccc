@@ -150,6 +150,49 @@ void gen_function(VirtualMachine *vm, Obj *fn) {
     walk_memo_end();
 }
 
+static int frame_range_order(const void *a, const void *b) {
+    return ((const FrameRange *)a)->offset - ((const FrameRange *)b)->offset;
+}
+
+// Adds the memory only the generated code addresses, merges the ranges and
+// stores them in vm->frame_ranges behind their count. Returns their index
+// there, 0 for none.
+static InstrWord finish_frame_ranges(VirtualMachine *vm, Obj *fn) {
+    if (!(vm->flags & CCCC_DANGLING_DETECT))
+        return 0;
+    for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
+        if (v->is_ret_buffer || v->is_captured)
+            frame_range_add_var(vm, v);
+    if (obj_fn(fn)->va_area) // the spilled argument registers
+        frame_range_add(vm, -8 - frame_canary_bias(vm), 64);
+    int extra = vm->compiler.ent3_extra_stack;
+    frame_range_add(vm, -(long long)(vm->compiler.ent3_base_stack + extra),
+                    8LL * extra);
+
+    FrameRanges *fr = &vm->compiler.frame_ranges, *all = &vm->frame_ranges;
+    if (!fr->count)
+        return 0;
+    qsort(fr->at, (size_t)fr->count, sizeof *fr->at, frame_range_order);
+    int n = 0;
+    for (int i = 1; i < fr->count; i++) {
+        FrameRange *last = &fr->at[n], r = fr->at[i];
+        long long   end  = 8LL * last->offset + last->size;
+        if (8LL * r.offset > end + 7) { // slots are 8 bytes
+            fr->at[++n] = r;
+            continue;
+        }
+        long long r_end = 8LL * r.offset + r.size;
+        last->size = (int)((r_end > end ? r_end : end) - 8LL * last->offset);
+    }
+    if (!all->count)
+        frame_ranges_push(all, (FrameRange){0}); // index 0 means none
+    int at = all->count;
+    frame_ranges_push(all, (FrameRange){.size = n + 1});
+    for (int i = 0; i <= n; i++)
+        frame_ranges_push(all, fr->at[i]);
+    return (InstrWord)at;
+}
+
 static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     if (!fn->is_function || !obj_fn(fn)->body)
         return;
@@ -176,8 +219,8 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             obj_attr_mut(vm, v)->cleanup_cur = NULL;
 
     vm->compiler.ent3_extra_stack = 0;
-    vm->compiler.frame_has_esc_agg    = false;
-    vm->compiler.frame_has_esc_scalar = false;
+    vm->compiler.frame_needs_epoch  = false;
+    vm->compiler.frame_ranges.count = 0;
 
     // Reset label tracking for this function
     reset_labels();
@@ -264,6 +307,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             ((vm->flags & CCCC_STACK_CANARIES) ? FRMENT_CANARY : 0) |
             ((vm->flags & CCCC_CFI) ? FRMENT_CFI : 0) |
             ((InstrWord)spill_param_count << FRMENT_SPILL_SHIFT);
+        emit_word(vm, 0); // the frame's ranges, patched below
     }
 
     // Parameters arrive written.
@@ -410,12 +454,12 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     }
 
     // Now that the body is generated, say whether this frame owns an escaping
-    // local and so must push an epoch.
+    // local and so must push an epoch, and which of its memory is in use.
     if (frame_safety_enabled(vm)) {
-        if (vm->compiler.frame_has_esc_agg)
-            vm->text_seg[vm->compiler.frame_enter_loc] |= FRMENT_EPOCH_AGG;
-        if (vm->compiler.frame_has_esc_scalar)
-            vm->text_seg[vm->compiler.frame_enter_loc] |= FRMENT_EPOCH_SCALAR;
+        if (vm->compiler.frame_needs_epoch)
+            vm->text_seg[vm->compiler.frame_enter_loc] |= FRMENT_EPOCH;
+        vm->text_seg[vm->compiler.frame_enter_loc + 1] =
+            finish_frame_ranges(vm, fn);
     }
 
     // Patch all forward jumps (break/continue/goto)

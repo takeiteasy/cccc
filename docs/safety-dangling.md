@@ -40,7 +40,7 @@ int main(void) {
 }
 ```
 
-A pointer to a local that may outlive its scope is tagged with the scope's epoch: the frame's, or the block's when the block declares the local. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the scope registers. Each thread has its own epochs; a pointer passed to another thread is not tracked.
+A pointer to a local that may outlive its scope is tagged with the scope's epoch: the frame's, or the block's when the block declares the local. The check fails when that epoch is no longer live, even after a deeper call has reused the same stack addresses. Interior pointers into an array or struct are tracked through the ranges the scope registers. Arguments, compound literals, returned structs and other memory a running function uses are marked as in use, so an old tag at the same address is not reported. A dangling pointer that happens to point into such memory, or into a tracked local of a running function, is missed. Each thread has its own epochs; a pointer passed to another thread is not tracked.
 
 A block ends the epoch of its locals at its closing brace, and a loop or `switch` ends those of the blocks inside it when it exits, so leaving with `break` or `continue` is caught. A `goto`, including a computed `goto *p`, ends the epochs of the blocks it leaves, so a pointer saved in them is reported after the jump.
 

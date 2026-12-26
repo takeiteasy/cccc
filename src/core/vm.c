@@ -911,7 +911,6 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->frame_epochs        = vm->frame_epochs;
     state->cfi_shadow          = vm->cfi_shadow;
     state->live_epochs         = vm->live_epochs;
-    state->stack_ptr_epochs    = vm->stack_ptr_epochs;
     state->stack_intervals     = vm->stack_intervals;
     state->comptime_frames = vm->comptime_frames;
     state->frame_records   = vm->dbg.frame_records;
@@ -940,7 +939,6 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->frame_epochs        = state->frame_epochs;
     vm->cfi_shadow          = state->cfi_shadow;
     vm->live_epochs         = state->live_epochs;
-    vm->stack_ptr_epochs    = state->stack_ptr_epochs;
     vm->stack_intervals     = state->stack_intervals;
     vm->comptime_frames = state->comptime_frames;
     vm->dbg.frame_records = state->frame_records;
@@ -995,7 +993,6 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     free(state->heap_marks.marks);
     state->heap_marks = (HeapMarks){0};
     hashmap_deinit(&state->live_epochs);
-    hashmap_deinit(&state->stack_ptr_epochs);
     free(state->frame_epochs.bps);
     free(state->frame_epochs.epochs);
     free(state->frame_epochs.depths);
@@ -1795,13 +1792,14 @@ void cc_destroy(VirtualMachine *vm) {
     }
 
     hashmap_deinit(&vm->live_epochs);
-    hashmap_deinit(&vm->stack_ptr_epochs);
     free(vm->frame_epochs.bps);
     free(vm->frame_epochs.epochs);
     free(vm->frame_epochs.depths);
     free(vm->cfi_shadow.bps);
     free(vm->cfi_shadow.rets);
     free(vm->stack_intervals.iv);
+    free(vm->frame_ranges.at);
+    free(vm->compiler.frame_ranges.at);
 
     cc_safety_heap_destroy(vm);
     heap_alloc_destroy(vm->heap_alloc);
