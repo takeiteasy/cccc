@@ -3812,6 +3812,26 @@ static const char *directive_macro_name(const char *line, bool *is_define,
     return *len ? p : NULL;
 }
 
+// A conditional group of an emit block, one entry of several lines. The host
+// evaluates it, so a macro it defines may be live afterwards: its #defines are
+// added to `defines`.
+static void replay_emit_group(FILE *f, VirtualMachine *vm, const char *group,
+                              StringArray *defines) {
+    for (const char *p = group; p;) {
+        const char *end  = strchr(p, '\n');
+        char       *line = arena_strndup(vm, p, end ? (size_t)(end - p)
+                                                    : strlen(p));
+        p                = end ? end + 1 : NULL;
+        if (!strncmp(line, "#embed", 6) || line_macro_name_is_non_ascii(line))
+            continue;
+        fprintf(f, "%s\n", line);
+        bool is_define;
+        int  len;
+        if (directive_macro_name(line, &is_define, &len) && is_define)
+            strarray_push(defines, line);
+    }
+}
+
 // A user macro still defined after the include replay would rewrite every
 // later line of the output, which is already macro-expanded: `#define int
 // long long` turns a serialized `int main(int argc, ...)` into an invalid
@@ -6290,11 +6310,13 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                 hashmap_put(&candidate_index, key, (void *)(intptr_t)(i + 1));
         }
     }
-    char **macro_lines =
-        calloc(vm->compiler.emit_directives.len + 1, sizeof(char *));
-    int macro_lines_len = 0;
+    StringArray macro_lines = {0};
     for (int i = 0; i < vm->compiler.emit_directives.len; i++) {
         char *line     = vm->compiler.emit_directives.data[i];
+        if (strchr(line, '\n')) {
+            replay_emit_group(f, vm, line, &macro_lines);
+            continue;
+        }
         char *resolved = hashmap_get(&vm->compiler.emit_include_paths, line);
         if (resolved) {
             const char *key        = cc_canonical_path_key(vm, resolved);
@@ -6389,13 +6411,13 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
             if (!strcmp(ctx.header_renames[r].path_key, replay_key))
                 fprintf(f, "#undef %s\n", ctx.header_renames[r].old_name);
         if (line_is_define_or_undef_directive(line))
-            macro_lines[macro_lines_len++] = line;
+            strarray_push(&macro_lines, line);
         if (resolved)
             prelude_note_replayed(&prelude, resolved);
     }
     prelude_check(vm, &prelude);
-    undef_live_user_macros(f, macro_lines, macro_lines_len);
-    free(macro_lines);
+    undef_live_user_macros(f, macro_lines.data, macro_lines.len);
+    free(macro_lines.data);
     free(ctx.header_renames);
     hashmap_deinit(&candidate_index);
     hashmap_foreach(&prelude.reach, prelude_free_reach, NULL);

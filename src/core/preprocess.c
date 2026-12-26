@@ -1791,35 +1791,6 @@ Token *cc_drop_emit_markers(Token *tok) {
     return tok;
 }
 
-// An emit block being read: its lines are recorded as written.
-typedef struct {
-    bool       open;
-    EmitEvent *before; // the last event ahead of the block
-} EmitBlock;
-
-static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
-                            bool in_body) {
-    EmitEvent *before = vm->compiler.emit_events_tail;
-    if (!b->open)
-        *b = (EmitBlock){true, before};
-    cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
-    if (vm->compiler.emit_events_tail != before)
-        vm->compiler.emit_events_tail->in_body = in_body;
-}
-
-// The block ended after `cur`. One that ends inside a body or an unfinished
-// declaration has no file-scope calls to be ordered with.
-static Token *emit_block_end(VirtualMachine *vm, EmitBlock *b, Token *cur,
-                             Token *tmpl, bool between_decls) {
-    b->open          = false;
-    EmitEvent *first = b->before ? b->before->next
-                                 : vm->compiler.emit_events_head;
-    if (!first || !between_decls)
-        return cur;
-    cc_mark_emit_block(vm, first);
-    return append_emit_marker(vm, cur, tmpl);
-}
-
 // Helper: Copy entire token list with updated source location
 static Token *copy_token_list(VirtualMachine *vm, Token *tokens, Token *tmpl) {
     if (!tokens)
@@ -7274,6 +7245,80 @@ static File *written_in(Token *tok) {
     return tok->file;
 }
 
+// An emit block being read: its lines are recorded as written.
+typedef struct {
+    bool        open;
+    EmitEvent  *before; // the last event ahead of the block
+    int         cond_depth;
+    StringArray guarded; // the open conditional group, for a native build
+} EmitBlock;
+
+static bool line_is_include(const char *line) {
+    return !strncmp(line, "#include", 8) &&
+           (line[8] == ' ' || line[8] == '<' || line[8] == '"');
+}
+
+// Keeps a directive for a native build. Nothing has evaluated the block's
+// conditionals, so a group is kept whole, as one entry the host evaluates. A
+// group that does not end in its block is taken apart instead: replayed, it
+// would swallow the directives of ordinary code up to its #endif.
+static void emit_block_directive(VirtualMachine *vm, EmitBlock *b,
+                                 PPDir kind, char *line) {
+    bool opens = kind == PP_IF || kind == PP_IFDEF || kind == PP_IFNDEF;
+    if (!opens && !b->cond_depth) {
+        push_emit_directive(vm, line, kind == PP_INCLUDE);
+        return;
+    }
+    strarray_push(&b->guarded, line);
+    b->cond_depth += opens ? 1 : kind == PP_ENDIF ? -1 : 0;
+    if (b->cond_depth)
+        return;
+    size_t len = 0;
+    for (int i = 0; i < b->guarded.len; i++)
+        len += strlen(b->guarded.data[i]) + 1;
+    char *group = arena_alloc(&vm->compiler.parser_arena, len), *q = group;
+    for (int i = 0; i < b->guarded.len; i++) {
+        size_t n = strlen(b->guarded.data[i]);
+        memcpy(q, b->guarded.data[i], n);
+        q[n] = '\n';
+        q += n + 1;
+    }
+    q[-1] = '\0';
+    push_emit_directive(vm, group, false);
+    b->guarded.len = 0;
+}
+
+static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
+                            bool in_body) {
+    EmitEvent *before = vm->compiler.emit_events_tail;
+    if (!b->open) {
+        b->open   = true;
+        b->before = before;
+    }
+    cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
+    if (vm->compiler.emit_events_tail != before)
+        vm->compiler.emit_events_tail->in_body = in_body;
+}
+
+// The block ended after `cur`. One that ends inside a body or an unfinished
+// declaration has no file-scope calls to be ordered with.
+static Token *emit_block_end(VirtualMachine *vm, EmitBlock *b, Token *cur,
+                             Token *tmpl, bool between_decls) {
+    b->open = false;
+    for (int i = 0; i < b->guarded.len; i++)
+        push_emit_directive(vm, b->guarded.data[i],
+                            line_is_include(b->guarded.data[i]));
+    free(b->guarded.data);
+    b->guarded       = (StringArray){0};
+    b->cond_depth    = 0;
+    EmitEvent *first = b->before ? b->before->next
+                                 : vm->compiler.emit_events_head;
+    if (!first || !between_decls)
+        return cur;
+    cc_mark_emit_block(vm, first);
+    return append_emit_marker(vm, cur, tmpl);
+}
+
 // Whether the output that ends at `cur` leaves no declaration open.
 static bool at_decl_start(Token *cur, Token *head) {
     return cur == head || equal(cur, ";") || equal(cur, "}");
@@ -7343,9 +7388,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 emit_block_line(vm, &block, start, brace_depth > 0);
                 // One in a body has no place at the top of a native build.
                 if (brace_depth == 0)
-                    push_emit_directive(vm, copy_raw_directive_line(vm, start),
-                                        pp_directive(start->next) ==
-                                            PP_INCLUDE);
+                    emit_block_directive(vm, &block, pp_directive(start->next),
+                                         copy_raw_directive_line(vm, start));
                 tok = skip_line(vm, tok->next);
                 continue;
             }

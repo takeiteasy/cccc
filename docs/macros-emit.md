@@ -51,6 +51,14 @@ int win_init(void);            // compiled and emitted
 
 An emit block works at file scope and inside a comptime block; nesting a block in one of its own kind is an error. A URL `#include` or `#embed` in a block is an error, because the block never fetches it; write it outside the block. Directives may stand inside a function or struct body.
 
+In a native build the host compiler evaluates a conditional of the block:
+
+| In a guard, natively | Effect |
+|---|---|
+| `#include`, `#define`, `#pragma` | Applies only if the guard holds. The guard sees `-D` options and the host's own macros, not `__CCCC__`. |
+| A declaration | Always compiled, as in the VM |
+| A directive, when the `#endif` is in a later block | Always applies |
+
 `--emit=lowered` replays the lines in the order written, without their indentation. What a file-scope call generates stays between the blocks around the call:
 
 ```c
