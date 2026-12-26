@@ -1,5 +1,5 @@
 /*
- CCCC: Comprehensiev C Compensation Compiler - Comptime Reflection API
+ CCCC: Comprehensive C Compiler Companion - Comptime Reflection API
 
  Copyright (C) 2025 George Watson
 

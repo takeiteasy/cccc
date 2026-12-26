@@ -275,7 +275,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 ## Usage
 
 ```text
-CCCC: Comprehensive C Compensation Compiler
+CCCC: Comprehensive C Compiler Companion
 https://github.com/takeiteasy/cccc
 
 Usage: ./cccc [options] file... [-- cc-args]

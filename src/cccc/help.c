@@ -1,5 +1,5 @@
 /*
- CCCC: Comprehensiev C Compensation Compiler
+ CCCC: Comprehensive C Compiler Companion
 
  Copyright (C) 2025 George Watson
 
@@ -297,7 +297,7 @@ static void print_section(const Section *sec, unsigned bit) {
 
 void cccc_print_help(const char *argv0, int sub) {
     unsigned bit = 1u << sub;
-    printf("CCCC: Comprehensive C Compensation Compiler\n"
+    printf("CCCC: Comprehensive C Compiler Companion\n"
            "https://github.com/takeiteasy/cccc\n\n");
     printf("Usage: %s %s\n", argv0, commands[sub].usage);
     if (sub == 0) {

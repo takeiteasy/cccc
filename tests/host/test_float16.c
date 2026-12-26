@@ -1,5 +1,5 @@
 /*
- CCCC: Comprehiensive C Compensation Compiler
+ CCCC: Comprehensive C Compiler Companion
 
  Copyright (C) 2025 George Watson
 
