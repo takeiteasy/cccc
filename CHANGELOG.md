@@ -22,6 +22,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A global `_Atomic` struct with a brace initializer compiles in a native build with clang.
 - `--testing` with another mode (`run`, `debug`, `-o`, ...) shows each compiler warning once instead of twice.
 - `-Wreturn-type` follows control flow. Functions ending in a call to a `noreturn` function, an endless loop, a complete `switch`, a `goto` or a comptime call that expands to a `return` no longer warn, and those returning a struct compile.
+- `T a[n] = {};` clears the array when `n` is known at run time. Its elements kept whatever the memory held, such as the values of the previous pass of a loop.
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 
 ## [0.40.0] - 2026-12-25
