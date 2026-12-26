@@ -694,6 +694,28 @@ static void check_fn_storage_class(VirtualMachine *vm, VarAttr *attr,
                   (int)name->len, name->loc);
 }
 
+// `auto` declares a function of the enclosing one ahead of its definition.
+static bool is_nested_fn_decl(VirtualMachine *vm, const VarAttr *attr) {
+    return vm->compiler.current_fn && attr->auto_tok && !attr->is_auto;
+}
+
+static void set_nested_fn(VirtualMachine *vm, Obj *fn, Obj *parent, int depth) {
+    fn->is_nested                     = true;
+    obj_fn_mut(vm, fn)->parent_fn     = parent;
+    obj_fn_mut(vm, fn)->nesting_depth = depth;
+    // Not visible outside, unless an asm("symbol") label is present.
+    if (!obj_attr(fn)->asm_label)
+        fn->is_static = true;
+}
+
+static void check_nested_fn_decl(VirtualMachine *vm, Obj *fn, Token *name) {
+    if (fn && !fn->is_nested)
+        error_tok(vm, name,
+                  "nested declaration of '%s' follows a declaration that is "
+                  "not nested",
+                  obj_display_name(fn));
+}
+
 void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
                                 VarAttr *attr, Token *tok) {
     if (attr->operators)
@@ -703,7 +725,9 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
         error_tok(vm, dn.tok,
                   "constexpr is only supported for object definitions");
     check_fn_storage_class(vm, attr, dn.tok, false);
-    check_redeclaration(vm, dn.tok, DECL_FUNCTION);
+    bool nested_decl = is_nested_fn_decl(vm, attr);
+    check_redeclaration(vm, dn.tok,
+                        nested_decl ? DECL_NESTED_FUNCTION : DECL_FUNCTION);
     if (attr->for_init && vm->compiler.c_std < CCCC_STD_C23)
         warn_tok(vm, attr->for_init, CCCC_WARN_PEDANTIC,
                  "declaration of non-variable '%.*s' in 'for' loop initial "
@@ -717,10 +741,12 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
     if (attr->is_noreturn && ty->kind == TY_FUNC)
         ty->is_noreturn = true;
 
-    bool   scoped = vm->compiler.current_fn != NULL;
-    FnDecl found =
-        find_fn_decl(vm, name_str, dn.tok->len, attr->is_static, tok);
+    bool   scoped = vm->compiler.current_fn != NULL && !nested_decl;
+    FnDecl found = find_fn_decl(vm, name_str, dn.tok->len,
+                                attr->is_static || nested_decl, tok);
     Obj *fn      = found.fn;
+    if (nested_decl)
+        check_nested_fn_decl(vm, fn, dn.tok);
     bool adopted = adopt_hidden_builtin(vm, fn, ty, dn.tok, attr);
     if (fn) {
         if (!fn->is_function)
@@ -772,6 +798,10 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
         if (scoped)
             hashmap_put(&vm->compiler.global_decl_map, name_str, fn);
     }
+
+    if (nested_decl)
+        set_nested_fn(vm, fn, vm->compiler.current_fn,
+                      vm->compiler.fn_nesting_depth + 1);
 
     fn->is_root = !obj_is_inline_only(fn);
     merge_param_names(fn, ty);
@@ -947,15 +977,18 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // equal(tok, "{"), since that would miss a K&R definition
     // lesson, called out in own comment on this same function).
     bool   defines_body = !equal(tok, ";");
-    bool   scoped       = is_nested && !defines_body;
+    bool   nested_decl  = !defines_body && is_nested_fn_decl(vm, attr);
+    bool   scoped       = is_nested && !defines_body && !nested_decl;
     check_fn_storage_class(vm, attr, dn.tok, defines_body);
-    check_redeclaration(vm, dn.tok, is_nested && defines_body
+    check_redeclaration(vm, dn.tok, is_nested && !scoped
                                         ? DECL_NESTED_FUNCTION
                                         : DECL_FUNCTION);
     FnDecl found =
         find_fn_decl(vm, name_str, dn.tok->len,
-                     attr->is_static || (is_nested && defines_body), dn.tok);
+                     attr->is_static || (is_nested && !scoped), dn.tok);
     Obj *fn           = found.fn;
+    if (nested_decl)
+        check_nested_fn_decl(vm, fn, dn.tok);
     // A file-scope call's definition is parsed again with the program, which
     // defines the input's own declaration then.
     if (fn && fn->is_input_splice && defines_body &&
@@ -1083,7 +1116,12 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // Before the body, which may use the operator.
     cc_bind_operators(vm, fn, attr);
 
+    if (nested_decl)
+        set_nested_fn(vm, fn, parent_fn, vm->compiler.fn_nesting_depth + 1);
+
     if (consume(vm, &tok, tok, ";")) {
+        if (is_nested)
+            vm->compiler.objsize_queries = saved_objsize_queries;
         run_fn_custom_attrs(vm, fn, ty, attr);
         check_test_params(vm, fn->name, ty, dn.tok->file, dn.tok);
         region_function(vm, fn, ty, dn.tok);
@@ -1107,13 +1145,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // compiled to expect). Recompute is_root after this, since is_static may
     // just have changed.
     if (is_nested) {
-        obj_fn_mut(vm, fn)->parent_fn     = parent_fn;
-        fn->is_nested     = true;
-        obj_fn_mut(vm, fn)->nesting_depth = vm->compiler.fn_nesting_depth + 1;
-        // nested functions are implicitly static (not visible
-        // outside) -- except when an asm("symbol") label is present.
-        if (!obj_attr(fn)->asm_label)
-            fn->is_static = true;
+        set_nested_fn(vm, fn, parent_fn, vm->compiler.fn_nesting_depth + 1);
         // record the parent's locals snapshot the same way a block
         // literal does (parse_blocks.c) so a block literal defined *inside*
         // this nested function can climb past it to capture a variable

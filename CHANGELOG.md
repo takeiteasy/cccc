@@ -15,6 +15,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `atomic_exchange`, `atomic_compare_exchange_*` and compound assignment (`d += 1`, `d++`) work on every `_Atomic` type: floating, `_Complex`, `__int128`, structs and unions. They were compile errors for anything but 1/2/4/8-byte integers and pointers.
 - `atomic_fetch_add` and `atomic_fetch_sub` take floating types, as in clang.
 - GCC's generic `__atomic_load`, `__atomic_store`, `__atomic_exchange` and `__atomic_compare_exchange`, which take their values by pointer.
+- `auto int g(int);` in a function declares a nested function ahead of its definition, which mutually recursive ones need, as in GCC.
 
 ### Changed
 
@@ -30,6 +31,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `__builtin_object_size` keeps its result when the function declares another function after it, `int f(int);`. It gave -1 in the VM.
 - **A nested function used as a pointer, or called from a block outside which it is defined, is a compile error in the VM too.** The call passed the wrong arguments or the wrong frame, so `qsort` with a nested comparison crashed.
 - `auto` beside a type is a storage class in C23 mode: `auto int x = 42;`, `int auto x`, `for (auto int i = 0; ...)`. It was an error.
 - `--safety=tagging` (`-3`) reuses the blocks freed longest ago when the heap is full. A program that allocated and freed often got `NULL` from `malloc` once every block had been used.

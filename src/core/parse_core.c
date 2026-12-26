@@ -358,7 +358,17 @@ void cc_leave_top_file_scope(VirtualMachine *vm) {
     vm->compiler.scope = vm->compiler.scope->next;
 }
 
+static void check_nested_fns_defined(VirtualMachine *vm, Scope *sc) {
+    for (VarScopeNode *node = sc->vars; node; node = node->next)
+        if (node->var && node->var->is_nested && !node->var->is_block &&
+            !node->var->is_definition)
+            error_tok(vm, node->var->tok,
+                      "nested function '%s' declared but never defined",
+                      obj_display_name(node->var));
+}
+
 void leave_scope(VirtualMachine *vm) {
+    check_nested_fns_defined(vm, vm->compiler.scope);
     warn_unused_scope(vm, vm->compiler.scope);
     free_scope_maps(vm->compiler.scope);
     vm->compiler.scope = vm->compiler.scope->next;
