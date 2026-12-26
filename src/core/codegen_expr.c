@@ -258,6 +258,21 @@ static void pass_first_union_members(VirtualMachine *vm, Node *call) {
     }
 }
 
+// Whether another local ends where `var` starts, so that `var`'s address is also
+// a valid one-past-the-end pointer into that local.
+static bool shares_base(VirtualMachine *vm, Obj *var) {
+    long long base = var->offset * 8LL;
+    for (Obj *v = obj_fn(vm->compiler.current_fn)->locals; v; v = v->next) {
+        if (v == var || v->offset >= var->offset || !v->ty ||
+            !(v->addr_taken || v->ty->kind == TY_ARRAY))
+            continue;
+        if (v->offset * 8LL + v->ty->size == base || local_align_log(v) ||
+            local_align_log(var))
+            return true;
+    }
+    return false;
+}
+
 static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
     if (!node) {
         error("codegen: null expression node");
@@ -511,7 +526,12 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 (vm->flags & CCCC_PROVENANCE_TRACK)) {
                 size_t var_size =
                     node->lhs->var->ty ? node->lhs->var->ty->size : 8;
-                emit_markp(vm, dest_reg, dest_reg, 1 /* STACK */, var_size);
+                emit_markp(vm, dest_reg, dest_reg,
+                           1 /* STACK */ | (shares_base(vm, node->lhs->var)
+                                                ? MARKP_SHARED_BASE
+                                                : 0),
+                           var_size);
+                vm->compiler.frame_needs_epoch = true;
             }
             return;
 

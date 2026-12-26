@@ -254,6 +254,8 @@ typedef struct ProvenanceInfo {
     int       origin_type; /**< Type of origin: 0=HEAP, 1=STACK, 2=GLOBAL. */
     long long base;        /**< Base address of the original object. */
     size_t    size;        /**< Size of the original object. */
+    unsigned long long epoch; /**< Epoch of the frame that owns the object. */
+    bool shared_base; /**< Another local ends where this object starts. */
 } ProvenanceInfo;
 
 /*!

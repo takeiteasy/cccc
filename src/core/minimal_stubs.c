@@ -49,6 +49,17 @@ int cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr) {
     return 0;
 }
 
+unsigned long long cc_safety_frame_epoch(VirtualMachine *vm) {
+    (void)vm;
+    return 0;
+}
+
+bool cc_safety_epoch_live(VirtualMachine *vm, long long ptr,
+                          unsigned long long epoch) {
+    (void)vm, (void)ptr, (void)epoch;
+    return false;
+}
+
 void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp) {
     (void)vm, (void)new_bp;
 }

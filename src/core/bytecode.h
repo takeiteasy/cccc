@@ -152,6 +152,10 @@
 // CHKPA's operand-word bit for the `p - n` form (the RR bytes use 16 bits).
 #define CHKPA_SUB ((InstrWord)1 << 16)
 
+// MARKP origin-word bit: another local ends where the object starts, so moving
+// back from its address is not checked.
+#define MARKP_SHARED_BASE ((InstrWord)1 << 8)
+
 // LEA3 alignment field: log2(A/8) of the alignment the address is
 // rounded up to (0 = none, 1..3 = 16/32/64), above the rd byte of LEA3's
 // operand word.

@@ -1111,7 +1111,7 @@ void test_local_struct_members(void) {
 static void rows_param(int n, int m[2][n] @array) { m[1][n - 1] += 1; }
 static void rows_count(int n, int (* @array @count(2) r)[n]) { r[1][n - 1] += 1; }
 static void rows_single(int n, int (* @single p)[n]) { (*p)[n - 1] += 1; }
-static void rows_bounds(int n, int (* @array @bounds(r, r + 3 - 1) r)[n]) {
+static void rows_bounds(int n, int (* @array @bounds(r, r + 1 + 1) r)[n]) {
     int k = n;
     n     = 1; // the rows keep the length they had on entry
     r[1][k - 1] += 1;

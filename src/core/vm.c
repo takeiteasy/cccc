@@ -3052,6 +3052,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     // sweeping both VLA and bare-alloca storage since whole frames are
     // being discarded, not just one block.
     heap_marks_truncate_to(vm, vm->bp);
+    cc_safety_frames_unwind(vm, vm->bp); // likewise after a runtime error
 
     // A fresh copy of the template for each run.
     vm->tls_live_size = 0;

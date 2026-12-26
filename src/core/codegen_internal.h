@@ -224,6 +224,7 @@ void emit_scopeout(VirtualMachine *vm, int depth);
 // Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
 static inline bool frame_safety_enabled(VirtualMachine *vm) {
     return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |
+                         CCCC_PROVENANCE_TRACK |
                          CCCC_STACK_INSTR | CCCC_UNINIT_DETECTION |
                          CCCC_CFI)) != 0;
 }

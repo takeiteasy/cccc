@@ -77,6 +77,21 @@ static bool scope_epoch(VirtualMachine *vm, int depth,
     return false;
 }
 
+// The running frame's epoch, 0 when it has none.
+unsigned long long cc_safety_frame_epoch(VirtualMachine *vm) {
+    unsigned long long epoch;
+    return scope_epoch(vm, 0, &epoch) ? epoch : 0;
+}
+
+// Whether `epoch`, recorded for the stack address `ptr`, is that of a frame
+// still on this thread's stack. Threads number their epochs separately.
+bool cc_safety_epoch_live(VirtualMachine *vm, long long ptr,
+                          unsigned long long epoch) {
+    return epoch && ptr >= (long long)vm->stack_seg &&
+           ptr < (long long)vm->initial_sp &&
+           hashmap_get_int(&vm->live_epochs, (long long)epoch) != NULL;
+}
+
 // Retire every frame below `new_bp` (longjmp can discard several at once).
 static void frame_epoch_truncate_to(VirtualMachine *vm, long long *new_bp) {
     FrameEpochs *fe = &vm->frame_epochs;
@@ -216,20 +231,20 @@ static void stack_interval_insert(VirtualMachine *vm, long long lo,
 }
 
 // FRMENT [flags|spill_count<<8] [ranges]: runs right after ENT3 in a function
-// with frame checks. Spilled parameters move down one slot to make room for the canary at
-// bp[-1]; the epoch flags are patched in once the body is generated.
+// with frame checks. Spilled parameters move down one slot to make room for the
+// canary at bp[-1]; the epoch flag and the ranges are patched in once the body
+// is generated.
 static int cc_op_FRMENT(VirtualMachine *vm) {
-    InstrWord word  = cc_read_word(vm);
-    int       spill = (int)(word >> FRMENT_SPILL_SHIFT);
+    InstrWord word   = cc_read_word(vm);
+    int       spill  = (int)(word >> FRMENT_SPILL_SHIFT);
     InstrWord ranges = cc_read_word(vm);
     if (word & FRMENT_CANARY) {
         for (int i = spill - 1; i >= 0; i--)
             vm->bp[-2 - i] = vm->bp[-1 - i];
         vm->bp[-1] = vm->stack_canary;
     }
-    // Only a frame that owns an escaping local needs an epoch: STKTAG is the sole
-    // reader of the current one, and every frame exit pops by bp, so frames that
-    // skip the push stay in step.
+    // Only a frame with a tagged or recorded local needs an epoch. Every frame
+    // exit pops by bp, so frames that skip the push stay in step.
     if (word & FRMENT_CFI)
         cfi_shadow_push(vm);
     if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)

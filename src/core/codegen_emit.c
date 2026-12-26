@@ -369,7 +369,9 @@ void emit_frame_exit(VirtualMachine *vm) {
         return;
     emit_word(vm, FRMEXIT);
     emit_word(vm, ((vm->flags & CCCC_STACK_CANARIES) ? FRMEXIT_CANARY : 0) |
-                      ((vm->flags & CCCC_DANGLING_DETECT) ? FRMEXIT_EPOCH : 0) |
+                      ((vm->flags & (CCCC_DANGLING_DETECT | CCCC_PROVENANCE_TRACK))
+                           ? FRMEXIT_EPOCH
+                           : 0) |
                       ((vm->flags & CCCC_CFI) ? FRMEXIT_CFI : 0));
 }
 

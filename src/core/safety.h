@@ -19,6 +19,9 @@ const char *cc_safety_bit_name(uint32_t bit);
 void cc_safety_seed_canary(VirtualMachine *vm);
 // Stack-side handlers (src/core/safety_stack.c).
 int  cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr);
+unsigned long long cc_safety_frame_epoch(VirtualMachine *vm);
+bool cc_safety_epoch_live(VirtualMachine *vm, long long ptr,
+                          unsigned long long epoch);
 void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp);
 int  cc_safety_exec(VirtualMachine *vm, int op);
 // Heap-side handlers (src/core/safety_heap.c).

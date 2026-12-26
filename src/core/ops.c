@@ -3192,8 +3192,7 @@ static inline int op_CHKBS_fn(VirtualMachine *vm) {
 // Pointer arithmetic against a recorded object (MARKP): `base +/- off` must
 // stay within [object base, object end], one past the end included. Only the
 // pointer `&obj` produced is recorded, so only arithmetic on it is checked: a
-// result carries no record, because an entry left behind by a returned frame
-// would be mistaken for a later pointer at the same address.
+// result carries no record. A record ends with the frame that owns the object.
 static inline int op_CHKPA_fn(VirtualMachine *vm) {
     // Format: [CHKPA] [rs1:base, rs2:scaled_offset | CHKPA_SUB]
     long long operands = cc_read_word(vm);
@@ -3212,9 +3211,9 @@ static inline int op_CHKPA_fn(VirtualMachine *vm) {
 
     ProvenanceInfo *info =
         (ProvenanceInfo *)hashmap_get_int(&vm->provenance, from);
-    if (info) {
+    if (info && cc_safety_epoch_live(vm, from, info->epoch)) {
         long long end = info->base + (long long)info->size;
-        if (ptr < info->base || ptr > end) {
+        if ((ptr < info->base && !info->shared_base) || ptr > end) {
             const char *origins[] = {"HEAP", "STACK", "GLOBAL"};
             printf("\n========== INVALID POINTER ARITHMETIC ==========\n");
             printf("Pointer arithmetic result outside object bounds\n");
@@ -3233,11 +3232,12 @@ static inline int op_CHKPA_fn(VirtualMachine *vm) {
 }
 
 static inline int op_MARKP_fn(VirtualMachine *vm) {
-    // Format: [MARKP] [rs_ptr:8 | rs_base:8] [origin_type] [size:i64]
+    // Format: [MARKP] [rs_ptr:8 | rs_base:8] [origin_type | MARKP_SHARED_BASE]
+    //         [size:i64]
     long long operands = cc_read_word(vm);
     int       rs_ptr, rs_base;
     DECODE_RR(operands, rs_ptr, rs_base);
-    int    origin_type = (int)cc_read_word(vm);
+    long long origin   = cc_read_word(vm);
     size_t size        = (size_t)cc_read_i64(vm);
 
     if (!(vm->flags & CCCC_PROVENANCE_TRACK))
@@ -3251,7 +3251,9 @@ static inline int op_MARKP_fn(VirtualMachine *vm) {
         info = malloc(sizeof(ProvenanceInfo));
     if (!info)
         return 0;
-    info->origin_type = origin_type;
+    info->origin_type = (int)(origin & ~MARKP_SHARED_BASE);
+    info->shared_base = (origin & MARKP_SHARED_BASE) != 0;
+    info->epoch       = cc_safety_frame_epoch(vm);
     info->base        = base;
     info->size        = size;
     hashmap_put_int(&vm->provenance, ptr, info);

@@ -25,7 +25,7 @@ A NULL dereference is also reported.
 
 ## Provenance
 
-`--safety=provenance` records the object a pointer to a whole object points at (`&a`), and `--safety=arith` checks that arithmetic on that pointer stays inside the object. One past the end is allowed.
+`--safety=provenance` records the object a pointer to a whole object points at (`&a`), and `--safety=arith` checks that arithmetic on that pointer stays inside the object. One past the end is allowed. The record of a local ends when its function returns.
 
 ```c
 int a[4];
