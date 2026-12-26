@@ -39,11 +39,6 @@ static void handler(void) {
         _Exit(17);
 }
 
-static void tss_done(void *p) {
-    handler();
-    free(p);
-}
-
 static int runs;
 static void at_exit(void) {
     handler();
@@ -60,12 +55,6 @@ int main(void) {
         atexit(at_exit);
         atexit(thrd_yield); // a host function as the handler
     }
-    for (int i = 0; i < 16; i++) {
-        tss_t key;
-        if (tss_create(&key, i % 2 ? tss_done : free) != thrd_success)
-            return 1;
-        tss_set(key, malloc(8));
-    }
     for (int i = 0; i < 4; i++) {
         thrd_t t;
         if (thrd_create(&t, worker, 0) != thrd_success || thrd_detach(t) != thrd_success)
@@ -73,5 +62,5 @@ int main(void) {
     }
     struct timespec ms = {0, 2000000};
     thrd_sleep(&ms, 0);
-    thrd_exit(0);
+    return 0;
 }

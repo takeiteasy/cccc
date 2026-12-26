@@ -212,9 +212,8 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 
 // Runs `entry` as a complete, non-nested top-level VM execution cycle (same
 // machinery as cc_run_at) with a single pointer argument in REG_A0 --
-// i.e. matching a void (*)(void *) signature. Used from
-// cccc_thrd_run_main_tss_destructors (stdlib/threads.c) to invoke TSS/
-// pthread-key destructors after pthread_exit() on the main thread, a
+// i.e. matching a void (*)(void *) signature. cccc_thrd_finish_main
+// (stdlib/threads.c) runs main's tss destructors with it, in a
 // post-GIL-release context where cccc_call_guest_callback above cannot be
 // used. See its definition in vm.c for the full rationale.
 int cc_run_at1(VirtualMachine *vm, Pc entry, void *arg);
@@ -236,14 +235,10 @@ typedef struct {
 int cc_run_at_result(VirtualMachine *vm, Pc entry, int argc, char **argv,
                      CcRunResult *result);
 
-// Called once, right after cc_run_at(main) returns in cc_run (vm.c), before
-// atexit handlers/destructors run. Drains TSS/pthread-key destructors for
-// the main thread's ThreadRecord, but ONLY if pthread_exit() was actually
-// called by main -- a plain `return` from main() must NOT run them (matches
-// glibc; see docs/native.md's <threads.h> row). No-op if pthread_exit()
-// was never called on the main thread. Implemented in stdlib/threads.c
-// (stubbed out under _WIN32, same as the rest of that file).
-void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm);
+// For cc_run, between main's return and the atexit handlers. If main ended with
+// thrd_exit or pthread_exit, runs its tss destructors and waits for the other
+// threads.
+void cccc_thrd_finish_main(VirtualMachine *vm);
 
 // VM-heap-aware allocator primitives (ops.c, part of vm.c's translation
 // unit) -- back both the MALC/MALCA/MFRE opcodes (direct

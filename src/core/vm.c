@@ -3111,7 +3111,7 @@ int cc_run_at_result(VirtualMachine *vm, Pc entry, int argc, char **argv,
 
 // Runs `entry` with a single pointer argument in REG_A0 (matching a
 // void (*)(void *) signature) -- used to invoke TSS/pthread-key destructors
-// from cccc_thrd_run_main_tss_destructors (src/stdlib/threads.c) when
+// from cccc_thrd_finish_main (src/stdlib/threads.c) when
 // pthread_exit() is called ON THE MAIN THREAD. That path runs after
 // cc_run_at(main) has already returned -- the GIL is released and there is
 // no live vm_eval on the C stack, so cccc_call_guest_callback's nested-
@@ -3388,16 +3388,9 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
                  ? -1
                  : cc_run_at(vm, vm->text_seg[0], argc, argv);
     bool signalled = vm->dbg.host_fault_signal > 0;
-    // pthread_exit() called on the main thread reaches here the same way a
-    // plain `return` from main() does (wrap_pthread_exit just sets pc =
-    // CCCC_INVALID_PC), but POSIX/glibc DO run TSS/pthread-key destructors
-    // for the former and not the latter -- cccc_thrd_run_main_tss_
-    // destructors (stdlib/threads.c) tells the two apart via a flag set only
-    // by an actual pthread_exit()/thrd_exit() call, and is a no-op otherwise
-    //. Must run before atexit handlers, matching a real joined
-    // pthread's destructors running at thread-exit time, well before any
-    // later process-level atexit.
-    cccc_thrd_run_main_tss_destructors(vm);
+    // Before the atexit handlers: main's end as a thread comes before the
+    // program's.
+    cccc_thrd_finish_main(vm);
     // atexit handlers and destructors run here on normal return from main().
     // An explicit guest exit() reaches this point differently -- it drains
     // both atexit_handlers and dtor_list itself (wrap_exit, stdlib.c)

@@ -100,6 +100,9 @@ struct ThreadRecord {
 
 struct ThreadState {
     ThreadRecord main_thread;
+    // Signalled when a thread ends. Taken with the GIL held or not at all.
+    pthread_mutex_t ended_lock;
+    pthread_cond_t  ended;
 };
 
 // Main's execution state as of its last GIL release during a test. A failed
@@ -160,6 +163,8 @@ static ThreadState *thread_state(VirtualMachine *vm) {
             return NULL;
         vm->thread_state->main_thread.vm          = vm;
         vm->thread_state->main_thread.host_thread = pthread_self();
+        pthread_mutex_init(&vm->thread_state->ended_lock, NULL);
+        pthread_cond_init(&vm->thread_state->ended, NULL);
     }
     return vm->thread_state;
 }
@@ -504,6 +509,28 @@ static int check_lock_safety(VirtualMachine *vm, ThreadRecord *tr,
 
 static bool run_tss_destructors(VirtualMachine *vm, ThreadRecord *rec);
 
+static void thread_ended(VirtualMachine *vm, ThreadRecord *rec) {
+    rec->exited        = 1;
+    ThreadState *state = vm->thread_state;
+    if (!state)
+        return;
+    pthread_mutex_lock(&state->ended_lock);
+    pthread_cond_broadcast(&state->ended);
+    pthread_mutex_unlock(&state->ended_lock);
+}
+
+// Lets the GIL go until a thread ends. Holding `ended_lock` from before the
+// GIL goes means that no end is missed.
+static void wait_thread_end(VirtualMachine *vm) {
+    ThreadState *state = vm->thread_state;
+    GilPause     pause;
+    pthread_mutex_lock(&state->ended_lock);
+    save_and_release_gil(vm, &pause);
+    pthread_cond_wait(&state->ended, &state->ended_lock);
+    pthread_mutex_unlock(&state->ended_lock);
+    acquire_and_restore_gil(vm, &pause);
+}
+
 static void *vm_thread_start(void *arg) {
     ThreadRecord   *rec = arg;
     VirtualMachine *vm  = rec->vm;
@@ -579,7 +606,7 @@ static void *vm_thread_start(void *arg) {
     // free the record.
     if (!rec->abandoned && run_tss_destructors(vm, rec) && !rec->comptime_level)
         cccc_thread_fault_report(vm, false);
-    rec->exited = 1;
+    thread_ended(vm, rec);
     cccc_exec_state_save(vm, &rec->exec);
     vm->active_thread    = saved_active;
     vm->current_tls_seg  = saved_tls_seg;
@@ -819,7 +846,7 @@ void cccc_thrd_release_adopted(VirtualMachine *vm) {
 }
 
 // The record behind a handle the guest passed. NULL for one never made here or
-// already freed.
+// already freed, and for main.
 static ThreadRecord *find_thread(VirtualMachine *vm, long long handle) {
     for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
         if ((long long)rec == handle)
@@ -892,8 +919,31 @@ static long long wrap_thrd_create(long long thrp, long long func,
     return THRD_SUCCESS;
 }
 
+// Main's host thread is not one to join: it goes on to end the program.
+static bool join_main(VirtualMachine *vm) {
+    ThreadRecord *rec = &vm->thread_state->main_thread;
+    if (rec->joined || rec->detached || current_thread(vm) == rec)
+        return false;
+    rec->joined = 1;
+    while (!rec->exited)
+        wait_thread_end(vm);
+    cc_race_acquire(vm, rec);
+    return true;
+}
+
+static bool is_main_handle(VirtualMachine *vm, long long thr) {
+    return vm->thread_state && thr == (long long)&vm->thread_state->main_thread;
+}
+
 static long long wrap_thrd_join(long long thr, long long resp) {
     VirtualMachine *vm  = current_vm();
+    if (vm && is_main_handle(vm, thr)) {
+        if (!join_main(vm))
+            return THRD_ERROR;
+        if (resp)
+            *(int *)resp = vm->thread_state->main_thread.res;
+        return THRD_SUCCESS;
+    }
     ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
     if (!rec || rec->joined || rec->detached)
         return THRD_ERROR;
@@ -917,8 +967,15 @@ static long long wrap_thrd_join(long long thr, long long resp) {
 }
 
 static long long wrap_thrd_detach(long long thr) {
-    VirtualMachine *vm  = current_vm();
-    ThreadRecord   *rec = vm ? find_thread(vm, thr) : NULL;
+    VirtualMachine *vm = current_vm();
+    if (vm && is_main_handle(vm, thr)) {
+        ThreadRecord *main_thread = &vm->thread_state->main_thread;
+        if (main_thread->joined || main_thread->detached)
+            return THRD_ERROR;
+        main_thread->detached = 1;
+        return THRD_SUCCESS;
+    }
+    ThreadRecord *rec = vm ? find_thread(vm, thr) : NULL;
     if (!rec || rec->joined || rec->detached ||
         pthread_detach(rec->host_thread) != 0)
         return THRD_ERROR;
@@ -1217,13 +1274,21 @@ static void run_exit_tss_destructors(VirtualMachine *vm, ThreadRecord *rec) {
     adopted_leave(vm, rec, &run);
 }
 
-// Runs the main thread's tss destructors when it ended with thrd_exit; a plain
-// return from main does not run them. Called once from cc_run, after
+static bool program_thread_live(VirtualMachine *vm) {
+    for (ThreadRecord *rec = vm->thread_records; rec; rec = rec->next)
+        if (!rec->exited && !rec->comptime_level)
+            return true;
+    return false;
+}
+
+// When main ended with thrd_exit: runs its tss destructors, then waits for the
+// program's other threads. A plain return from main does neither. Called once
+// from cc_run, after
 // cc_run_at(main) returns and before the atexit handlers.
 //
 // Like run_tss_destructors, but no vm_eval is on the C stack, so each
 // destructor goes through call_tss_destructor_top_level.
-void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
+void cccc_thrd_finish_main(VirtualMachine *vm) {
     if (!vm || !vm->thread_state)
         return;
     ThreadRecord *main_thread = &vm->thread_state->main_thread;
@@ -1248,6 +1313,14 @@ void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
         if (!ran_any)
             break;
     }
+    bool entered = cccc_main_enter(vm);
+    cc_race_release(vm, main_thread);
+    thread_ended(vm, main_thread);
+    while (!vm->run_faulted && program_thread_live(vm))
+        wait_thread_end(vm);
+    cc_race_settle(vm);
+    main_thread->exited = main_thread->joined = main_thread->detached = 0;
+    cccc_main_leave(vm, entered);
 }
 
 // ---- C11 <threads.h> natives ----
@@ -1671,7 +1744,7 @@ void cccc_thrd_cleanup(VirtualMachine *vm) {
     (void)vm;
 }
 
-void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
+void cccc_thrd_finish_main(VirtualMachine *vm) {
     (void)vm;
 }
 #endif

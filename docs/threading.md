@@ -65,6 +65,9 @@ When `main` returns, `atexit` handlers and destructors run while the remaining
 threads keep taking turns: a handler that blocks lets them run. They end with
 the process. Join a thread whose work has to finish.
 
+`thrd_exit` in `main` ends only that thread: the program waits for the others,
+runs the `atexit` handlers and exits with status 0.
+
 ### Errors in a thread
 
 A runtime error in a thread ends the whole program with status 255, even while
