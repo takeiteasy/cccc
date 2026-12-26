@@ -402,18 +402,19 @@ int test_stack_canary_threads(void) {
 
 // [from test_thread_safety_double_lock]
 // Thread safety: double-lock detection → DEADLOCK on stderr (exit 42).
+static mtx_t ts_m;
+static int ts_dlock_worker(void *arg) {
+    (void)arg;
+    mtx_lock(&ts_m);
+    mtx_lock(&ts_m);
+    mtx_unlock(&ts_m);
+    mtx_unlock(&ts_m);
+    return 0;
+}
+
 [[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "DEADLOCK")]]
 int test_thread_safety_double_lock(void) {
-    static mtx_t ts_m;
-    static int ts_dlock_worker(void *arg) {
-        (void)arg;
-        mtx_lock(&ts_m);
-        mtx_lock(&ts_m);
-        mtx_unlock(&ts_m);
-        mtx_unlock(&ts_m);
-        return 0;
-    }
     thrd_t t;
     mtx_init(&ts_m, mtx_plain);
     if (thrd_create(&t, ts_dlock_worker, 0) != thrd_success)
@@ -425,26 +426,28 @@ int test_thread_safety_double_lock(void) {
 
 // [from test_thread_safety_lock_order]
 // Thread safety: lock-order inversion → LOCK ORDER on stderr (exit 42).
+static mtx_t ts_l1, ts_l2;
+static int ts_thread_a(void *arg) {
+    (void)arg;
+    mtx_lock(&ts_l1);
+    mtx_lock(&ts_l2);
+    mtx_unlock(&ts_l2);
+    mtx_unlock(&ts_l1);
+    return 0;
+}
+
+static int ts_thread_b(void *arg) {
+    (void)arg;
+    mtx_lock(&ts_l2);
+    mtx_lock(&ts_l1);
+    mtx_unlock(&ts_l1);
+    mtx_unlock(&ts_l2);
+    return 0;
+}
+
 [[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "LOCK ORDER")]]
 int test_thread_safety_lock_order(void) {
-    static mtx_t ts_l1, ts_l2;
-    static int ts_thread_a(void *arg) {
-        (void)arg;
-        mtx_lock(&ts_l1);
-        mtx_lock(&ts_l2);
-        mtx_unlock(&ts_l2);
-        mtx_unlock(&ts_l1);
-        return 0;
-    }
-    static int ts_thread_b(void *arg) {
-        (void)arg;
-        mtx_lock(&ts_l2);
-        mtx_lock(&ts_l1);
-        mtx_unlock(&ts_l1);
-        mtx_unlock(&ts_l2);
-        return 0;
-    }
     thrd_t ta, tb;
     mtx_init(&ts_l1, mtx_plain);
     mtx_init(&ts_l2, mtx_plain);
@@ -462,15 +465,16 @@ int test_thread_safety_lock_order(void) {
 // [from test_thread_safety_race]
 // Thread safety: unsynchronized shared-counter race → DATA RACE DETECTED (exit
 // 42).
+static int *ts_shared;
+static int ts_inc(void *arg) {
+    (void)arg;
+    *ts_shared = *ts_shared + 1;
+    return 0;
+}
+
 [[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "DATA RACE DETECTED")]]
 int test_thread_safety_race(void) {
-    static int *ts_shared;
-    static int ts_inc(void *arg) {
-        (void)arg;
-        *ts_shared = *ts_shared + 1;
-        return 0;
-    }
     int x     = 0;
     ts_shared = &x;
     thrd_t a, b;
@@ -487,16 +491,17 @@ int test_thread_safety_race(void) {
 // Thread safety: mixed atomic/non-atomic access → MIXED ATOMIC/NON-ATOMIC (exit
 // 42).
 #include <stdatomic.h>
+static _Atomic int ts_shared_at = 0;
+static int ts_plain_read(void *arg) {
+    (void)arg;
+    int *p = (int *)&ts_shared_at;
+    int  v = *p;
+    return v;
+}
+
 [[cccc::test(return = 42, flags = "-fthread-safety",
                     expect_stderr = "MIXED ATOMIC/NON-ATOMIC ACCESS DETECTED")]]
 int test_thread_safety_atomic_mix_runtime(void) {
-    static _Atomic int ts_shared_at = 0;
-    static int ts_plain_read(void *arg) {
-        (void)arg;
-        int *p = (int *)&ts_shared_at;
-        int  v = *p;
-        return v;
-    }
     thrd_t t;
     if (thrd_create(&t, ts_plain_read, 0) != thrd_success)
         return 1;

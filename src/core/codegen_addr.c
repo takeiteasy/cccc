@@ -896,11 +896,22 @@ bool cc_is_weak_undefined(VirtualMachine *vm, Obj *obj) {
            cc_cdata_index_for_obj(vm, obj) < 0;
 }
 
+// TODO(#521): a call through a pointer cannot pass the parent's frame, which a
+// nested function takes as a hidden first argument.
+void cc_reject_nested_value(VirtualMachine *vm, Obj *fn, Token *tok) {
+    if (fn->is_nested && !fn->is_block)
+        error_tok(vm, tok ? tok : fn->tok,
+                  "nested function '%s' can only be called directly, not used "
+                  "as a pointer",
+                  fn->name);
+}
+
 void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
     switch (node->kind) {
         case ND_VAR:
             if (node->var->is_function) {
                 cc_reject_setjmp_address(vm, node);
+                cc_reject_nested_value(vm, node->var, node->tok);
                 // Function address - emit placeholder and record patch
                 Pc addr_loc = emit_lta3(vm, dest_reg, 0); // Placeholder
 

@@ -2889,14 +2889,7 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                 record_nested_upvar(vm, ctx, fn, node, node->var);
             else if (node->var->is_function && node->var->is_nested &&
                      !node->var->is_block)
-                error_tok(vm, node->tok ? node->tok : fn->tok,
-                          "cannot serialize to native code: a reference to "
-                          "nested function '%s' is only supported as the "
-                          "direct callee of a call to it -- its native "
-                          "signature carries a hidden static-link "
-                          "parameter, so it has no portable function-"
-                          "pointer type",
-                          node->var->name);
+                cc_reject_nested_value(vm, node->var, node->tok);
         }
 
         // (was a-follow-up rejection): a block literal directly
@@ -2933,6 +2926,10 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
         // (nested_env_ptr_expr) has no equivalent fix, so reject here
         // rather than let it cast a block descriptor as if it were an
         // ordinary nested-function env struct.
+        if (lhs_is_direct_nested_call && fn->is_block &&
+            obj_fn(node->lhs->var)->parent_fn != fn)
+            error_tok(vm, node->tok ? node->tok : fn->tok,
+                      CC_BLOCK_CALLS_NESTED, node->lhs->var->name);
         if (lhs_is_direct_nested_call && fn->is_nested && !fn->is_block &&
             obj_fn(node->lhs->var)->parent_fn != fn) {
             for (Obj *anc = obj_fn(fn)->parent_fn;
@@ -2947,7 +2944,11 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
                     break;
                 }
         }
-        if (!lhs_is_direct_nested_call)
+        bool discarded_name = node->kind == ND_CAST &&
+                              node->ty->kind == TY_VOID &&
+                              node->lhs->kind == ND_VAR &&
+                              node->lhs->var->is_function;
+        if (!lhs_is_direct_nested_call && !discarded_name)
             collect_nested_refs(vm, ctx, fn, node->lhs);
         collect_nested_refs(vm, ctx, fn, node->rhs);
         collect_nested_refs(vm, ctx, fn, node_ctl(node)->cond);

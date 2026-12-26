@@ -254,6 +254,8 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
         Obj *target = find_label_target(index, rel->label);
         if (target && obj_fn(target)->reuse_of)
             target = reuse_root(target);
+        if (target)
+            cc_reject_nested_value(vm, target, var->tok);
         if (!target) {
             // Not a global object — try the persistent label map.  This
             // handles &&label stored in a static/global initialiser, where

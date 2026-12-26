@@ -414,6 +414,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_VAR:
             if (node->var->is_function) {
                 cc_reject_setjmp_address(vm, node);
+                if (discarded && node->var->is_nested)
+                    return;
+                cc_reject_nested_value(vm, node->var, node->tok);
                 // Function name used as value - function-to-pointer decay
                 // Emit LTA3 with placeholder, patch later
                 Pc addr_loc = emit_lta3(vm, dest_reg, 0); // Placeholder
@@ -2469,6 +2472,10 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     // Calling our own nested function - pass our bp
                     emit_lea3(vm, REG_A0,
                               0); // LEA3 with offset 0 = current bp
+                } else if (current_fn && current_fn->is_block) {
+                    // The descriptor does not store the enclosing frame.
+                    error_tok(vm, node->tok, CC_BLOCK_CALLS_NESTED,
+                              callee->name);
                 } else if (current_fn && current_fn->is_nested) {
                     // We're nested and calling a sibling or parent's nested
                     // function Walk our static chain to find callee's parent's

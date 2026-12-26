@@ -1141,6 +1141,8 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
 
     const char *target_name = *rel->label;
     Obj        *target      = serialize_find_global(vm, target_name);
+    if (target)
+        cc_reject_nested_value(vm, target, var->tok);
     if (!target) {
         // no Obj was ever created for a label -- codegen.c's own
         // text-segment label map is the only thing that ordinarily

@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- **A nested function used as a pointer, or called from a block outside which it is defined, is a compile error in the VM too.** The call passed the wrong arguments or the wrong frame, so `qsort` with a nested comparison crashed.
 - `auto` beside a type is a storage class in C23 mode: `auto int x = 42;`, `int auto x`, `for (auto int i = 0; ...)`. It was an error.
 - `--safety=tagging` (`-3`) reuses the blocks freed longest ago when the heap is full. A program that allocated and freed often got `NULL` from `malloc` once every block had been used.
 - `--safety=types` (`-2` and up) no longer reports a member read next to a bit-field that was just written.

@@ -227,6 +227,9 @@ OpaqueAttr *cc_opaque_merge(VirtualMachine *vm, OpaqueAttr *a,
 void cc_print_token_run(FILE *f, Token *start, Token *end);
 // True for a weak symbol nothing defines, whose address is null.
 bool cc_is_weak_undefined(VirtualMachine *vm, Obj *obj);
+void cc_reject_nested_value(VirtualMachine *vm, Obj *fn, Token *tok);
+#define CC_BLOCK_CALLS_NESTED                                                  \
+    "a block cannot call nested function '%s', which is defined outside it"
 // Points every use of an alias at its target and drops the alias from `prog`.
 Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog);
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
