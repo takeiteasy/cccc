@@ -68,6 +68,8 @@ A list that mixes homes prints one group per spelling, `[[...]]` first.
 | Storage class specifiers | yes | yes |
 | Before a declarator | yes | yes |
 | After a declarator | yes | yes |
+| Between the name and its `[` or `(`: `int a [[maybe_unused]] [3];` | no | yes (the entity) |
+| Between two dimensions: `int a[2] [[x]] [3];` | no | yes (the array type) |
 | Before an abstract declarator | yes | yes |
 | Struct or union: before the tag, after the body | yes | yes |
 | Enum specifier | yes | yes |

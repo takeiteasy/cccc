@@ -31,6 +31,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `[[...]]` and `@name` may stand between a declarator's name and its brackets: `int a [[maybe_unused]] [3];`, `int f [[nodiscard]] (int);`, `char s @ntarray [8];`. It was a syntax error.
 - `__builtin_object_size` keeps its result when the function declares another function after it, `int f(int);`. It gave -1 in the VM.
 - **A nested function used as a pointer, or called from a block outside which it is defined, is a compile error in the VM too.** The call passed the wrong arguments or the wrong frame, so `qsort` with a nested comparison crashed.
 - `auto` beside a type is a storage class in C23 mode: `auto int x = 42;`, `int auto x`, `for (auto int i = 0; ...)`. It was an error.

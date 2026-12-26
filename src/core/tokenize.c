@@ -2936,7 +2936,19 @@ static void close_attr_group(FILE *f, AttrOutKind kind) {
     fputs(kind == OUT_C23 ? "]]" : "))", f);
 }
 
-static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
+// `a [[x]] [3]`, `f [[x]] (int)`: only `[[...]]` may stand between a
+// declarator's name or dimension and its suffix.
+static bool attr_before_suffix(Token *prev, Token *close) {
+    if (!prev || (prev->kind != TK_IDENT && !equal(prev, "]")))
+        return false;
+    Token *next = close->next->next;
+    while (token_is_c23_attr_start(next) && (close = find_c23_attr_close(next)))
+        next = close->next->next;
+    return equal(next, "[") || equal(next, "(");
+}
+
+static bool output_attr(FILE *f, VirtualMachine *vm, Token *prev,
+                        Token **tok_ptr) {
     Token *tok = *tok_ptr;
     bool   c23 = token_is_c23_attr_start(tok);
     bool   gnu = token_is_gnu_attr_start(tok);
@@ -2947,6 +2959,8 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
     Token *close   = c23 ? find_c23_attr_close(tok) : find_gnu_attr_close(tok);
     if (!close)
         return false;
+
+    bool brackets_only = c23 && attr_before_suffix(prev, close);
 
     // One group per spelling, [[...]] first: gcc rejects it after
     // __attribute__.
@@ -2962,20 +2976,22 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token **tok_ptr) {
             if (!open) {
                 if (any)
                     fputc(' ', f);
-                open_attr_group(f, out.kind);
+                open_attr_group(f, brackets_only ? OUT_C23 : out.kind);
                 open = any = true;
             } else {
                 fputs(", ", f);
             }
             if (out.kind == OUT_C23 && out.ns)
                 fprintf(f, "%.*s::", out.ns->len, out.ns->loc);
+            else if (out.kind == OUT_GNU && brackets_only)
+                fputs("gnu::", f);
             if (out.rename)
                 fputs(out.rename, f);
             else
                 cc_print_token_run(f, it.name, it.end);
         }
         if (open)
-            close_attr_group(f, order[k]);
+            close_attr_group(f, brackets_only ? OUT_C23 : order[k]);
     }
 
     *tok_ptr = close->next->next;
@@ -2987,6 +3003,7 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
                           int *at_bol_io) {
     int    at_bol = *at_bol_io;
     Token *prev   = NULL;
+    Token *before_attrs = NULL; // what a run of attributes follows
     for (; t && t->kind != TK_EOF;) {
         // An operator bound to a comptime function, which is not printed.
         if (cc_is_operator_bind(t)) {
@@ -3019,7 +3036,9 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
         if ((t->has_space || fuses) && !at_bol)
             fprintf(f, " ");
 
-        if (output_attr(f, vm, &t)) {
+        if (output_attr(f, vm, prev ? prev : before_attrs, &t)) {
+            if (prev)
+                before_attrs = prev;
             prev   = NULL;
             at_bol = 0;
             continue;

@@ -275,23 +275,24 @@ static Type  *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
 static void   add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
                          Token *start, Token *end, const char *suffix);
 
+static Token *skip_c23_attributes(Token *tok) {
+    while (equal(tok, "[") && equal(tok->next, "[")) {
+        int depth = 0;
+        do {
+            depth += equal(tok, "[") - equal(tok, "]");
+            tok = tok->next;
+        } while (depth > 0 && tok->kind != TK_EOF);
+    }
+    return tok;
+}
+
 // Whether `tok`, a typedef name after `auto`, is the name being declared
 // (`auto T = 1;`) and not the type (`auto T x = 1;`).
 static bool names_inferred_object(Token *tok) {
-    tok = tok->next;
-    for (;;) {
-        if (equal(tok, "[") && equal(tok->next, "[")) {
-            int depth = 0;
-            do {
-                depth += equal(tok, "[") - equal(tok, "]");
-                tok = tok->next;
-            } while (depth > 0 && tok->kind != TK_EOF);
-        } else if (equal(tok, "__attribute__")) {
-            tok = skip_optional_args(tok->next);
-        } else {
-            return equal(tok, "=");
-        }
-    }
+    tok = skip_c23_attributes(tok->next);
+    while (equal(tok, "__attribute__"))
+        tok = skip_c23_attributes(skip_optional_args(tok->next));
+    return equal(tok, "=");
 }
 
 // `auto` as a storage class, beside a type.
@@ -1030,10 +1031,32 @@ static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
         error_tok(vm, tok, "array has incomplete element type");
 }
 
+static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
+                         Type *ty);
+
+// The rest of a declarator after an array's `]`. An attribute before another
+// dimension (`a[2] [[x]] [3]`) belongs to the array just read; one after the
+// last dimension is left to the caller.
+static Type *after_dimension(VirtualMachine *vm, Token **rest, Token *tok,
+                             Type *ty, VarAttr *attr) {
+    if (equal(tok, "[") && equal(tok->next, "[") &&
+        equal(skip_c23_attributes(tok), "[")) {
+        tok = c23_attribute_list(vm, tok, NULL, attr);
+        if (attr->custom_attrs && vm->compiler.in_type_name)
+            error_tok(vm, attr->custom_attrs->tok,
+                      "custom attribute '%s' is not valid here",
+                      attr->custom_attrs->name);
+        if (attr->gnu_align && !vm->compiler.in_type_lookahead)
+            warn_tok(vm, tok, CCCC_WARN_ATTRIBUTES,
+                     "'aligned' attribute ignored on a type");
+    }
+    return type_suffix(vm, rest, tok, ty);
+}
+
 // array-dimensions = ("static" | "restrict" | "const" | "volatile" |
 // "_Atomic")* const-expr? "]" type-suffix
 static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
-                              Type *ty) {
+                              Type *ty, VarAttr *attr) {
     Token *start      = tok;
     bool saw_static   = false;
     bool saw_const    = false;
@@ -1058,13 +1081,13 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
 
     // `[*]`: a prototype's unspecified extent (C99 6.7.6.2).
     if (vm->compiler.proto_params && equal(tok, "*") && equal(tok->next, "]")) {
-        ty = type_suffix(vm, rest, tok->next->next, ty);
+        ty = after_dimension(vm, rest, tok->next->next, ty, attr);
         check_element_type(vm, start, ty);
         return vla_of(vm, ty, NULL);
     }
 
     if (equal(tok, "]")) {
-        ty        = type_suffix(vm, rest, tok->next, ty);
+        ty = after_dimension(vm, rest, tok->next, ty, attr);
         check_element_type(vm, start, ty);
         Type *arr = array_of(vm, ty, -1);
         if (saw_const)
@@ -1085,7 +1108,7 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
     if (!vm->compiler.current_fn)
         expr = cc_expand_const_macro_calls(vm, expr);
     tok = skip(vm, tok, "]");
-    ty  = type_suffix(vm, rest, tok, ty);
+    ty  = after_dimension(vm, rest, tok, ty, attr);
     check_element_type(vm, start, ty);
 
     if (ty->kind == TY_VLA || !is_const_expr(vm, expr)) {
@@ -1127,8 +1150,12 @@ static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
     if (equal(tok, "("))
         return func_params(vm, rest, tok->next, ty);
 
-    if (equal(tok, "[") && !equal(tok->next, "["))
-        return array_dimensions(vm, rest, tok->next, ty);
+    if (equal(tok, "[") && !equal(tok->next, "[")) {
+        VarAttr attr = {};
+        ty = array_dimensions(vm, rest, tok->next, ty, &attr);
+        ty = with_custom_attrs(vm, ty, attr.custom_attrs);
+        return apply_var_attrs_to_type(vm, ty, &attr);
+    }
 
     *rest = tok;
     return ty;
@@ -1276,6 +1303,25 @@ Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list) {
     return ty;
 }
 
+// Applies attributes that belong to the declared entity.
+static Type *apply_declared_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
+                                  int *requested) {
+    ty = with_custom_attrs(vm, ty, attr->custom_attrs);
+    ty = apply_var_attrs_to_type(vm, ty, attr);
+    forward_fn_attrs_to_pointee(vm, ty, attr);
+
+    // copy_type() keeps the alignment off a sibling declarator sharing
+    // this basety (`int b __attribute__((aligned(16))), c;`).
+    if (attr->gnu_align) {
+        ty = copy_type(vm, ty);
+        if (attr->gnu_align > ty->decl_align)
+            ty->decl_align = attr->gnu_align;
+        if (attr->gnu_align > *requested)
+            *requested = attr->gnu_align;
+    }
+    return ty;
+}
+
 // The attribute-lists and asm-label after a declarator. GNU C allows them in
 // either order (glibc's __REDIRECT_NTH puts the asm-label first), so loop
 // until a pass consumes nothing.
@@ -1287,19 +1333,7 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
         VarAttr suffix_attr = {.after_fn_declarator = after_fn_declarator};
         tok                 = attribute_list(vm, tok, NULL, &suffix_attr);
         tok                 = c23_attribute_list(vm, tok, NULL, &suffix_attr);
-        ty = with_custom_attrs(vm, ty, suffix_attr.custom_attrs);
-        ty = apply_var_attrs_to_type(vm, ty, &suffix_attr);
-        forward_fn_attrs_to_pointee(vm, ty, &suffix_attr);
-
-        // copy_type() keeps the alignment off a sibling declarator sharing
-        // this basety (`int b __attribute__((aligned(16))), c;`).
-        if (suffix_attr.gnu_align) {
-            ty = copy_type(vm, ty);
-            if (suffix_attr.gnu_align > ty->decl_align)
-                ty->decl_align = suffix_attr.gnu_align;
-            if (suffix_attr.gnu_align > *requested)
-                *requested = suffix_attr.gnu_align;
-        }
+        ty = apply_declared_attrs(vm, ty, &suffix_attr, requested);
 
         char *label = NULL;
         tok         = asm_label(vm, tok, &label);
@@ -1451,6 +1485,11 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         tok  = tok->next;
     }
 
+    // `a [[x]] [3]`: directly after the name, for the declared entity.
+    VarAttr name_attr = {};
+    if (name)
+        tok = c23_attribute_list(vm, tok, NULL, &name_attr);
+
     Type *inner_ty  = ty;
     bool  fn_suffix = equal(tok, "(");
     ty              = type_suffix(vm, rest, tok, ty);
@@ -1468,6 +1507,7 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
     }
 
     int requested = 0;
+    ty            = apply_declared_attrs(vm, ty, &name_attr, &requested);
     ty            = declarator_suffix(vm, &tok, *rest, ty, fn_suffix, &requested);
     ty            = with_cleanup(vm, ty, cleanup_fn);
 
