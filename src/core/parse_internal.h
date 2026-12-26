@@ -143,6 +143,7 @@ typedef struct VarAttr {
     int  alloc_size_idx;
     int  alloc_size_idx2;
     bool is_malloc;
+    const DeallocAttr *deallocs; // __attribute__((malloc(fn, pos)))
     bool is_register;
     Token *auto_tok; // the `auto`; with is_auto it infers the type
 

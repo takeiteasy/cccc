@@ -5665,6 +5665,25 @@ static bool uses_optimize_attr(Obj *prog) {
     return false;
 }
 
+// Repeats a prototype with its malloc(fn, pos) attributes. gcc refuses them on
+// an inline function, and a nested one is lifted with another first argument.
+static void serialize_deallocs(FILE *f, SerializeContext *ctx, Obj *obj) {
+    if (obj->is_inline || obj->is_nested)
+        return;
+    bool any = false;
+    for (const DeallocAttr *d = type_attrs(obj->ty)->deallocs; d; d = d->next) {
+        if (d->fn && d->fn->is_nested)
+            continue;
+        fprintf(f, "__attribute__((__malloc__(%s, %d))) ",
+                d->builtin ? d->builtin : d->fn->name, d->pos);
+        any = true;
+    }
+    if (!any)
+        return;
+    serialize_function_signature(f, ctx, obj, true);
+    fputs(";\n", f);
+}
+
 static void serialize_optimize_preamble(FILE *f) {
     fputs("#if defined(__has_attribute)\n"
           "#if __has_attribute(optimize)\n"
@@ -6636,6 +6655,9 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
 
     // Serialize function prototypes before bodies so generated C is valid when
     // a function is called before its definition appears in the Obj list.
+    char  *deallocs    = NULL;
+    size_t deallocs_sz = 0;
+    FILE  *deallocs_f  = open_memstream(&deallocs, &deallocs_sz);
     for (Obj *obj = prog; obj; obj = obj->next) {
         if (generated_only_skips(generated_only, &ctx, obj))
             continue;
@@ -6722,7 +6744,16 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         serialize_gnu_inline_weak(f, obj);
         serialize_function_signature(f, &ctx, obj, true);
         fprintf(f, ";\n\n");
+        serialize_deallocs(deallocs_f, &ctx, obj);
     }
+    fclose(deallocs_f);
+    // After every prototype: the attribute names other functions.
+    if (deallocs_sz)
+        fprintf(f,
+                "#if defined(__GNUC__) && __GNUC__ >= 11 && "
+                "!defined(__clang__)\n%s#endif\n\n",
+                deallocs);
+    free(deallocs);
 
     // after every guest function's own prototype (just above) so the
     // harness's per-test wrapper functions -- which call test symbols

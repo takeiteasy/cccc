@@ -488,6 +488,16 @@ struct OpaqueAttr {
 };
 
 // Declaration attributes carrying a payload.
+// One __attribute__((malloc(fn, pos))): `fn` releases the function's result
+// through its argument `pos`.
+typedef struct DeallocAttr DeallocAttr;
+struct DeallocAttr {
+    DeallocAttr *next;
+    struct Obj  *fn;
+    char        *builtin; // `__builtin_free`, which has no Obj
+    int          pos;     // 1-based
+};
+
 typedef struct TypeAttrs {
     // opaque, alias_target and weak belong to the declared symbol: they ride
     // on the declarator's type until its Obj takes them.
@@ -512,6 +522,7 @@ typedef struct TypeAttrs {
                       // last arg)
     int alloc_size_idx;  // alloc_size: size arg, or first factor for 2-arg form
     int alloc_size_idx2; // second factor (calloc-style product), 0 if 1-arg
+    const DeallocAttr *deallocs;
     int init_priority; // CCCC_NO_INIT_PRIORITY unless an explicit priority was
                        // given
 } TypeAttrs;

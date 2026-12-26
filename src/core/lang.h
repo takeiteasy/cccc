@@ -262,6 +262,9 @@ typedef struct {
 } BuiltinDef;
 // True when __has_builtin(name) is supported by cccc.
 bool cc_has_builtin(const char *name, size_t len);
+// `list` with the entries of `more` it lacks.
+const DeallocAttr *merge_deallocs(VirtualMachine *vm, const DeallocAttr *list,
+                                  const DeallocAttr *more);
 // The sorted builtin table, for tests.
 const BuiltinDef *builtin_table(size_t *n);
 // The AttrCategory whose spelling preprocessed output uses, or -1 if unknown.

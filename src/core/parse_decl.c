@@ -522,6 +522,9 @@ static void merge_fn_type_attrs(VirtualMachine *vm, Type *dst, Type *src) {
             type_attrs(src)->alloc_size_idx2;
     }
     dst->is_malloc |= src->is_malloc;
+    if (type_attrs(src)->deallocs)
+        type_attrs_mut(vm, dst)->deallocs = merge_deallocs(
+            vm, type_attrs(dst)->deallocs, type_attrs(src)->deallocs);
 }
 
 static Type *link_type(Obj *fn) {

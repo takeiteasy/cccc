@@ -2736,7 +2736,8 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
          !attr->attr_error_msg && !attr->attr_warning_msg &&
          !attr->nonnull_all && !attr->nonnull_mask && !attr->returns_nonnull &&
          !attr->is_constructor && !attr->is_destructor && !attr->is_sentinel &&
-         !attr->alloc_size_idx && !attr->is_malloc && !attr->opaque &&
+         !attr->alloc_size_idx && !attr->is_malloc && !attr->deallocs &&
+         !attr->opaque &&
          !attr->is_weak && !attr->alias_target && !attr->mode &&
          !attr->vector_tok && !attr->may_alias && !attr->transparent_union))
         return ty;
@@ -2805,6 +2806,9 @@ Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr) {
         }
         if (attr->is_malloc)
             ty->is_malloc = true;
+        if (attr->deallocs)
+            type_attrs_mut(vm, ty)->deallocs =
+                merge_deallocs(vm, type_attrs(ty)->deallocs, attr->deallocs);
         if (attr->is_constructor) {
             ty->is_constructor = true;
             type_attrs_mut(vm, ty)->init_priority = attr->init_priority;
@@ -2859,6 +2863,9 @@ static void inherit_semantic_attrs(VirtualMachine *vm, Type *dst, Type *src) {
         da->alloc_size_idx2 = sa->alloc_size_idx2;
     }
     dst->is_malloc |= src->is_malloc;
+    if (sa->deallocs)
+        type_attrs_mut(vm, dst)->deallocs =
+            merge_deallocs(vm, type_attrs(dst)->deallocs, sa->deallocs);
     if (src->is_constructor) {
         dst->is_constructor                    = true;
         type_attrs_mut(vm, dst)->init_priority = sa->init_priority;
@@ -3455,12 +3462,93 @@ Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return tok;
 }
 
+const DeallocAttr *merge_deallocs(VirtualMachine *vm, const DeallocAttr *list,
+                                  const DeallocAttr *more) {
+    for (; more; more = more->next) {
+        const DeallocAttr *d = list;
+        while (d && (d->fn != more->fn || d->pos != more->pos ||
+                     (d->builtin && strcmp(d->builtin, more->builtin))))
+            d = d->next;
+        if (d)
+            continue;
+        DeallocAttr *copy =
+            arena_alloc(&vm->compiler.parser_arena, sizeof(DeallocAttr));
+        *copy      = *more;
+        copy->next = (DeallocAttr *)list;
+        list       = copy;
+    }
+    return list;
+}
+
+// Whether argument `pos` of `ty` can take the pointer to release.
+static bool takes_pointer_at(Type *ty, int64_t pos) {
+    if (ty->is_unprototyped)
+        return pos >= 1;
+    Type *param = ty->params;
+    for (int64_t i = 1; param && i < pos; i++)
+        param = param->next;
+    return pos >= 1 && param && param->kind == TY_PTR;
+}
+
+// malloc(fn) and malloc(fn, pos), from after the `(`. `*use` stays NULL when
+// the pair is dropped with a warning. It promises nothing about aliasing, so
+// it is not `is_malloc`.
+static Token *malloc_deallocator(VirtualMachine *vm, Token *tok,
+                                 DeallocAttr **use) {
+    if (tok->kind != TK_IDENT)
+        error_tok(vm, tok, "expected function name in malloc attribute");
+    Token  *fn_tok = tok, *pos_tok = tok;
+    int64_t pos = 1;
+    tok         = tok->next;
+    if (consume(vm, &tok, tok, ",")) {
+        pos_tok = tok;
+        pos     = const_expr(vm, &tok, tok);
+    }
+    tok = skip(vm, tok, ")");
+    if (vm->compiler.in_type_lookahead)
+        return tok;
+
+    VarScope *sc = find_var(vm, fn_tok);
+    Obj      *fn = sc ? sc->var : NULL;
+    bool builtin = !fn && cc_has_builtin(fn_tok->loc, (size_t)fn_tok->len);
+    if (!builtin && (!fn || !fn->is_function))
+        error_tok(vm, fn_tok, "malloc argument '%.*s' is not a function",
+                  fn_tok->len, fn_tok->loc);
+    if (fn && !takes_pointer_at(fn->ty, pos)) {
+        warn_tok(vm, pos_tok, CCCC_WARN_ATTRIBUTES,
+                 "'malloc' attribute ignored: argument %lld of '%s' is not a "
+                 "pointer",
+                 (long long)pos, obj_display_name(fn));
+        return tok;
+    }
+    if (fn)
+        fn->is_used = fn->is_root = true;
+    *use  = arena_alloc(&vm->compiler.parser_arena, sizeof(DeallocAttr));
+    **use = (DeallocAttr){
+        .fn      = fn,
+        .builtin = builtin ? arena_strndup(vm, fn_tok->loc, fn_tok->len) : NULL,
+        .pos     = (int)pos,
+    };
+    return tok;
+}
+
 // Informational: not wired to nonnull inference (malloc can return NULL) or
 // to any aliasing optimization.
 Token *attr_malloc(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
-    (void)vm;
     (void)site;
+    if (equal(tok, "(") && equal(tok->next, ")")) {
+        tok = tok->next->next;
+    } else if (equal(tok, "(")) {
+        DeallocAttr *use = NULL;
+        tok              = malloc_deallocator(vm, tok->next, &use);
+        if (use && is_func_type(ty))
+            type_attrs_mut(vm, ty)->deallocs =
+                merge_deallocs(vm, type_attrs(ty)->deallocs, use);
+        if (use && attr)
+            attr->deallocs = merge_deallocs(vm, attr->deallocs, use);
+        return tok;
+    }
     if (is_func_type(ty))
         ty->is_malloc = true;
     if (attr)

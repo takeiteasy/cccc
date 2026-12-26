@@ -10,6 +10,7 @@ Purity, optimization, sentinel, allocation, designated-init and unavailable attr
 | `sentinel`, `sentinel(N)` | Call-site check | | `-Wsentinel` (in `-Wall`) |
 | `alloc_size(n)`, `alloc_size(n,m)` | Marks heap allocators for `__builtin_object_size` | | |
 | `malloc` | None | Forwarded | |
+| `malloc(fn)`, `malloc(fn, n)` | None | Forwarded to gcc 11 and later | `-Wattributes` on a position that is not a pointer |
 | `designated_init` | Parse-time check | | `-Wdesignated-init` (on by default) |
 | `unavailable`, `unavailable("msg")` | A call is an error | | |
 
@@ -102,6 +103,15 @@ int main(void) {
 ## `malloc`
 
 Marks a function as returning a fresh, non-aliasing pointer. The VM does not use it, and it does not imply `nonnull` (an allocator may return `NULL`). A native build, `--emit=lowered` and `--emit=expanded` put `__malloc__` on function declarations. libc's `malloc`, `calloc` and `aligned_alloc` carry it; `realloc` does not, since it may return their input block.
+
+`malloc(fn, n)` names the function that releases the result, through its argument `n` (1 when left out). It promises nothing about aliasing. A function may carry several, and `fn` must be declared first.
+
+```c
+void db_close(Db *db);
+__attribute__((malloc(db_close, 1))) Db *db_open(const char *path);
+```
+
+gcc uses it for `-Wmismatched-dealloc`, such as `free(db_open("x"))`, when it compiles the lowered C with warnings on. clang ignores the attribute, so it is left out there.
 
 ## `designated_init`
 
