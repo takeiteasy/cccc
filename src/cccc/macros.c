@@ -5700,7 +5700,7 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
                         // Comptime code only reads VM memory.
                         for (int i = 0; i < fixed_count; i++) {
                             size_t n   = strlen(arg_strs[i]) + 1;
-                            char  *vmc = cccc_vm_heap_malloc(vm, (long long)n);
+                            char  *vmc = cccc_vm_heap_malloc_comptime(vm, (long long)n);
                             if (!vmc)
                                 error_tok(vm, tok,
                                           "out of memory copying macro "

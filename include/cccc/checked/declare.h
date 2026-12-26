@@ -345,8 +345,8 @@ struct CcScope {
     return d;
 }
 
-// The library's helpers need no validating, and doing it faults under -3.
-// TODO(#400): a program with attributes of its own still faults there.
+// The library's own declarations need no validating: their bounds may call
+// functions, which a program's may not.
 [[cccc::comptime]] bool cc_own(AttrTarget *target) {
     const char *name = AttrTargetName(target); // NULL: an unnamed parameter
     return name && !strncmp(name, "__cccc_", 7);

@@ -1349,7 +1349,7 @@ static Match read_use(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     r->map           = read_pieces(vm, site, true);
     cccc_comptime_handle_add(vm, r, CC_H_READER);
 
-    char *text = cccc_vm_heap_malloc(vm, (long long)r->map.len + 1);
+    char *text = cccc_vm_heap_malloc_comptime(vm, (long long)r->map.len + 1);
     if (!text)
         error_tok(vm, site, "out of memory copying reader text");
     memcpy(text, r->map.text, r->map.len + 1);

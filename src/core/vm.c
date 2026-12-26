@@ -1162,19 +1162,23 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed) {
 
 // ========== End segment helpers ==========
 
+static bool is_leak(const HeapBlockInfo *b) {
+    return b->kind == ALLOC_KIND_USER && !b->freed && !b->comptime;
+}
+
 static void leak_count(const HeapBlockInfo *b, void *n) {
-    if (b->kind == ALLOC_KIND_USER && !b->freed)
+    if (is_leak(b))
         ++*(int *)n;
 }
 
 static void leak_print(const HeapBlockInfo *b, void *unused) {
     (void)unused;
-    if (b->kind == ALLOC_KIND_USER && !b->freed)
+    if (is_leak(b))
         printf("  0x%llx  %zu bytes  (alloc PC: %lld)\n", (long long)b->base,
                b->requested, b->pc);
 }
 
-// Lists every user block still live, before the heap is released.
+// Lists every block the program left live, before the heap is released.
 static void report_leaks(VirtualMachine *vm) {
     int count = 0;
     heap_alloc_each(vm->heap_alloc, leak_count, &count);

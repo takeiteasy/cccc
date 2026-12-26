@@ -18,7 +18,7 @@ free(p);       // HEAP CANARY CORRUPTED
 
 ## Leaks
 
-`--safety=leaks` reports every block still allocated when the program ends (`MEMORY LEAK DETECTED`). Blocks held by the quarantine below are not leaks.
+`--safety=leaks` reports every block still allocated when the program ends (`MEMORY LEAK DETECTED`). Blocks held by the quarantine below are not leaks, and memory that compile-time code allocates is not listed.
 
 ## Use after free
 

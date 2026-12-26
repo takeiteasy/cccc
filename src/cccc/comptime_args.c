@@ -1421,7 +1421,7 @@ int cccc_comptime_check_args(VirtualMachine *vm, const char *name,
 // -------------------------------------------------------------------
 
 static void *vm_copy(VirtualMachine *vm, const void *src, size_t n) {
-    void *copy = cccc_vm_heap_malloc(vm, (long long)n);
+    void *copy = cccc_vm_heap_malloc_comptime(vm, (long long)n);
     if (copy)
         memcpy(copy, src, n);
     return copy;

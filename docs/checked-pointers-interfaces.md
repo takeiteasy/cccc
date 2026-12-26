@@ -243,7 +243,5 @@ two_ints t = (two_ints)one;    // traps if `one` is known to hold one int
 | A `static` initializer that overruns a member or row but not the variable, `@count(20) = s.name` | not caught |
 | A union in a `static` initializer | not checked |
 | A choice that includes the pointer stored to, `p = c ? p + 1 : q` | not compared |
-| `-2` | reports leaks ([#402](https://github.com/takeiteasy/cccc/issues/402)) |
-| `-3` | a program with checked attributes of its own fails to compile ([#400](https://github.com/takeiteasy/cccc/issues/400)) |
 
 [^forget]: So may a call through a pointer, a block call and an atomic operation. In a function with `asm`, only the first kind of pointer keeps its range.

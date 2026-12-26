@@ -116,8 +116,7 @@ void __cccc_row_within(const char **lo, const char **hi, const char **end,
 [[gnu::weak]]
 const void *__cccc_bounds_end(const void *base, long long count,
                                      unsigned long elem) {
-    // TODO(#402): -2 does not see the builtin write `bytes`, hence the zero.
-    unsigned long bytes = 0;
+    unsigned long bytes;
     if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
         (unsigned long)base + bytes < (unsigned long)base)
         __cccc_bounds_fail("Checked-pointer bounds are not a valid range", base,
@@ -130,8 +129,7 @@ const void *__cccc_bounds_end(const void *base, long long count,
 [[gnu::weak]]
 void *__cccc_check_count(const void *p, const void *base, long long count,
                          unsigned long elem, unsigned long size) {
-    // TODO(#402): -2 does not see the builtin write `bytes`, hence the zero.
-    unsigned long bytes = 0, from = (unsigned long)base,
+    unsigned long bytes, from = (unsigned long)base,
                   past = (unsigned long)p - from;
     if (!p || count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
         from + bytes < from || (unsigned long)p < from || past > bytes ||
@@ -156,7 +154,7 @@ void *__cccc_check_copy(const void *p, const void *lo, const void *hi,
 [[gnu::weak]]
 const void *__cccc_copy_end(const void *base, long long count,
                             unsigned long elem) {
-    unsigned long bytes = 0;
+    unsigned long bytes;
     if (count < 0 || __builtin_mul_overflow(count, elem, &bytes) ||
         (unsigned long)base + bytes < (unsigned long)base)
         return 0;
@@ -379,7 +377,7 @@ void __cccc_check_terminator(const void *p, unsigned long size,
 // is no range.
 [[gnu::weak]]
 long long __cccc_libc_mul(unsigned long a, unsigned long b) {
-    unsigned long bytes = 0;
+    unsigned long bytes;
     if (__builtin_mul_overflow(a, b, &bytes) || bytes > 0x7fffffffffffffffUL)
         return -1;
     return (long long)bytes;

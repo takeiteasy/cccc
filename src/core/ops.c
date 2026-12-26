@@ -2427,6 +2427,8 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
         alignment, kind, vm->text_seg ? (long long)vm->pc : 0);
     if (!ptr)
         return NULL;
+    if (vm->comptime_depth)
+        heap_alloc_set_comptime(vm->heap_alloc, ptr);
     if (canary)
         heap_canary_arm(vm, ptr, (size_t)requested_size);
     if (kind == ALLOC_KIND_USER && (vm->flags & CCCC_MEMORY_POISONING))
@@ -2463,6 +2465,14 @@ void *cccc_vm_heap_malloc(VirtualMachine *vm, long long requested_size) {
                (size_t)((requested_size + 7) & ~7), (long long)user_ptr);
     }
     return user_ptr;
+}
+
+void *cccc_vm_heap_malloc_comptime(VirtualMachine *vm,
+                                   long long requested_size) {
+    void *p = cccc_vm_heap_malloc(vm, requested_size);
+    if (p)
+        heap_alloc_set_comptime(vm->heap_alloc, p);
+    return p;
 }
 
 static inline int op_MALC_fn(VirtualMachine *vm) {

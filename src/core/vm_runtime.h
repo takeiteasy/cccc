@@ -62,6 +62,7 @@ typedef struct {
     int       kind;      // AllocKind
     bool      canary;    // a rear canary follows the requested bytes
     bool      freed;     // released, but kept out of reuse (uaf, tagging)
+    bool      comptime;  // allocated while compiling, so not the program's
     long long pc;        // text offset of the allocating instruction
 } HeapBlockInfo;
 
@@ -82,6 +83,8 @@ bool heap_alloc_resize(HeapAlloc *a, void *p, size_t bytes);
 void heap_alloc_set_canary(HeapAlloc *a, void *p, bool on);
 // Marks the live block at `p` released by the program, yet still owned.
 void heap_alloc_set_freed(HeapAlloc *a, void *p);
+// Marks the live block at `p` as allocated while compiling.
+void heap_alloc_set_comptime(HeapAlloc *a, void *p);
 // Calls `fn` for every live block, lowest address first.
 void heap_alloc_each(HeapAlloc *a, void (*fn)(const HeapBlockInfo *, void *),
                      void *user);
@@ -253,6 +256,8 @@ void cccc_thrd_finish_main(VirtualMachine *vm);
 // extracted from their opcode counterparts (op_CALC_fn/op_REALC_fn), which
 // remain untouched.
 void *cccc_vm_heap_malloc(VirtualMachine *vm, long long requested_size);
+// The same for a host value copied out for compile-time code.
+void *cccc_vm_heap_malloc_comptime(VirtualMachine *vm, long long requested_size);
 void *cccc_vm_heap_malloc_aligned(VirtualMachine *vm, long long requested_size,
                                   size_t alignment);
 int cccc_vm_heap_free(VirtualMachine *vm, void *ptr);

@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `--safety=leaks` (`-1` and up) lists only what the program allocated. Every program including `<cccc/checked.h>` got a report about compile-time allocations.
 - **`-3` no longer reports invalid pointer arithmetic on a local array** because an ended function took the address of a local there, or because another local starts where the array ends (`e = arr + 4; e--`).
 - **`-3` no longer reports a dangling stack pointer for live memory** that sits where an ended function had a local: a struct passed or returned by value, variadic arguments, compound literals, block captures, `_Complex`, wide `_BitInt` and arrays used as values.
 - **A runtime error in a callback, an exit handler, a constructor or a thread ends the program with status 255.** It was printed and then ignored in `qsort`, `bsearch`, `call_once`, `tss_create` destructors, `atexit` handlers, constructors, destructors and `thrd_create` threads, and the program carried on and exited 0. The remaining `atexit` handlers and destructors still run. In a callback on a library's own thread the status was 1 and no handler ran.

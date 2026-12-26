@@ -49,6 +49,7 @@ typedef struct {
     uint8_t   kind;
     uint8_t   canary; // a rear canary follows the requested bytes
     uint8_t   freed;  // released by the program, held back from reuse
+    uint8_t   comptime; // compile-time code or a value made for it
     size_t    requested;
     long long pc;
 } HeapRec;
@@ -261,6 +262,7 @@ void *heap_alloc_alloc(HeapAlloc *a, size_t bytes, size_t align, int kind,
     b->kind      = (uint8_t)kind;
     b->canary    = 0;
     b->freed     = 0;
+    b->comptime  = 0;
     b->pc        = pc;
     a->rec_at[b->gran] = id;
     start_set(a, b->gran, true);
@@ -329,6 +331,7 @@ bool heap_alloc_find(HeapAlloc *a, const void *p, HeapBlockInfo *out) {
     out->kind      = r->kind;
     out->canary    = r->canary;
     out->freed     = r->freed;
+    out->comptime  = r->comptime;
     out->pc        = r->pc;
     return true;
 }
@@ -345,6 +348,12 @@ void heap_alloc_set_freed(HeapAlloc *a, void *p) {
         a->recs[id].freed = 1;
 }
 
+void heap_alloc_set_comptime(HeapAlloc *a, void *p) {
+    uint32_t id = live_at(a, p);
+    if (id)
+        a->recs[id].comptime = 1;
+}
+
 void heap_alloc_each(HeapAlloc *a,
                      void (*fn)(const HeapBlockInfo *, void *), void *user) {
     for (size_t w = 0; w <= a->total / 64; w++) {
@@ -357,6 +366,7 @@ void heap_alloc_each(HeapAlloc *a,
                                   .kind      = r->kind,
                                   .canary    = r->canary,
                                   .freed     = r->freed,
+                                  .comptime  = r->comptime,
                                   .pc        = r->pc};
             fn(&info, user);
         }
