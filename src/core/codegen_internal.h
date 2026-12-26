@@ -275,7 +275,7 @@ SwitchCasePatch *collect_switch_cases(Node *node, int *num_cases,
                                       long *covered_values);
 SwitchCasePatch *find_switch_case(SwitchCasePatch *cases, int num_cases,
                                   Node *node);
-void add_debug_symbol(VirtualMachine *vm, char *name, long long offset,
+void add_debug_symbol(VirtualMachine *vm, Obj *var, long long offset,
                       Type *ty, int is_local, Obj *owner_fn, int align_log);
 void add_label_patch(char *name, Pc patch_location, bool text_relative);
 // Relocates the globals from `prog` up to (not including) `stop`; targets are

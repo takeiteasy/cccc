@@ -291,6 +291,7 @@ typedef struct DebugSymbol {
     int is_local; /**< True if local variable (BP-relative), false if global. */
     int scope_depth; /**< Scope depth (for handling shadowing). */
     Obj *owner_fn;   // Owning function for locals, NULL for globals
+    Obj *var;
     int  align_log;  /**< Local's address is rounded up to 8<<align_log (0 = no
                         rounding). */
 } DebugSymbol;
@@ -392,6 +393,7 @@ typedef struct Breakpoint {
     int   src_line;
     char *func; /**< `function` breakpoints: the name, re-resolved after a
                      redefinition. */
+    int func_input; /**< The input file `func` is from, or -1 for any. */
 } Breakpoint;
 
 /*!

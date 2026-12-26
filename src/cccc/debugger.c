@@ -37,16 +37,13 @@ static int __cccc_pc_to_source(void *pc, const char **out_file, int *out_line) {
 
 static int debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
                                        void **addr, int *size) {
-    long long raw_addr;
-    if (sscanf(expr, "%llx", &raw_addr) == 1) {
-        *addr = (void *)raw_addr;
-        *size = 8;
-        return cc_is_valid_vm_address(vm, *addr);
-    }
-
     DebugSymbol *sym = cc_lookup_symbol(vm, expr);
-    if (!sym)
-        return 0;
+    if (!sym) {
+        char *end;
+        *addr = (void *)strtoull(expr, &end, 16);
+        *size = 8;
+        return end != expr && !*end && cc_is_valid_vm_address(vm, *addr);
+    }
 
     *addr = cc_debug_symbol_address(vm, sym);
     *size = sym->ty ? sym->ty->size : 8;
@@ -179,6 +176,7 @@ static void print_help(bool inspect_only) {
     printf("  break/b <line>           - Set breakpoint at line number in "
            "current file\n");
     printf("  break/b <file:line>      - Set breakpoint at file:line\n");
+    printf("  break/b <file:function>  - Set breakpoint at a function of a file\n");
     printf("  break/b <function>       - Set breakpoint at function entry\n");
     printf("  break/b <offset>         - Set breakpoint at bytecode offset\n");
     printf("  break/b <location> if <expr> - Set conditional breakpoint (e.g., "
@@ -332,30 +330,117 @@ static void debugger_select_and_show(VirtualMachine *vm, int frame) {
     }
 }
 
-// The File whose name contains `name`: the program's input files first, then
-// units compiled at run time (REPL, fix), newest first.
+// How well a file's name fits what was typed: the same path, its last
+// components, any part of it, or not at all (0).
+static int debugger_file_fit(const char *path, const char *name) {
+    size_t pl = strlen(path), nl = strlen(name);
+    if (!strcmp(path, name))
+        return 3;
+    if (nl && pl > nl && path[pl - nl - 1] == '/' && !strcmp(path + pl - nl, name))
+        return 2;
+    return strstr(path, name) ? 1 : 0;
+}
+
+// The File that fits `name` best; of equals the program's input files come
+// first, then units compiled at run time (REPL, fix), newest first.
 static File *debugger_find_file(VirtualMachine *vm, const char *name) {
+    File *best = NULL;
+    int   fit  = 0;
     for (int i = 0; vm->compiler.input_files && vm->compiler.input_files[i];
-         i++)
-        if (strstr(vm->compiler.input_files[i]->name, name))
-            return vm->compiler.input_files[i];
-    for (int i = vm->dbg.source_map_count - 1; i >= 0; i--) {
-        File *f = vm->dbg.source_map[i].file;
-        if (f && f->name && strstr(f->name, name))
-            return f;
+         i++) {
+        File *f = vm->compiler.input_files[i];
+        int   n = debugger_file_fit(f->name, name);
+        if (n > fit) {
+            best = f;
+            fit  = n;
+        }
     }
+    for (int i = vm->dbg.source_map_count - 1; i >= 0 && fit < 3; i--) {
+        File *f = vm->dbg.source_map[i].file;
+        int   n = f && f->name && f != best ? debugger_file_fit(f->name, name) : 0;
+        if (n > fit) {
+            best = f;
+            fit  = n;
+        }
+    }
+    return best;
+}
+
+static int debugger_selected_input(VirtualMachine *vm) {
+    Obj *fn;
+    cc_debug_active_frame(vm, NULL, &fn);
+    return cc_obj_input(vm, fn);
+}
+
+// Whether `obj` is written in `file`, or in a header that this input includes.
+static bool debugger_obj_in_file(VirtualMachine *vm, Obj *obj, File *file) {
+    if (obj->tok && !strcmp(obj->tok->file->name, file->name))
+        return true;
+    char path[PATH_MAX];
+    bool root  = false;
+    int  input = cc_obj_input(vm, obj);
+    return input >= 0 && realpath(file->name, path) &&
+           cc_reload_input(vm, path, &root) == input && root;
+}
+
+// The function `spec`, a name or `file:name`, as seen from the selected
+// frame's file. Prints why there is none.
+static Obj *debugger_find_function(VirtualMachine *vm, FILE *err,
+                                   const char *spec) {
+    const char *colon = strrchr(spec, ':');
+    const char *name  = colon ? colon + 1 : spec;
+    File       *file  = NULL;
+    if (colon) {
+        char *path = strndup(spec, (size_t)(colon - spec));
+        file       = debugger_find_file(vm, path);
+        if (!file)
+            fprintf(err, "%s: File '%s' not found\n",
+                    err == stderr ? "error" : "Error", path);
+        free(path);
+        if (!file)
+            return NULL;
+    }
+    DbgPick pick = {.from = debugger_selected_input(vm)};
+    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next)
+        if (fn->is_function && obj_fn(fn)->body && fn->name &&
+            !strcmp(fn->name, name) && obj_fn(fn)->code_addr >= 0 &&
+            (!file || debugger_obj_in_file(vm, fn, file)))
+            cc_debug_pick(vm, &pick, fn);
+    if (!pick.obj)
+        fprintf(err, "%s: Function '%s' not found\n",
+                err == stderr ? "error" : "Error", spec);
+    if (!pick.ambiguous)
+        return pick.obj;
+    fprintf(err, "%s: several files define '%s'; name one, as in '%s:%s'\n",
+            err == stderr ? "error" : "Error", name,
+            pick.obj->tok ? pick.obj->tok->file->name : "file.c", name);
     return NULL;
 }
 
-// Resolves a `break` argument (`line`, `file:line`, `function` or a bytecode
-// offset) to a pc. For the first three, also reports what to re-resolve after
-// the function is redefined: a file and line, or a malloc'd function name.
+// Says why cc_lookup_symbol found no `name`; false if no file has one.
+static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
+    for (int i = 0; i < vm->dbg.num_debug_symbols; i++) {
+        DebugSymbol *sym = &vm->dbg.debug_symbols[i];
+        if (sym->is_local || strcmp(sym->name, name))
+            continue;
+        printf("Error: several files define a static '%s'; select a frame of "
+               "one of them\n",
+               name);
+        return true;
+    }
+    return false;
+}
+
+// Resolves a `break` argument (`line`, `file:line`, `function`,
+// `file:function` or a bytecode offset) to a pc. Except for the last, also
+// reports what to re-resolve after the function is redefined: a file and line,
+// or the function.
 static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
                                     File **out_file, int *out_line,
-                                    char **out_func) {
+                                    Obj **out_func) {
     Pc    bp_pc = CCCC_INVALID_PC;
-    char *colon = strchr(arg, ':');
-    if (colon) {
+    char *colon = strrchr(arg, ':');
+    if (colon && isdigit((unsigned char)colon[1])) {
         *colon            = '\0';
         char *filename    = arg;
         int   line_num    = atoi(colon + 1);
@@ -391,13 +476,16 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
                 printf("Error: Offset %lld is out of range\n", num);
         }
     } else {
-        bp_pc = cc_find_function_entry(vm, arg);
-        if (bp_pc == CCCC_INVALID_PC)
-            printf("Error: Function '%s' not found\n", arg);
-        else
-            *out_func = strdup(arg);
+        *out_func = debugger_find_function(vm, stdout, arg);
+        if (*out_func)
+            bp_pc = (Pc)obj_fn(*out_func)->code_addr;
     }
     return bp_pc;
+}
+
+static void debugger_watch_unresolved(VirtualMachine *vm, const char *expr) {
+    if (!debugger_explain_symbol(vm, expr))
+        printf("Error: Unable to resolve watch expression '%s'\n", expr);
 }
 
 static const char *watch_kind(int type) {
@@ -637,7 +725,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
             if (sscanf(line, "%*s %127s", arg) == 1) {
                 File *spec_file = NULL;
                 int   spec_line = 0;
-                char *spec_func = NULL;
+                Obj  *spec_func = NULL;
                 bp_pc = debugger_resolve_location(vm, arg, &spec_file,
                                                   &spec_line, &spec_func);
                 if (bp_pc != CCCC_INVALID_PC) {
@@ -656,8 +744,10 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                         if (!bp->func && !bp->src_file) {
                             bp->src_file = spec_file;
                             bp->src_line = spec_line;
-                            bp->func     = spec_func;
-                            spec_func    = NULL;
+                            if (spec_func) {
+                                bp->func       = strdup(spec_func->name);
+                                bp->func_input = cc_obj_input(vm, spec_func);
+                            }
                         }
                         if (condition) {
                             bp->condition = condition;
@@ -666,10 +756,9 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                         }
                     }
                 }
-                free(spec_func);
             } else {
                 printf("Usage: break <line> | <file:line> | <function> | "
-                       "<offset> [if <condition>]\n");
+                       "<file:function> | <offset> [if <condition>]\n");
             }
 
             // Clean up condition if not used
@@ -739,7 +828,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                         memcpy(&value, (void *)raw_addr, sizeof(value));
                         printf("0x%llx: 0x%016llx (%lld)\n", raw_addr, value,
                                value);
-                    } else {
+                    } else if (!debugger_explain_symbol(vm, expr)) {
                         printf("Error: Unable to resolve '%s'\n", expr);
                     }
                 }
@@ -757,8 +846,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                     debugger_add_watchpoint(vm, addr, size,
                                             WATCH_WRITE | WATCH_CHANGE, expr);
                 } else {
-                    printf("Error: Unable to resolve watch expression '%s'\n",
-                           expr);
+                    debugger_watch_unresolved(vm, expr);
                 }
             } else {
                 printf("Usage: watch <variable> | watch 0x<address>\n");
@@ -773,8 +861,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
                     debugger_add_watchpoint(vm, addr, size, WATCH_READ, expr);
                 } else {
-                    printf("Error: Unable to resolve watch expression '%s'\n",
-                           expr);
+                    debugger_watch_unresolved(vm, expr);
                 }
             } else {
                 printf("Usage: rwatch <variable> | rwatch 0x<address>\n");
@@ -790,8 +877,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                     debugger_add_watchpoint(vm, addr, size,
                                             WATCH_READ | WATCH_WRITE, expr);
                 } else {
-                    printf("Error: Unable to resolve watch expression '%s'\n",
-                           expr);
+                    debugger_watch_unresolved(vm, expr);
                 }
             } else {
                 printf("Usage: awatch <variable> | awatch 0x<address>\n");
@@ -961,6 +1047,30 @@ static void debugger_free_condition_scope(VarScopeNode *vars) {
         free(vars);
         vars = next;
     }
+}
+
+// Every global by name, for what the expression's own file does not declare. A
+// static hides behind an external one, and one that several files define is
+// left out.
+static VarScopeNode *debugger_other_globals(VirtualMachine *vm) {
+    VarScopeNode *vars = NULL;
+    HashMap       seen = {0}; // static name -> its node
+    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next) {
+        if (!obj->is_static || !obj->name || !*obj->name)
+            continue;
+        VarScopeNode *prev = hashmap_get(&seen, obj->name);
+        if (!prev) {
+            debugger_add_condition_scope_var(&vars, obj);
+            hashmap_put(&seen, obj->name, vars);
+        } else if (cc_obj_input(vm, prev->var) != cc_obj_input(vm, obj)) {
+            prev->name_len = -1;
+        }
+    }
+    hashmap_deinit(&seen);
+    for (Obj *obj = vm->compiler.globals; obj; obj = obj->next)
+        if (!obj->is_static)
+            debugger_add_condition_scope_var(&vars, obj);
+    return vars;
 }
 
 // A condition's controlling expression must have scalar type, exactly like a
@@ -1246,7 +1356,8 @@ static Obj *debugger_frame_var(VirtualMachine *vm) {
     return NULL;
 }
 
-// Parse `src` as an expression in the scope of `scope_fn` (NULL: globals only),
+// Parse `src` as an expression in the file of `scope_fn` and, with `locals`, in
+// its frame,
 // rewrite its locals to reach the frame at __cccc_dbg_frame, and compile it
 // into a zero-argument wrapper function. A non-NULL `result_ty` converts the
 // value to that type; otherwise the expression must have scalar type. Returns
@@ -1254,6 +1365,7 @@ static Obj *debugger_frame_var(VirtualMachine *vm) {
 // expression called comptime code.
 static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
                                                 const char *src, Obj *scope_fn,
+                                                bool        locals,
                                                 Type       *result_ty,
                                                 CcCodeMark *mark,
                                                 bool       *comptime) {
@@ -1279,6 +1391,18 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     // condition_scope would make scope_find_var skip its list.
     Scope condition_scope = {0};
     Scope parse_scope     = {0};
+    // Lookup goes on in the function's file, then in the other globals. The
+    // file's scope is a copy, because passes chain the real ones.
+    VarScopeNode *volatile other_vars = debugger_other_globals(vm);
+    Scope other_scope = {.next = vm->compiler.scope, .vars = other_vars};
+    Scope file_scope  = {0};
+    int   input       = cc_obj_input(vm, scope_fn);
+    if (input >= 0 && cc_tooling(vm)->input_scopes[input]) {
+        file_scope      = *cc_tooling(vm)->input_scopes[input];
+        file_scope.next = &other_scope;
+        // Not the open scope: it is the last file's.
+        other_scope.next = vm->compiler.scope->next;
+    }
     vm->error_jmp_buf     = &jb;
     cc_session_comptime_begin(vm);
 
@@ -1287,14 +1411,12 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
-        for (Obj *obj = vm->compiler.globals; obj; obj = obj->next)
-            debugger_add_condition_scope_var(&condition_scope.vars, obj);
-        if (scope_fn) {
+        if (scope_fn && locals) {
             for (Obj *obj = obj_fn(scope_fn)->locals; obj; obj = obj->next)
                 debugger_add_condition_scope_var(&condition_scope.vars, obj);
         }
         scope_vars           = condition_scope.vars;
-        condition_scope.next = saved_scope;
+        condition_scope.next = file_scope.next ? &file_scope : &other_scope;
         parse_scope.next     = &condition_scope;
         vm->compiler.scope   = &parse_scope;
         Token *rest          = NULL;
@@ -1318,6 +1440,8 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         vm->compiler.scope = saved_scope;
         debugger_free_condition_scope(scope_vars);
         scope_vars = NULL;
+        debugger_free_condition_scope(other_vars);
+        other_vars = NULL;
         hashmap_deinit_borrowed(&parse_scope.var_map);
         hashmap_deinit_borrowed(&parse_scope.tag_map);
 
@@ -1327,6 +1451,10 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
                 error_tok(vm, expr->tok ? expr->tok : tok,
                           "value is not a compatible aggregate");
         } else if (result_ty) {
+            if (!debugger_type_is_valid_condition(expr->ty) &&
+                expr->ty->kind != TY_ARRAY && expr->ty->kind != TY_FUNC)
+                error_tok(vm, expr->tok ? expr->tok : tok,
+                          "value has the wrong type to return");
             expr = new_cast(vm, expr, result_ty);
             add_type(vm, expr);
         } else if (!debugger_type_is_valid_condition(expr->ty)) {
@@ -1354,6 +1482,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         cc_preprocessor_restore(vm, pp);
     cc_session_comptime_end(vm);
     debugger_free_condition_scope(scope_vars);
+    debugger_free_condition_scope(other_vars);
     hashmap_deinit_borrowed(&parse_scope.var_map);
     hashmap_deinit_borrowed(&parse_scope.tag_map);
     printf("Error: %s\n", vm->error_message ? vm->error_message
@@ -1365,7 +1494,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
 }
 
 static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
-                                  Obj *scope_fn, Type *result_ty,
+                                  Obj *scope_fn, bool locals, Type *result_ty,
                                   CcCodeMark *mark, bool *comptime) {
     // gen_function leaves current_fn set; the expression parses at file scope
     // (a compound literal would otherwise attach to the last compiled
@@ -1375,8 +1504,8 @@ static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
     Obj *saved_locals       = vm->compiler.locals;
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
-    Obj *fn = debugger_compile_expr_at_file_scope(vm, src, scope_fn, result_ty,
-                                                  mark, comptime);
+    Obj *fn = debugger_compile_expr_at_file_scope(vm, src, scope_fn, locals,
+                                                  result_ty, mark, comptime);
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
     return fn;
@@ -1411,10 +1540,12 @@ static void debugger_move_into_hole(VirtualMachine *vm, Breakpoint *bp,
                        .hole_end        = hole_end,
                        .data_hole_start = data_hole_start,
                        .data_hole_end   = data_hole_end};
-    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole, NULL);
+    Obj *fn = debugger_compile_expr(vm, bp->condition, scope, true, NULL,
+                                    &hole, NULL);
     if (!fn) {
         hole = (CcCodeMark){0};
-        fn = debugger_compile_expr(vm, bp->condition, scope, NULL, &hole, NULL);
+        fn = debugger_compile_expr(vm, bp->condition, scope, true, NULL,
+                                    &hole, NULL);
     }
     bp->cond_fn   = fn;
     hole.confined = mark->confined;
@@ -1441,7 +1572,8 @@ static bool debugger_compile_condition_once(VirtualMachine *vm,
     CcCodeMark mark     = {0};
     bool       comptime = false;
     bp->cond_fn =
-        debugger_compile_expr(vm, bp->condition, scope, NULL, &mark, &comptime);
+        debugger_compile_expr(vm, bp->condition, scope, true, NULL, &mark,
+                              &comptime);
     if (bp->cond_fn) {
         mark.confined = cc_wrapper_is_confined(vm, bp->cond_fn, true);
         // Compiling again would run the comptime code again.
@@ -1548,7 +1680,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         }
         CcCodeMark mark = {0};
         Obj       *wrapper =
-            debugger_compile_expr(vm, blank, f.bp ? f.fn : NULL, ret_ty, &mark,
+            debugger_compile_expr(vm, blank, f.fn, f.bp != NULL, ret_ty, &mark,
                                   NULL);
         if (!wrapper)
             return -1;
@@ -1579,6 +1711,16 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
 // Edit and continue: cc_debug_fix
 // ============================================================================
 
+// The newest body of the function a `break <function>` names.
+static Pc debugger_breakpoint_entry(VirtualMachine *vm, const Breakpoint *bp) {
+    for (Obj *fn = vm->compiler.globals; fn; fn = fn->next)
+        if (fn->is_function && obj_fn(fn)->body && fn->name &&
+            !strcmp(fn->name, bp->func) &&
+            (bp->func_input < 0 || cc_obj_input(vm, fn) == bp->func_input))
+            return (Pc)obj_fn(fn)->code_addr;
+    return CCCC_INVALID_PC;
+}
+
 // After a function is redefined, move breakpoints that pointed into the old
 // body onto the new one, or drop them if their line or function is gone.
 void debugger_reresolve_breakpoints(VirtualMachine *vm) {
@@ -1591,7 +1733,7 @@ void debugger_reresolve_breakpoints(VirtualMachine *vm) {
 
         Pc new_pc = CCCC_INVALID_PC;
         if (bp->func)
-            new_pc = cc_find_function_entry(vm, bp->func);
+            new_pc = debugger_breakpoint_entry(vm, bp);
         else if (bp->src_file)
             new_pc = cc_find_pc_for_source(vm, bp->src_file, bp->src_line);
 
@@ -1808,6 +1950,7 @@ static const VmDebugHooks debugger_hooks = {
     .condition      = debugger_eval_condition,
     .drop_condition = debugger_drop_condition,
     .safe_point     = cc_watch_apply,
+    .input_of       = cc_obj_input,
 };
 
 __attribute__((constructor)) static void debugger_install_hooks(void) {

@@ -33,6 +33,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- **The debugger tells apart same-named statics of several files.** `print`, `watch`, a condition, `return <expr>` and `break <function>` use the paused function's own file first; they silently used the last file's. `break a.c:helper` names a function of one file, and in `break a.c:5` an exact file name wins over `data.c`.
+- `watch` takes a variable whose name reads as a hexadecimal number, such as `box`, and `return <expr>` refuses a struct where a number is expected.
 - **A native build keeps the conditionals of an emit block.** `#ifdef _WIN32` around `#include <windows.h>` was dropped and the include kept, so the build failed on other systems.
 - **An emit block keeps the order of its lines in `--emit=lowered`.** Its directives came after its declarations, so an `#ifdef` around a declaration guarded nothing. A directive inside a function or struct body of a block compiles; it was an error naming `__builtin_emit_line__`.
 - An emit block holding a directive loads in the REPL, typed or `:load`ed, and in a file that `reload` or `--watch` reads again. It was an error naming `__builtin_emit_line__`.

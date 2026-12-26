@@ -449,9 +449,9 @@ Obj *find_function_definition_for_patch(HashMap *fn_defs, HashMap *static_defs,
     return def ? fn_canonical(def) : NULL;
 }
 
-void add_debug_symbol(VirtualMachine *vm, char *name, long long offset,
+void add_debug_symbol(VirtualMachine *vm, Obj *var, long long offset,
                       Type *ty, int is_local, Obj *owner_fn, int align_log) {
-    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !name || !*name)
+    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !var->name || !*var->name)
         return;
     if (vm->dbg.num_debug_symbols == vm->dbg.debug_symbols_cap) {
         vm->dbg.debug_symbols_cap =
@@ -464,7 +464,8 @@ void add_debug_symbol(VirtualMachine *vm, char *name, long long offset,
     }
 
     DebugSymbol *sym = &vm->dbg.debug_symbols[vm->dbg.num_debug_symbols++];
-    sym->name        = name;
+    sym->name        = var->name;
+    sym->var         = var;
     sym->offset      = offset;
     sym->ty          = ty;
     sym->is_local    = is_local;

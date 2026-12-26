@@ -610,7 +610,8 @@ Pc cc_find_function_entry(VirtualMachine *vm, const char *name);
  @brief Look up a debug symbol by name in current scope.
  @param vm The CCCC instance.
  @param name Symbol name to look up.
- @return Pointer to DebugSymbol if found, NULL otherwise.
+ @return Pointer to DebugSymbol, or NULL if there is none or if only several
+ other files' statics have the name.
 */
 DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name);
 

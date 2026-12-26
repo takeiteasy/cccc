@@ -978,12 +978,15 @@ void cc_syntax_replace_rollback(VirtualMachine *vm, CcSyntaxReplaced *old,
 }
 
 HashMap *cc_fn_input_macros(VirtualMachine *vm, Obj *fn) {
-    char path[PATH_MAX];
-    if (!fn || !fn->tok || !fn->tok->file ||
-        !realpath(fn->tok->file->name, path))
+    if (!fn)
         return NULL;
-    bool root;
-    int  input = cc_reload_input(vm, path, &root);
+    int  input = cc_obj_input(vm, fn);
+    char path[PATH_MAX];
+    if (input < 0 && fn->tok && fn->tok->file &&
+        realpath(fn->tok->file->name, path)) {
+        bool root;
+        input = cc_reload_input(vm, path, &root);
+    }
     if (input < 0 || input >= vm->compiler.input_macro_count ||
         !vm->compiler.input_macros[input].buckets)
         return NULL;

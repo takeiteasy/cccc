@@ -6420,8 +6420,9 @@ void cc_pass_input_new(VirtualMachine *vm, int input, const Obj *old_head) {
                         (void *)(intptr_t)(input + 1));
 }
 
-// The input `obj` is from, or -1.
-static int obj_input(VirtualMachine *vm, const Obj *obj) {
+int cc_obj_input(VirtualMachine *vm, const Obj *obj) {
+    if (!obj)
+        return -1;
     if (obj_fn(obj)->gen_site)
         return obj_fn(obj)->gen_input;
     return (int)(intptr_t)hashmap_get_int(&cc_tooling(vm)->obj_inputs,
@@ -6438,7 +6439,7 @@ bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj) {
         if (o != obj && (o->is_static || !o->is_function ||
                          strcmp(o->name, obj->name) || !obj_fn(o)->body))
             continue;
-        int input = obj_input(vm, o);
+        int input = cc_obj_input(vm, o);
         if (input >= 0 && input < last)
             return true;
     }
@@ -6476,7 +6477,7 @@ static PassScope pass_scope_enter(VirtualMachine *vm, int kind, int i,
     Scope *own   = input_scope(vm, input);
     if (!own)
         return saved;
-    int    from  = target ? obj_input(vm, target) : -1;
+    int    from  = target ? cc_obj_input(vm, target) : -1;
     Scope *other = from != input ? input_scope(vm, from) : NULL;
     if (other) {
         // The two chains share their outer scopes: join before the first of

@@ -270,7 +270,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
 
     // Register all params and locals as debug symbols.
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        add_debug_symbol(vm, param->name, param->offset, param->ty, 1, fn,
+        add_debug_symbol(vm, param, param->offset, param->ty, 1, fn,
                          local_align_log(param));
     }
     for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
@@ -282,7 +282,7 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
             }
         bool is_builtin = (var == obj_fn(fn)->va_area) || (var == obj_fn(fn)->alloca_bottom);
         if (!is_param && !is_builtin) {
-            add_debug_symbol(vm, var->name, var->offset, var->ty, 1, fn,
+            add_debug_symbol(vm, var, var->offset, var->ty, 1, fn,
                              local_align_log(var));
         }
     }
@@ -619,7 +619,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
 
                 // Store the offset in the variable
                 var->offset = vm->data_ptr - vm->data_seg;
-                add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
+                add_debug_symbol(vm, var, var->offset, var->ty, 0, NULL,
                                  0);
 
                 // Copy init_data if present
@@ -1436,7 +1436,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
             if (prev) {
                 var->offset = prev->offset;
                 if (!var->is_tls)
-                    add_debug_symbol(vm, var->name, var->offset, var->ty, 0,
+                    add_debug_symbol(vm, var, var->offset, var->ty, 0,
                                      NULL, 0);
             } else if (var->is_tls) {
                 // A running thread's copy cannot grow.
@@ -1458,7 +1458,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                            (size_t)size);
                 vm->tls_template_size = tls_offset + (size_t)size;
             } else if (var->storage_unsized && take_headroom_slot(vm, var)) {
-                add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
+                add_debug_symbol(vm, var, var->offset, var->ty, 0, NULL,
                                  0);
             } else {
                 // see gen's own comment on this same allocation
@@ -1472,7 +1472,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                 var->offset = *cursor - vm->data_seg;
                 if (mark && !mark->data_first)
                     mark->data_first = *cursor;
-                add_debug_symbol(vm, var->name, var->offset, var->ty, 0, NULL,
+                add_debug_symbol(vm, var, var->offset, var->ty, 0, NULL,
                                  0);
                 if (var->init_data)
                     memcpy(*cursor, var->init_data, size);

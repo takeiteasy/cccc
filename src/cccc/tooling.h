@@ -128,6 +128,9 @@ void         cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m);
 // Records the globals newer than `old_head` as input `input`'s.
 void cc_pass_input_new(VirtualMachine *vm, int input, const Obj *old_head);
 
+// The input `obj` is from, or -1: unknown, or a build of one input.
+int cc_obj_input(VirtualMachine *vm, const Obj *obj);
+
 // Whether `obj` is from an input before the last of a build of several.
 bool cc_from_earlier_input(VirtualMachine *vm, const Obj *obj);
 

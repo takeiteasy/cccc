@@ -28,6 +28,18 @@ int   cc_debug_frames(VirtualMachine *vm, DbgFrame *out, int max);
 int   cc_debug_frame_at(VirtualMachine *vm, int frame, DbgFrame *out);
 // The selected frame's bp and function; either output may be NULL.
 void  cc_debug_active_frame(VirtualMachine *vm, long long **bp, Obj **fn);
+
+// Chooses among same-named globals of a build of several files, offered newest
+// first: one of file `from`, then an external one, then another file's static,
+// which is ambiguous if several files have one.
+typedef struct {
+    int  from;
+    Obj *obj;
+    int  rank, input;
+    bool ambiguous;
+} DbgPick;
+bool  cc_debug_pick(VirtualMachine *vm, DbgPick *p, Obj *obj); // now chosen
+int   cc_debug_input_of(VirtualMachine *vm, const Obj *obj);
 void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym);
 // False, with a diagnostic, once a host fault has ended execution.
 bool  cc_debug_can_resume(VirtualMachine *vm, const char *what);

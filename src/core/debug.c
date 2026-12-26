@@ -212,6 +212,7 @@ int cc_add_breakpoint(VirtualMachine *vm, Pc pc) {
             vm->dbg.breakpoints[i].src_file            = NULL;
             vm->dbg.breakpoints[i].src_line            = 0;
             vm->dbg.breakpoints[i].func                = NULL;
+            vm->dbg.breakpoints[i].func_input          = -1;
             vm->dbg.num_breakpoints++;
             return i;
         }
@@ -321,6 +322,26 @@ Pc cc_find_pc_for_source(VirtualMachine *vm, File *file, int line) {
     return CCCC_INVALID_PC;
 }
 
+int cc_debug_input_of(VirtualMachine *vm, const Obj *obj) {
+    return vm->debug_hooks && vm->debug_hooks->input_of
+               ? vm->debug_hooks->input_of(vm, obj)
+               : -1;
+}
+
+bool cc_debug_pick(VirtualMachine *vm, DbgPick *p, Obj *obj) {
+    int input = cc_debug_input_of(vm, obj);
+    int rank  = input >= 0 && input == p->from ? 3 : obj->is_static ? 1 : 2;
+    if (rank == p->rank && rank == 1 && input != p->input)
+        p->ambiguous = true;
+    if (rank <= p->rank)
+        return false;
+    p->obj       = obj;
+    p->rank      = rank;
+    p->input     = input;
+    p->ambiguous = false;
+    return true;
+}
+
 DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
     if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || !name) {
         return NULL;
@@ -340,17 +361,15 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
         }
     }
 
-    // Then fall back to globals.
+    DbgPick      pick  = {.from = cc_debug_input_of(vm, current_fn)};
+    DebugSymbol *found = NULL;
     for (int i = vm->dbg.num_debug_symbols - 1; i >= 0; i--) {
-        if (vm->dbg.debug_symbols[i].name &&
-            !vm->dbg.debug_symbols[i].is_local &&
-            strlen(vm->dbg.debug_symbols[i].name) == strlen(name) &&
-            strncmp(vm->dbg.debug_symbols[i].name, name, strlen(name)) == 0) {
-            return &vm->dbg.debug_symbols[i];
-        }
+        DebugSymbol *sym = &vm->dbg.debug_symbols[i];
+        if (!sym->is_local && !strcmp(sym->name, name) &&
+            cc_debug_pick(vm, &pick, sym->var))
+            found = sym;
     }
-
-    return NULL;
+    return pick.ambiguous ? NULL : found;
 }
 
 // Runs a compiled wrapper once on the paused program. Unlike

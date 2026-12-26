@@ -9,7 +9,7 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Feature | Detail |
 |---|---|
 | Source-level | Shows file, line, column and the source line at each stop |
-| Breakpoints | `break 42`, `break test.c:42`, `break main`, or a raw bytecode offset |
+| Breakpoints | `break 42`, `break test.c:42`, `break main`, `break test.c:helper`, or a raw bytecode offset |
 | Conditional breakpoints | `break 22 if x > 5` |
 | Watchpoints | `watch <var\|addr>` (write), `rwatch <addr>` (read), `awatch <addr>` (either) |
 | Execution control | `step`, `next`, `finish`, `continue` |
@@ -35,6 +35,16 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 | Macros | `#define` macros expand as they stand at the end of the paused function's file, updated by a `reload` (`break 9 if i == SQ(LIMIT)`); a directive or `_Pragma` in the condition cannot change them[^macros] |
 | Comptime calls | Expanded each time the condition compiles (its first hit, and again after a `reload`), on top of the paused stack[^comptime] |
 
+### Programs of several files
+
+When files share a name, such as a `static int count` in each, `print`, `watch`, a condition, `return <expr>` and `break <function>` pick in this order:
+
+1. the selected function's own file
+2. an external definition in any file
+3. another file's `static`, if only one file has it
+
+If several other files have it, the debugger picks none of them: use `break file.c:helper` for a function, or select a frame of the right file. A condition also sees its file's own types and enumerators.
+
 ## Commands
 
 | Command | Short | Description |
@@ -43,7 +53,7 @@ break 22 if half(fx) > 2.0 && sum_point(pt) == 7
 | `step` | `s` | Step into calls |
 | `next` | `n` | Step over calls |
 | `finish` | `f` | Run until the current function returns |
-| `break <loc>` | `b` | Breakpoint at `<line>`, `<file:line>`, `<func>` or `<offset>` |
+| `break <loc>` | `b` | Breakpoint at `<line>`, `<file:line>`, `<func>`, `<file:func>` or `<offset>` |
 | `break <loc> if <expr>` | | Conditional breakpoint |
 | `watch`, `rwatch`, `awatch` | `w` | Watchpoints |
 | `info watch` | | List watchpoints |

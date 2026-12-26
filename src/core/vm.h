@@ -164,6 +164,8 @@ typedef struct VmDebugHooks {
     void (*drop_condition)(VirtualMachine *vm, struct Obj *cond_fn);
     // Runs at a dispatch safe point after cc_request_safe_point.
     void (*safe_point)(VirtualMachine *vm);
+    // The input file `obj` was compiled from, or -1.
+    int (*input_of)(VirtualMachine *vm, const struct Obj *obj);
 } VmDebugHooks;
 extern const VmDebugHooks *cc_debug_hooks_default;
 
