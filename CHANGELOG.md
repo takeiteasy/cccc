@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **A runtime error in a callback, an exit handler, a constructor or a thread ends the program with status 255.** It was printed and then ignored in `qsort`, `bsearch`, `call_once`, `tss_create` destructors, `atexit` handlers, constructors, destructors and `thrd_create` threads, and the program carried on and exited 0. The remaining `atexit` handlers and destructors still run. In a callback on a library's own thread the status was 1 and no handler ran.
 - **`cccc run` with several files keeps their statics apart in initializers.** `static int (*g)(void) = f;` or `static int *p = &v;` could point to another file's static of the same name, without a message.
 - `cccc run` with several files: a `static` function no longer hides a library function of the same name from the other files (`undefined function: read`), and a global function named like a library one (`abs`, `malloc`) is called from every file. The others called the library's. Calls made inside the library itself still use its own version.
+- A thread still running when the program ends no longer reads the VM while it is torn down.
 - `error_count` on a negative test is checked. Any count passed.
 - `atomic_load` and `atomic_store` on a `_Complex` object compile for the VM.
 - `-3` no longer reports a dangling pointer for an atomic operation on a live local variable.

@@ -326,13 +326,17 @@ void cccc_heap_marks_unwind_thread(VirtualMachine *vm);
 void cccc_exec_state_prepare_call(VirtualMachine *vm, ExecState *state,
                                   Pc entry, long long arg);
 
+typedef struct Gil Gil;
+
 // The running thread's share of the VM, kept while it waits without the GIL.
 typedef struct {
     ExecState     exec;
     ThreadRecord *active_thread;
     char         *tls_seg;
     size_t        tls_size;
-    unsigned      gil_takes; // vm->gil_takes when the GIL was let go
+    // Kept here because the VM may be torn down while the thread waits.
+    Gil          *gil;
+    unsigned      gil_takes; // what cccc_gil_release_held returned
 } GilPause;
 
 // A call into a host library made without the GIL, so library threads can
@@ -366,13 +370,13 @@ void cccc_gil_abandon(VirtualMachine *vm);
 void cccc_gil_acquire(VirtualMachine *vm);
 void cccc_gil_release(VirtualMachine *vm);
 // For a caller inside cccc_unwind_hold_begin/end.
-void cccc_gil_acquire_held(VirtualMachine *vm);
-void cccc_gil_release_held(VirtualMachine *vm);
+unsigned cccc_gil_take_held(VirtualMachine *vm, Gil *gil);
+unsigned cccc_gil_release_held(VirtualMachine *vm);
 void cccc_gil_release_to(VirtualMachine *vm, int depth);
 bool cccc_gil_held(const VirtualMachine *vm);
-// After releasing the GIL with vm->gil_takes at `takes`: returns once no
+// After a release that returned `takes`: returns once no
 // thread waits for it, or one has taken it.
-void cccc_gil_let_waiter_in(VirtualMachine *vm, unsigned takes);
+void cccc_gil_let_waiter_in(Gil *gil, unsigned takes);
 bool cccc_gil_try_acquire(VirtualMachine *vm);
 // Brackets host-side work on a VM whose guest threads outlive it (a REPL
 // session): no thread runs inside, and main gets its execution state back.

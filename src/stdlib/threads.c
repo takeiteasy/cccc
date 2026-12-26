@@ -54,6 +54,7 @@ struct TssKey {
 
 struct ThreadRecord {
     pthread_t            host_thread;
+    Gil                 *gil; // the VM may be gone before the thread starts
     VirtualMachine      *vm;
     ExecState            exec;
     long long            start_fn;
@@ -234,10 +235,10 @@ static void release_gil_as(VirtualMachine *vm, GilPause *pause,
     pause->active_thread = vm->active_thread;
     pause->tls_seg       = vm->current_tls_seg;
     pause->tls_size      = vm->current_tls_size;
-    pause->gil_takes     = vm->gil_takes;
+    pause->gil           = vm->gil_mutex;
     cccc_exec_state_save(vm, &pause->exec);
     main_released(vm, self, &pause->exec);
-    cccc_gil_release_held(vm);
+    pause->gil_takes = cccc_gil_release_held(vm);
     cccc_unwind_hold_end_on(hold);
 }
 
@@ -264,7 +265,7 @@ static void acquire_gil_as(VirtualMachine *vm, const GilPause *pause,
                            ThreadRecord *self) {
     exit_if_orphaned_rec(self);
     CcUnwindHold *hold = cccc_unwind_hold_begin();
-    cccc_gil_acquire_held(vm);
+    unsigned takes = cccc_gil_take_held(vm, pause->gil);
     // The VM's state is someone else's now: leave before restoring this one,
     // handing the record what it owns so cleanup frees it.
     if (self && self->comptime_ended) {
@@ -273,7 +274,7 @@ static void acquire_gil_as(VirtualMachine *vm, const GilPause *pause,
     }
     // Unless no other thread has had the GIL since, which leaves the VM as
     // this thread left it.
-    if (vm->gil_takes != pause->gil_takes + 1) {
+    if (takes != pause->gil_takes + 1) {
         vm->active_thread    = pause->active_thread;
         vm->current_tls_seg  = pause->tls_seg;
         vm->current_tls_size = pause->tls_size;
@@ -513,7 +514,9 @@ static void *vm_thread_start(void *arg) {
     if (setjmp(ended) != 0)
         return end_comptime_thread(vm, rec);
     exit_if_orphaned();
-    cccc_gil_acquire(vm);
+    cccc_unwind_hold_begin();
+    cccc_gil_take_held(vm, rec->gil);
+    cccc_unwind_hold_end();
     if (rec->comptime_ended)
         return end_comptime_thread(vm, rec);
     ThreadRecord *saved_active  = vm->active_thread;
@@ -838,6 +841,7 @@ static long long wrap_thrd_create(long long thrp, long long func,
     if (!rec)
         return THRD_NOMEM;
     rec->vm       = vm;
+    rec->gil      = vm->gil_mutex;
     rec->start_fn = func;
     rec->arg      = (void *)arg;
     // A thread's threads go with it: a hook's may start one during a test.
@@ -1253,7 +1257,7 @@ void cccc_thrd_run_main_tss_destructors(VirtualMachine *vm) {
 static void yield_gil(VirtualMachine *vm) {
     GilPause pause;
     save_and_release_gil(vm, &pause);
-    cccc_gil_let_waiter_in(vm, pause.gil_takes);
+    cccc_gil_let_waiter_in(pause.gil, pause.gil_takes);
     acquire_and_restore_gil(vm, &pause);
 }
 

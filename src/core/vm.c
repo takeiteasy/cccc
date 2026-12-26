@@ -1332,13 +1332,14 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
 #if !defined(_WIN32) && !defined(_WIN64)
 // What vm->gil_mutex points at. The mutex stays first so the pointer is also
 // a pthread_mutex_t *.
-typedef struct Gil {
+struct Gil {
     pthread_mutex_t mutex;
     pthread_t       owner; // valid while owned; read by any thread
     atomic_bool     owned;
     atomic_int      waiting; // threads blocked taking it
+    atomic_uint     takes;   // times a thread has taken it free
     struct Gil     *next_abandoned;
-} Gil;
+};
 
 // Abandoned GILs stay reachable, so leak checkers do not report them.
 static Gil *abandoned_gils;
@@ -1460,28 +1461,39 @@ void (*cccc_unwind_take(void))(void) {
     return jump;
 }
 
-// The caller holds the unwind hold.
-void cccc_gil_acquire_held(VirtualMachine *vm) {
-    if (!vm->gil_initialized)
-        cccc_gil_init(vm);
 #if !defined(_WIN32) && !defined(_WIN64)
-    Gil *gil = vm->gil_mutex;
-    atomic_fetch_add(&gil->waiting, 1);
-    pthread_mutex_lock(&gil->mutex);
-    atomic_fetch_sub(&gil->waiting, 1);
+static void gil_taken(VirtualMachine *vm, Gil *gil) {
     if (vm->gil_depth++ == 0) {
         __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
         atomic_store(&gil->owned, true);
-        __atomic_fetch_add(&vm->gil_takes, 1, __ATOMIC_RELEASE);
+        atomic_fetch_add_explicit(&gil->takes, 1, memory_order_release);
     }
+}
+#endif
+
+// The caller holds the unwind hold. `vm` may be gone until the GIL is taken,
+// which an abandoned GIL never is.
+unsigned cccc_gil_take_held(VirtualMachine *vm, Gil *gil) {
+#if !defined(_WIN32) && !defined(_WIN64)
+    atomic_fetch_add(&gil->waiting, 1);
+    pthread_mutex_lock(&gil->mutex);
+    atomic_fetch_sub(&gil->waiting, 1);
+    gil_taken(vm, gil);
+    return atomic_load_explicit(&gil->takes, memory_order_relaxed);
+#else
+    (void)vm;
+    (void)gil;
+    return 0;
 #endif
 }
 
 void cccc_gil_acquire(VirtualMachine *vm) {
     if (!vm)
         return;
+    if (!vm->gil_initialized)
+        cccc_gil_init(vm);
     cccc_unwind_hold_begin();
-    cccc_gil_acquire_held(vm);
+    cccc_gil_take_held(vm, vm->gil_mutex);
     cccc_unwind_hold_end();
 }
 
@@ -1492,11 +1504,8 @@ bool cccc_gil_try_acquire(VirtualMachine *vm) {
     Gil *gil = vm->gil_mutex;
     cccc_unwind_hold_begin();
     bool locked = pthread_mutex_trylock(&gil->mutex) == 0;
-    if (locked && vm->gil_depth++ == 0) {
-        __atomic_store_n(&gil->owner, pthread_self(), __ATOMIC_RELAXED);
-        atomic_store(&gil->owned, true);
-        __atomic_fetch_add(&vm->gil_takes, 1, __ATOMIC_RELEASE);
-    }
+    if (locked)
+        gil_taken(vm, gil);
     cccc_unwind_hold_end();
     return locked;
 #else
@@ -1504,15 +1513,20 @@ bool cccc_gil_try_acquire(VirtualMachine *vm) {
 #endif
 }
 
-// The caller holds the unwind hold.
-void cccc_gil_release_held(VirtualMachine *vm) {
+// The caller holds the unwind hold. Returns how often the GIL had been taken;
+// nothing here reads `vm` once it is free.
+unsigned cccc_gil_release_held(VirtualMachine *vm) {
     if (!vm->gil_initialized)
-        return;
+        return 0;
 #if !defined(_WIN32) && !defined(_WIN64)
-    Gil *gil = vm->gil_mutex;
+    Gil     *gil   = vm->gil_mutex;
+    unsigned takes = atomic_load_explicit(&gil->takes, memory_order_relaxed);
     if (--vm->gil_depth == 0)
         atomic_store(&gil->owned, false);
     pthread_mutex_unlock(&gil->mutex);
+    return takes;
+#else
+    return 0;
 #endif
 }
 
@@ -1542,15 +1556,14 @@ bool cccc_gil_held(const VirtualMachine *vm) {
 // Gives the GIL, already released, to a thread waiting for it before the
 // caller takes it back: unlocking alone can hand the mutex straight back to
 // the caller every time.
-void cccc_gil_let_waiter_in(VirtualMachine *vm, unsigned takes) {
+void cccc_gil_let_waiter_in(Gil *gil, unsigned takes) {
 #if !defined(_WIN32) && !defined(_WIN64)
-    Gil *gil = vm->gil_mutex;
     do
         sched_yield();
-    while (gil && atomic_load(&gil->waiting) &&
-           __atomic_load_n(&vm->gil_takes, __ATOMIC_ACQUIRE) == takes);
+    while (atomic_load(&gil->waiting) &&
+           atomic_load_explicit(&gil->takes, memory_order_acquire) == takes);
 #else
-    (void)vm;
+    (void)gil;
     (void)takes;
 #endif
 }

@@ -1210,7 +1210,6 @@ struct VirtualMachine {
     void *gil_mutex;
     int   gil_initialized;
     int   gil_depth;        // recursive levels held by the GIL owner
-    unsigned gil_takes;     // times a thread has taken the free GIL
     ThreadRecord     *active_thread;
     ThreadRecord     *thread_records;
     SyncHandle       *sync_handles; // live host mutex/cond handles
