@@ -255,11 +255,36 @@ Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog) {
     return head;
 }
 
+// Points the relocations of one file at the definitions of its own statics: a
+// label can name an earlier declaration, and once the files are merged the
+// name alone could mean another file's static.
+static void bind_static_labels(Obj *prog) {
+    HashMap statics = {0};
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_static && (is_defined(obj) || obj->is_tentative) &&
+            !hashmap_get(&statics, obj->name))
+            hashmap_put_borrowed(&statics, obj->name, obj);
+    for (Obj *var = prog; statics.used && var; var = var->next) {
+        if (var->is_function)
+            continue;
+        for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
+            Obj *target =
+                rel->label ? hashmap_get(&statics, *rel->label) : NULL;
+            if (target)
+                rel->label = &target->name;
+        }
+    }
+    hashmap_deinit_borrowed(&statics);
+}
+
 static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
     if (!vm || !progs || count <= 0)
         error("cc_link_progs: invalid arguments");
     if (count == 1)
         return cc_resolve_aliases(vm, progs[0]);
+
+    for (int i = 0; i < count; i++)
+        bind_static_labels(progs[i]);
 
     // Store progs for later offset propagation
     vm->compiler.link_prog_count = count;

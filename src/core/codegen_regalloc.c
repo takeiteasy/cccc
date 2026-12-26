@@ -154,11 +154,43 @@ int ffi_index_for_callee(VirtualMachine *vm, Obj *callee) {
     return ffi_index_for_obj(vm, callee);
 }
 
-// First object per name, matching a front-to-back scan of the list.
-static void index_global_objs(HashMap *index, Obj *prog) {
-    for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->name && !hashmap_get(index, obj->name))
-            hashmap_put_borrowed(index, obj->name, obj);
+// What a relocation's label can name. The label is the address of its target's
+// `name`; the name itself serves for a target that is not in the list, or is
+// only declared there.
+typedef struct {
+    HashMap by_label; // &obj->name of every defined object
+    HashMap by_name;  // the first object, external before static
+    bool    built;
+} GlobalIndex;
+
+static bool obj_has_definition(const Obj *obj) {
+    return obj->is_function ? obj_fn(obj)->body != NULL
+                            : obj->is_definition || obj->is_tentative ||
+                                  obj->init_data;
+}
+
+static void index_global_objs(GlobalIndex *index, Obj *prog) {
+    index->built = true;
+    for (Obj *obj = prog; obj; obj = obj->next) {
+        if (!obj->name)
+            continue;
+        if (obj_has_definition(obj))
+            hashmap_put_int(&index->by_label, (long long)(intptr_t)&obj->name,
+                            obj);
+        Obj *known = hashmap_get(&index->by_name, obj->name);
+        if (!known || (known->is_static && !obj->is_static))
+            hashmap_put_borrowed(&index->by_name, obj->name, obj);
+    }
+}
+
+static Obj *find_label_target(GlobalIndex *index, char **label) {
+    Obj *obj = hashmap_get_int(&index->by_label, (long long)(intptr_t)label);
+    return obj ? obj : hashmap_get(&index->by_name, *label);
+}
+
+static void free_global_index(GlobalIndex *index) {
+    hashmap_deinit(&index->by_label);
+    hashmap_deinit_borrowed(&index->by_name);
 }
 
 bool is_extern_func_name(Node *node, const char *name) {
@@ -205,7 +237,7 @@ int               global_labels_cap = 0;
 
 // `index` of `prog` is built on the first relocation.
 static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
-                     HashMap *index) {
+                         GlobalIndex *index) {
     for (Relocation *rel = obj_init(var)->rel; rel; rel = rel->next) {
         if (!rel->label || !*rel->label)
             error("invalid global relocation");
@@ -214,9 +246,9 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
         long long value;
         int       segment;
 
-        if (!index->capacity)
+        if (!index->built)
             index_global_objs(index, prog);
-        Obj *target = hashmap_get(index, *rel->label);
+        Obj *target = find_label_target(index, rel->label);
         if (target && obj_fn(target)->reuse_of)
             target = reuse_root(target);
         if (!target) {
@@ -266,7 +298,7 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                     if (!stub && vm->compiler.compile_only)
                         continue;
                     if (!stub) {
-                        hashmap_deinit_borrowed(index);
+                        free_global_index(index);
                         cc_undefined_error(
                             vm, var->tok,
                             "unsupported relocation to undefined "
@@ -315,18 +347,18 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
             if (!target->is_definition && !target->is_tentative &&
                 !target->init_data && !vm->compiler.compile_only &&
                 !target->is_weak) {
-                hashmap_deinit_borrowed(index);
+                free_global_index(index);
                 cc_undefined_error(vm, var->tok, "undefined global: %s",
                                    target->name);
             }
             if (target->storage_refused) {
-                hashmap_deinit_borrowed(index);
+                free_global_index(index);
                 cc_unsized_error(vm, var->tok, target);
             }
             // The parse refuses &tls, but a later declaration can make the
             // target thread-local.
             if (target->is_tls) {
-                hashmap_deinit_borrowed(index);
+                free_global_index(index);
                 error_tok(vm, var->tok,
                           "initializer element is not a compile-time "
                           "constant (address of thread-local '%s')",
@@ -355,17 +387,17 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
 }
 
 void apply_global_relocations(VirtualMachine *vm, Obj *prog, Obj *stop) {
-    HashMap index = {0};
+    GlobalIndex index = {0};
     for (Obj *var = prog; var != stop; var = var->next)
         if (!var->is_function && !obj_fn(var)->reuse_of)
             relocate_var(vm, var, prog, &index);
-    hashmap_deinit_borrowed(&index);
+    free_global_index(&index);
 }
 
 void apply_var_relocations(VirtualMachine *vm, Obj *var, Obj *prog) {
-    HashMap index = {0};
+    GlobalIndex index = {0};
     relocate_var(vm, var, prog, &index);
-    hashmap_deinit_borrowed(&index);
+    free_global_index(&index);
 }
 
 Obj *fn_canonical(Obj *fn) {
