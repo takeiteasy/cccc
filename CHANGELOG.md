@@ -102,6 +102,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - In a native build of several files, a GNU inline-only function with the name of a library function, such as `abs`, serves its own file only. It replaced the library's in every file.
 - Atomic access to an `_Atomic` member that a packed struct misaligns no longer faults in a native build with clang on aarch64: `p.a[i] = 3`, `p.a *= 3`, `atomic_fetch_add(&p.f, 1)`.
 - **`return f(2);` passes an `__int128` or wide `_BitInt` argument under `cccc run`.** `f` read whatever its own frame held there.
+- In a native build, two negative `_BitInt` values wider than 128 bits compare in the right order.
 
 ## [0.40.0] - 2026-12-25
 

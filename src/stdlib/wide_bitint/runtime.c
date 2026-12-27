@@ -345,12 +345,9 @@ static long long __cccc_bitint_cmp(const uint64_t *a, const uint64_t *b, int wor
         int neg_b = is_negative(sb, words, width);
         if (neg_a != neg_b)
             return neg_a ? -1 : 1;
-        // Same sign: compare unsigned (sign-extended) from MSW down.
         for (int i = words - 1; i >= 0; i--) {
-            if (sa[i] < sb[i])
-                return neg_a ? 1 : -1;
-            if (sa[i] > sb[i])
-                return neg_a ? -1 : 1;
+            if (sa[i] != sb[i])
+                return sa[i] < sb[i] ? -1 : 1;
         }
         return 0;
     }
