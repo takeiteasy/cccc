@@ -6,7 +6,7 @@ Lookup tables for the comptime API.
 
 ### Handle Conversions
 
-`Token`, `Node`, `Type`, `Obj`, `Member`, `EnumConstant`, `TokCursor`, `Reader`
+`Token`, `Node`, `Type`, `Obj`, `Member`, `EnumConstant`, `TokCursor`, `TokenSeq`, `Reader`
 and `AttrTarget` pointers are distinct handles. In comptime code a mix-up is a
 compile error:
 
@@ -203,6 +203,18 @@ Token *inner = TokRest(c);       // a , b
 TokExpectPunct(c, ")");          // back out
 Token *last = TokExpectIdent(c); // c
 ```
+
+### Token Lists
+
+A `TokenSeq *` is a list of token lists: what a [repeated capture](macros-syntax-repeat.md) matched, or one a handler builds.
+
+| Convenience macro | Description |
+|-------------------|-------------|
+| `TokSeqLen(s)` | Number of entries |
+| `TokSeqAt(s, i)` | Entry `i`, `NULL` for an empty one; an index outside the list is an error |
+| `TokSeqNew()` | An empty list |
+| `TokSeqAdd(s, t)` | Append a `Token *`, which may be `NULL` |
+| `TokSeqSeqAt(s, i)` / `TokSeqAddSeq(s, inner)` | The same for a list of `TokenSeq *` |
 
 ### Global Variable Builder APIs
 

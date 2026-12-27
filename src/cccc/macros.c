@@ -4635,10 +4635,13 @@ static void check_syntax_signature(VirtualMachine *vm, SyntaxReg *reg,
             error_tok(vm, reg->def_tok,
                       "syntax macro '%s': parameter '%.*s' names no capture",
                       reg->name, name ? name->len : 0, name ? name->loc : "");
-        if (!is_reflect_ptr(param, "Token"))
+        bool repeats = cc_syntax_capture_depth(pattern, i) > 0;
+        if (!is_reflect_ptr(param, repeats ? "TokenSeq" : "Token"))
             error_tok(vm, reg->def_tok,
-                      "syntax macro '%s': parameter '%.*s' must be a 'Token *'",
-                      reg->name, name->len, name->loc);
+                      "syntax macro '%s': parameter '%.*s' must be a '%s *'%s",
+                      reg->name, name->len, name->loc,
+                      repeats ? "TokenSeq" : "Token",
+                      repeats ? ", because the capture repeats" : "");
         seen[i] = true;
     }
     for (int i = 0; i < count; i++)

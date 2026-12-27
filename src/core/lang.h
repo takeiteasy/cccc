@@ -549,6 +549,7 @@ MacroFn *cc_syntax_case_fn(VirtualMachine *vm, SyntaxReg *reg);
 int         cc_syntax_capture_count(struct SyntaxPattern *p);
 const char *cc_syntax_capture_name(struct SyntaxPattern *p, int index);
 int         cc_syntax_capture_index(struct SyntaxPattern *p, Token *name);
+int         cc_syntax_capture_depth(struct SyntaxPattern *p, int index);
 Token   *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
                             Token *site, long long *args, int count);
 // The innermost guest callback running on this thread, to compare.
@@ -769,6 +770,7 @@ typedef enum {
     CC_H_STR,
     CC_H_UNIT,
     CC_H_PROGRAM,
+    CC_H_TOKEN_SEQ,
     CC_H_KIND_MASK = 0x0f,
     CC_H_ARRAY     = 0x10,
 } CcHandleKind;

@@ -65,6 +65,9 @@ typedef struct __CCCC_TAG(Token) Token;
 
 /*! @brief Opaque read position in a token list, made by @c TokOpen. */
 typedef struct __CCCC_TAG(TokCursor) TokCursor;
+/*! @brief Opaque list of token lists: what a repeated capture of a syntax
+ *           macro matched. Read with @c TokSeqLen and @c TokSeqAt. */
+typedef struct __CCCC_TAG(TokenSeq) TokenSeq;
 /*! @brief The running reader call, passed to a reader function. */
 typedef struct __CCCC_TAG(Reader) Reader;
 

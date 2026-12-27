@@ -78,6 +78,19 @@ void __builtin_reader_error(Reader *r, int offset, const char *message);
  *  holds the syntax macro use. */
 void __builtin_tok_toplevel(Token *tokens);
 
+/*! @brief Make an empty list of token lists. */
+TokenSeq *__builtin_tok_seq_new(void);
+/*! @brief Append an entry; NULL is an empty one. */
+void __builtin_tok_seq_add(TokenSeq *s, Token *tokens);
+/*! @brief Append a list to a list of lists. */
+void __builtin_tok_seq_add_seq(TokenSeq *s, TokenSeq *inner);
+/*! @brief The number of entries. */
+int __builtin_tok_seq_len(TokenSeq *s);
+/*! @brief Entry @p index, or error when there is none. */
+Token *__builtin_tok_seq_at(TokenSeq *s, int index);
+/*! @brief Entry @p index of a list of lists. */
+TokenSeq *__builtin_tok_seq_seq_at(TokenSeq *s, int index);
+
 /*! @brief Report a fatal error at the cursor. */
 void __builtin_tok_error(TokCursor *c, const char *message);
 
@@ -196,6 +209,39 @@ void __builtin_region_pop(const char *region);
  * @param c The cursor.
  * @param message The message. */
 #define TokError(c, message) __builtin_tok_error(c, message)
+
+/*! @def TokSeqNew
+ * @brief Make an empty @c TokenSeq. */
+#define TokSeqNew() __builtin_tok_seq_new()
+
+/*! @def TokSeqAdd
+ * @brief Append an entry.
+ * @param s The list.
+ * @param tokens The entry; NULL is an empty one. */
+#define TokSeqAdd(s, tokens) __builtin_tok_seq_add(s, tokens)
+
+/*! @def TokSeqAddSeq
+ * @brief Append a list to a list of lists.
+ * @param s The list.
+ * @param inner The entry. */
+#define TokSeqAddSeq(s, inner) __builtin_tok_seq_add_seq(s, inner)
+
+/*! @def TokSeqLen
+ * @brief The number of entries.
+ * @param s The list. */
+#define TokSeqLen(s) __builtin_tok_seq_len(s)
+
+/*! @def TokSeqAt
+ * @brief One entry; an index outside the list is an error.
+ * @param s The list.
+ * @param index Its position, from 0. */
+#define TokSeqAt(s, index) __builtin_tok_seq_at(s, index)
+
+/*! @def TokSeqSeqAt
+ * @brief One entry of a list of lists.
+ * @param s The list.
+ * @param index Its position, from 0. */
+#define TokSeqSeqAt(s, index) __builtin_tok_seq_seq_at(s, index)
 
 /*! @def TokText
  * @brief The first token's spelling.

@@ -1300,7 +1300,7 @@ static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty);
 static const char *handle_of(const Type *ty) {
     static const char *const names[] = {
         "Token",  "Node",      "Type",       "Obj",    "Member",
-        "Reader", "TokCursor", "AttrTarget", "EnumConstant",
+        "Reader", "TokCursor", "AttrTarget", "EnumConstant", "TokenSeq",
     };
     if (ty->kind != TY_PTR)
         return NULL;

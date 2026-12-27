@@ -44,22 +44,47 @@ typedef enum {
     PAT_BLOCK,
     PAT_REST, // $x...
     PAT_EXPR,
+    PAT_GROUP, // $( ... )
 } PatKind;
 
-typedef struct {
+typedef struct PatStep PatStep;
+struct PatStep {
     PatKind kind;
-    char   *text; // the literal, or the capture's name
-} PatStep;
+    char   *text;    // the literal, or the capture's name
+    int     capture; // its index
+
+    // A group
+    PatStep *body;
+    int      count;
+    char     op;          // '*', '+' or '?'
+    char    *sep;         // NULL: none
+    int      first, last; // the captures in it
+
+    // The literals that end `$x...`, `$x:expr` or a group's rounds
+    const char **stops;
+    int          num_stops;
+};
 
 struct SyntaxPattern {
     PatStep *steps;
     int      count;
-    int      captures;
+    struct {
+        char *name;
+        int   depth; // repetitions around it
+    } *captures;
+    int num_captures;
+};
+
+struct TokenSeq {
+    void **items; // Token *, or TokenSeq * when `nested`
+    int    len, cap;
+    bool   nested;
 };
 
 struct TokCursor {
     Token *pos;
     Token *last; // last token taken, for errors at the end of a list
+    int    taken; // how many
 };
 
 // What a line pragma handler asked of the regions after it, in order.
@@ -86,6 +111,11 @@ struct SyntaxAttempt {
     Token      *fail_pos; // how far `cursor` got
     Token      *fail_tok;
     const char *message;
+    // What the matcher would have taken where it got furthest
+    const char *misses[8];
+    int         num_misses, missed_at;
+    const char *hint; // for a miss at hint_at
+    int         hint_at;
     Token       hoisted; // head of the TokToplevel tokens
     Token      *hoisted_tail;
 };
@@ -194,22 +224,55 @@ static noreturn void cursor_error(VirtualMachine *vm, TokCursor *c,
     fail(vm, c->pos && c->pos->kind != TK_EOF ? c->pos : c->last, message);
 }
 
+static void note_failure(struct SyntaxAttempt *a, TokCursor *c) {
+    a->fail_pos = a->cursor->pos;
+    a->fail_tok = c->pos && c->pos->kind != TK_EOF ? c->pos : c->last;
+}
+
+// The pattern matcher wanted `what` here, and may still go on without it.
+static void note_miss(struct SyntaxAttempt *a, TokCursor *c,
+                      const char *what) {
+    if (a->num_misses && c->taken < a->missed_at)
+        return;
+    if (!a->num_misses || c->taken > a->missed_at) {
+        a->num_misses = 0;
+        a->missed_at  = c->taken;
+        note_failure(a, c);
+    }
+    for (int i = 0; i < a->num_misses; i++)
+        if (!strcmp(a->misses[i], what))
+            return;
+    if (a->num_misses < (int)(sizeof a->misses / sizeof a->misses[0]))
+        a->misses[a->num_misses++] = what;
+}
+
+// "a", "a or b", "a, b or c"
+static const char *any_of(VirtualMachine *vm, const char *const *list, int n) {
+    const char *out = list[0];
+    for (int i = 1; i < n; i++)
+        out = arena_format(vm, "%s%s%s", out, i + 1 < n ? ", " : " or ",
+                           list[i]);
+    return out;
+}
+
 // Inside a syntax macro case a failed expect ends the run as a non-match;
 // anywhere else it is an error. The pattern matcher checks `failed` itself.
 static Token *expected(VirtualMachine *vm, TokCursor *c, const char *what) {
-    const char           *message = arena_format(vm, "expected %s", what);
-    struct SyntaxAttempt *a       = cc_tooling(vm)->syntax_try;
-    bool host = a && a->depth < 0;
+    struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
+    if (a && a->depth < 0) {
+        a->failed = true;
+        note_miss(a, c, what);
+        return NULL;
+    }
+    const char *message = arena_format(vm, "expected %s", what);
     // Stopping the VM only unwinds the innermost run.
-    if (!host && (!a || a->fatal || vm->comptime_depth != a->depth ||
-                  cc_callback_frame() != a->callback))
+    if (!a || a->fatal || vm->comptime_depth != a->depth ||
+        cc_callback_frame() != a->callback)
         cursor_error(vm, c, message);
-    a->failed   = true;
-    a->message  = message;
-    a->fail_pos = a->cursor->pos;
-    a->fail_tok = c->pos && c->pos->kind != TK_EOF ? c->pos : c->last;
-    if (!host)
-        vm->pc = CCCC_INVALID_PC;
+    a->failed  = true;
+    a->message = message;
+    note_failure(a, c);
+    vm->pc = CCCC_INVALID_PC;
     return NULL;
 }
 
@@ -217,6 +280,7 @@ static void advance(TokCursor *c, Token *end) {
     while (c->pos != end) {
         c->last = c->pos;
         c->pos  = c->pos->next;
+        c->taken++;
     }
 }
 
@@ -278,18 +342,25 @@ static Token *expect_group(VirtualMachine *vm, TokCursor *c,
     return take(vm, c, tree_end(vm, c->pos));
 }
 
-// The trees before `stop` at depth 0, at least one. With `expr`, a ',' or ';'
-// is not part of the run and a ':' that closes a '?' does not end it.
-static Token *take_until(VirtualMachine *vm, TokCursor *c, const char *stop,
-                         bool expr) {
-    Token *t       = c->pos;
-    int    ternary = 0;
-    bool   found   = false;
+static const char *spelled_any(Token *tok, const char *const *texts, int n) {
+    for (int i = 0; tok && tok->kind != TK_EOF && i < n; i++)
+        if (spelled(tok, texts[i]))
+            return texts[i];
+    return NULL;
+}
+
+// The trees before one of `stops` at depth 0, at least one. With `expr`, a ','
+// or ';' is not part of the run and a ':' that closes a '?' does not end it.
+static Token *take_until(VirtualMachine *vm, TokCursor *c,
+                         const char *const *stops, int num_stops, bool expr) {
+    Token      *t       = c->pos;
+    int         ternary = 0;
+    const char *found   = NULL;
     while (t && t->kind != TK_EOF) {
-        if (spelled(t, stop) && !(ternary && equal(t, ":"))) {
-            found = true;
+        found = ternary && equal(t, ":") ? NULL
+                                         : spelled_any(t, stops, num_stops);
+        if (found)
             break;
-        }
         if (is_closer(t) || (expr && (equal(t, ",") || equal(t, ";"))))
             break;
         if (expr && equal(t, "?"))
@@ -300,10 +371,14 @@ static Token *take_until(VirtualMachine *vm, TokCursor *c, const char *stop,
     }
     if (found && t != c->pos)
         return take(vm, c, t);
-    const char *what = found ? arena_format(vm, "tokens before '%s'", stop)
-                             : arena_format(vm, "'%s'", stop);
     advance(c, t); // report where the run ended
-    return expected(vm, c, what);
+    if (found)
+        return expected(vm, c, arena_format(vm, "tokens before '%s'", found));
+    const char **quoted = arena_alloc(&vm->compiler.parser_arena,
+                                      num_stops * sizeof(*quoted));
+    for (int i = 0; i < num_stops; i++)
+        quoted[i] = arena_format(vm, "'%s'", stops[i]);
+    return expected(vm, c, any_of(vm, quoted, num_stops));
 }
 
 CC_BUILTIN(__builtin_tok_tokenize, 1);
@@ -325,8 +400,7 @@ TokCursor *__builtin_tok_open(Token *tokens) {
     if (!vm)
         return NULL;
     TokCursor *c = arena_alloc(&vm->compiler.parser_arena, sizeof(TokCursor));
-    c->pos       = tokens;
-    c->last      = NULL;
+    *c           = (TokCursor){.pos = tokens};
     return c;
 }
 
@@ -372,13 +446,13 @@ Token *__builtin_tok_expect_group(TokCursor *c, const char *open) {
 CC_BUILTIN(__builtin_tok_until, 2);
 Token *__builtin_tok_until(TokCursor *c, const char *stop) {
     VirtualMachine *vm = __builtin_current_vm;
-    return vm && stop ? take_until(vm, check_cursor(c), stop, false) : NULL;
+    return vm && stop ? take_until(vm, check_cursor(c), &stop, 1, false) : NULL;
 }
 
 CC_BUILTIN(__builtin_tok_expect_expr, 2);
 Token *__builtin_tok_expect_expr(TokCursor *c, const char *stop) {
     VirtualMachine *vm = __builtin_current_vm;
-    return vm && stop ? take_until(vm, check_cursor(c), stop, true) : NULL;
+    return vm && stop ? take_until(vm, check_cursor(c), &stop, 1, true) : NULL;
 }
 
 CC_BUILTIN(__builtin_tok_rest, 1);
@@ -1108,8 +1182,69 @@ static bool touches(Token *a, Token *b) {
     return a->loc + a->len == b->loc;
 }
 
-static struct SyntaxPattern *compile_pattern(VirtualMachine *vm,
-                                             SyntaxReg      *reg) {
+typedef struct {
+    VirtualMachine       *vm;
+    SyntaxReg            *reg;
+    struct SyntaxPattern *p;
+} PatCompiler;
+
+static void *pat_alloc(PatCompiler *pc, size_t size) {
+    return memset(arena_alloc(&pc->vm->compiler.parser_arena, size + 1), 0,
+                  size);
+}
+
+// The `$` of a `$(`.
+static bool opens_repeat(Token *t) {
+    return t->len == 1 && t->loc[0] == '$' && equal(t->next, "(") &&
+           touches(t, t->next);
+}
+
+// Reads what follows the `)` at `t` into `g`; returns the operator.
+static Token *read_operator(PatCompiler *pc, Token *t, PatStep *g) {
+    static const char OPS[] = "*+?";
+    Token            *op    = t->next;
+    bool is_op = op->kind != TK_EOF && op->len == 1 && strchr(OPS, *op->loc);
+    if (!is_op && op->kind != TK_EOF && !closer_of(op) && !is_closer(op) &&
+        op->loc[0] != '$') {
+        g->sep = arena_strndup(pc->vm, op->loc, op->len);
+        op     = op->next;
+        is_op  = op->kind != TK_EOF && op->len == 1 && strchr(OPS, *op->loc);
+    }
+    if (!is_op)
+        pattern_error(pc->vm, pc->reg,
+                      "'$(...)' needs '*', '+' or '?' after it, or a separator "
+                      "and then '*' or '+'");
+    g->op = *op->loc;
+    if (g->sep && g->op == '?')
+        pattern_error(pc->vm, pc->reg, "'$(...)?' takes no separator");
+    return op;
+}
+
+// Reads steps from `t` up to the end of the pattern, or of the group they are
+// in, and returns that token.
+static Token *read_steps(PatCompiler *pc, Token *t, bool in_group,
+                         PatStep **out, int *count);
+
+static Token *read_group(PatCompiler *pc, Token *t, PatStep *g) {
+    struct SyntaxPattern *p = pc->p;
+    g->kind                 = PAT_GROUP;
+    g->first = p->num_captures;
+    t        = read_steps(pc, t->next->next, true, &g->body, &g->count);
+    g->last  = p->num_captures;
+    t        = read_operator(pc, t, g);
+    if (g->op != '?')
+        for (int i = g->first; i < g->last; i++)
+            p->captures[i].depth++;
+    bool solid = false;
+    for (int i = 0; i < g->count; i++)
+        solid |= g->body[i].kind != PAT_GROUP || g->body[i].op == '+';
+    if (!solid)
+        pattern_error(pc->vm, pc->reg,
+                      "a '$(...)' needs something in it that is always there");
+    return t;
+}
+
+static void read_capture(PatCompiler *pc, Token **at, PatStep *step) {
     static const struct {
         const char *name;
         PatKind     kind;
@@ -1118,92 +1253,200 @@ static struct SyntaxPattern *compile_pattern(VirtualMachine *vm,
         {"string", PAT_STRING}, {"const", PAT_CONST}, {"list", PAT_LIST},
         {"array", PAT_ARRAY},   {"block", PAT_BLOCK}, {"expr", PAT_EXPR},
     };
+    VirtualMachine *vm = pc->vm;
+    Token          *t  = *at;
+    step->kind         = PAT_TREE;
+    step->text         = arena_strndup(vm, t->loc + 1, t->len - 1);
+    Token *n           = t->next;
+    if (equal(n, "...") && touches(t, n)) {
+        step->kind = PAT_REST;
+        t          = n;
+    } else if (equal(n, ":") && touches(t, n) && n->next->kind != TK_EOF &&
+               touches(n, n->next)) {
+        t = n->next;
+        for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
+            if (spelled(t, KINDS[i].name))
+                step->kind = KINDS[i].kind;
+        if (step->kind == PAT_TREE)
+            pattern_error(vm, pc->reg,
+                          arena_format(vm, "unknown capture kind '%.*s'",
+                                       t->len, t->loc));
+    }
+    *at                     = t;
+    struct SyntaxPattern *p = pc->p;
+    for (int i = 0; i < p->num_captures; i++)
+        if (!strcmp(p->captures[i].name, step->text))
+            pattern_error(vm, pc->reg,
+                          arena_format(vm, "'$%s' is captured twice",
+                                       step->text));
+    step->capture                    = p->num_captures++;
+    p->captures[step->capture].name  = step->text;
+    p->captures[step->capture].depth = 0;
+}
+
+static Token *read_steps(PatCompiler *pc, Token *t, bool in_group,
+                         PatStep **out, int *count) {
+    int size = 0;
+    for (Token *u = t; u->kind != TK_EOF; u = u->next)
+        size++;
+    PatStep     *steps = pat_alloc(pc, size * sizeof(*steps));
+    const char **open  = pat_alloc(pc, size * sizeof(*open));
+    int          nest = 0, n = 0;
+    for (; t->kind != TK_EOF; t = t->next) {
+        PatStep *step = &steps[n];
+        if (t->len > 1 && t->loc[0] == '$') {
+            read_capture(pc, &t, step);
+        } else if (opens_repeat(t)) {
+            t = read_group(pc, t, step);
+        } else {
+            step->text = arena_strndup(pc->vm, t->loc, t->len);
+            if (closer_of(t)) {
+                open[nest++] = closer_of(t);
+            } else if (is_closer(t)) {
+                if (!nest && in_group && equal(t, ")"))
+                    break;
+                if (!nest || !equal(t, open[--nest]))
+                    pattern_error(pc->vm, pc->reg,
+                                  "unbalanced brackets in the pattern");
+            }
+        }
+        n++;
+    }
+    if (nest || (in_group && t->kind == TK_EOF))
+        pattern_error(pc->vm, pc->reg, "unbalanced brackets in the pattern");
+    *out   = steps;
+    *count = n;
+    return t;
+}
+
+// The steps after a place in the pattern: `steps[next..count]`, then what comes
+// after the group they are in.
+typedef struct Follow {
+    PatStep             *steps;
+    int                  next, count;
+    PatStep             *group;
+    const struct Follow *outer;
+} Follow;
+
+// The literals that can come at a place.
+typedef struct {
+    const char **texts;
+    int          count;
+    bool         open; // so can a capture, or the end of the pattern
+} Stops;
+
+static bool spelled_in(const char *const *texts, int n, const char *text) {
+    for (int i = 0; i < n; i++)
+        if (!strcmp(texts[i], text))
+            return true;
+    return false;
+}
+
+static void add_stop(PatCompiler *pc, Stops *s, const char *text) {
+    if (spelled_in(s->texts, s->count, text))
+        return;
+    const char **more = pat_alloc(pc, (s->count + 1) * sizeof(*more));
+    if (s->count)
+        memcpy(more, s->texts, s->count * sizeof(*more));
+    more[s->count++] = text;
+    s->texts         = more;
+}
+
+// Adds what steps[i..count] can start with; true if they can match nothing.
+static bool add_first(PatCompiler *pc, Stops *s, PatStep *steps, int i,
+                      int count) {
+    for (; i < count; i++) {
+        PatStep *step = &steps[i];
+        if (step->kind == PAT_LITERAL)
+            add_stop(pc, s, step->text);
+        else if (step->kind == PAT_GROUP)
+            add_first(pc, s, step->body, 0, step->count);
+        else
+            s->open = true;
+        if (step->kind != PAT_GROUP || step->op == '+')
+            return false;
+    }
+    return true;
+}
+
+static void add_follow(PatCompiler *pc, Stops *s, const Follow *f) {
+    if (!add_first(pc, s, f->steps, f->next, f->count))
+        return;
+    if (!f->outer) {
+        s->open = true;
+        return;
+    }
+    if (f->group->sep)
+        add_stop(pc, s, f->group->sep);
+    else if (f->group->op != '?')
+        add_first(pc, s, f->group->body, 0, f->group->count);
+    add_follow(pc, s, f->outer);
+}
+
+// Finds where each open-ended step stops.
+static void find_stops(PatCompiler *pc, PatStep *steps, int count,
+                       PatStep *group, const Follow *outer) {
+    for (int i = 0; i < count; i++) {
+        PatStep *step  = &steps[i];
+        Follow   after = {steps, i + 1, count, group, outer};
+        Stops    stops = {0};
+        if (step->kind == PAT_GROUP) {
+            Stops own = {0};
+            add_follow(pc, &stops, &after);
+            add_first(pc, &own, step->body, 0, step->count);
+            int n = 0;
+            for (int k = 0; k < stops.count; k++)
+                if (!spelled_in(own.texts, own.count, stops.texts[k]))
+                    stops.texts[n++] = stops.texts[k];
+            stops.count = n;
+            find_stops(pc, step->body, step->count, step, &after);
+        } else if (step->kind == PAT_REST || step->kind == PAT_EXPR) {
+            add_follow(pc, &stops, &after);
+            if (stops.open)
+                pattern_error(
+                    pc->vm, pc->reg,
+                    arena_format(pc->vm, "'$%s%s' needs a literal after it",
+                                 step->text,
+                                 step->kind == PAT_REST ? "..." : ":expr"));
+        }
+        step->stops     = stops.texts;
+        step->num_stops = stops.count;
+    }
+}
+
+static struct SyntaxPattern *compile_pattern(VirtualMachine *vm,
+                                             SyntaxReg      *reg) {
     Token *tok   = reject_deferred_errors(
         vm, tokenize_string(vm, "<syntax pattern>", reg->pattern));
     int    count = 0;
     for (Token *t = tok; t->kind != TK_EOF; t = t->next)
         count++;
 
-    struct SyntaxPattern *p =
-        arena_alloc(&vm->compiler.parser_arena, sizeof(*p));
-    *p = (struct SyntaxPattern){
-        .steps = arena_alloc(&vm->compiler.parser_arena,
-                             count * sizeof(*p->steps))};
-    const char **open  = arena_alloc(&vm->compiler.parser_arena,
-                                     count * sizeof(*open));
-    int          depth = 0;
-    for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
-        PatStep step = {PAT_LITERAL, arena_strndup(vm, t->loc, t->len)};
-        if (t->len > 1 && t->loc[0] == '$') {
-            step = (PatStep){PAT_TREE,
-                             arena_strndup(vm, t->loc + 1, t->len - 1)};
-            Token *n = t->next;
-            if (equal(n, "...") && touches(t, n)) {
-                step.kind = PAT_REST;
-                t         = n;
-            } else if (equal(n, ":") && touches(t, n) &&
-                       n->next->kind != TK_EOF && touches(n, n->next)) {
-                t = n->next;
-                for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++)
-                    if (spelled(t, KINDS[i].name))
-                        step.kind = KINDS[i].kind;
-                if (step.kind == PAT_TREE)
-                    pattern_error(vm, reg,
-                                  arena_format(vm,
-                                               "unknown capture kind '%.*s'",
-                                               t->len, t->loc));
-            }
-            for (int i = 0; i < p->count; i++)
-                if (p->steps[i].kind != PAT_LITERAL &&
-                    !strcmp(p->steps[i].text, step.text))
-                    pattern_error(vm, reg,
-                                  arena_format(vm, "'$%s' is captured twice",
-                                               step.text));
-            p->captures++;
-        } else if (closer_of(t)) {
-            open[depth++] = closer_of(t);
-        } else if (is_closer(t)) {
-            if (!depth || !equal(t, open[--depth]))
-                pattern_error(vm, reg, "unbalanced brackets in the pattern");
-        }
-        p->steps[p->count++] = step;
-    }
-    if (depth)
-        pattern_error(vm, reg, "unbalanced brackets in the pattern");
-
-    for (int i = 0; i < p->count; i++) {
-        PatStep *s = &p->steps[i];
-        if ((s->kind == PAT_REST || s->kind == PAT_EXPR) &&
-            (i + 1 == p->count || p->steps[i + 1].kind != PAT_LITERAL))
-            pattern_error(
-                vm, reg,
-                arena_format(vm, "'$%s%s' needs a literal after it", s->text,
-                             s->kind == PAT_REST ? "..." : ":expr"));
-    }
+    PatCompiler           pc = {vm, reg};
+    struct SyntaxPattern *p = pc.p = pat_alloc(&pc, sizeof(*p));
+    p->captures                    = pat_alloc(&pc, count * sizeof(*p->captures));
+    read_steps(&pc, tok, false, &p->steps, &p->count);
+    find_stops(&pc, p->steps, p->count, NULL, NULL);
     return p;
 }
 
 int cc_syntax_capture_index(struct SyntaxPattern *p, Token *name) {
-    int n = 0;
-    for (int i = 0; i < p->count; i++) {
-        if (p->steps[i].kind == PAT_LITERAL)
-            continue;
-        if (equal(name, p->steps[i].text))
-            return n;
-        n++;
-    }
+    for (int i = 0; i < p->num_captures; i++)
+        if (equal(name, p->captures[i].name))
+            return i;
     return -1;
 }
 
 const char *cc_syntax_capture_name(struct SyntaxPattern *p, int index) {
-    for (int i = 0; i < p->count; i++)
-        if (p->steps[i].kind != PAT_LITERAL && !index--)
-            return p->steps[i].text;
-    return NULL;
+    return p->captures[index].name;
 }
 
 int cc_syntax_capture_count(struct SyntaxPattern *p) {
-    return p->captures;
+    return p->num_captures;
+}
+
+int cc_syntax_capture_depth(struct SyntaxPattern *p, int index) {
+    return p->captures[index].depth;
 }
 
 static Token *expect_class(VirtualMachine *vm, TokCursor *c, PatKind kind) {
@@ -1231,25 +1474,179 @@ static Token *expect_class(VirtualMachine *vm, TokCursor *c, PatKind kind) {
     return ok ? take(vm, c, c->pos->next) : expected(vm, c, what);
 }
 
-// Runs the steps on `c`, filling `captures` in pattern order. A failure is
+// --- Repeated captures -------------------------------------------------------
+
+static TokenSeq *new_seq(VirtualMachine *vm) {
+    TokenSeq *s = arena_alloc(&vm->compiler.parser_arena, sizeof(*s));
+    *s          = (TokenSeq){0};
+    cccc_comptime_handle_add(vm, s, CC_H_TOKEN_SEQ);
+    return s;
+}
+
+static void seq_add(VirtualMachine *vm, TokenSeq *s, void *item, bool nested) {
+    if (s->len == s->cap) {
+        s->cap       = s->cap ? s->cap * 2 : 8;
+        void **items = arena_alloc(&vm->compiler.parser_arena,
+                                   s->cap * sizeof(*items));
+        if (s->len)
+            memcpy(items, s->items, s->len * sizeof(*items));
+        s->items = items;
+    }
+    s->nested          = nested;
+    s->items[s->len++] = item;
+}
+
+static TokenSeq *check_seq(TokenSeq *s) {
+    if (!s)
+        fail(__builtin_current_vm, NULL, "TokenSeq is NULL");
+    return s;
+}
+
+static void seq_append(TokenSeq *s, void *item, bool nested) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (check_seq(s)->len && s->nested != nested)
+        fail(vm, NULL,
+             nested ? "TokSeqAddSeq: the list holds Token * entries"
+                    : "TokSeqAdd: the list holds TokenSeq * entries");
+    seq_add(vm, s, item, nested);
+}
+
+static void *seq_entry(TokenSeq *s, int index, bool nested) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (index < 0 || index >= check_seq(s)->len)
+        fail(vm, NULL,
+             arena_format(vm, "%s: index %d is outside a list of %d",
+                          nested ? "TokSeqSeqAt" : "TokSeqAt", index, s->len));
+    if (s->nested != nested)
+        fail(vm, NULL,
+             nested ? "TokSeqSeqAt: the entries are Token *, use TokSeqAt"
+                    : "TokSeqAt: the entries are TokenSeq *, use TokSeqSeqAt");
+    return s->items[index];
+}
+
+CC_BUILTIN(__builtin_tok_seq_new, 0);
+TokenSeq *__builtin_tok_seq_new(void) {
+    return new_seq(__builtin_current_vm);
+}
+
+CC_BUILTIN(__builtin_tok_seq_add, 2);
+void __builtin_tok_seq_add(TokenSeq *s, Token *tokens) {
+    seq_append(s, tokens, false);
+}
+
+CC_BUILTIN(__builtin_tok_seq_add_seq, 2);
+void __builtin_tok_seq_add_seq(TokenSeq *s, TokenSeq *inner) {
+    seq_append(s, check_seq(inner), true);
+}
+
+CC_BUILTIN(__builtin_tok_seq_len, 1);
+int __builtin_tok_seq_len(TokenSeq *s) {
+    return check_seq(s)->len;
+}
+
+CC_BUILTIN(__builtin_tok_seq_at, 2);
+Token *__builtin_tok_seq_at(TokenSeq *s, int index) {
+    return seq_entry(s, index, false);
+}
+
+CC_BUILTIN(__builtin_tok_seq_seq_at, 2);
+TokenSeq *__builtin_tok_seq_seq_at(TokenSeq *s, int index) {
+    return seq_entry(s, index, true);
+}
+
+// --- Matching ----------------------------------------------------------------
+
+static void match_steps(VirtualMachine *vm, struct SyntaxPattern *p,
+                        PatStep *steps, int count, int level, TokCursor *c,
+                        void **captures);
+
+// What `$x` matched is followed by something the pattern does not allow.
+static void hint_wider(VirtualMachine *vm, struct SyntaxAttempt *a,
+                       TokCursor *c, PatStep *before) {
+    if (before->kind != PAT_TREE)
+        return;
+    a->hint_at = c->taken;
+    a->hint    = arena_format(
+        vm, "('$%s' is one token or group; use $%s:expr or $%s... for more)",
+        before->text, before->text, before->text);
+}
+
+// Values for the captures [first, last) with `level` repetitions around them:
+// an empty list for one that repeats further in, else nothing.
+static void blank_captures(VirtualMachine *vm, struct SyntaxPattern *p,
+                           int first, int last, int level, void **captures) {
+    for (int i = first; i < last; i++)
+        captures[i] = p->captures[i].depth > level ? new_seq(vm) : NULL;
+}
+
+// Rounds are taken while they match. One that fails at its first token ends
+// them, and the cursor goes back to before its separator.
+static void match_group(VirtualMachine *vm, struct SyntaxPattern *p,
+                        PatStep *g, int level, TokCursor *c,
+                        void **captures) {
+    struct SyntaxAttempt *a       = cc_tooling(vm)->syntax_try;
+    bool                  repeats = g->op != '?';
+    void                **round   = captures;
+    if (repeats) {
+        level++;
+        round = arena_alloc(&vm->compiler.parser_arena,
+                            (p->num_captures + 1) * sizeof(*round));
+    }
+    for (int n = 0; repeats || !n; n++) {
+        TokCursor before = *c;
+        if (n && g->sep) {
+            if (at_end(c) || !spelled(c->pos, g->sep)) {
+                note_miss(a, c, arena_format(vm, "'%s'", g->sep));
+                hint_wider(vm, a, c, &g->body[g->count - 1]);
+                return;
+            }
+            advance(c, c->pos->next);
+        }
+        bool needed = !n && g->op == '+';
+        if (spelled_any(c->pos, g->stops, g->num_stops)) {
+            if (needed && g->body[0].kind == PAT_TREE) {
+                expected(vm, c, "a token or group");
+                return;
+            }
+            if (!needed) {
+                *c = before;
+                return;
+            }
+        }
+        int start = c->taken;
+        blank_captures(vm, p, g->first, g->last, level, round);
+        match_steps(vm, p, g->body, g->count, level, c, round);
+        if (a->failed) {
+            if (needed || c->taken != start)
+                return;
+            a->failed = false;
+            *c        = before;
+            return;
+        }
+        if (repeats)
+            for (int i = g->first; i < g->last; i++)
+                seq_add(vm, captures[i], round[i],
+                        p->captures[i].depth > level);
+    }
+}
+
+// Runs the steps on `c`, storing each capture by its index. A failure is
 // recorded in the attempt.
-static void match_pattern(VirtualMachine *vm, struct SyntaxPattern *p,
-                          TokCursor *c, Token **captures) {
+static void match_steps(VirtualMachine *vm, struct SyntaxPattern *p,
+                        PatStep *steps, int count, int level, TokCursor *c,
+                        void **captures) {
     struct SyntaxAttempt *a = cc_tooling(vm)->syntax_try;
-    int                   n = 0;
-    for (int i = 0; i < p->count && !a->failed; i++) {
-        PatStep *s = &p->steps[i];
+    for (int i = 0; i < count && !a->failed; i++) {
+        PatStep *s = &steps[i];
         Token   *got;
         switch (s->kind) {
             case PAT_LITERAL:
                 expect_token(vm, c, s->text);
-                if (a->failed && i && p->steps[i - 1].kind == PAT_TREE)
-                    a->message = arena_format(
-                        vm,
-                        "%s ('$%s' is one token or group; use $%s:expr or "
-                        "$%s... for more)",
-                        a->message, p->steps[i - 1].text, p->steps[i - 1].text,
-                        p->steps[i - 1].text);
+                if (a->failed && i)
+                    hint_wider(vm, a, c, &steps[i - 1]);
+                continue;
+            case PAT_GROUP:
+                match_group(vm, p, s, level, c, captures);
                 continue;
             case PAT_TREE:
                 got = at_end(c) ? expected(vm, c, "a token or group")
@@ -1269,15 +1666,31 @@ static void match_pattern(VirtualMachine *vm, struct SyntaxPattern *p,
                 break;
             case PAT_REST:
             case PAT_EXPR:
-                got = take_until(vm, c, p->steps[i + 1].text,
+                got = take_until(vm, c, s->stops, s->num_stops,
                                  s->kind == PAT_EXPR);
                 break;
             default:
                 got = expect_class(vm, c, s->kind);
                 break;
         }
-        captures[n++] = got;
+        captures[s->capture] = got;
     }
+}
+
+static void **match_pattern(VirtualMachine *vm, struct SyntaxPattern *p,
+                            TokCursor *c) {
+    struct SyntaxAttempt *a        = cc_tooling(vm)->syntax_try;
+    void                **captures = arena_alloc(
+        &vm->compiler.parser_arena, (p->num_captures + 1) * sizeof(*captures));
+    blank_captures(vm, p, 0, p->num_captures, 0, captures);
+    match_steps(vm, p, p->steps, p->count, 0, c, captures);
+    if (a->failed) {
+        a->message = arena_format(vm, "expected %s",
+                                  any_of(vm, a->misses, a->num_misses));
+        if (a->hint && a->hint_at == a->missed_at)
+            a->message = arena_format(vm, "%s %s", a->message, a->hint);
+    }
+    return captures;
 }
 
 // Steps from `from` to `to`; 0 if it is not ahead of `from`.
@@ -1391,8 +1804,7 @@ static Match match_use(Expander *x, Token *use, Token *site,
     for (int i = 0; i < count; i++) {
         MacroFn   *pm = cc_syntax_case_fn(vm, cases[i]);
         TokCursor *c  = arena_alloc(&vm->compiler.parser_arena, sizeof(*c));
-        c->pos        = use->next;
-        c->last       = site;
+        *c            = (TokCursor){.pos = use->next, .last = site};
         cccc_comptime_handle_add(vm, c, CC_H_TOK_CURSOR);
 
         struct SyntaxAttempt *a = new_attempt(vm);
@@ -1406,24 +1818,22 @@ static Match match_use(Expander *x, Token *use, Token *site,
         long long            *args     = &cursor;
         int                   argcount = 1;
         if (p) {
-            Token **captures = arena_alloc(&vm->compiler.parser_arena,
-                                           p->captures * sizeof(*captures));
-            int     depth    = a->depth;
-            a->depth         = -1;
-            match_pattern(vm, p, c, captures);
-            a->depth = depth;
+            int depth       = a->depth;
+            a->depth        = -1;
+            void **captures = match_pattern(vm, p, c);
+            a->depth        = depth;
 
             // The captures go to the parameters of the same names.
-            argcount = p->captures;
+            argcount = p->num_captures;
             args     = arena_alloc(&vm->compiler.parser_arena,
                                    argcount * sizeof(*args));
             int k    = 0;
             for (Type *param          = pm->compiled_fn->ty->params;
                  !a->failed && param; param = param->next, k++) {
-                Token *value = captures[cc_syntax_capture_index(
-                    p, param->param_name)];
-                cccc_comptime_handle_add(vm, value, CC_H_TOKEN);
-                args[k] = (long long)value;
+                int i = cc_syntax_capture_index(p, param->param_name);
+                if (!p->captures[i].depth)
+                    cccc_comptime_handle_add(vm, captures[i], CC_H_TOKEN);
+                args[k] = (long long)captures[i];
             }
         }
         Token *out = NULL;
@@ -1492,8 +1902,7 @@ static Match run_pragma(Expander *x, SyntaxReg *reg, Token *use, Token *site,
     MacroFn *pm = cc_syntax_case_fn(vm, reg);
 
     TokCursor *c = arena_alloc(&vm->compiler.parser_arena, sizeof(*c));
-    c->pos       = pu->args;
-    c->last      = site;
+    *c           = (TokCursor){.pos = pu->args, .last = site};
     cccc_comptime_handle_add(vm, c, CC_H_TOK_CURSOR);
     long long args[2] = {(long long)c};
     int       count   = 1;

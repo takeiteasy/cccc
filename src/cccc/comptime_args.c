@@ -434,6 +434,7 @@ static const struct {
     {"Reader", CC_H_READER},
     {"Unit", CC_H_UNIT},
     {"Program", CC_H_PROGRAM},
+    {"TokenSeq", CC_H_TOKEN_SEQ},
 };
 
 static const char *handle_kind_name(int kind) {

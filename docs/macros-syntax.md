@@ -52,6 +52,7 @@ parsed.
 | `$x:list`, `:array`, `:block` | A `(...)`, `[...]` or `{...}` group, brackets included |
 | `$x...` | Any tokens up to the next pattern literal at bracket depth 0 |
 | `$x:expr` | An expression-shaped run up to the next pattern literal |
+| `$( ... )*`, `+` or `?` | A [repeated or optional group](macros-syntax-repeat.md) |
 
 - `:kind` and `...` touch the name. A literal `:` after a capture takes a space
   (`$x : y`).
