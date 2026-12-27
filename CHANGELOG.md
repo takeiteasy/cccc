@@ -22,8 +22,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `__attribute__((malloc(fn)))` and `malloc(fn, n)`, which name the function that releases the result. Lowered C passes them on to gcc 11 and later, for its `-Wmismatched-dealloc`.
 - **The debugger's `print` takes any C expression**, such as `print arr[i] + 1`, `print *p->next` or a call, evaluated in the selected frame. `print g + 1` printed `g`. A crash in the expression, or in a breakpoint's condition, ends only the expression. `watch`, `rwatch` and `awatch` take anything with an address: `watch p->next->v`.
 
+- **Vector operators.** Arithmetic, bit operators, shifts, comparisons, casts and compound assignment on `vector_size` types work in a native build, with either host compiler. `cccc run` refuses them. See [vectors.md](docs/vectors.md).
+- The inner braces of a `vector_size` vector inside a struct or an array may be left out: `struct { i4 v; } s = {0};`.
+- `NK_VECTOR_OP` and `VectorOp(n)` show a vector operation to comptime code, and `MakeBinary`, `MakeUnary` and `MakeCast` build one.
+
 ### Changed
 
+- `vector_size` refuses an element count that is not a power of two, and `_Bool`, enum and `_BitInt` elements, which not every host compiler accepts.
+- The elements of a `const` vector cannot be assigned.
 - The debugger's `print` and watch commands take an address only as `0x...`; `print 10` is the number 10.
 - **The debugger's `step` and `next` move by source line.** They moved one VM instruction, about ten to a line. The new `stepi` (`si`) and `nexti` (`ni`) do that.
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.

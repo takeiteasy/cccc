@@ -278,6 +278,24 @@ static Node *overloaded_assign(VirtualMachine *vm, Node *call, bool yield_old) {
                     unqualified(vm, lv->ty));
 }
 
+// The operation of `binary` on other operands of the same types.
+static Node *same_op_with(VirtualMachine *vm, Node *binary, Node *lhs,
+                          Node *rhs) {
+    Node *node = new_binary(vm, binary->kind, lhs, rhs, binary->tok);
+    if (binary->kind == ND_VECTOR_OP) {
+        // add_type stops at a node that has a type.
+        add_type(vm, lhs);
+        add_type(vm, rhs);
+        node->val = binary->val;
+        node->ty  = binary->ty;
+    }
+    return node;
+}
+
+static Node *same_op(VirtualMachine *vm, Node *binary, Node *lhs) {
+    return same_op_with(vm, binary, lhs, binary->rhs);
+}
+
 static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     if (binary->kind == ND_COMMA && binary->is_operator_seq) {
         // overloaded_assign evaluates the left operand itself, once.
@@ -321,6 +339,12 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     //   new;
     // })
     cc_reject_dependent(vm, binary->lhs);
+    if (binary->kind == ND_VECTOR_OP && !binary->lhs->ty->is_vector)
+        error_tok(vm, tok,
+                  "incompatible types when assigning to type '%s' from type "
+                  "'%s'",
+                  cc_type_spelling(vm, binary->lhs->lhs->ty),
+                  cc_type_spelling(vm, binary->ty));
     if (binary->lhs->ty->is_atomic) {
         cc_reject_dependent(vm, binary->rhs);
         Node  head = {};
@@ -361,8 +385,8 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
         Node *body =
             new_binary(vm, ND_ASSIGN, new_var_node(vm, new, tok),
-                       new_binary(vm, binary->kind, new_var_node(vm, old, tok),
-                                  new_var_node(vm, val, tok), tok),
+                       same_op_with(vm, binary, new_var_node(vm, old, tok),
+                                    new_var_node(vm, val, tok)),
                        tok);
 
         node_ctl_mut(vm, loop)->then = new_node(vm, ND_BLOCK, tok);
@@ -410,9 +434,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
     if (binary->lhs->kind == ND_VAR) {
         Obj *var = binary->lhs->var;
         return new_binary(vm, ND_ASSIGN, new_var_node(vm, var, tok),
-                          new_binary(vm, binary->kind,
-                                     new_var_node(vm, var, tok), binary->rhs,
-                                     tok),
+                          same_op(vm, binary, new_var_node(vm, var, tok)),
                           tok);
     }
 
@@ -439,7 +461,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
         Node *expr4            = new_binary(
             vm, ND_ASSIGN, expr2,
-            new_binary(vm, binary->kind, expr3, binary->rhs, tok), tok);
+            same_op(vm, binary, expr3), tok);
 
         return new_binary(vm, ND_COMMA, expr1, expr4, tok);
     }
@@ -463,7 +485,7 @@ static Node *to_assign_impl(VirtualMachine *vm, Node *binary, bool yield_old) {
 
     Node *expr2            = new_binary(
         vm, ND_ASSIGN, store_deref,
-        new_binary(vm, binary->kind, load_deref, binary->rhs, tok), tok);
+        same_op(vm, binary, load_deref), tok);
 
     return new_binary(vm, ND_COMMA, expr1, expr2, tok);
 }
@@ -910,20 +932,19 @@ static void warn_equality(VirtualMachine *vm, const char *sym, Node *lhs,
 
 // A comparison of lhs and rhs. A struct or union operand has no built-in
 // comparison. `swap` stores `a > b` as `b < a`.
-// A vector has a layout but no operations, so decaying it to a pointer would
-// quietly compute something else.
+// A vector never decays to a pointer.
 void reject_vector(VirtualMachine *vm, Node *node, Token *tok) {
     add_type(vm, node);
     if (node->ty && node->ty->is_vector && !vm->compiler.in_type_lookahead)
-        error_tok(vm, tok, "vector values are not supported");
+        error_tok(vm, tok, "a vector does not convert to a pointer");
 }
 
 Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
                             bool swap, Node *lhs, Node *rhs, Token *tok) {
-    add_type(vm, lhs);
-    add_type(vm, rhs);
-    reject_vector(vm, lhs, tok);
-    reject_vector(vm, rhs, tok);
+    Node *lanes = vector_binary(vm, kind, sym, swap ? rhs : lhs,
+                                swap ? lhs : rhs, tok);
+    if (lanes)
+        return lanes;
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
     if (kind == ND_EQ || kind == ND_NE)
@@ -1125,7 +1146,8 @@ static Node *shift(VirtualMachine *vm, Token **rest, Token *tok) {
                 node->ty = ty_error;
                 continue;
             }
-            if (is_aggregate(node->ty) || is_aggregate(rhs->ty)) {
+            if (is_aggregate(node->ty) || is_aggregate(rhs->ty) ||
+                node->ty->is_vector || rhs->ty->is_vector) {
                 node = binary_op(vm, ND_SHL, "<<", node, rhs, start);
                 continue;
             }
@@ -1163,7 +1185,8 @@ static Node *shift(VirtualMachine *vm, Token **rest, Token *tok) {
                 node->ty = ty_error;
                 continue;
             }
-            if (is_aggregate(node->ty) || is_aggregate(rhs->ty)) {
+            if (is_aggregate(node->ty) || is_aggregate(rhs->ty) ||
+                node->ty->is_vector || rhs->ty->is_vector) {
                 node = binary_op(vm, ND_SHR, ">>", node, rhs, start);
                 continue;
             }
@@ -1249,8 +1272,9 @@ bool arith_operand_ok(Type *ty, bool integer_only) {
 // an error.
 static Node *binary_op(VirtualMachine *vm, NodeKind kind, const char *sym,
                        Node *lhs, Node *rhs, Token *tok) {
-    add_type(vm, lhs);
-    add_type(vm, rhs);
+    Node *lanes = vector_binary(vm, kind, sym, lhs, rhs, tok);
+    if (lanes)
+        return lanes;
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty) ||
         !arith_operand_ok(lhs->ty, kind != ND_MUL && kind != ND_DIV) ||
         !arith_operand_ok(rhs->ty, kind != ND_MUL && kind != ND_DIV))
@@ -1277,6 +1301,17 @@ static void check_stride(VirtualMachine *vm, Token *tok, Type *base) {
 }
 
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
+    Node *lanes = vector_binary(vm, ND_ADD, "+", lhs, rhs, tok);
+    if (lanes)
+        return lanes;
+    Node *node = new_element_add(vm, lhs, rhs, tok);
+    if (is_dependent(node->ty))
+        node->val = 0;
+    return node;
+}
+
+// The address a subscript reads, where a vector counts as its elements.
+Node *new_element_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     add_type(vm, lhs);
     add_type(vm, rhs);
 
@@ -1289,6 +1324,7 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
     if (is_dependent(lhs->ty) || is_dependent(rhs->ty)) {
         Node *node = new_binary(vm, ND_ADD, lhs, rhs, tok);
         node->ty   = ty_comptime;
+        node->val  = CC_OPEN_ELEMENT;
         return node;
     }
 
@@ -1347,6 +1383,9 @@ Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
 
 // Like `+`, `-` is overloaded for the pointer type.
 Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
+    Node *lanes = vector_binary(vm, ND_SUB, "-", lhs, rhs, tok);
+    if (lanes)
+        return lanes;
     add_type(vm, lhs);
     add_type(vm, rhs);
 
@@ -1458,8 +1497,6 @@ static Node *add(VirtualMachine *vm, Token **rest, Token *tok) {
         if (equal(tok, "+") || equal(tok, "-")) {
             bool  plus = equal(tok, "+");
             Node *rhs  = mul_gap(vm, &tok, tok->next);
-            reject_vector(vm, node, start);
-            reject_vector(vm, rhs, start);
             node = plus ? new_add(vm, node, rhs, start)
                         : new_sub(vm, node, rhs, start);
             continue;
@@ -1546,8 +1583,13 @@ Node *cast(VirtualMachine *vm, Token **rest, Token *tok) {
         tok          = skip(vm, tok, ")");
 
         Node *expr   = cast(vm, &tok, tok);
-        if (ty->kind != TY_VOID)
-            reject_vector(vm, expr, start);
+        Node *kept = vm->compiler.in_type_lookahead
+                         ? NULL
+                         : vector_cast(vm, expr, ty, start);
+        if (kept) {
+            *rest = tok;
+            return kept;
+        }
 
         // Warn when a cast discards the _Atomic qualifier from a pointer type.
         // <stdatomic.h>'s macros cast for the host compiler's sake.
@@ -1730,7 +1772,16 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
     Token *tok = node->tok;
     switch (node->kind) {
         case ND_ADD:
-            out = new_add(vm, l, r, tok);
+            if (node->val == CC_OPEN_ELEMENT) {
+                bool rvalue;
+                l   = vector_subscript(vm, l, &rvalue, tok);
+                out = new_element_add(vm, l, r, tok);
+            } else {
+                out = new_add(vm, l, r, tok);
+            }
+            break;
+        case ND_VECTOR_OP:
+            out = vector_operation(vm, (int)node->val, l, r, tok);
             break;
         case ND_SUB:
             out = new_sub(vm, l, r, tok);

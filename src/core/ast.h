@@ -778,6 +778,9 @@ typedef enum {
             // codegen replaces with the length of the enclosing function's
             // parameter list -- resolved there, not at parse time, so it is
             // right under quote templates and reflection-built bodies.
+    ND_VECTOR_OP = 63, // Lane-wise vector operation, native output only; val =
+                       // the scalar operation's kind (ND_ADD, ND_LT, ...) or
+                       // ND_CAST to keep the bits, rhs = NULL when unary
 } NodeKind;
 
 // Linked list of locals with __attribute__((cleanup(fn))) in one block scope.

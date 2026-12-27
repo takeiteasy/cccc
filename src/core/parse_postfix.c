@@ -35,6 +35,9 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
 }
 
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
+    add_type(vm, operand);
+    if (operand->ty->is_vector)
+        return vector_cast(vm, operand, operand->ty, tok);
     check_unary_operand(vm, "+", operand, false, tok);
     if (is_dependent(operand->ty))
         return new_cast(vm, operand, ty_comptime);
@@ -46,6 +49,9 @@ Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
 }
 
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok) {
+    Node *lanes = vector_unary(vm, ND_NEG, "-", operand, tok);
+    if (lanes)
+        return lanes;
     check_unary_operand(vm, "-", operand, false, tok);
     return new_unary(vm, ND_NEG, operand, tok);
 }
@@ -67,6 +73,9 @@ Node *cc_unary_bitnot(VirtualMachine *vm, Node *operand, Token *tok) {
         conj->ty   = unqualified(vm, operand->ty);
         return conj;
     }
+    Node *lanes = vector_unary(vm, ND_BITNOT, "~", operand, tok);
+    if (lanes)
+        return lanes;
     check_unary_operand(vm, "~", operand, true, tok);
     return new_unary(vm, ND_BITNOT, operand, tok);
 }
@@ -747,10 +756,12 @@ static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
         return to_assign_post(vm, addend > 0 ? new_add(vm, node, one, tok)
                                              : new_sub(vm, node, one, tok));
     }
-    // A _Bool store saturates to 0/1, so the old value cannot be rebuilt from
-    // the new one: `p = &A, old = *p, *p += addend, old`.
-    if (node->ty->kind == TY_BOOL &&
-        !(node->kind == ND_MEMBER && node->member->is_bitfield)) {
+    // A _Bool store saturates to 0/1 and `+ 1` absorbs a vector's small
+    // elements, so the old value cannot be rebuilt from the new one:
+    // `p = &A, old = *p, *p += addend, old`.
+    if ((node->ty->kind == TY_BOOL &&
+         !(node->kind == ND_MEMBER && node->member->is_bitfield)) ||
+        (node->ty->is_vector && !node->ty->is_atomic)) {
         Obj  *p                = new_lvar(vm, "", 0, pointer_to(vm, node->ty));
         Obj  *old              = new_lvar(vm, "", 0, unqualified(vm, node->ty));
         Node *addr             = new_unary(vm, ND_ADDR, node, tok);
@@ -762,8 +773,9 @@ static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
             vm, ND_ASSIGN, new_var_node(vm, old, tok),
             new_unary(vm, ND_DEREF, new_var_node(vm, p, tok), tok), tok);
         Node *deref = new_unary(vm, ND_DEREF, new_var_node(vm, p, tok), tok);
-        Node *store =
-            to_assign(vm, new_add(vm, deref, new_num(vm, addend, tok), tok));
+        Node *one   = new_num(vm, 1, tok);
+        Node *store = to_assign(vm, addend > 0 ? new_add(vm, deref, one, tok)
+                                               : new_sub(vm, deref, one, tok));
         Node *seq = new_binary(vm, ND_COMMA, set, save, tok);
         seq       = new_binary(vm, ND_COMMA, seq, store, tok);
         return new_binary(vm, ND_COMMA, seq, new_var_node(vm, old, tok), tok);
@@ -872,7 +884,8 @@ static Node *builtin_offsetof(VirtualMachine *vm, Token **rest, Token *tok) {
             Node *index = expr(vm, &tok, tok);
             tok         = skip(vm, tok, "]");
             node        = new_unary(vm, ND_DEREF,
-                                    new_add(vm, node, index, start), start);
+                                    new_element_add(vm, node, index, start),
+                                    start);
         } else {
             break;
         }
@@ -1079,8 +1092,15 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             }
 
             reject_vector(vm, idx, start);
-            node =
-                new_unary(vm, ND_DEREF, new_add(vm, node, idx, start), start);
+            bool rvalue = false;
+            Node *vec   = vector_subscript(vm, node, &rvalue, start);
+            node        = new_unary(vm, ND_DEREF,
+                                    new_element_add(vm, vec, idx, start), start);
+            vector_element_type(vm, vec, node);
+            if (rvalue) {
+                add_type(vm, node);
+                node = new_cast(vm, node, unqualified(vm, node->ty));
+            }
             continue;
         }
 
@@ -1984,7 +2004,7 @@ static Node *generic_selection(VirtualMachine *vm, Token **rest, Token *tok) {
     Type *t1 = ctrl->ty;
     if (t1->kind == TY_FUNC)
         t1 = pointer_to(vm, t1);
-    else if (t1->kind == TY_ARRAY)
+    else if (t1->kind == TY_ARRAY && !t1->is_vector)
         t1 = pointer_to(vm, t1->base);
     t1              = copy_type(vm, t1);
     t1->is_const    = false;
@@ -2303,7 +2323,7 @@ static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
     if (ty->kind == TY_VOID) {
         value = new_cast(vm, new_num(vm, 0, last->tok), ty_void);
     } else {
-        if (ty->kind == TY_ARRAY)
+        if (ty->kind == TY_ARRAY && !ty->is_vector)
             ty = pointer_to(vm, ty->base);
         else if (ty->kind == TY_FUNC)
             ty = pointer_to(vm, ty);

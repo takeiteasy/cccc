@@ -171,6 +171,7 @@ typedef enum {
     NK_DYNOBJ_SIZE    = 60,
     NK_FENCE          = 61,
     NK_VA_NAMED_COUNT = 62,
+    NK_VECTOR_OP      = 63,
 } NodeKind;
 
 /*! @brief Which statement an NK_GOTO node came from, returned by

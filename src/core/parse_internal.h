@@ -513,10 +513,23 @@ void mark_addr_escapes(Node *node, Obj *fn);
 void mark_nested_captures(Obj *fn, Node *node);
 void  reject_vector(VirtualMachine *vm, Node *node, Token *tok);
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
+Node *new_element_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
 
 bool arith_operand_ok(Type *ty, bool integer_only);
+
+// vector.c. The operator functions return NULL when no operand is a vector.
+Type *vector_of(VirtualMachine *vm, Type *elem, int lanes);
+Node *vector_binary(VirtualMachine *vm, int op, const char *sym, Node *lhs,
+                    Node *rhs, Token *tok);
+Node *vector_unary(VirtualMachine *vm, int op, const char *sym, Node *operand,
+                   Token *tok);
+Node *vector_operation(VirtualMachine *vm, int op, Node *lhs, Node *rhs,
+                       Token *tok);
+Node *vector_cast(VirtualMachine *vm, Node *expr, Type *to, Token *tok);
+void vector_element_type(VirtualMachine *vm, Node *vec, Node *elem);
+Node *vector_subscript(VirtualMachine *vm, Node *vec, bool *rvalue, Token *tok);
 Obj *new_anon_gvar(VirtualMachine *vm, Type *ty);
 Node *new_binary(VirtualMachine *vm, NodeKind kind, Node *lhs, Node *rhs,
                  Token *tok);

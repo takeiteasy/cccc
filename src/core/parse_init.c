@@ -830,7 +830,7 @@ static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 bool continuing);
 static bool designation(VirtualMachine *vm, Token **rest, Token *tok,
                         Initializer *init, bool cont);
-static void vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+static bool vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init);
 
 // Applies the designation at `tok` to each element of [begin, end]. Only the
@@ -1186,8 +1186,7 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
             return touched;
         }
         if (init->ty->is_vector) {
-            vector_initializer(vm, rest, tok, init);
-            return false;
+            return vector_initializer(vm, rest, tok, init) && touched;
         }
         array_initializer2(vm, rest, tok, init, 0);
         return false;
@@ -1326,23 +1325,35 @@ static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
     return touched;
 }
 
-// A vector takes a value of its own type whole, as a struct does, and has no
-// elided elements.
-static void vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+// A vector takes a value of its own type whole, as a struct does; a scalar
+// starts its elements. True when the value replaces an earlier one.
+static bool vector_initializer(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init) {
     RangeValue *shared;
     Node       *expr = init_value(vm, rest, tok, &shared);
     add_type(vm, expr);
     if (expr->kind != ND_MACRO_CALL)
         cc_reject_dependent(vm, expr);
+    if (expr->kind != ND_MACRO_CALL && !is_error_type(expr->ty) &&
+        !expr->ty->is_vector) {
+        bool replaces = init->expr != NULL;
+        if (replaces) {
+            reset_initializer(init);
+            init->touched  = true;
+            init->replaced = true;
+        }
+        array_initializer2(vm, rest, tok, init, 0);
+        return replaces;
+    }
     if (!check_aggregate_conversion(vm, expr, init->ty, tok, AGGR_INIT))
-        return;
+        return false;
     reset_initializer(init);
     init->touched = true;
     init->expr    = cc_defer_conversion(vm, expr, init->ty, AGGR_INIT, 0);
     if (shared)
         shared->expr = init->expr;
     share_value(init, shared);
+    return true;
 }
 
 static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
@@ -1367,9 +1378,10 @@ static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
     // A compound literal in a range's value starts its own scope.
     RangeScope *outer_range = vm->compiler.range;
     vm->compiler.range      = NULL;
-    // Outside braces there is no elision: a struct or union takes only an
-    // expression of its own type.
-    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && !equal(tok, "{")) {
+    // Outside braces there is no elision: a struct, union or vector takes only
+    // an expression of its own type.
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector) &&
+        !equal(tok, "{")) {
         Node *value = assign(vm, rest, tok);
         init->expr  = value;
         add_type(vm, value);
@@ -1486,7 +1498,7 @@ static Node *init_desg_expr(VirtualMachine *vm, InitDesg *desg, Token *tok) {
     Node *lhs = init_desg_expr(vm, desg->next, tok);
     Node *rhs = new_num(vm, desg->idx, tok);
 
-    return new_unary(vm, ND_DEREF, new_add(vm, lhs, rhs, tok), tok);
+    return new_unary(vm, ND_DEREF, new_element_add(vm, lhs, rhs, tok), tok);
 }
 
 // Combine items[lo..hi) into a *balanced* ND_COMMA tree (height O(log n))
@@ -1642,6 +1654,34 @@ static Node *create_atomic_init(VirtualMachine *vm, Initializer *init, Type *ty,
                       new_binary(vm, ND_COMMA, members, store, tok), tok);
 }
 
+static Node *create_element_inits(VirtualMachine *vm, Initializer *init,
+                                  Type *ty, InitDesg *desg, bool over,
+                                  Token *tok) {
+    // Collect the per-element assignments, then fold them into a balanced
+    // comma tree. Implicitly-zero elements lower to ND_NULL_EXPR, which
+    // emits no code (lvar_initializer already pre-zeroes the whole object
+    // with a single ND_MEMZERO), so we drop them — both to avoid waste and
+    // because they are exactly what makes a partial `= {0}` initialiser
+    // huge. See balanced_comma /.
+    if (ty->array_len <= 0)
+        return new_node(vm, ND_NULL_EXPR, tok);
+    Node **items = malloc((size_t)ty->array_len * sizeof(Node *));
+    if (!items)
+        error_tok(vm, tok, "out of memory building array initializer");
+    int cnt = 0;
+    for (int i = 0; i < ty->array_len; i++) {
+        InitDesg desg2 = {desg, i};
+        Node    *rhs   = create_lvar_init(vm, init->children[i], ty->base,
+                                          &desg2, over, tok);
+        if (rhs->kind != ND_NULL_EXPR)
+            items[cnt++] = rhs;
+    }
+    Node *node = cnt ? balanced_comma(vm, items, 0, cnt, tok)
+                     : new_node(vm, ND_NULL_EXPR, tok);
+    free(items);
+    return node;
+}
+
 static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
                                     Type *ty, InitDesg *desg, bool over,
                                     Token *tok) {
@@ -1675,31 +1715,8 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
         return node;
     }
 
-    if (ty->kind == TY_ARRAY && !(ty->is_vector && init->expr)) {
-        // Collect the per-element assignments, then fold them into a balanced
-        // comma tree. Implicitly-zero elements lower to ND_NULL_EXPR, which
-        // emits no code (lvar_initializer already pre-zeroes the whole object
-        // with a single ND_MEMZERO), so we drop them — both to avoid waste and
-        // because they are exactly what makes a partial `= {0}` initialiser
-        // huge. See balanced_comma /.
-        if (ty->array_len <= 0)
-            return new_node(vm, ND_NULL_EXPR, tok);
-        Node **items = malloc((size_t)ty->array_len * sizeof(Node *));
-        if (!items)
-            error_tok(vm, tok, "out of memory building array initializer");
-        int cnt = 0;
-        for (int i = 0; i < ty->array_len; i++) {
-            InitDesg desg2 = {desg, i};
-            Node    *rhs   = create_lvar_init(vm, init->children[i], ty->base,
-                                              &desg2, over, tok);
-            if (rhs->kind != ND_NULL_EXPR)
-                items[cnt++] = rhs;
-        }
-        Node *node = cnt ? balanced_comma(vm, items, 0, cnt, tok)
-                         : new_node(vm, ND_NULL_EXPR, tok);
-        free(items);
-        return node;
-    }
+    if (ty->kind == TY_ARRAY && !(ty->is_vector && init->expr))
+        return create_element_inits(vm, init, ty, desg, over, tok);
 
     if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && ty->is_atomic)
         return create_atomic_init(vm, init, ty, desg, over, tok);
@@ -1722,9 +1739,11 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
 
     Node *lhs    = init_desg_expr(vm, desg, tok);
     Node *assign = new_binary(vm, ND_ASSIGN, lhs, rhs, tok);
-    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION && !ty->is_vector)
         return assign;
-    Node *rest = create_member_inits(vm, init, ty, desg, true, tok);
+    Node *rest = ty->is_vector
+                     ? create_element_inits(vm, init, ty, desg, true, tok)
+                     : create_member_inits(vm, init, ty, desg, true, tok);
     return rest->kind == ND_NULL_EXPR
                ? assign
                : new_binary(vm, ND_COMMA, assign, rest, tok);

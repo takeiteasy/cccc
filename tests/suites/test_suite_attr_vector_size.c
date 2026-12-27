@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Suite: __attribute__((vector_size(n))) gives a type its size, alignment and
-// elements, and a vector is copied whole; there are no operations on it.
+// elements, and a vector is copied whole.
 
 typedef float  xmm __attribute__((vector_size(16)));
 typedef float  ymm __attribute__((vector_size(32), aligned(16)));
@@ -144,4 +144,34 @@ xmm g_lit  = (xmm){5, 6, 7, 8};
     struct { xmm v; xmm w; } t = {.w = a, .v = b};
     AssertEq(t.v[0], 5);
     AssertEq(t.w[0], 1);
+}
+
+[[cccc::test]] void test_elided_braces(void) {
+    static struct { v8 v; int k; } g = {1, 2, 3, 4, 5, 6, 7, 8, 42};
+    AssertEq(g.v[7], 8);
+    AssertEq(g.k, 42);
+    struct { c23_v v[2]; int k; } z = {0};
+    AssertEq(z.v[1][3], 0);
+    c23_v whole = {9, 8, 7, 6};
+    c23_v a[3]  = {1, 2, 3, 4, whole, 7};
+    AssertEq(a[0][3], 4);
+    AssertEq(a[1][0], 9);
+    AssertEq(a[2][0], 7);
+    struct { c23_v v; int k; } o = {.v = whole, .v[1] = 5, .k = 2};
+    AssertEq(o.v[0], 9);
+    AssertEq(o.v[1], 5);
+}
+
+[[cccc::test]] void test_element_of_a_value(void) {
+    c23_v a = {1, 2, 3, 4}, b = {5, 6, 7, 8};
+    int   n = 1;
+    AssertEq((n ? a : b)[1], 2);
+    AssertEq((a = b)[2], 7);
+    AssertEq(({ b; })[3], 8);
+    AssertEq(_Generic(a, c23_v: 1, int *: 2, default: 3), 1);
+}
+
+// Never called, so the VM does not compile it.
+static inline void unused_add(c23_v *a) {
+    *a += 1;
 }

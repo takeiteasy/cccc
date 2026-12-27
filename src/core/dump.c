@@ -149,6 +149,8 @@ static const char *node_kind_name(NodeKind kind) {
             return "OVERFLOW_ARITH";
         case ND_COMPLEX:
             return "COMPLEX";
+        case ND_VECTOR_OP:
+            return "VECTOR_OP";
         case ND_INIT_SPLICE:
             return "INIT_SPLICE";
         case ND_DYNOBJ_SIZE:

@@ -28,15 +28,19 @@
 typedef struct {
     Token *tok;
     Type  *ty;
+    bool   vector;
 } NativeOnlyUse;
 
 static void note_native_only(NativeOnlyUse *use, Token *tok, Type *ty) {
     if (!use->ty && type_native_only(ty))
-        *use = (NativeOnlyUse){tok, ty};
+        *use = (NativeOnlyUse){tok, ty, false};
 }
 
 static void note_native_only_node(Node *n, void *ctx) {
-    note_native_only(ctx, n->tok, n->ty);
+    NativeOnlyUse *use = ctx;
+    if (n->kind == ND_VECTOR_OP && !use->ty)
+        *use = (NativeOnlyUse){n->tok, n->ty, true};
+    note_native_only(use, n->tok, n->ty);
 }
 
 // The first use in `fn` of a type only the lowered output computes with.
@@ -53,6 +57,10 @@ static NativeOnlyUse find_native_only_use(Obj *fn) {
 
 // Names the type in the refusal the VM gives for a use of it.
 static void refuse_native_only(VirtualMachine *vm, NativeOnlyUse use) {
+    if (use.vector)
+        error_tok(vm, use.tok,
+                  "vector arithmetic is not supported in the VM; build natively "
+                  "(bare cccc)");
     char name[32];
     if (is_decimal(use.ty))
         snprintf(name, sizeof name, "%s",

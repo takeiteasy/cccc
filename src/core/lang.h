@@ -302,6 +302,8 @@ void  cc_reject_dependent(VirtualMachine *vm, Node *node);
 Node *cc_find_dependent_call(Node *node);
 // `val` of an ND_CAST to ty_comptime: unary `+` when zero.
 enum { CC_OPEN_PROMOTE = 1, CC_OPEN_FLOATING };
+// `val` of an ND_ADD to ty_comptime that a subscript made.
+enum { CC_OPEN_ELEMENT = 1 };
 Node *cc_retype(VirtualMachine *vm, Node *node);
 bool cc_call_is_noreturn(VirtualMachine *vm, Node *call);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
@@ -314,6 +316,10 @@ void require_value(VirtualMachine *vm, Node *node);
 // Refuses a void, struct, union or vector operand of a condition, `!`, `&&` or
 // `||`, and a `switch` on anything but an integer.
 void check_condition_operands(VirtualMachine *vm, Node *node);
+char *cc_type_spelling(VirtualMachine *vm, Type *ty); // for a diagnostic
+bool  is_vector_compare(int op);
+const char *vector_op_symbol(int op); // NULL for no lane-wise operation
+bool  adopt_mask_type(VirtualMachine *vm, Node *value, Type *to);
 // Matches __builtin_<libm name>[f|l]; sets *row (table index) and *variant
 // (0 double, 1 float, 2 long double), returns the argument count or 0.
 int libm_builtin_lookup(const char *name, int len, int *row, int *variant);

@@ -48,6 +48,7 @@ block; parameters and compiler temporaries are left out.
 | Switch | `SwitchCaseCount(n)`, `SwitchCaseAt(n, i)`, `SwitchDefault(n)`, `CaseBegin(c)`, `CaseEnd(c)`, `CaseBody(c)` |
 | Goto, break, continue, labels | `LabelName(n)`, `GotoJumpKind(n)` |
 | Atomics and fences | `AtomicOrder(n)`, `AtomicIsWeak(n)`, `CasAddr(n)`, `FenceIsSignal(n)` |
+| Which operator an `NK_VECTOR_OP` applies | `VectorOp(n)` returns `NK_ADD`, `NK_LT`, `NK_CAST` and so on |
 | Bit operations, checked arithmetic | `BitopOp(n)`, `BitopWidth(n)`, `OverflowOp(n)`, `OverflowResultPtr(n)` |
 | Comptime calls not yet expanded | `MacroCallName(n)`, `MacroCallArgCount(n)`, `MacroCallArgAt(n, i)` |
 | Drop implicit conversions | `StripImplicit(n)` |
@@ -84,6 +85,7 @@ Which operands each kind uses:
 |------|----------|
 | `NK_ADD` ... `NK_LOGOR`, `NK_ASSIGN`, `NK_COMMA` | `NodeLhs`, `NodeRhs` |
 | `NK_NEG`, `NK_NOT`, `NK_BITNOT`, `NK_ADDR`, `NK_DEREF`, `NK_CAST` | `NodeLhs` |
+| `NK_VECTOR_OP` (an operator on [vectors](vectors.md)) | `NodeLhs`, `NodeRhs` (`NULL` for `-`, `~` and a cast), `VectorOp` |
 | `NK_MEMBER` | `NodeLhs` (the struct expression), `NodeMember` |
 | `NK_COND` (`?:`), `NK_IF` | `NodeCond`, `NodeThen`, `NodeElse` |
 | `NK_FOR` (also `while`) | `NodeInit`, `NodeCond`, `NodeInc`, `NodeThen` (the body) |

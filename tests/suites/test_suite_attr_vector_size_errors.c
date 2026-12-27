@@ -7,120 +7,303 @@
 typedef float xmm __attribute__((vector_size(16)));
 typedef float ymm __attribute__((vector_size(32)));
 typedef int   xi __attribute__((vector_size(16)));
+typedef int   xi2 __attribute__((vector_size(8)));
+typedef unsigned    xu __attribute__((vector_size(16)));
+typedef short       xs __attribute__((vector_size(16)));
+typedef char        xc __attribute__((vector_size(16)));
+typedef signed char xsc __attribute__((vector_size(16)));
+typedef long        xl __attribute__((vector_size(16)));
+typedef long long   xll __attribute__((vector_size(16)));
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
+[[cccc::test(error = "a vector does not convert to a pointer")]]
 void test_no_pointer_conversion(void) {
-    xmm    a;
+    xmm a;
     float *p = a;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
+[[cccc::test(error = "a vector does not convert to a pointer")]]
 void test_no_dereference(void) {
-    xmm   a;
+    xmm a;
     float f = *a;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
+[[cccc::test(error = "a vector does not convert to a pointer")]]
 void test_no_reversed_subscript(void) {
-    xmm   a;
+    xmm a;
     float f = 2[a];
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_add(void) {
-    xmm a, b;
-    xmm c = a + b;
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_compare(void) {
-    xmm a, b;
-    int c = a == b;
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
-void test_no_cast(void) {
-    xmm a;
-    int c = (int)a;
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "vector values are not supported")]]
+[[cccc::test(error = "a vector does not convert to a pointer")]]
 void test_no_argument(void) {
-    void sink(float *);
-    xmm a;
+    void sink(float *); xmm a;
     sink(a);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when assigning")]]
+[[cccc::test(error = "invalid operands to")]]
+void test_no_pointer_arithmetic(void) {
+    xi a; int *p;
+    a + p;
+}
+
+[[cccc::test(error = "; cast one to the other's type")]]
+void test_no_other_element_type(void) {
+    xi a; xmm b;
+    a + b;
+}
+
+[[cccc::test(error = "invalid operands to")]]
+void test_no_other_element_count(void) {
+    xi a; xi2 b;
+    a + b;
+}
+
+[[cccc::test(error = "invalid operands to")]]
+void test_no_other_width_shift(void) {
+    xi a; xi2 b;
+    a << b;
+}
+
+[[cccc::test(error = "invalid operands to")]]
+void test_no_compare_other_type(void) {
+    xi a; xmm b;
+    a == b;
+}
+
+[[cccc::test(error = "invalid operands to %")]]
+void test_no_float_remainder(void) {
+    xmm a;
+    a % a;
+}
+
+[[cccc::test(error = "invalid operands to &")]]
+void test_no_float_and(void) {
+    xmm a;
+    a & a;
+}
+
+[[cccc::test(error = "invalid operands to <<")]]
+void test_no_float_shift(void) {
+    xmm a; int n = 1;
+    a << n;
+}
+
+[[cccc::test(error = "invalid operands to <<")]]
+void test_no_float_count(void) {
+    xi a;
+    a << 1.0;
+}
+
+[[cccc::test(error = "invalid operand to unary ~")]]
+void test_no_float_complement(void) {
+    xmm a;
+    ~a;
+}
+
+[[cccc::test(error = "may not fit the elements of")]]
+void test_no_wide_scalar(void) {
+    xs a; int n = 1;
+    a + n;
+}
+
+[[cccc::test(error = "may not fit the elements of")]]
+void test_no_int_to_float_scalar(void) {
+    xmm a; int n = 1;
+    a + n;
+}
+
+[[cccc::test(error = "may not fit the elements of")]]
+void test_no_inexact_constant(void) {
+    xmm a;
+    a + 0.1;
+}
+
+[[cccc::test(error = "may not fit the elements of")]]
+void test_no_large_constant(void) {
+    xc a;
+    a + 200;
+}
+
+[[cccc::test(error = "may not fit the elements of")]]
+void test_no_float_with_ints(void) {
+    xi a;
+    a + 1.0;
+}
+
+[[cccc::test(error = "expected a scalar")]]
+void test_no_logical_not(void) {
+    xi a;
+    !a;
+}
+
+[[cccc::test(error = "expected a scalar")]]
+void test_no_logical_and(void) {
+    xi a;
+    a && a;
+}
+
+[[cccc::test(error = "expected a scalar")]]
+void test_no_condition(void) {
+    xi a;
+    if (a) {}
+}
+
+[[cccc::test(error = "expected a scalar")]]
+void test_no_element_choice(void) {
+    xi a;
+    a ? 1 : 2;
+}
+
+[[cccc::test(error = "type mismatch in conditional")]]
+void test_no_mixed_choice(void) {
+    xi a; xu b; int n = 1;
+    n ? a : b;
+}
+
+[[cccc::test(error = "type mismatch in conditional")]]
+void test_no_choice_with_pointer(void) {
+    xi a; int *p, n = 1;
+    n ? a : p;
+}
+
+[[cccc::test(error = "assigning to type 'int'")]]
+void test_no_store_in_scalar(void) {
+    xi a; int n = 1;
+    n += a;
+}
+
+[[cccc::test(error = "not assignable")]]
+void test_no_rvalue_element_store(void) {
+    xi a;
+    (a + a)[1] = 3;
+}
+
+[[cccc::test(error = "not assignable")]]
+void test_no_rvalue_store(void) {
+    xi a;
+    (a + a) = a;
+}
+
+[[cccc::test(error = "const-qualified")]]
+void test_no_const_element_store(void) {
+    const xi a = {1};
+    a[0] = 1;
+}
+
+[[cccc::test(error = "copy the vector first")]]
+void test_no_atomic_element(void) {
+    _Atomic xi a;
+    a[0];
+}
+
+[[cccc::test(error = "invalid cast to type 'int'")]]
+void test_no_scalar_cast(void) {
+    xmm a;
+    (int)a;
+}
+
+[[cccc::test(error = "add it to a zero vector")]]
+void test_no_splat_cast(void) {
+    int n = 1;
+    (xi)n;
+}
+
+[[cccc::test(error = "invalid cast")]]
+void test_no_cast_to_other_size(void) {
+    xi2 a;
+    (xmm)a;
+}
+
+[[cccc::test(error = "'__vector\(2\) long' from type '__vector\(2\) long long'")]]
+void test_no_long_long_for_long(void) {
+    xll a; xl b;
+    b = a;
+}
+
+[[cccc::test(error = "from type '__vector\(16\) signed char'")]]
+void test_no_signed_char_for_char(void) {
+    xsc a; xc b;
+    b = a;
+}
+
+[[cccc::test(error = "not a compile-time constant")]]
+void test_no_constant_operation(void) {
+    static xi a = (xi){1} + 1;
+}
+
+[[cccc::test(error = "power of two of elements")]]
+void test_no_three_elements(void) {
+    typedef int bad __attribute__((vector_size(12)));
+}
+
+[[cccc::test(error = "not '_Bool'")]]
+void test_no_bool_elements(void) {
+    typedef _Bool bad __attribute__((vector_size(16)));
+}
+
+[[cccc::test(error = "not '_Bool'")]]
+void test_no_enum_elements(void) {
+    enum e { A };
+    typedef enum e bad __attribute__((vector_size(16)));
+}
+
+[[cccc::test(error = "not '_Bool'")]]
+void test_no_bitint_elements(void) {
+    typedef _BitInt(32) bad __attribute__((vector_size(16)));
+}
+
+[[cccc::test(error = "incompatible types when assigning")]]
 void test_no_assign_other_vector(void) {
     xi a;
     xmm b;
     b = a;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when assigning")]]
+[[cccc::test(error = "incompatible types when assigning")]]
 void test_no_assign_scalar(void) {
     xmm a;
     a = 1.0f;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when initializing")]]
+[[cccc::test(error = "incompatible types when initializing")]]
 void test_no_init_from_other_vector(void) {
     xi a;
     xmm b = a;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when initializing")]]
+[[cccc::test(error = "incompatible types when initializing")]]
 void test_no_init_from_other_width(void) {
     ymm a;
     xmm b = a;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when initializing")]]
+[[cccc::test(error = "incompatible types when initializing")]]
 void test_no_init_from_scalar(void) {
     xmm b = 1.0f;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "incompatible types when initializing")]]
+[[cccc::test(error = "incompatible types when initializing")]]
 void test_no_braced_vector_element(void) {
     xmm a = {1};
     xmm b = {a};
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "not a compile-time constant")]]
+[[cccc::test(error = "not a compile-time constant")]]
 void test_no_global_init_from_variable(void) {
     static xmm g = {1, 2, 3, 4};
     static xmm h = g;
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "a vector cannot be passed by value")]]
+[[cccc::test(error = "a vector cannot be passed by value")]]
 void test_no_parameter(void) {
     void take(xmm x);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "a function cannot return a vector")]]
+[[cccc::test(error = "a function cannot return a vector")]]
 void test_no_return(void) {
     xmm give(void);
 }
 
-[[cccc::test(expect_compile_error = true,
-             error = "multiple of the element size")]]
+[[cccc::test(error = "multiple of the element size")]]
 void test_bad_size(void) {
     typedef float odd __attribute__((vector_size(6)));
 }

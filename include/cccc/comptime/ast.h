@@ -416,6 +416,14 @@ Node *__builtin_ast_cas_expected(Node *node);
  */
 Node *__builtin_ast_cas_desired(Node *node);
 
+/*! @brief Return the operation of an NK_VECTOR_OP.
+ * @param node An NK_VECTOR_OP node.
+ * @return The scalar operation's kind (NK_ADD, NK_LT, ...), NK_CAST for a cast,
+ *         NK_NULL_EXPR for other kinds.
+ * @details Convenience wrapper: VectorOp(node).
+ */
+NodeKind __builtin_ast_vector_op(Node *node);
+
 /*! @brief Return whether an NK_FENCE is a signal fence.
  * @param node An NK_FENCE node.
  * @return True for a signal fence, false for a thread fence or other kinds.
@@ -1343,6 +1351,11 @@ int __builtin_ast_obj_is_compound_literal(Obj *obj);
  * @brief Return the desired-value operand of an NK_CAS.
  * @param node An NK_CAS node. */
 #define CasDesired(node) __builtin_ast_cas_desired(node)
+
+/*! @def VectorOp
+ * @brief Return the operation of an NK_VECTOR_OP, such as NK_ADD.
+ * @param node An NK_VECTOR_OP node. */
+#define VectorOp(node) __builtin_ast_vector_op(node)
 
 /*! @def FenceIsSignal
  * @brief Return whether an NK_FENCE is a signal fence.

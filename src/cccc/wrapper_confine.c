@@ -113,6 +113,7 @@ static void visit(Node *n, void *vctx) {
     }
     switch (n->kind) {
         case ND_NULL_EXPR:
+        case ND_VECTOR_OP:
         case ND_ADD:
         case ND_SUB:
         case ND_MUL:

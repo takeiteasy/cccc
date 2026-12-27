@@ -2271,7 +2271,7 @@ static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
 // deduced type (array-to-pointer decay, function-to-pointer decay already done
 // by add_type for ND_VAR, then strip top-level qualifiers like typeof_unqual).
 Type *auto_deduced_type(VirtualMachine *vm, Type *ty) {
-    if (ty->kind == TY_ARRAY)
+    if (ty->kind == TY_ARRAY && !ty->is_vector)
         ty = pointer_to(vm, ty->base);
     return without_pointer_attrs(vm, unqualified(vm, ty));
 }
@@ -3141,22 +3141,33 @@ Token *attr_vector_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
     return tok;
 }
 
-// An array of `bytes / sizeof(ty)` scalars. It has a vector's size and
-// alignment but no vector operations: a value of it is an error (see
-// reject_vector_value).
+// An array of `bytes / sizeof(ty)` scalars, with a vector's size and alignment.
 static Type *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
                          Token *tok) {
-    if (!is_integer(ty) && !(is_flonum(ty) && !is_complex(ty)))
-        error_tok(vm, tok, "'vector_size' needs an integer or floating element");
+    if ((!is_integer(ty) && !is_flonum(ty) && !is_float16(ty)) ||
+        ty->kind == TY_BOOL || ty->kind == TY_ENUM ||
+        (ty->kind == TY_BITINT && ty->bit_width != 128))
+        error_tok(vm, tok,
+                  "'vector_size' needs an integer or floating element, not "
+                  "'_Bool', an enum or '_BitInt'");
     if (bytes <= 0 || bytes % ty->size)
         error_tok(vm, tok,
                   "'vector_size' must be a multiple of the element size");
-    Type *vec   = array_of(vm, ty, (int)(bytes / ty->size));
+    long long lanes = bytes / ty->size;
+    if (lanes & (lanes - 1))
+        error_tok(vm, tok,
+                  "'vector_size' must give a power of two of elements, not %lld",
+                  lanes);
+    return vector_of(vm, ty, (int)lanes);
+}
+
+Type *vector_of(VirtualMachine *vm, Type *elem, int lanes) {
+    Type *vec      = array_of(vm, elem, lanes);
     vec->is_vector = true;
 #if defined(__aarch64__)
-    vec->align = bytes < 16 ? (int)bytes : 16;
+    vec->align = vec->size < 16 ? vec->size : 16;
 #else
-    vec->align = (int)bytes;
+    vec->align = vec->size;
 #endif
     return vec;
 }

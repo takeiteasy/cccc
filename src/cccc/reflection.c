@@ -1796,6 +1796,12 @@ Node *__builtin_ast_cas_desired(Node *node) {
     return node && node->kind == ND_CAS ? node_atom(node)->cas_new : NULL;
 }
 
+CC_BUILTIN(__builtin_ast_vector_op, 1);
+NodeKind __builtin_ast_vector_op(Node *node) {
+    return node && node->kind == ND_VECTOR_OP ? (NodeKind)node->val
+                                              : ND_NULL_EXPR;
+}
+
 CC_BUILTIN(__builtin_ast_fence_is_signal, 1);
 bool __builtin_ast_fence_is_signal(Node *node) {
     return node && node->kind == ND_FENCE && node->val == 1;
@@ -2362,6 +2368,9 @@ Node *__builtin_ast_binary(NodeKind op, Node *left, Node *right) {
     reflect_require(vm, left, "MakeBinary: left operand");
     reflect_require(vm, right, "MakeBinary: right operand");
 
+    Node *lanes = vector_operation(vm, op, left, right, left->tok);
+    if (lanes)
+        return lanes;
     Node *node = alloc_node(vm, op);
     node->lhs  = left;
     node->rhs  = right;
@@ -2376,6 +2385,9 @@ Node *__builtin_ast_unary(NodeKind op, Node *operand) {
         return NULL;
     reflect_require(vm, operand, "MakeUnary: operand");
 
+    Node *lanes = vector_operation(vm, op, operand, NULL, operand->tok);
+    if (lanes)
+        return lanes;
     Node *node = alloc_node(vm, op);
     node->lhs  = operand;
     if (op == ND_DEREF)
@@ -2393,6 +2405,9 @@ Node *__builtin_ast_cast(Node *expr, Type *target_type) {
 
     // A MakeMember/MakeSubscript operand has no type until add_type runs.
     add_type(vm, expr);
+    Node *kept = vector_cast(vm, expr, target_type, expr->tok);
+    if (kept)
+        return kept;
 
     Node *node = alloc_node(vm, ND_CAST);
     node->lhs  = expr;
@@ -3039,6 +3054,15 @@ Node *__builtin_ast_subscript(Node *arr, Node *idx) {
     if (ptr->ty && !ptr->ty->base && num->ty && num->ty->base) {
         ptr = idx;
         num = arr;
+    }
+
+    if (ptr->ty && ptr->ty->is_vector) {
+        bool  rvalue;
+        Node *vec  = vector_subscript(vm, ptr, &rvalue, ptr->tok);
+        Node *elem = alloc_node(vm, ND_DEREF);
+        elem->lhs  = new_element_add(vm, vec, num, ptr->tok);
+        add_type(vm, elem);
+        return elem;
     }
 
     // Scale index by element size for pointer arithmetic
@@ -4705,6 +4729,20 @@ static void emit_ast_gen(FILE *f, Node *node) {
         case ND_EXPR_STMT:
             EMIT_CALL("MakeExprStmt", node->lhs);
             break;
+        case ND_VECTOR_OP:
+            if (node->val != ND_CAST) {
+                const char *name = cc_node_kind_name((NodeKind)node->val);
+                fprintf(f, node->rhs ? "MakeBinary(NK_%s, " : "MakeUnary(NK_%s, ",
+                        name);
+                emit_ast_gen(f, node->lhs);
+                if (node->rhs) {
+                    fprintf(f, ", ");
+                    emit_ast_gen(f, node->rhs);
+                }
+                fprintf(f, ")");
+                break;
+            }
+            __attribute__((fallthrough));
         case ND_CAST:
             fprintf(f, "MakeCast(");
             emit_ast_gen(f, node->lhs);

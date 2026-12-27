@@ -698,7 +698,8 @@ void complete_type_copies(VirtualMachine *vm, Type *ty) {
 }
 
 Type *unqualified(VirtualMachine *vm, Type *ty) {
-    if (!ty || ty->kind == TY_ERROR || ty->kind == TY_ARRAY)
+    if (!ty || ty->kind == TY_ERROR ||
+        (ty->kind == TY_ARRAY && !ty->is_vector))
         return ty;
     if (ty->is_const || ty->is_volatile || ty->is_restrict || ty->is_atomic) {
         ty              = copy_type(vm, ty);
@@ -1294,8 +1295,6 @@ bool is_reflect_struct(const Type *ty, const char *name) {
            strncmp(tag->loc + 7, name, strlen(name)) == 0;
 }
 
-static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty);
-
 // The name of the reflection handle `ty` points to, or NULL.
 static const char *handle_of(const Type *ty) {
     static const char *const names[] = {
@@ -1346,7 +1345,7 @@ static void reject_wrong_handle(VirtualMachine *vm, Node *expr, Type *to,
             return;
         if (to->kind == TY_PTR || is_numeric(to))
             error_tok(vm, at, "cannot convert %s %s * to '%s'",
-                      article(src), src, type_spelling_for_diag(vm, to));
+                      article(src), src, cc_type_spelling(vm, to));
     }
 }
 
@@ -1558,7 +1557,7 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     reject_wrong_handle(vm, expr, to, tok);
     if (from->is_vector && to->kind == TY_PTR &&
         !vm->compiler.in_type_lookahead)
-        error_tok(vm, tok, "vector values are not supported");
+        error_tok(vm, tok, "a vector does not convert to a pointer");
 
     // An array or function operand converts to a pointer first.
     if ((to->kind == TY_PTR || (is_integer(to) && to->kind != TY_BOOL)) &&
@@ -1908,7 +1907,8 @@ bool aggregate_compatible(VirtualMachine *vm, Node *value, Type *to) {
     if (from->is_vector && to->kind == TY_PTR)
         return true;
     return is_aggregate(from) && is_aggregate(to) &&
-           is_compatible(unqualified(vm, from), unqualified(vm, to));
+           (is_compatible(unqualified(vm, from), unqualified(vm, to)) ||
+            adopt_mask_type(vm, value, to));
 }
 
 Node *cc_defer_conversion(VirtualMachine *vm, Node *expr, Type *to,
@@ -1945,7 +1945,9 @@ Node *cc_settle_conversion(VirtualMachine *vm, Node *cast) {
             cast->ty = ty_error;
             return cast;
         }
-    } else if (!check_aggregate_conversion(vm, value, to, cast->tok, conv)) {
+    } else if (!(conv == AGGR_CAST &&
+                 (value->ty->is_vector || to->is_vector)) &&
+               !check_aggregate_conversion(vm, value, to, cast->tok, conv)) {
         cast->ty = ty_error;
         return cast;
     }
@@ -1953,7 +1955,9 @@ Node *cc_settle_conversion(VirtualMachine *vm, Node *cast) {
     // A struct or union is passed as it is, with no cast.
     if (is_aggregate(to)) {
         Node *next = cast->next;
-        node_assign(vm, cast, value);
+        Node *kept = conv == AGGR_CAST ? vector_cast(vm, value, to, cast->tok)
+                                       : NULL;
+        node_assign(vm, cast, kept ? kept : value);
         cast->next = next;
     } else if (conv != AGGR_CAST) {
         warn_implicit_conversion(vm, value, to, cast->tok);
@@ -1961,15 +1965,19 @@ Node *cc_settle_conversion(VirtualMachine *vm, Node *cast) {
     return cast;
 }
 
-static char *type_spelling_for_diag(VirtualMachine *vm, Type *ty) {
+char *cc_type_spelling(VirtualMachine *vm, Type *ty) {
     char  *buf  = NULL;
     size_t size = 0;
     FILE  *f    = open_memstream(&buf, &size);
     if (!f)
         return "?";
     if (ty->is_vector) {
-        fprintf(f, "__vector(%d) ", ty->array_len);
+        // Unlike scalars, vectors of these types do not convert implicitly.
+        fprintf(f, "__vector(%d) %s", ty->array_len,
+                ty->base->is_signed_char ? "signed " : "");
         cc_dump_type(f, ty->base);
+        if (ty->base->is_long_long)
+            fprintf(f, " long");
     } else {
         cc_dump_type(f, ty);
     }
@@ -1985,7 +1993,7 @@ static void require_condition(VirtualMachine *vm, Node *node, Token *tok) {
     require_value(vm, node);
     if (node->ty && is_aggregate(node->ty))
         error_tok(vm, tok, "expected a scalar, not a value of type '%s'",
-                  type_spelling_for_diag(vm, node->ty));
+                  cc_type_spelling(vm, node->ty));
 }
 
 static void require_switch_value(VirtualMachine *vm, Node *node, Token *tok) {
@@ -1993,7 +2001,7 @@ static void require_switch_value(VirtualMachine *vm, Node *node, Token *tok) {
     if (node->ty && !is_integer(node->ty) && !is_dependent(node->ty) &&
         !is_error_type(node->ty))
         error_tok(vm, tok, "switch needs an integer, not a value of type '%s'",
-                  type_spelling_for_diag(vm, node->ty));
+                  cc_type_spelling(vm, node->ty));
 }
 
 void check_condition_operands(VirtualMachine *vm, Node *node) {
@@ -2035,8 +2043,8 @@ bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
             "incompatible types when returning type '%s' but '%s' was expected",
         [AGGR_CAST] = "invalid cast to type '%s' from type '%s'",
     };
-    char *a = type_spelling_for_diag(vm, conv == AGGR_RETURN ? from : to);
-    char *b = type_spelling_for_diag(vm, conv == AGGR_RETURN ? to : from);
+    char *a = cc_type_spelling(vm, conv == AGGR_RETURN ? from : to);
+    char *b = cc_type_spelling(vm, conv == AGGR_RETURN ? to : from);
     if (!vm->collect_errors ||
         !error_tok_recover(vm, tok, (char *)formats[conv], a, b))
         error_tok(vm, tok, (char *)formats[conv], a, b);
@@ -2322,11 +2330,11 @@ void add_type(VirtualMachine *vm, Node *node) {
         case ND_COND: {
             Type *t = node_ctl(node)->then->ty;
             Type *e = node_ctl(node)->els->ty;
-            bool t_ptr = (t->base != NULL) || t->kind == TY_FUNC;
-            bool e_ptr = (e->base != NULL) || e->kind == TY_FUNC;
+            bool t_ptr = (t->base && !t->is_vector) || t->kind == TY_FUNC;
+            bool e_ptr = (e->base && !e->is_vector) || e->kind == TY_FUNC;
             if (t->kind == TY_VOID || e->kind == TY_VOID) {
                 node->ty = ty_void;
-            } else if (t_ptr || e_ptr) {
+            } else if ((t_ptr || e_ptr) && !t->is_vector && !e->is_vector) {
                 // C11 6.5.15p6/7: when one arm is a pointer and the other is a
                 // null pointer constant (or nullptr_t), or both arms are
                 // pointers, the conditional has a pointer type.  Resolve to
@@ -2368,6 +2376,8 @@ void add_type(VirtualMachine *vm, Node *node) {
                     error_tok(vm, node->tok,
                               "type mismatch in conditional expression");
                 node->ty = ty_error;
+            } else if (t->is_vector) {
+                node->ty = unqualified(vm, t);
             } else {
                 usual_arith_conv(vm, &node_ctl_mut(vm, node)->then,
                                  &node_ctl_mut(vm, node)->els);

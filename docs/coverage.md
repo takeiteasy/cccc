@@ -210,7 +210,7 @@ language coverage figures apply.
 | File-scope `asm("...");` (basic asm outside a function) | ✓ | One string literal. The VM skips it (`-Wignored-features`); `-fasm-passthru` assembles it into the host library; a native build/`--emit=expanded` emit `__asm__("...");` verbatim and `--emit=lowered` omits it. See [inline-asm.md](inline-asm.md#file-scope-asm) |
 | GNU extended asm (`asm [volatile\|inline\|goto] ("tpl" : outputs : inputs : clobbers : labels)`) | ✓ | The full grammar parses, including `[name]` symbolic operands, constraint strings, clobbers and `asm goto` labels (resolved like ordinary `goto` labels, including inside `Quote()` templates). [^n19] |
 | GNU `asm("symbol")` declaration labels | ~ | Supported on function declarations, including typedef-based and multi-declarator declarations; the label is used as the external FFI symbol name |
-| `__attribute__((vector_size(N)))` generic vectors | ~ | Layout only: size, alignment and elements, no vector operations ([attributes-layout.md](attributes-layout.md#vector_sizen)) |
+| `__attribute__((vector_size(N)))` generic vectors | ~ | The VM has their layout, copies and elements; operators need a native build ([vectors.md](vectors.md)) |
 | clang `ext_vector_type(N)`, `neon_vector_type(N)`, `neon_polyvector_type(N)` | ✗ | An error: vectors are not supported |
 
 ---

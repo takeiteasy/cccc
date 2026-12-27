@@ -2249,6 +2249,8 @@ bool type_has_proto_vla(Type *ty) {
     return false;
 }
 
+static void note_atomic_guard(SerializeContext *ctx, Type *ty);
+
 void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
                          const char *name) {
     if (!ty) {
@@ -2262,14 +2264,25 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
     // declspec position so pointer and array declarators wrap around it.
     if (ty->is_vector) {
         TypeName *alias = find_typedef_name_exact(ctx, ty);
+        bool      wrap  = ty->is_atomic &&
+                    !(alias && alias->ty && alias->ty->is_atomic);
         if (ty->is_const)
             fprintf(f, "const ");
+        if (ty->is_volatile)
+            fprintf(f, "volatile ");
+        if (wrap) {
+            note_wide_atomic(ctx->vm, ty);
+            note_atomic_guard(ctx, ty);
+            fprintf(f, "_Atomic(");
+        }
         if (alias) {
             fprintf(f, "%.*s", alias->name_len, alias->name);
         } else {
             serialize_type(f, ctx, ty->base);
             fprintf(f, " __attribute__((__vector_size__(%d)))", ty->size);
         }
+        if (wrap)
+            fprintf(f, ")");
         if (name && *name)
             fprintf(f, " %s", name);
         return;

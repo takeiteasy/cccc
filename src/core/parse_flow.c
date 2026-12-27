@@ -140,7 +140,9 @@ static bool is_zero(VirtualMachine *vm, Node *node) {
 }
 
 static void check_divisor(Flow *f, Node *div) {
-    if (!div->ty || !is_integer(div->ty) || !is_zero(f->vm, div->rhs))
+    Type *ty = div->ty && div->ty->is_vector ? div->ty->base : div->ty;
+    if (!ty || !is_integer(ty) || div->rhs->ty->is_vector ||
+        !is_zero(f->vm, div->rhs))
         return;
     // The difference of two pointers to a type of size zero.
     Node *diff = div->lhs;
@@ -155,7 +157,10 @@ static void check_divisor(Flow *f, Node *div) {
         return;
     hashmap_put_int(&f->reported, (long long)(intptr_t)div, div);
     warn_tok(f->vm, div->tok, CCCC_WARN_DIV_BY_ZERO, "%s by zero",
-             div->kind == ND_DIV ? "division" : "remainder");
+             div->kind == ND_DIV || (div->kind == ND_VECTOR_OP &&
+                                     div->val == ND_DIV)
+                 ? "division"
+                 : "remainder");
 }
 
 static Live flow_expr(Flow *f, Node *node, Live live) {
@@ -202,6 +207,12 @@ static Live flow_expr(Flow *f, Node *node, Live live) {
             live = flow_expr(f, node->lhs, live);
             live = flow_expr(f, node->rhs, live);
             if (live == LIVE)
+                check_divisor(f, node);
+            return live;
+        case ND_VECTOR_OP:
+            live = flow_expr(f, node->lhs, live);
+            live = flow_expr(f, node->rhs, live);
+            if (live == LIVE && (node->val == ND_DIV || node->val == ND_MOD))
                 check_divisor(f, node);
             return live;
         default:

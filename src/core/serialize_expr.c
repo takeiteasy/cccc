@@ -1873,6 +1873,47 @@ static void serialize_assign_target(FILE *f, VirtualMachine *vm,
     seq_forget(ctx, &deref);
 }
 
+static void serialize_type_cast(FILE *f, SerializeContext *ctx, Type *ty) {
+    fprintf(f, "(");
+    serialize_type(f, ctx, ty);
+    fprintf(f, ")");
+}
+
+// gcc converts a scalar only when it is sure of the value, so its cast to the
+// element type is always printed.
+static void serialize_vector_operand(FILE *f, VirtualMachine *vm,
+                                     SerializeContext *ctx, Node *n) {
+    if (!n->ty->is_vector)
+        serialize_type_cast(f, ctx, n->ty);
+    fprintf(f, "(");
+    serialize_expr(f, vm, ctx, n, 0);
+    fprintf(f, ")");
+}
+
+// The host compilers give a comparison different types, so its own is printed.
+static void serialize_vector_op(FILE *f, VirtualMachine *vm,
+                                SerializeContext *ctx, Node *node) {
+    int  op      = (int)node->val;
+    bool compare = is_vector_compare(op);
+    fprintf(f, "(");
+    if (compare || op == ND_CAST)
+        serialize_type_cast(f, ctx, node->ty);
+    if (compare)
+        fprintf(f, "(");
+    if (node->rhs)
+        serialize_vector_operand(f, vm, ctx, node->lhs);
+    if (op != ND_CAST)
+        fprintf(f, node->rhs ? " %s " : "%s", vector_op_symbol(op));
+    if (node->rhs || node->lhs->ty->is_vector) {
+        serialize_vector_operand(f, vm, ctx, node->rhs ? node->rhs : node->lhs);
+    } else {
+        fprintf(f, "(");
+        serialize_expr(f, vm, ctx, node->lhs, 0);
+        fprintf(f, ")");
+    }
+    fprintf(f, compare ? "))" : ")");
+}
+
 // Serialize an expression
 static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                SerializeContext *ctx, Node *node,
@@ -3224,6 +3265,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                           : "/* unknown label */");
             break;
 
+        case ND_VECTOR_OP:
+            serialize_vector_op(f, vm, ctx, node);
+            break;
+
         case ND_COMPLEX: {
             // val: 0 = construct from (real, imag), 1 = creal, 2 = cimag,
             // 3 = conj. The f/l suffix follows the element float type.
@@ -3634,6 +3679,8 @@ static bool seq_value_is_fixed(SerializeContext *ctx, Node *n) {
     if (seq_has_effects(ctx, n))
         return false;
     TypeKind k = n->ty ? n->ty->kind : TY_VOID;
+    // An array stands for its address, a vector for its elements.
+    bool array = k == TY_ARRAY && !n->ty->is_vector;
     switch (n->kind) {
         case ND_NUM:
             return true;
@@ -3642,10 +3689,10 @@ static bool seq_value_is_fixed(SerializeContext *ctx, Node *n) {
             return (n->var && (n->var->is_function ||
                                !strncmp(n->var->name, "__cccc_s", 8))) ||
                    k == TY_FUNC ||
-                   k == TY_ARRAY || k == TY_VLA ||
+                   array || k == TY_VLA ||
                    (n->ty && n->ty->is_const && !n->ty->is_volatile);
         case ND_MEMBER:
-            return k == TY_ARRAY && seq_addr_is_fixed(ctx, n->lhs);
+            return array && seq_addr_is_fixed(ctx, n->lhs);
         case ND_DEREF:
             return k == TY_FUNC && seq_value_is_fixed(ctx, n->lhs);
         case ND_ADDR:
@@ -3671,6 +3718,9 @@ static bool seq_value_is_fixed(SerializeContext *ctx, Node *n) {
         case ND_LT:
         case ND_LE:
             return seq_value_is_fixed(ctx, n->lhs) && seq_value_is_fixed(ctx, n->rhs);
+        case ND_VECTOR_OP:
+            return seq_value_is_fixed(ctx, n->lhs) &&
+                   (!n->rhs || seq_value_is_fixed(ctx, n->rhs));
         default:
             return false;
     }
@@ -3807,6 +3857,10 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
         case ND_ASSIGN:
         case ND_EXCH:
             break;
+        case ND_VECTOR_OP:
+            if (!node->rhs)
+                return false;
+            break;
         case ND_CAS:
             count = 3;
             break;
@@ -3851,6 +3905,10 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
                       !seq_can_hold_temp_array(node, seq_strip_casts(n))) ||
                      (node->kind == ND_ASSIGN && i == 1 ? seq_addr_is_fixed(ctx, n)
                                                         : seq_value_is_fixed(ctx, n));
+        // A subscripted vector stands for its address too.
+        if ((node->kind == ND_ADD || node->kind == ND_SUB) && n->ty &&
+            n->ty->is_vector)
+            fixed = seq_addr_is_fixed(ctx, n);
         ops[i].fixed = fixed;
     }
     // A local that nothing else can write stays where it is.
@@ -3900,7 +3958,8 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
         fprintf(f, "%s; ", bitfield ? ")" : "");
 
         Type *ty = core->ty;
-        if (ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
+        if (ty && !ty->is_vector &&
+            (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
             ty = pointer_to(vm, ty->base);
         else if (ty && ty->kind == TY_FUNC)
             ty = pointer_to(vm, ty);

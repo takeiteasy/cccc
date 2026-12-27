@@ -238,6 +238,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 |---|---|
 | [native.md](docs/native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, bundled and host headers |
+| [vectors.md](docs/vectors.md) | `vector_size` types: operators, masks, casts |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 | [borrow.md](docs/borrow.md) | Use after free, double free and leaks found when compiling |
 | [borrow-lifetimes.md](docs/borrow-lifetimes.md) | Pointers that calls return or keep, and pointers to locals |
