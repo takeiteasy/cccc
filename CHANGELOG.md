@@ -99,6 +99,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **A `_Complex` value assigned through an address that calls a function is stored.** `*at() = z * 2;` stored whatever the call left in the registers under `cccc run`.
 - An expression nested or chained too deeply, such as a sum of 50,000 terms, is an error, `nesting too deep`, wherever the limit is reached. It crashed the compiler.
 - `c ? "a" : "b"` has the type `char *`, so passing it as one no longer warns about a discarded `const` under `-Wall`.
+- In a native build of several files, a GNU inline-only function with the name of a library function, such as `abs`, serves its own file only. It replaced the library's in every file.
 
 ## [0.40.0] - 2026-12-25
 

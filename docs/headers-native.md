@@ -17,7 +17,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | User `-I` directory that holds CCCC's bundled headers | Left off the host compile line, so the host's real headers win |
 | `--std=` | Only probes the flag spelling; output is a fixed GNU C11 floor ([native.md](native.md)) |
 | Header reached through a chain of ordinary `#include`s | Treated as captured however long the chain |
-| `extern inline __attribute__((gnu_inline))` function called from a user header | Also gets a weak out-of-line definition |
+| `extern inline __attribute__((gnu_inline))` function called from a user header | Also gets a weak out-of-line definition; private to its file when the C library has a function of that name |
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
 | Header that includes a CCCC-only header or uses a comptime block | Not replayed; its types and functions come from the generated C |
 

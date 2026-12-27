@@ -2716,6 +2716,15 @@ static void *libc_handle(void) {
 #endif
 }
 
+bool cc_libc_has(const char *name) {
+#ifdef _WIN32
+    return false;
+#else
+    void *libc = libc_handle();
+    return libc && dlsym(libc, name);
+#endif
+}
+
 // FFI slot of the extern function `fn`, bound to its libc symbol now when
 // `#pragma cccc link("c")` is in effect, or -1. Comptime code runs before a
 // linked library loads, so it binds the symbols it calls here.

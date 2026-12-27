@@ -277,12 +277,40 @@ static void bind_static_labels(Obj *prog) {
     hashmap_deinit_borrowed(&statics);
 }
 
+static bool body_written_in_input(VirtualMachine *vm, Obj *fn) {
+    Token *site = obj_fn(fn)->body->tok;
+    while (site && site->origin)
+        site = site->origin;
+    return site && site->file &&
+           cc_file_is_command_line_input(vm, site->file->name);
+}
+
+// A GNU inline-only body serves its own file. Where the library has a function
+// of that name, which the other files call, it is made static; a definition in
+// the program replaces it instead.
+static void keep_library_names(VirtualMachine *vm, Obj **progs, int count) {
+    HashMap defined = {0};
+    for (int i = 0; i < count; i++)
+        cc_external_definitions(&defined, progs[i]);
+    for (int i = 0; i < count; i++)
+        for (Obj *fn = progs[i]; fn; fn = fn->next)
+            if (fn->is_function && fn->is_gnu_inline && obj_fn(fn)->body &&
+                body_written_in_input(vm, fn) &&
+                !hashmap_get(&defined, fn->name) && cc_libc_has(fn->name)) {
+                fn->is_static     = true;
+                fn->is_gnu_inline = false;
+                fn->tok           = obj_fn(fn)->body->tok; // not a header's
+            }
+    hashmap_deinit_borrowed(&defined);
+}
+
 static Obj *link_progs(VirtualMachine *vm, Obj **progs, int count) {
     if (!vm || !progs || count <= 0)
         error("cc_link_progs: invalid arguments");
     if (count == 1)
         return cc_resolve_aliases(vm, progs[0]);
 
+    keep_library_names(vm, progs, count);
     for (int i = 0; i < count; i++)
         bind_static_labels(progs[i]);
 

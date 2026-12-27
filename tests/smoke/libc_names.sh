@@ -84,13 +84,25 @@ int lib_other(void) { return 60; }
 int other(void) { return lib_value(); }
 C
 
-for pair in static inline; do
+cat >proto_main.c <<'C'
+int abs(int);
+int other(void);
+int main(void) { return abs(-3) == 3 ? other() : 1; }
+C
+cat >proto_other.c <<'C'
+#include <stdlib.h>
+extern inline __attribute__((gnu_inline)) int abs(int n) { return 42; }
+int other(void) { return abs(1); }
+C
+
+for pair in static inline proto; do
     expect_exit 42 "$CCCC" run ${pair}_main.c ${pair}_other.c
     expect_exit 42 "$CCCC" run ${pair}_other.c ${pair}_main.c
+    expect_exit 0 "$CCCC" ${pair}_main.c ${pair}_other.c -o program
+    expect_exit 42 ./program
+    expect_exit 0 "$CCCC" ${pair}_other.c ${pair}_main.c -o program
+    expect_exit 42 ./program
 done
-# TODO(#507): a native build gives the inline pair's body to both files.
-expect_exit 0 "$CCCC" static_main.c static_other.c -o program
-expect_exit 42 ./program
 expect_exit 42 "$CCCC" run global_main.c global_other.c
 expect_exit 42 "$CCCC" run global_other.c global_main.c
 expect_exit 42 "$CCCC" run weak_main.c weak_other.c

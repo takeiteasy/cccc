@@ -293,6 +293,9 @@ bool cc_is_vm_intrinsic(const char *name);
 void cc_emit_intrinsic_stubs(VirtualMachine *vm);
 Pc   cc_intrinsic_stub_addr(VirtualMachine *vm, Obj *target);
 
+// Whether the C library defines `name`.
+bool cc_libc_has(const char *name);
+
 // Binds the functions and data `prog` leaves undefined to the symbols libc has
 // (`#pragma cccc link("c")`); a name libc lacks stays undefined.
 int  cc_bind_libc_extern(VirtualMachine *vm, Obj *fn);
