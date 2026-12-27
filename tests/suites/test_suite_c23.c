@@ -522,6 +522,26 @@ int test_c23_bitint(void) {
     return 42;
 }
 
+// The converted argument lives in the caller's frame even though the
+// result is an ordinary int.
+static int takes_int128(__int128 v) {
+    return v == 2;
+}
+
+static int takes_bitint96(_BitInt(96) v) {
+    return v == 2;
+}
+
+[[cccc::test(return = 1)]]
+int test_tail_call_int128_argument(void) {
+    return takes_int128(2);
+}
+
+[[cccc::test(return = 1)]]
+int test_tail_call_wide_bitint_argument(void) {
+    return takes_bitint96(2);
+}
+
 // two inline wide-_BitInt binops compared directly, e.g.
 // `(a+b) == (c+d)`, evaluated wrong (false negative) because the LHS
 // result's address (held live in a T register across the RHS recursion)
