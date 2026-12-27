@@ -154,6 +154,17 @@ int test_wide_bitint_comparisons(void) {
         return 6;
     if (!(uc2 >= uc1))
         return 7;
+    _BitInt(200) c3 = -8, c4 = -5;
+    if (c1 < c3 || !(c1 > c3) || !(c3 < c1) || c3 > c1)
+        return 8;
+    if (c1 != c4 || !(c1 <= c4) || !(c1 >= c4))
+        return 9;
+    _BitInt(129) lo = -8, hi = -5;
+    if (!(lo < hi))
+        return 10;
+    _BitInt(256) small = -((_BitInt(256))1 << 150), large = -1;
+    if (!(small < large))
+        return 11;
     return 42;
 }
 
