@@ -1229,9 +1229,24 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             return;
         }
         case ND_ASSIGN: {
+            // A call in the address overwrites the value's registers.
+            bool spill = contains_funcall(node->lhs);
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
-            int r_addr = alloc_temp_reg();
+            int       r_addr = alloc_temp_reg();
+            long long offset = 0;
+            if (spill) {
+                offset = alloc_wide_bitint_temp(vm, (node->ty->size + 7) / 8);
+                emit_lea3(vm, r_addr, offset);
+                emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
+            }
             gen_addr(vm, node->lhs, r_addr);
+            if (spill) {
+                mark_temp_reg_used(r_addr);
+                int r_tmp = alloc_temp_reg();
+                emit_lea3(vm, r_tmp, offset);
+                emit_complex_load(vm, node->ty, real_reg, imag_reg, r_tmp);
+                free_temp_reg(r_tmp);
+            }
             if (is_tagged_atomic(vm, node->lhs->ty))
                 emit_race_atomic(vm, node->ty, r_addr, RACE_STORE, 0);
             emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
