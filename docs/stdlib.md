@@ -81,6 +81,7 @@ __builtin_tgmath(sqrtf, sqrt, sqrtl, x)   // what <tgmath.h>'s sqrt(x) expands t
 | `__builtin_types_compatible_p(t1, t2)` | `1` if types `t1` and `t2` are compatible. Top-level `const`/`volatile`/`restrict` are ignored (`int` / `const int` → `1`); qualifiers below the top level are honored (`char *` / `const char *` → `0`), as is `_Atomic` (`_Atomic int *` / `int *` → `0`). [^n1] |
 | `__builtin_classify_type(expr)` | Small integer classifying `expr`'s type (gcc's `typeclass.h` codes where a matching CCCC type exists — `1`=integer, `2`=char, `3`=enum, `4`=bool, `5`=pointer, `8`=real, `9`=complex, `10`=function, `12`=struct, `13`=union, `14`=array). [^n2] |
 | `__builtin_choose_expr(c, e1, e2)` | Compile-time select: `e1` if constant `c` is non-zero, else `e2`. Result carries the chosen arm's type; the unchosen arm is parsed but not evaluated |
+| `__builtin_shufflevector(a, b, ...)`, `__builtin_convertvector(v, type)` | Rearrange or convert a vector's elements; native builds only ([vectors.md](vectors.md#rearranging-and-converting)) |
 | `__builtin_expect(expr, hint)` | Returns `expr`; `hint` is a branch-prediction hint (ignored) |
 | `__builtin_prefetch(addr, [rw], [locality])` | Cache prefetch hint; `addr` is evaluated for side effects, hint args are ignored |
 | `__builtin_assume(expr)` | Optimizer hint; `expr` is **not** evaluated (matches Clang/GCC semantics) |

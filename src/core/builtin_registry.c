@@ -60,6 +60,7 @@ static const BuiltinDef builtins[] = {
     {"__builtin_clzll"},
     {"__builtin_compare_and_swap"},
     {"__builtin_constant_p"},
+    {"__builtin_convertvector", .native_only = true},
     {"__builtin_ctz"},
     {"__builtin_ctzll"},
     {"__builtin_dynamic_object_size"},
@@ -103,6 +104,7 @@ static const BuiltinDef builtins[] = {
     {"__builtin_popcountll"},
     {"__builtin_prefetch"},
     {"__builtin_return_address"},
+    {"__builtin_shufflevector", .native_only = true},
     {"__builtin_signbit"},
     {"__builtin_strcmp"},
     {"__builtin_strlen"},
@@ -145,6 +147,9 @@ static const BuiltinDef *lookup_builtin(const char *name, size_t len) {
 }
 
 bool cc_has_builtin(const char *name, size_t len) {
-    return lookup_builtin(name, len) ||
+    const BuiltinDef *def = lookup_builtin(name, len);
+    if (def)
+        return !def->native_only;
+    return
            libm_builtin_lookup(name, (int)len, &(int){0}, &(int){0});
 }

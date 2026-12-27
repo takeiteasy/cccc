@@ -107,11 +107,15 @@ int main(void) {
     }
     globfree(&g);
 
+    size_t            n;
+    const BuiltinDef *table = builtin_table(&n);
     for (int i = 0; i < spelled.count; i++) {
         const char *name = spelled.names[i];
         bool        skip = false;
         for (size_t j = 0; j < sizeof not_builtins / sizeof *not_builtins; j++)
             skip |= !strcmp(name, not_builtins[j]);
+        for (size_t j = 0; j < n; j++)
+            skip |= table[j].native_only && !strcmp(name, table[j].name);
         if (skip)
             continue;
         CHECK(cc_has_builtin(name, strlen(name)),
@@ -119,8 +123,6 @@ int main(void) {
               name);
     }
 
-    size_t            n;
-    const BuiltinDef *table = builtin_table(&n);
     for (size_t i = 0; i < n; i++) {
         CHECK(i == 0 || strcmp(table[i - 1].name, table[i].name) < 0,
               "'%s' is out of order or repeated", table[i].name);

@@ -419,7 +419,7 @@ Node *__builtin_ast_cas_desired(Node *node);
 /*! @brief Return the operation of an NK_VECTOR_OP.
  * @param node An NK_VECTOR_OP node.
  * @return The scalar operation's kind (NK_ADD, NK_LT, ...), NK_CAST for a cast,
- *         NK_NULL_EXPR for other kinds.
+ *         NK_NULL_EXPR for a vector builtin and for other kinds.
  * @details Convenience wrapper: VectorOp(node).
  */
 NodeKind __builtin_ast_vector_op(Node *node);

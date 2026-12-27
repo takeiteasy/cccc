@@ -2476,6 +2476,27 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "__builtin_offsetof"))
         return builtin_offsetof(vm, rest, tok);
 
+    if (equal(tok, "__builtin_shufflevector")) {
+        tok       = skip(vm, tok->next, "(");
+        Node *a   = assign(vm, &tok, tok);
+        tok       = skip(vm, tok, ",");
+        Node *b   = assign(vm, &tok, tok);
+        Node  head = {}, *cur = &head;
+        while (consume(vm, &tok, tok, ","))
+            cur = cur->next = assign(vm, &tok, tok);
+        *rest = skip(vm, tok, ")");
+        return vector_shuffle(vm, a, b, head.next, start);
+    }
+
+    if (equal(tok, "__builtin_convertvector")) {
+        tok       = skip(vm, tok->next, "(");
+        Node *vec = assign(vm, &tok, tok);
+        tok       = skip(vm, tok, ",");
+        Type *to  = typename(vm, &tok, tok);
+        *rest     = skip(vm, tok, ")");
+        return vector_convert(vm, vec, to, start);
+    }
+
     if (equal(tok, "__builtin_types_compatible_p")) {
         tok      = skip(vm, tok->next, "(");
         Type *t1 = typename(vm, &tok, tok);

@@ -780,8 +780,15 @@ typedef enum {
             // right under quote templates and reflection-built bodies.
     ND_VECTOR_OP = 63, // Lane-wise vector operation, native output only; val =
                        // the scalar operation's kind (ND_ADD, ND_LT, ...) or
-                       // ND_CAST to keep the bits, rhs = NULL when unary
+                       // ND_CAST to keep the bits, rhs = NULL when unary; or
+                       // a VectorBuiltin
 } NodeKind;
+
+// `val` of an ND_VECTOR_OP that is a call to a host builtin.
+typedef enum {
+    VECTOR_SHUFFLE = 1000, // args = the constant indices
+    VECTOR_CONVERT,        // ty = the type written
+} VectorBuiltin;
 
 // Linked list of locals with __attribute__((cleanup(fn))) in one block scope.
 // Used by ND_BLOCK (parse) and CleanupScopeEntry (codegen) to emit LIFO calls.

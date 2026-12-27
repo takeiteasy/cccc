@@ -113,7 +113,7 @@ void test_has_attribute_handled_names(void) {
     AssertTrue(__has_attribute(__malloc__));
 }
 
-// Vectors are not supported, so feature tests report them absent.
+// The VM has no vector operations, so feature tests report them absent.
 [[cccc::test]]
 void test_has_attribute_vectors_absent(void) {
     AssertFalse(__has_attribute(vector_size));
@@ -122,6 +122,7 @@ void test_has_attribute_vectors_absent(void) {
     AssertFalse(__has_attribute(neon_polyvector_type));
     AssertFalse(__has_builtin(__builtin_shuffle));
     AssertFalse(__has_builtin(__builtin_convertvector));
+    AssertFalse(__has_builtin(__builtin_shufflevector));
 }
 
 // Attributes that change a type's layout or representation and are not

@@ -299,6 +299,64 @@ Node *vector_cast(VirtualMachine *vm, Node *expr, Type *to, Token *tok) {
     return vector_node(vm, ND_CAST, expr, NULL, to, tok);
 }
 
+static void require_vector(VirtualMachine *vm, Node *n, const char *name) {
+    cc_reject_dependent(vm, n);
+    add_type(vm, n);
+    if (!is_vector(n->ty))
+        error_tok(vm, n->tok, "'%s' needs a vector, not a value of type '%s'",
+                  name, cc_type_spelling(vm, n->ty));
+}
+
+// __builtin_shufflevector(a, b, indices...)
+Node *vector_shuffle(VirtualMachine *vm, Node *a, Node *b, Node *indices,
+                     Token *tok) {
+    require_vector(vm, a, "__builtin_shufflevector");
+    require_vector(vm, b, "__builtin_shufflevector");
+    if (!is_compatible(unqualified(vm, a->ty), unqualified(vm, b->ty)) &&
+        !adopt_mask_type(vm, b, a->ty) && !adopt_mask_type(vm, a, b->ty))
+        error_tok(vm, tok,
+                  "'__builtin_shufflevector' needs two vectors of one type, not "
+                  "'%s' and '%s'",
+                  cc_type_spelling(vm, a->ty), cc_type_spelling(vm, b->ty));
+    int  total = a->ty->array_len * 2, count = 0;
+    Node head = {}, *cur = &head;
+    for (Node *n = indices, *next; n; n = next, count++) {
+        next = n->next;
+        cc_reject_dependent(vm, n);
+        add_type(vm, n);
+        if (!is_integer(n->ty) || !is_const_expr(vm, n))
+            error_tok(vm, n->tok,
+                      "'__builtin_shufflevector' needs constant integer indices");
+        long long index = eval(vm, n);
+        if (index < -1 || index >= total)
+            error_tok(vm, n->tok, "index %lld is outside -1 to %d", index,
+                      total - 1);
+        cur = cur->next = new_num(vm, index, n->tok);
+        add_type(vm, cur);
+    }
+    if (!count || count & (count - 1))
+        error_tok(vm, tok,
+                  "'__builtin_shufflevector' needs a power of two of indices, "
+                  "not %d",
+                  count);
+    Node *node = vector_node(vm, VECTOR_SHUFFLE, a, b,
+                             vector_of(vm, unqualified(vm, a->ty->base), count),
+                             tok);
+    node->args = head.next;
+    return node;
+}
+
+// __builtin_convertvector(vec, type)
+Node *vector_convert(VirtualMachine *vm, Node *vec, Type *to, Token *tok) {
+    require_vector(vm, vec, "__builtin_convertvector");
+    if (!is_vector(to) || to->array_len != vec->ty->array_len)
+        error_tok(vm, tok,
+                  "'__builtin_convertvector' needs a vector type of %d elements, "
+                  "not '%s'",
+                  vec->ty->array_len, cc_type_spelling(vm, to));
+    return vector_node(vm, VECTOR_CONVERT, vec, NULL, to, tok);
+}
+
 // The elements of a const vector are const.
 void vector_element_type(VirtualMachine *vm, Node *vec, Node *elem) {
     if (!is_vector(vec->ty) || (!vec->ty->is_const && !vec->ty->is_volatile))

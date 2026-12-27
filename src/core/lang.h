@@ -259,6 +259,7 @@ bool cc_has_attribute(const char *name, int len);
 // A builtin name the parser accepts.
 typedef struct {
     const char *name;
+    bool        native_only; // the VM refuses it, so __has_builtin says no
 } BuiltinDef;
 // True when __has_builtin(name) is supported by cccc.
 bool cc_has_builtin(const char *name, size_t len);

@@ -528,6 +528,9 @@ Node *vector_unary(VirtualMachine *vm, int op, const char *sym, Node *operand,
 Node *vector_operation(VirtualMachine *vm, int op, Node *lhs, Node *rhs,
                        Token *tok);
 Node *vector_cast(VirtualMachine *vm, Node *expr, Type *to, Token *tok);
+Node *vector_shuffle(VirtualMachine *vm, Node *a, Node *b, Node *indices,
+                     Token *tok);
+Node *vector_convert(VirtualMachine *vm, Node *vec, Type *to, Token *tok);
 void vector_element_type(VirtualMachine *vm, Node *vec, Node *elem);
 Node *vector_subscript(VirtualMachine *vm, Node *vec, bool *rvalue, Token *tok);
 Obj *new_anon_gvar(VirtualMachine *vm, Type *ty);

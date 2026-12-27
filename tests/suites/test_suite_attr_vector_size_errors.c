@@ -322,3 +322,45 @@ void test_no_other_vector_result(void) {
 void test_bad_size(void) {
     typedef float odd __attribute__((vector_size(6)));
 }
+
+[[cccc::test(error = "needs two vectors of one type")]]
+void test_shuffle_other_type(void) {
+    xi a; xmm b;
+    __builtin_shufflevector(a, b, 0, 1, 2, 3);
+}
+
+[[cccc::test(error = "needs a vector, not a value of type 'int'")]]
+void test_shuffle_scalar(void) {
+    int n = 1;
+    __builtin_shufflevector(n, n, 0, 1);
+}
+
+[[cccc::test(error = "needs constant integer indices")]]
+void test_shuffle_variable_index(void) {
+    xi a; int n = 1;
+    __builtin_shufflevector(a, a, 0, n);
+}
+
+[[cccc::test(error = "index 8 is outside -1 to 7")]]
+void test_shuffle_index_range(void) {
+    xi a;
+    __builtin_shufflevector(a, a, 0, 8);
+}
+
+[[cccc::test(error = "a power of two of indices, not 3")]]
+void test_shuffle_count(void) {
+    xi a;
+    __builtin_shufflevector(a, a, 0, 1, 2);
+}
+
+[[cccc::test(error = "a vector type of 4 elements")]]
+void test_convert_count(void) {
+    xi a;
+    __builtin_convertvector(a, xi2);
+}
+
+[[cccc::test(error = "a vector type of 4 elements")]]
+void test_convert_to_scalar(void) {
+    xi a;
+    __builtin_convertvector(a, int);
+}

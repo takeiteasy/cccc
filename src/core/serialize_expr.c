@@ -1895,6 +1895,26 @@ static void serialize_vector_op(FILE *f, VirtualMachine *vm,
                                 SerializeContext *ctx, Node *node) {
     int  op      = (int)node->val;
     bool compare = is_vector_compare(op);
+    if (op == VECTOR_CONVERT) {
+        fprintf(f, "__builtin_convertvector(");
+        serialize_vector_operand(f, vm, ctx, node->lhs);
+        fprintf(f, ", ");
+        serialize_type(f, ctx, node->ty);
+        fprintf(f, ")");
+        return;
+    }
+    if (op == VECTOR_SHUFFLE) {
+        fprintf(f, "(");
+        serialize_type_cast(f, ctx, node->ty);
+        fprintf(f, "__builtin_shufflevector(");
+        serialize_vector_operand(f, vm, ctx, node->lhs);
+        fprintf(f, ", ");
+        serialize_vector_operand(f, vm, ctx, node->rhs);
+        for (Node *n = node->args; n; n = n->next)
+            fprintf(f, ", %lld", (long long)n->val);
+        fprintf(f, "))");
+        return;
+    }
     fprintf(f, "(");
     if (compare || op == ND_CAST)
         serialize_type_cast(f, ctx, node->ty);

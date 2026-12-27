@@ -1798,8 +1798,9 @@ Node *__builtin_ast_cas_desired(Node *node) {
 
 CC_BUILTIN(__builtin_ast_vector_op, 1);
 NodeKind __builtin_ast_vector_op(Node *node) {
-    return node && node->kind == ND_VECTOR_OP ? (NodeKind)node->val
-                                              : ND_NULL_EXPR;
+    return node && node->kind == ND_VECTOR_OP && node->val < VECTOR_SHUFFLE
+               ? (NodeKind)node->val
+               : ND_NULL_EXPR;
 }
 
 CC_BUILTIN(__builtin_ast_fence_is_signal, 1);
@@ -4730,6 +4731,10 @@ static void emit_ast_gen(FILE *f, Node *node) {
             EMIT_CALL("MakeExprStmt", node->lhs);
             break;
         case ND_VECTOR_OP:
+            if (node->val >= VECTOR_SHUFFLE) {
+                fprintf(f, "/* %s */", cc_node_kind_name(node->kind));
+                break;
+            }
             if (node->val != ND_CAST) {
                 const char *name = cc_node_kind_name((NodeKind)node->val);
                 fprintf(f, node->rhs ? "MakeBinary(NK_%s, " : "MakeUnary(NK_%s, ",

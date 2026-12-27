@@ -1,6 +1,7 @@
 // CCCC_VM_SKIP: vector arithmetic runs only in a native build
 // Vector operands that comptime code returns or builds.
 #include <cccc/reflection.h>
+#include <stdarg.h>
 typedef int i4 __attribute__((vector_size(16)));
 [[cccc::comptime]] Node *id(Node *n) { return n; }
 [[cccc::comptime]] Node *two(void) { return MakeIntLiteral(2); }
@@ -12,6 +13,19 @@ typedef int i4 __attribute__((vector_size(16)));
 [[cccc::comptime]]
 Node *op_of(Node *a) {
     return MakeIntLiteral(VectorOp(a) == NK_MUL && NodeKind(a) == NK_VECTOR_OP);
+}
+typedef float f4 __attribute__((vector_size(16)));
+[[cccc::comptime]] Node *reversed(Node *a) { return Quote("__builtin_shufflevector($1, $1, 3, 2, 1, 0)", a); }
+[[cccc::comptime]] Node *floats(Node *a) { return Quote("__builtin_convertvector($1 + 1, f4)", a); }
+static int second(i4 v) { return v[1]; }
+static i4  result(i4 v) { return id(v); }
+static i4  last(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    i4 v = {0};
+    while (n--) v = va_arg(ap, i4);
+    va_end(ap);
+    return v;
 }
 
 int main(void) {
@@ -30,5 +44,9 @@ int main(void) {
     c = ~id(a);                  if (c[0] != -2) return 11;
     c = a > two();               if (c[0] != 0 || c[2] != -1) return 12;
     if (op_of(a * b) != 1 || op_of(a[0] * 2) != 0) return 14;
+    if (reversed(a)[0] != 4 || floats(a)[3] != 5.0f) return 15;
+    int (*fp)(i4) = second;
+    if (second(id(a)) != 2 || fp(id(b)) != 20 || result(a)[2] != 3) return 16;
+    if (last(2, id(a), id(b))[1] != 20) return 17;
     return 42;
 }

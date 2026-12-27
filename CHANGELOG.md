@@ -24,6 +24,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - **Vector operators.** Arithmetic, bit operators, shifts, comparisons, casts and compound assignment on `vector_size` types work in a native build, with either host compiler. `cccc run` refuses them. See [vectors.md](docs/vectors.md).
 - Vectors as parameters, results, block captures and `...` arguments, in a native build.
+- `__builtin_shufflevector` and `__builtin_convertvector`, in a native build.
 - The inner braces of a `vector_size` vector inside a struct or an array may be left out: `struct { i4 v; } s = {0};`.
 - `NK_VECTOR_OP` and `VectorOp(n)` show a vector operation to comptime code, and `MakeBinary`, `MakeUnary` and `MakeCast` build one.
 

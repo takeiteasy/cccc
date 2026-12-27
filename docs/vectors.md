@@ -16,7 +16,7 @@ Operations need a native build (`cccc file.c -o prog`). `cccc run` and comptime 
 error: vector arithmetic is not supported in the VM; build natively (bare cccc)
 ```
 
-A function that is never called may still contain them.
+A `static` function that is never called may still contain them.
 
 ## The type
 
@@ -96,6 +96,23 @@ float second = scale(a, 2)[1];     // elements of a result can be read
 ```
 
 An argument must have the parameter's type: `scale(i, 2)` is an error. `cccc run` refuses to compile such a function or call; a function that takes a pointer to a vector runs there as long as it does no arithmetic.
+
+## Rearranging and converting
+
+`__builtin_shufflevector(a, b, ...)` picks elements by number, counting on from `a` into `b`. `__builtin_convertvector(v, type)` converts every element's value, where a cast keeps the bits:
+
+```c
+i4 mixed = __builtin_shufflevector(i, j, 0, 4, 1, 5);  // {i[0], j[0], i[1], j[1]}
+i2 low   = __builtin_shufflevector(i, i, 0, 1);        // the first two elements
+f4 values = __builtin_convertvector(i, f4);            // {1, 2} becomes {1.0f, 2.0f}
+```
+
+| Builtin | Rules | Host compiler |
+|---|---|---|
+| `__builtin_shufflevector` | Two vectors of one type; a power of two of constant indices; -1 leaves an element unspecified | clang, gcc 12 or later |
+| `__builtin_convertvector` | The new type has as many elements | clang, gcc 9 or later |
+
+`__has_builtin` answers 0 for both, because the VM lacks them.
 
 ## `_Atomic` vectors
 
