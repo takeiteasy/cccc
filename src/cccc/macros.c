@@ -3773,6 +3773,9 @@ bool cc_session_expand_macros(VirtualMachine *vm, Obj *old_head, Node **expr) {
             for (int i = 0; i < num_vars; i++)
                 run_variable_passes(vm, vars[i]);
         }
+        fns = session_new_bodies(vm, old_head, &num_fns);
+        for (int i = 0; i < num_fns; i++)
+            mark_addr_escapes(obj_fn(fns[i])->body, fns[i]);
 
         cc_tooling(vm)->in_macro_expansion = false;
         vm->error_jmp_buf       = saved_jb;
@@ -6827,6 +6830,10 @@ static void expand_macros(VirtualMachine *vm, Obj *prog) {
     }
 
     run_passes(vm, prog);
+    // An expansion or a pass can take the address of a local.
+    for (Obj *fn = prog; fn; fn = fn->next)
+        if (fn->is_function)
+            mark_addr_escapes(obj_fn(fn)->body, fn);
 
     cc_tooling(vm)->in_macro_expansion = false;
 
