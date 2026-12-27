@@ -1794,44 +1794,65 @@ static void forget_copies(Facts *f) {
     f->cmp.valid = false;
 }
 
-// The facts leaving block `b` along its fall-through (`*out`) and, for a
-// conditional branch, along the jump (`*jump`); `*jump_edge` says which of the
+// The facts leaving a block along its fall-through (`out`) and, for a
+// conditional branch, along the jump (`jump`).
+typedef struct {
+    Facts out, jump;
+    bool  is_cond, has_fall;
+    bool  current; // computed from the block's entry facts as they are now
+} Exit;
 
-static void exit_facts(Peep *p, int b, Facts *out, Facts *jump, bool *is_cond,
-                       bool *has_fall) {
+static const Exit *exit_facts(Peep *p, int b, Exit *exits) {
+    Exit *e = &exits[b];
+    if (e->current)
+        return e;
     Block *blk = &p->blocks[b];
-    *out       = blk->in;
-    forward_block(p, blk, out, false);
+    e->current = true;
+    e->out     = blk->in;
+    forward_block(p, blk, &e->out, false);
     const Insn *last = &p->ins[blk->last - 1];
-    *is_cond         = ctrl_kind(p, last) == C_COND;
-    *has_fall        = *is_cond && b + 1 < p->nblocks;
-    *jump            = *out;
-    if (*is_cond)
-        branch_facts(p, last, jump, out);
-    forget_copies(out);
-    forget_copies(jump);
+    e->is_cond       = ctrl_kind(p, last) == C_COND;
+    e->has_fall      = e->is_cond && b + 1 < p->nblocks;
+    if (e->is_cond) {
+        e->jump = e->out;
+        branch_facts(p, last, &e->jump, &e->out);
+        forget_copies(&e->jump);
+    }
+    forget_copies(&e->out);
+    return e;
+}
+
+// The facts along the edge to successor `s` of the block.
+static const Facts *edge_facts(const Exit *e, int s) {
+    return e->is_cond && !(e->has_fall && s == 0) ? &e->jump : &e->out;
 }
 
 // Tightens `dst` with what `src` also holds: the intersection of the intervals
 // and both sets of extension facts. An empty intersection leaves a register
-// alone.
-static void narrow_facts(Facts *dst, const Facts *src) {
+// alone. True if `dst` changed.
+static bool narrow_facts(Facts *dst, const Facts *src) {
+    bool changed = false;
     for (int r = 0; r < NUM_REGS; r++) {
         long long lo = dst->lo[r] > src->lo[r] ? dst->lo[r] : src->lo[r];
         long long hi = dst->hi[r] < src->hi[r] ? dst->hi[r] : src->hi[r];
         if (lo > hi)
             continue;
-        dst->lo[r]   = lo;
-        dst->hi[r]   = hi;
-        dst->ext[r] |= src->ext[r];
+        uint8_t ext = dst->ext[r] | src->ext[r];
+        if (lo == dst->lo[r] && hi == dst->hi[r] && ext == dst->ext[r])
+            continue;
+        dst->lo[r]  = lo;
+        dst->hi[r]  = hi;
+        dst->ext[r] = ext;
         fit_reg(dst, r);
+        changed = true;
     }
+    return changed;
 }
 
 // Re-runs the transfer functions from the widened entry facts, which still
 // hold, and keeps what both agree on: the test of a loop narrows a counter
 // back from its widening step to its bound.
-static void narrow_entry_facts(Peep *p, int rounds) {
+static void narrow_entry_facts(Peep *p, Exit *exits, int rounds) {
     Facts *fresh = malloc((size_t)p->nblocks * sizeof(Facts));
     bool  *seen  = malloc((size_t)p->nblocks * sizeof(bool));
     for (int round = 0; round < rounds; round++) {
@@ -1840,15 +1861,12 @@ static void narrow_entry_facts(Peep *p, int rounds) {
             Block *blk = &p->blocks[b];
             if (!blk->reached)
                 continue;
-            Facts out, jump;
-            bool  is_cond, has_fall;
-            exit_facts(p, b, &out, &jump, &is_cond, &has_fall);
+            const Exit *e = exit_facts(p, b, exits);
             for (int s = 0; s < blk->nsucc; s++) {
                 int si = p->edges[blk->eoff + s];
                 if (p->blocks[si].ext_entry)
                     continue;
-                const Facts *edge =
-                    is_cond && !(has_fall && s == 0) ? &jump : &out;
+                const Facts *edge = edge_facts(e, s);
                 if (!seen[si]) {
                     fresh[si] = *edge;
                     seen[si]  = true;
@@ -1858,8 +1876,8 @@ static void narrow_entry_facts(Peep *p, int rounds) {
             }
         }
         for (int b = 0; b < p->nblocks; b++)
-            if (seen[b])
-                narrow_facts(&p->blocks[b].in, &fresh[b]);
+            if (seen[b] && narrow_facts(&p->blocks[b].in, &fresh[b]))
+                exits[b].current = false;
     }
     free(fresh);
     free(seen);
@@ -1871,13 +1889,13 @@ static void narrow_entry_facts(Peep *p, int rounds) {
 // seed as well. A conditional branch on a compare narrows the facts along each
 // of its edges; an edge back to an earlier block widens the intervals, and two
 // narrowing rounds then tighten them again.
-// TODO(#296): each pass models every block again; a worklist would visit only those
-// whose entry changed if compile time on very large functions shows it.
 static void compute_entry_facts(Peep *p) {
+    Exit *exits = malloc((size_t)p->nblocks * sizeof(Exit));
     for (int b = 0; b < p->nblocks; b++) {
         Block *blk   = &p->blocks[b];
         blk->reached = blk->ext_entry;
         facts_reset(&blk->in, p->seed);
+        exits[b].current = false;
     }
     bool again = true;
     for (int pass = 0; again; pass++) {
@@ -1886,34 +1904,34 @@ static void compute_entry_facts(Peep *p) {
         if (pass == 256) {
             for (int b = 0; b < p->nblocks; b++)
                 facts_reset(&p->blocks[b].in, p->seed);
+            free(exits);
             return;
         }
         again = false;
         for (int b = 0; b < p->nblocks; b++) {
             Block *blk = &p->blocks[b];
-            if (!blk->reached)
+            if (!blk->reached || exits[b].current)
                 continue;
-            Facts out, jump;
-            bool  is_cond, has_fall;
-            exit_facts(p, b, &out, &jump, &is_cond, &has_fall);
+            const Exit *e = exit_facts(p, b, exits);
             for (int s = 0; s < blk->nsucc; s++) {
                 int    si = p->edges[blk->eoff + s];
                 Block *sb = &p->blocks[si];
                 if (sb->ext_entry)
                     continue;
-                const Facts *edge =
-                    is_cond && !(has_fall && s == 0) ? &jump : &out;
+                const Facts *edge = edge_facts(e, s);
                 if (!sb->reached) {
                     sb->in      = *edge;
                     sb->reached = true;
                     again       = true;
                 } else if (meet_facts(&sb->in, edge, si <= b)) {
-                    again = true;
+                    exits[si].current = false;
+                    again             = true;
                 }
             }
         }
     }
-    narrow_entry_facts(p, 2);
+    narrow_entry_facts(p, exits, 2);
+    free(exits);
     for (int b = 0; b < p->nblocks; b++)
         if (!p->blocks[b].reached)
             facts_reset(&p->blocks[b].in, p->seed);

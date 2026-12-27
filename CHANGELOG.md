@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- **Loading `checked.h` or `borrow.h` takes about 23% less time** (0.145 to 0.112 seconds for an empty program on an Apple M1).
 - `vector_size` refuses an element count that is not a power of two, and `_Bool`, enum and `_BitInt` elements, which not every host compiler accepts.
 - The elements of a `const` vector cannot be assigned.
 - The debugger's `print` and watch commands take an address only as `0x...`; `print 10` is the number 10.

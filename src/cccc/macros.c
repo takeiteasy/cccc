@@ -1930,6 +1930,17 @@ static Obj *find_macro_function(Obj *prog, const char *name) {
     return NULL;
 }
 
+// The functions find_macro_function() finds, by name, for many lookups in a
+// program that does not change meanwhile. Free with hashmap_deinit_borrowed().
+static HashMap index_macro_functions(Obj *prog) {
+    HashMap fns = {0};
+    for (Obj *obj = prog; obj; obj = obj->next)
+        if (obj->is_function && obj_fn(obj)->body &&
+            !hashmap_get(&fns, obj->name))
+            hashmap_put_borrowed(&fns, obj->name, obj);
+    return fns;
+}
+
 static Obj *find_macro_global(Obj *prog, const char *name) {
     size_t len = strlen(name);
     for (Obj *obj = prog; obj; obj = obj->next) {
@@ -2441,10 +2452,11 @@ static noreturn void no_comptime_body(VirtualMachine *vm, Obj *fn,
 }
 
 static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
+    HashMap fns = index_macro_functions(macro_prog);
     for (int i = 0; i < vm->compiler.num_call_patches; i++) {
         Obj *fn     = vm->compiler.call_patches[i].function;
         Pc   loc    = vm->compiler.call_patches[i].location;
-        Obj *fn_def = find_macro_function(macro_prog, fn->name);
+        Obj *fn_def = hashmap_get(&fns, fn->name);
         if (!fn_def) {
             // A direct call to an FFI-registered host symbol is emitted as
             // CALLF and records no call patch, so reaching here for one
@@ -2459,6 +2471,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                 vm->text_seg[loc] = (Pc)obj_fn(stub)->code_addr;
                 continue;
             }
+            hashmap_deinit_borrowed(&fns);
             no_comptime_body(vm, fn, false);
         }
         vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;
@@ -2467,7 +2480,7 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
     for (int i = 0; i < vm->compiler.num_func_addr_patches; i++) {
         Obj *fn     = vm->compiler.func_addr_patches[i].function;
         Pc   loc    = vm->compiler.func_addr_patches[i].location;
-        Obj *fn_def = find_macro_function(macro_prog, fn->name);
+        Obj *fn_def = hashmap_get(&fns, fn->name);
         if (!fn_def) {
             // Comptime code took the address of a function with no comptime
             // body. If it is an FFI-registered host symbol, store the FFI
@@ -2495,10 +2508,12 @@ static void patch_macro_call_addresses(VirtualMachine *vm, Obj *macro_prog) {
                 cc_write_i64_at(vm, loc, cc_pc_to_byte_offset(intrinsic));
                 continue;
             }
+            hashmap_deinit_borrowed(&fns);
             no_comptime_body(vm, fn, true);
         }
         cc_write_i64_at(vm, loc, cc_pc_to_byte_offset((Pc)obj_fn(fn_def)->code_addr));
     }
+    hashmap_deinit_borrowed(&fns);
 }
 
 // after the comptime program has been parsed, some of its file-scope
