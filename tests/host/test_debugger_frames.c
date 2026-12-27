@@ -23,6 +23,7 @@
 // detection, so the frame checks see every restart and return.
 
 #include "bytecode.h"
+#include "debug.h"
 #include "vm_runtime.h"
 #include "tooling.h"
 #include "tooling.h"
@@ -629,7 +630,7 @@ static void decl_fn(const char *name, Pc *line3, Pc *line2) {
     if (line3)
         *line3 = cc_find_pc_for_source(&vm, f, 3);
     if (line2)
-        *line2 = cc_find_pc_for_source(&vm, f, 2);
+        *line2 = cc_debug_body_pc(&vm, cc_find_pc_for_source(&vm, f, 2));
 }
 
 static int cond_bp(Pc pc, const char *cond) {

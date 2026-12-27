@@ -4231,10 +4231,11 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     // A host holding one of the program's callbacks can call back from a
     // thread of its own, and a host call that blocks must leave the program's
     // other threads running. A comptime run, or a thread holding the GIL more
-    // than once, keeps it.
+    // than once, keeps it, and so does an expression of the debugger: a fault in
+    // the call ends only the expression.
     CcHostCall  host_call;
     CcHostCall *unlocked =
-        release_gil &&
+        release_gil && !vm->dbg.evaluating &&
                 (vm->compiler.ffi_closures.used || vm->thread_records) &&
                 vm->comptime_depth == 0 && vm->gil_depth == 1 &&
                 cccc_gil_held(vm)

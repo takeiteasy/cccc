@@ -150,6 +150,7 @@ typedef struct DebuggerState {
     bool       watch_accesses; // one of them needs trace_memory
     Pc         ran_pc;         // somewhere in the last instruction that ran
 
+    bool        evaluating; // a host fault ends the wrapper, not the program
     int         cond_depth; // condition wrappers running; their code stays put
 } DebuggerState;
 

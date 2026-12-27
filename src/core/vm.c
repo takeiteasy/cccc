@@ -1677,6 +1677,11 @@ static void unwind_point_restore_chains(const CcUnwindPoint *p) {
     cccc_slot_saves = p->slot_saves;
 }
 
+void cccc_unwind_point_resume(VirtualMachine *vm, const CcUnwindPoint *p) {
+    cccc_unwind_point_restore_state(vm, p);
+    unwind_point_restore_chains(p);
+}
+
 void cccc_unwind_point_restore(VirtualMachine *vm, const CcUnwindPoint *p) {
     if (gil_depth_of_caller(vm) > p->gil_depth)
         cccc_thrd_main_unwinding(vm);
@@ -3053,6 +3058,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     cc_safety_frames_unwind(vm, vm->bp); // likewise after a runtime error
 
     // A fresh copy of the template for each run.
+    // TODO(#531): exit handlers run this too and lose what main stored.
     vm->tls_live_size = 0;
     cc_tls_sync(vm);
     cc_debug_refresh_watchpoints(vm);

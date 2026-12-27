@@ -96,7 +96,7 @@ hits 'Breakpoint hit' 1
 
 # A name of hex digits is a name first, and a struct is no int.
 session 'a.c b.c' 'break a_only' continue 'watch bad' 'return box' quit
-has "Unable to resolve watch expression 'bad'"
+has "undefined variable 'bad'"
 has 'value has the wrong type to return'
 session 'a.c b.c' 'break a_only' continue 'watch box' quit
 has 'Watchpoint #0 (write) set'

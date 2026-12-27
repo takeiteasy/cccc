@@ -25,6 +25,10 @@ int cc_is_valid_vm_address(VirtualMachine *vm, void *addr) {
     // Data segment
     if (cc_data_left(vm, addr))
         return 1;
+    // The running thread's thread-local variables
+    if (vm->current_tls_seg && ptr >= (long long)vm->current_tls_seg &&
+        ptr < (long long)(vm->current_tls_seg + vm->current_tls_size))
+        return 1;
     // Heap segment
     if (ptr >= (long long)vm->heap_seg && ptr < (long long)vm->heap_end)
         return 1;

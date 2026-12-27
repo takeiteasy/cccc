@@ -18,9 +18,11 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `auto int g(int);` in a function declares a nested function ahead of its definition, which mutually recursive ones need, as in GCC.
 - Custom attributes may follow a `*` in a type name: a cast, `sizeof`, `_Generic`, `typeof`, `va_arg` or a compound literal. A cast to a marked pointer, `(int *@array @count(n))p`, is checked like a cast to a typedef with those marks. Handlers see the new target kind `ATTR_TARGET_TYPE_NAME`.
 - `__attribute__((malloc(fn)))` and `malloc(fn, n)`, which name the function that releases the result. Lowered C passes them on to gcc 11 and later, for its `-Wmismatched-dealloc`.
+- **The debugger's `print` takes any C expression**, such as `print arr[i] + 1`, `print *p->next` or a call, evaluated in the selected frame. `print g + 1` printed `g`. A crash in the expression, or in a breakpoint's condition, ends only the expression. `watch`, `rwatch` and `awatch` take anything with an address: `watch p->next->v`.
 
 ### Changed
 
+- The debugger's `print` and watch commands take an address only as `0x...`; `print 10` is the number 10.
 - **The debugger's `step` and `next` move by source line.** They moved one VM instruction, about ten to a line. The new `stepi` (`si`) and `nexti` (`ni`) do that.
 - **A struct, union or vector is an error as a condition**, and as an operand of `!`, `&&` or `||`. It compiled without a message, and the VM tested its address, so it was always true. `switch` on anything but an integer (a struct, a floating value, a pointer) is an error too.
 - **`_Atomic` objects have the system compiler's size and alignment.** An `_Atomic` struct, union or `_Complex` of 2, 4, 8 or 16 bytes is aligned to its size, and on macOS one of 3, 5–7 or 9–15 bytes is padded to the next of those. A native build stopped with a layout error on such a member and used a wrong `sizeof` elsewhere. Building with a compiler that disagrees is now an error for any use of the type.

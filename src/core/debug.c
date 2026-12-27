@@ -457,8 +457,9 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     Pc         saved_pc                     = vm->pc;
     long long *saved_bp                     = vm->bp;
     long long *saved_sp                     = vm->sp;
-    uint32_t   saved_flags                  = vm->flags;
-    int        saved_debugger_attached      = vm->dbg.debugger_attached;
+    CcUnwindPoint   unwind;
+    VirtualMachine *saved_ffi_vm = cccc_current_ffi_vm();
+    cccc_unwind_point_save(vm, &unwind);
 
     // Wrapper code reads raw addresses in frames the program still owns, which
     // carry no live epoch tag.
@@ -471,7 +472,9 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     // vm_eval returns the wrapper's value on success, so a negative value is
     // indistinguishable from an error code; a completed run leaves pc invalid.
     vm->dbg.cond_depth++;
+    vm->dbg.evaluating = true;
     vm_eval(vm);
+    vm->dbg.evaluating = false;
     vm->dbg.cond_depth--;
     int rc = vm->pc == CCCC_INVALID_PC && !cccc_thread_take_fault() ? 0 : -1;
     *ival  = vm->regs[REG_A0];
@@ -482,8 +485,13 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->pc                        = saved_pc;
     vm->bp                        = saved_bp;
     vm->sp                        = saved_sp;
-    vm->flags                     = saved_flags;
-    vm->dbg.debugger_attached     = saved_debugger_attached;
+    cccc_unwind_point_resume(vm, &unwind);
+    if (vm->dbg.host_fault_signal) {
+        fprintf(stderr, "error: the expression crashed: %s\n",
+                strsignal(vm->dbg.host_fault_signal));
+        vm->dbg.host_fault_signal = 0;
+        cccc_ffi_vm_set(saved_ffi_vm);
+    }
     cc_debug_refresh_watchpoints(vm); // the program did not write these
 
     cc_code_retry_dead(vm);

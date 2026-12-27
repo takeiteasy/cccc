@@ -923,10 +923,14 @@ static ThreadRecord *find_pthread(VirtualMachine *vm, pthread_t thread) {
     return NULL;
 }
 
+// The debugger compiles expressions on the paused thread, and the default stack
+// of a macOS thread is only 512 KB.
+#define DEBUGGED_THREAD_STACK ((size_t)8 << 20)
+
 // Starts a guest thread and returns 0 or an errno value. `*handle` is the C11
-// handle and `*host` the pthread one; either may be NULL.
+// handle and `*host` the pthread one; either may be NULL, and so may `attr`.
 static int create_thread(VirtualMachine *vm, long long func, long long arg,
-                         const pthread_attr_t *attr, void **handle,
+                         pthread_attr_t *attr, void **handle,
                          pthread_t *host) {
     Pc entry = func ? cc_guest_fn_entry(vm, func) : CCCC_INVALID_PC;
     if (entry == CCCC_INVALID_PC || entry > vm->text_ptr)
@@ -977,6 +981,18 @@ static int create_thread(VirtualMachine *vm, long long func, long long arg,
     link_thread(vm, rec);
     rec->race_slot = cc_race_thread_new(vm, false);
 
+    pthread_attr_t debug_attr;
+    bool           debugged = (vm->flags & CCCC_ENABLE_DEBUGGER) != 0;
+    bool           own_attr = debugged && !attr &&
+                    pthread_attr_init(&debug_attr) == 0;
+    if (own_attr)
+        attr = &debug_attr;
+    size_t stack_size;
+    if (debugged && attr &&
+        pthread_attr_getstacksize(attr, &stack_size) == 0 &&
+        stack_size < DEBUGGED_THREAD_STACK)
+        pthread_attr_setstacksize(attr, DEBUGGED_THREAD_STACK);
+
     pthread_t thread;
     rec->being_created = true;
     GilPause caller_state;
@@ -984,6 +1000,8 @@ static int create_thread(VirtualMachine *vm, long long func, long long arg,
     int rc = pthread_create(&thread, attr, vm_thread_start, rec);
     acquire_and_restore_gil(vm, &caller_state);
     rec->being_created = false;
+    if (own_attr)
+        pthread_attr_destroy(&debug_attr);
 
     if (rc != 0) {
         unlink_thread(vm, rec);

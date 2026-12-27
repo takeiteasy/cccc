@@ -20,6 +20,7 @@ struct HostSignalGuard {
     volatile sig_atomic_t signal;
     volatile sig_atomic_t guest_resume;
     void *volatile fault_addr;
+    bool contained; // see DebuggerState.evaluating
     const char *volatile native; // native call the fault interrupted, or NULL
 };
 
@@ -78,7 +79,7 @@ static void host_fault_handler(int sig, siginfo_t *info, void *context) {
     }
 
     SigSlot *slot = &guard->vm->vm_sigslots[sig];
-    if (slot->action != 0) {
+    if (slot->action != 0 && !guard->contained) {
         _cccc_pending[sig] = 1;
         __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
 
@@ -98,7 +99,7 @@ static void host_fault_handler(int sig, siginfo_t *info, void *context) {
     /* Print the host C backtrace while the faulting stack is still live —
      * after siglongjmp it will be unwound and unavailable.  Only do this on
      * the fatal path (not when the guest is going to resume). */
-    if (!guard->guest_resume)
+    if (!guard->guest_resume && !guard->contained)
         cc_host_backtrace_print();
 
     siglongjmp(guard->env, 1);
@@ -299,8 +300,9 @@ int vm_eval(VirtualMachine *vm) {
     volatile Pc current_pc = vm ? vm->pc : CCCC_INVALID_PC;
     vm->cycle              = 0;
 
-    bool debugger          = host_signal_debug_active(vm);
-    if (!debugger && !vm->comptime_depth)
+    bool contained         = vm->dbg.evaluating;
+    bool debugger          = !contained && host_signal_debug_active(vm);
+    if (!debugger && !contained && !vm->comptime_depth)
         return eval_with_landing(vm, &current_pc);
 
     // A callback re-entering from a native call starts with no native call of
@@ -312,7 +314,8 @@ int vm_eval(VirtualMachine *vm) {
     for (;;) {
         HostSignalGuard guard;
         memset(&guard, 0, sizeof(guard));
-        guard.vm       = vm;
+        guard.vm        = vm;
+        guard.contained = contained;
         guard.previous = active_guard;
 
         if (sigsetjmp(guard.env, 1) != 0) {
@@ -324,7 +327,7 @@ int vm_eval(VirtualMachine *vm) {
             if (guard.guest_resume)
                 continue;
 
-            if (guard.native && !debugger)
+            if (guard.native && !debugger && !contained)
                 native_fault_exit(vm, guard.signal, guard.native);
 
             vm->dbg.host_fault_signal = guard.signal;

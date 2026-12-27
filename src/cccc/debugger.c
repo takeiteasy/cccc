@@ -36,29 +36,129 @@ static int __cccc_pc_to_source(void *pc, const char **out_file, int *out_line) {
 }
 
 
-typedef struct {
-    void *addr;
-    int   size;
-    Type *ty;       // NULL for a raw address
-    bool  is_local; // of the selected frame
-} WatchTarget;
+typedef enum {
+    DBG_EXPR_CONVERT, // the value, converted to `ty`
+    DBG_EXPR_VALUE,   // the value, or its address if it is in memory
+    DBG_EXPR_ADDRESS, // the address; without one, an error
+} DbgExprKind;
 
-static bool debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
-                                        WatchTarget *t) {
-    DebugSymbol *sym = cc_lookup_symbol(vm, expr);
-    if (sym && sym->in_register)
+typedef struct {
+    DbgExprKind kind;
+    Type       *ty;         // of the expression, set for the last two
+    bool        by_address; // the wrapper returned the address
+} DbgExprUse;
+
+static bool debugger_eval(VirtualMachine *vm, const char *src, DbgExprUse *use,
+                          long long *ival, double *fval);
+static bool debugger_explain_symbol(VirtualMachine *vm, const char *name);
+
+// What `print` or a watch command names.
+typedef struct {
+    void     *addr;     // NULL: the value is in `ival` or `fval`
+    int       size;
+    Type     *ty;       // NULL for a raw address
+    bool      is_local; // a variable of the selected frame
+    long long ival;
+    double    fval;
+} DbgTarget;
+
+// The kernel reports a bad address instead of raising a signal.
+static bool debugger_is_readable(const char *addr, int size) {
+#ifdef _WIN32
+    (void)addr, (void)size;
+    return false;
+#else
+    int fd[2];
+    if (!addr || pipe(fd))
         return false;
-    if (sym) {
-        *t = (WatchTarget){cc_debug_symbol_address(vm, sym),
-                           sym->ty ? sym->ty->size : 8, sym->ty, sym->is_local};
+    bool ok   = true;
+    char byte;
+    for (long off = 0; ok && off < size; off += 4096)
+        ok = write(fd[1], addr + off, 1) == 1 && read(fd[0], &byte, 1) == 1;
+    if (ok && size > 0)
+        ok = write(fd[1], addr + size - 1, 1) == 1;
+    close(fd[0]);
+    close(fd[1]);
+    return ok;
+#endif
+}
+
+// A name, a lone 0x... address or an expression; false after a diagnostic. A
+// name is looked up without running code, so it works after a host fault.
+static bool debugger_resolve(VirtualMachine *vm, const char *expr,
+                             DbgExprKind kind, DbgTarget *t) {
+    DebugSymbol *sym = cc_lookup_symbol(vm, expr);
+    size_t       hex = strncmp(expr, "0x", 2) ? 0 : strspn(expr + 2, "0123456789abcdefABCDEF");
+    if (sym && !sym->in_register && sym->ty->kind != TY_FUNC) {
+        *t = (DbgTarget){.addr     = cc_debug_symbol_address(vm, sym),
+                         .size     = sym->ty->size,
+                         .ty       = sym->ty,
+                         .is_local = sym->is_local};
+    } else if (hex && !expr[hex + 2]) {
+        *t = (DbgTarget){.addr = (void *)strtoull(expr, NULL, 16), .size = 8};
     } else {
-        char *end;
-        *t = (WatchTarget){.addr = (void *)strtoull(expr, &end, 16), .size = 8};
-        if (end == expr || *end)
+        if (debugger_explain_symbol(vm, expr))
             return false;
+        DbgExprUse use = {.kind = kind};
+        *t             = (DbgTarget){0};
+        if (!debugger_eval(vm, expr, &use, &t->ival, &t->fval))
+            return false;
+        t->ty   = use.ty;
+        t->size = use.ty->size;
+        if (!use.by_address)
+            return true;
+        t->addr = (void *)t->ival;
     }
-    return t->size > 0 && cc_is_valid_vm_address(vm, t->addr) &&
-           cc_is_valid_vm_address(vm, (char *)t->addr + t->size - 1);
+    if (t->addr && cc_is_valid_vm_address(vm, t->addr) &&
+        (t->size <= 0 ||
+         cc_is_valid_vm_address(vm, (char *)t->addr + t->size - 1)))
+        return true;
+    // Another thread's stack, or the host's memory. It may go at any time, so
+    // it cannot be watched.
+    if (kind == DBG_EXPR_VALUE && debugger_is_readable(t->addr, t->size))
+        return true;
+    printf("Error: '%s' is not currently accessible (address %p out of "
+           "range)\n",
+           expr, t->addr);
+    return false;
+}
+
+// The rest of a command line, or NULL if there is none.
+static char *debugger_argument(char *line) {
+    char *arg = line + strspn(line, " \t");
+    arg      += strcspn(arg, " \t");
+    arg      += strspn(arg, " \t");
+    for (char *end = arg + strlen(arg);
+         end > arg && isspace((unsigned char)end[-1]);)
+        *--end = 0;
+    return *arg ? arg : NULL;
+}
+
+static void debugger_print_command(VirtualMachine *vm, char *line) {
+    const char *expr = debugger_argument(line);
+    if (!expr) {
+        printf("Usage: print/p <expression> | print/p 0x<address>\n");
+        return;
+    }
+    DbgTarget t;
+    if (!debugger_resolve(vm, expr, DBG_EXPR_VALUE, &t))
+        return;
+    if (!t.ty) {
+        long long value;
+        memcpy(&value, t.addr, sizeof(value));
+        printf("%s: 0x%016llx (%lld)\n", expr, value, value);
+        return;
+    }
+    if (t.ty->kind == TY_VOID)
+        return;
+    printf("%s = (", expr);
+    cc_dump_type(stdout, t.ty);
+    printf(") ");
+    if (t.addr)
+        cc_dump_value(stdout, vm, t.ty, t.addr);
+    else
+        cc_dump_value_reg(stdout, vm, t.ty, t.ival, t.fval);
+    printf("\n");
 }
 
 
@@ -195,9 +295,9 @@ static void print_help(bool inspect_only) {
     printf("  delete/d <num>           - Delete breakpoint by number\n");
     printf("  list/l                   - List all breakpoints\n");
     printf("\nWatchpoints (Data Breakpoints):\n");
-    printf("  watch/w <var|addr>  - Break when a variable or address changes\n");
-    printf("  rwatch <var|addr>   - Break on read\n");
-    printf("  awatch <var|addr>   - Break on read or write\n");
+    printf("  watch/w <expr|addr> - Break when a variable or address changes\n");
+    printf("  rwatch <expr|addr>  - Break on read\n");
+    printf("  awatch <expr|addr>  - Break on read or write\n");
     printf("  info watch          - List all watchpoints\n");
     printf("  delete watch <num>  - Delete watchpoint by number\n");
     printf("\nExecution Control:\n");
@@ -233,9 +333,8 @@ static void print_help(bool inspect_only) {
     printf("  stack/st [count]   - Print stack (default 10 entries)\n");
     printf("  disasm/dis         - Disassemble current instruction\n");
     printf("  memory/m <addr>    - Inspect memory at address (hex)\n");
-    printf("  print/p <variable> - Print a variable's value (recursively "
-           "formats\n");
-    printf("                       structs/unions/arrays)\n");
+    printf("  print/p <expr>     - Print a value, structs and arrays by "
+           "member\n");
     printf("\nOther:\n");
     printf("  help/h/?           - Show this help\n");
     printf("  quit/q             - Exit debugger and program\n");
@@ -429,14 +528,6 @@ static Obj *debugger_find_function(VirtualMachine *vm, FILE *err,
 }
 
 // Says that the paused function has no frame yet, if so.
-static bool debugger_explain_entry(VirtualMachine *vm) {
-    if (cc_debug_has_frame(vm))
-        return false;
-    printf("Note: the function's frame is not set up yet; `stepi` runs the "
-           "instruction that does it\n");
-    return true;
-}
-
 // Says why `name` has no memory to read; false if it is unknown.
 static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
     DebugSymbol *found = cc_lookup_symbol(vm, name);
@@ -455,7 +546,7 @@ static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
                name);
         return true;
     }
-    return debugger_explain_entry(vm);
+    return false;
 }
 
 // Resolves a `break` argument (`line`, `file:line`, `function`,
@@ -512,11 +603,6 @@ static Pc debugger_resolve_location(VirtualMachine *vm, char *arg,
     return bp_pc;
 }
 
-static void debugger_watch_unresolved(VirtualMachine *vm, const char *expr) {
-    if (!debugger_explain_symbol(vm, expr))
-        printf("Error: Unable to resolve watch expression '%s'\n", expr);
-}
-
 static const char *watch_kind(int type) {
     if ((type & WATCH_READ) && (type & WATCH_WRITE))
         return "access";
@@ -527,16 +613,18 @@ static const char *watch_kind(int type) {
     return "";
 }
 
-static void debugger_watch_command(VirtualMachine *vm, const char *line,
+static void debugger_watch_command(VirtualMachine *vm, char *line,
                                    const char *cmd, int type) {
-    char expr[128];
-    if (sscanf(line, "%*s %127s", expr) != 1) {
-        printf("Usage: %s <variable> | %s 0x<address>\n", cmd, cmd);
+    const char *expr = debugger_argument(line);
+    if (!expr) {
+        printf("Usage: %s <expression> | %s 0x<address>\n", cmd, cmd);
         return;
     }
-    WatchTarget t;
-    if (!debugger_resolve_watch_expr(vm, expr, &t)) {
-        debugger_watch_unresolved(vm, expr);
+    DbgTarget t;
+    if (!debugger_resolve(vm, expr, DBG_EXPR_ADDRESS, &t))
+        return;
+    if (t.size <= 0) {
+        printf("Error: '%s' has no size to watch\n", expr);
         return;
     }
     int i = cc_add_watchpoint(vm, t.addr, t.size, type, expr);
@@ -876,41 +964,8 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 printf("Usage: memory <hex_address>\n");
             }
         }
-        // Print a variable by name, recursively formatting structs/unions/
-        // arrays via the shared cc_dump_value formatter
-        // instead of hand-rolling struct/array printing here.
         else if (STREQ_LIT(cmd, "print") || STREQ_LIT(cmd, "p")) {
-            char expr[128];
-            if (sscanf(line, "%*s %127s", expr) == 1) {
-                DebugSymbol *sym = cc_lookup_symbol(vm, expr);
-                if (sym && !sym->in_register) {
-                    void *addr = cc_debug_symbol_address(vm, sym);
-                    if (cc_is_valid_vm_address(vm, addr)) {
-                        printf("%s = (", expr);
-                        cc_dump_type(stdout, sym->ty);
-                        printf(") ");
-                        cc_dump_value(stdout, vm, sym->ty, addr);
-                        printf("\n");
-                    } else {
-                        printf("Error: '%s' is not currently accessible "
-                               "(address %p out of range)\n",
-                               expr, addr);
-                    }
-                } else {
-                    long long raw_addr;
-                    if (sscanf(expr, "%llx", &raw_addr) == 1 &&
-                        cc_is_valid_vm_address(vm, (void *)raw_addr)) {
-                        long long value;
-                        memcpy(&value, (void *)raw_addr, sizeof(value));
-                        printf("0x%llx: 0x%016llx (%lld)\n", raw_addr, value,
-                               value);
-                    } else if (!debugger_explain_symbol(vm, expr)) {
-                        printf("Error: Unable to resolve '%s'\n", expr);
-                    }
-                }
-            } else {
-                printf("Usage: print/p <variable> | print/p <hex_address>\n");
-            }
+            debugger_print_command(vm, line);
         }
         else if (STREQ_LIT(cmd, "watch") || STREQ_LIT(cmd, "w")) {
             debugger_watch_command(vm, line, "watch",
@@ -1146,7 +1201,15 @@ static bool debugger_var_is_paused_frame_local(Obj *current_fn, Obj *var) {
 typedef struct {
     VirtualMachine *vm;
     Obj            *current_fn;
+    bool            has_frame;
 } RewriteCtx;
+
+static bool debugger_is_in_register(VirtualMachine *vm, const Obj *var) {
+    for (int i = 0; i < vm->dbg.num_debug_symbols; i++)
+        if (vm->dbg.debug_symbols[i].var == var)
+            return vm->dbg.debug_symbols[i].in_register;
+    return false;
+}
 
 static void debugger_rewrite_local(Node *node, void *vctx) {
     VirtualMachine *vm         = ((RewriteCtx *)vctx)->vm;
@@ -1155,6 +1218,15 @@ static void debugger_rewrite_local(Node *node, void *vctx) {
     if (node->kind == ND_VAR && node->var &&
         debugger_var_is_paused_frame_local(current_fn, node->var)) {
         Obj  *var       = node->var;
+        if (debugger_is_in_register(vm, var))
+            error_tok(vm, node->tok,
+                      "'%s' is in a register here; `cccc debug` keeps every "
+                      "variable in memory",
+                      var->name);
+        if (!((RewriteCtx *)vctx)->has_frame)
+            error_tok(vm, node->tok,
+                      "the function's frame is not set up yet; `stepi` runs "
+                      "the instruction that does it");
         // Referenced by Obj, not by name: a REPL session drops globals created
         // while a unit ran from its list, so a lookup could miss the variable
         // though its storage lives on.
@@ -1361,9 +1433,9 @@ static void debugger_capture_blocks(VirtualMachine *vm, Obj *current_fn,
 }
 
 static void debugger_rewrite_locals(VirtualMachine *vm, Obj *current_fn,
-                                    Node *root) {
+                                    bool has_frame, Node *root) {
     debugger_capture_blocks(vm, current_fn, root);
-    RewriteCtx ctx = {vm, current_fn};
+    RewriteCtx ctx = {vm, current_fn, has_frame};
     serialize_ast_walk(root, debugger_rewrite_local, &ctx);
 }
 
@@ -1397,17 +1469,70 @@ static Obj *debugger_frame_var(VirtualMachine *vm) {
     return NULL;
 }
 
-// Parse `src` as an expression in the file of `scope_fn` and, with `locals`, in
-// its frame,
-// rewrite its locals to reach the frame at __cccc_dbg_frame, and compile it
-// into a zero-argument wrapper function. A non-NULL `result_ty` converts the
-// value to that type; otherwise the expression must have scalar type. Returns
-// NULL after printing the diagnostic. `*comptime` (if given) is set when the
-// expression called comptime code.
+static bool debugger_is_lvalue(const Node *n) {
+    switch (n->kind) {
+    case ND_VAR:    return !n->var || !n->var->is_function;
+    case ND_DEREF:  return true;
+    case ND_MEMBER: return debugger_is_lvalue(n->lhs);
+    default:        return false;
+    }
+}
+
+// What the wrapper returns for `use`, and its type in *ty.
+static Node *debugger_convert_result(VirtualMachine *vm, Node *expr, Token *tok,
+                                     DbgExprUse *use, Type **ty) {
+    if (expr->tok)
+        tok = expr->tok;
+    *ty = expr->ty;
+    if (!use) {
+        if (!debugger_type_is_valid_condition(expr->ty))
+            error_tok(vm, tok, "condition must have scalar type");
+        return expr;
+    }
+    if (use->kind == DBG_EXPR_CONVERT) {
+        *ty = use->ty;
+        if (use->ty->kind == TY_STRUCT || use->ty->kind == TY_UNION) {
+            if (!expr->ty || !is_compatible(expr->ty, use->ty))
+                error_tok(vm, tok, "value is not a compatible aggregate");
+            return expr;
+        }
+        if (!debugger_type_is_valid_condition(expr->ty) &&
+            expr->ty->kind != TY_ARRAY && expr->ty->kind != TY_FUNC)
+            error_tok(vm, tok, "value has the wrong type to return");
+        expr = new_cast(vm, expr, use->ty);
+        add_type(vm, expr);
+        return expr;
+    }
+
+    use->ty       = expr->ty;
+    bool bitfield = expr->kind == ND_MEMBER && expr->member->is_bitfield;
+    use->by_address =
+        debugger_is_lvalue(expr) && !bitfield && expr->ty->kind != TY_FUNC;
+    if (use->by_address) {
+        expr = new_unary(vm, ND_ADDR, expr, tok);
+        add_type(vm, expr);
+        *ty = expr->ty;
+    } else if (use->kind == DBG_EXPR_ADDRESS) {
+        error_tok(vm, tok, bitfield ? "a bit-field has no address to watch"
+                                    : "the value has no address to watch");
+    } else if (expr->ty->kind == TY_VOID) {
+        expr = new_binary(vm, ND_COMMA, expr, new_num(vm, 0, tok), tok);
+        add_type(vm, expr);
+        *ty = expr->ty;
+    } else if (expr->ty->kind == TY_ARRAY) {
+        error_tok(vm, tok, "cannot print a temporary array");
+    }
+    return expr;
+}
+
+// Parse `src` as an expression in the file and scope of `scope_fn`, rewrite its locals to reach the frame at __cccc_dbg_frame, and
+// compile it into a zero-argument wrapper function. A NULL `use` is a
+// breakpoint's condition. Returns NULL after printing the diagnostic.
+// `*comptime` (if given) is set when the expression called comptime code.
 static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
                                                 const char *src, Obj *scope_fn,
-                                                bool        locals,
-                                                Type       *result_ty,
+                                                bool        has_frame,
+                                                DbgExprUse *use,
                                                 CcCodeMark *mark,
                                                 bool       *comptime) {
     if (!debugger_frame_var(vm))
@@ -1449,11 +1574,12 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
     cc_session_comptime_begin(vm);
 
     if (setjmp(jb) == 0) {
-        Token *tok = cc_session_preprocess(vm, "<condition>", src, 1);
+        Token *tok = cc_session_preprocess(
+            vm, use ? "<expression>" : "<condition>", src, 1);
         cc_preprocessor_restore(vm, pp);
         pp_active = false;
 
-        if (scope_fn && locals) {
+        if (scope_fn) {
             for (Obj *obj = obj_fn(scope_fn)->locals; obj; obj = obj->next)
                 debugger_add_condition_scope_var(&condition_scope.vars, obj);
         }
@@ -1488,26 +1614,11 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
         hashmap_deinit_borrowed(&parse_scope.var_map);
         hashmap_deinit_borrowed(&parse_scope.tag_map);
 
-        if (result_ty &&
-            (result_ty->kind == TY_STRUCT || result_ty->kind == TY_UNION)) {
-            if (!expr->ty || !is_compatible(expr->ty, result_ty))
-                error_tok(vm, expr->tok ? expr->tok : tok,
-                          "value is not a compatible aggregate");
-        } else if (result_ty) {
-            if (!debugger_type_is_valid_condition(expr->ty) &&
-                expr->ty->kind != TY_ARRAY && expr->ty->kind != TY_FUNC)
-                error_tok(vm, expr->tok ? expr->tok : tok,
-                          "value has the wrong type to return");
-            expr = new_cast(vm, expr, result_ty);
-            add_type(vm, expr);
-        } else if (!debugger_type_is_valid_condition(expr->ty)) {
-            error_tok(vm, expr->tok ? expr->tok : tok,
-                      "condition must have scalar type");
-        }
-
-        debugger_rewrite_locals(vm, scope_fn, expr);
+        Type *ret_ty;
+        expr = debugger_convert_result(vm, expr, tok, use, &ret_ty);
+        debugger_rewrite_locals(vm, scope_fn, has_frame, expr);
         const char *name = __builtin_gensym("__cccc_dbg_cond");
-        Obj        *fn   = __builtin_ast_function(name, expr->ty);
+        Obj        *fn   = __builtin_ast_function(name, ret_ty);
         Node       *ret  = __builtin_ast_return(expr);
         __builtin_ast_function_set_body(fn, ret);
         cc_repl_compile_new_marked(vm, snap.globals_head, mark);
@@ -1543,7 +1654,7 @@ static Obj *debugger_compile_expr_at_file_scope(VirtualMachine *vm,
 }
 
 static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
-                                  Obj *scope_fn, bool locals, Type *result_ty,
+                                  Obj *scope_fn, bool has_frame, DbgExprUse *use,
                                   CcCodeMark *mark, bool *comptime) {
     // gen_function leaves current_fn set; the expression parses at file scope
     // (a compound literal would otherwise attach to the last compiled
@@ -1553,11 +1664,32 @@ static Obj *debugger_compile_expr(VirtualMachine *vm, const char *src,
     Obj *saved_locals       = vm->compiler.locals;
     vm->compiler.current_fn = NULL;
     vm->compiler.locals     = NULL;
-    Obj *fn = debugger_compile_expr_at_file_scope(vm, src, scope_fn, locals,
-                                                  result_ty, mark, comptime);
+    Obj *fn = debugger_compile_expr_at_file_scope(vm, src, scope_fn, has_frame,
+                                                  use, mark, comptime);
     vm->compiler.current_fn = saved_fn;
     vm->compiler.locals     = saved_locals;
     return fn;
+}
+
+// Runs `src` in the selected frame; false after a diagnostic.
+static bool debugger_eval(VirtualMachine *vm, const char *src, DbgExprUse *use,
+                          long long *ival, double *fval) {
+    DbgFrame f;
+    if (!cc_debug_can_resume(vm, "evaluate an expression") ||
+        cc_debug_frame_at(vm, vm->dbg.selected_frame, &f))
+        return false;
+    CcCodeMark mark = {0};
+    Obj       *wrapper =
+        debugger_compile_expr(vm, src, f.fn, f.bp != NULL, use, &mark, NULL);
+    if (!wrapper)
+        return false;
+    *(void **)(vm->data_seg + cc_tooling(vm)->dbg_frame_var->offset) =
+        f.bp ? f.bp : vm->bp;
+    int rc = cc_debug_run_wrapper(vm, wrapper, ival, fval, NULL);
+    cc_code_discard(vm, &mark);
+    if (rc < 0)
+        fprintf(stderr, "error: evaluating '%s' failed\n", src);
+    return rc >= 0;
 }
 
 // A wrapper just compiled at the top is compiled again into reclaimed text and
@@ -1729,8 +1861,9 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         }
         CcCodeMark mark = {0};
         Obj       *wrapper =
-            debugger_compile_expr(vm, blank, f.fn, f.bp != NULL, ret_ty, &mark,
-                                  NULL);
+            debugger_compile_expr(vm, blank, f.fn, f.bp != NULL,
+                                  &(DbgExprUse){DBG_EXPR_CONVERT, ret_ty},
+                                  &mark, NULL);
         if (!wrapper)
             return -1;
         Obj *frame_var = cc_tooling(vm)->dbg_frame_var;

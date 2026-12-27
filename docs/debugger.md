@@ -11,12 +11,26 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Source-level | Shows file, line, column and the source line at each stop |
 | Breakpoints | `break 42`, `break test.c:42`, `break main`, `break test.c:helper`, or a raw bytecode offset |
 | Conditional breakpoints | `break 22 if x > 5` |
-| Watchpoints | `watch <var\|addr>` (change), `rwatch` (read), `awatch` (either); see [Watchpoints](#watchpoints) |
+| Watchpoints | `watch <expr\|addr>` (change), `rwatch` (read), `awatch` (either); see [Watchpoints](#watchpoints) |
 | Execution control | `step`, `next`, `stepi`, `nexti`, `finish`, `continue` |
-| Inspection | Registers, call stack, raw memory, locals and globals by name |
+| Inspection | Registers, call stack, raw memory, any C expression |
 | Edit and continue | [`fix` and `reload`](debugger-edit.md) |
 
-`print <variable>` resolves a live local or global and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions and arrays field by field in lldb-style braces. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
+`print <expression>` evaluates a C expression in the selected frame and formats it like the [REPL](repl.md#result-formatting): scalars directly, structs, unions and arrays field by field in lldb-style braces.
+
+```
+(cccc-dbg) print arr[i] + 1
+arr[i] + 1 = (int) 4
+(cccc-dbg) print *p->next
+*p->next = (struct node) {
+  v = 2
+  next = NULL
+}
+(cccc-dbg) print half(fx)
+half(fx) = (double) 1.25
+```
+
+The rules for [conditions](#conditions) apply: macros and calls work, and `print x = 5` changes `x`. Breakpoints do not stop in a function it calls. An expression that crashes, such as one that reads through a null pointer, prints an error, and the session goes on. A plain variable name runs no code, so it also works after a host fault. Every address is validated against the live text, data, heap and stack segments first, so a garbage member prints as a bare hex address rather than crashing the session.
 
 ### Conditions
 
@@ -75,7 +89,7 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 | `stack [count]` | `st` | Top `count` stack entries (default 10) |
 | `disasm` | `dis` | Disassemble the current instruction |
 | `memory <addr>` | `m` | Inspect memory |
-| `print <var>` | `p` | Print a value; `print <hex_addr>` also works |
+| `print <expr>` | `p` | Print a value; `print 0x<address>` shows 8 bytes of memory |
 | `help` | `h`, `?` | Help |
 | `quit` | `q` | Exit and terminate the program |
 
@@ -105,6 +119,8 @@ Location:   sum.c:7
 | `watch` | A change of the value. Storing the value it already has is not one |
 | `rwatch` | A read |
 | `awatch` | A read or a store, also of the same value |
+
+It takes any expression with an address, such as `watch arr[i]` or `watch p->next->v`. The address is worked out once, so a later change of `i` or `p` does not move it. A bit-field has no address to watch, and memory outside the paused thread and the heap, such as another thread's local or `errno`, can be printed but not watched.
 
 Reads count when the program's own code makes them, or `memcpy`, `memmove`, `memcmp` and the common `str...` functions. A read inside another library function, such as `printf("%s", buf)`, is not seen.
 

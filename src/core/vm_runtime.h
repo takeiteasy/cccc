@@ -468,6 +468,8 @@ typedef struct {
 
 void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p);
 void cccc_unwind_point_restore(VirtualMachine *vm, const CcUnwindPoint *p);
+// As above, for a caller that goes on running the program.
+void cccc_unwind_point_resume(VirtualMachine *vm, const CcUnwindPoint *p);
 // Only the flags and debugger fields the unwind point holds.
 void cccc_unwind_point_restore_state(VirtualMachine       *vm,
                                      const CcUnwindPoint *p);
