@@ -106,6 +106,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **A `switch` on an `__int128` or a `_BitInt` over 64 bits works**, with labels and ranges of up to 128 bits. It always took `default` under `cccc run`, a native build cut labels to 64 bits, and over 128 bits it did not compile.
 - `case 1.5:` is an error, as in clang and gcc. It meant `case 1:`.
 - A block that captures a run-time-length array compiles in a native build. It shares the array, as under `cccc run`.
+- What a compile-time header includes above the line that makes it one, such as a `#include "part.h"` first in a header with a `@comptime` function, reaches native builds and generated C. So does a header it includes from its own folder.
 
 ## [0.40.0] - 2026-12-25
 

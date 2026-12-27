@@ -457,6 +457,18 @@ typedef struct EmitEvent {
     Obj              *obj;
 } EmitEvent;
 
+// A directive read in a header that nothing had marked cccc-only yet. It is
+// replayed if the header is marked by the end, because the header's own
+// #include is not replayed then.
+typedef struct PendingDirective {
+    struct PendingDirective *prev;
+    const char              *header;
+    char                    *line;
+    const char              *path; // what an #include names, else NULL
+    int                      directive_pos; // index into emit_directives
+    EmitEvent               *event_pos;     // goes after this one, or first
+} PendingDirective;
+
 typedef struct VirtualMachine VirtualMachine;
 
 // Cold Type fields live in lazily allocated groups reached through the

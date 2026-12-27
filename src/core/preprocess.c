@@ -385,6 +385,83 @@ static bool line_is_define_or_undef_directive(const char *line) {
     return false;
 }
 
+// The directories of the host's search, for one header.
+typedef struct {
+    VirtualMachine *vm;
+    const char     *path;   // the header
+    size_t          prefix; // longest directory that `path` starts with
+    const char     *name;   // when set, looked up instead
+    bool            found, other;
+} HostSearch;
+
+static void host_search_dir(HostSearch *s, const char *dir, size_t len) {
+    while (len > 1 && dir[len - 1] == '/')
+        len--;
+    if (!s->name) {
+        if (len + 1 > s->prefix && !strncmp(s->path, dir, len) &&
+            s->path[len] == '/')
+            s->prefix = len + 1;
+        return;
+    }
+    char *file = arena_format(s->vm, "%.*s/%s", (int)len, dir, s->name);
+    if (!file_exists(file))
+        return;
+    s->found = true;
+    if (strcmp(cc_canonical_path_key(s->vm, file),
+               cc_canonical_path_key(s->vm, s->path)))
+        s->other = true;
+}
+
+static int host_search_input(char *name, int len, void *val, void *search) {
+    (void)val;
+    while (len > 0 && name[len - 1] != '/')
+        len--;
+    host_search_dir(search, len ? name : ".", len ? (size_t)len : 1);
+    return 0;
+}
+
+static void host_search(HostSearch *s) {
+    StringArray *dirs = &s->vm->compiler.include_paths;
+    hashmap_foreach(&s->vm->compiler.command_line_inputs, host_search_input, s);
+    for (int i = 0; !s->found && i < dirs->len; i++)
+        host_search_dir(s, dirs->data[i], strlen(dirs->data[i]));
+}
+
+// A header's quoted #include names a file beside that header; the line is
+// replayed elsewhere. Spells it from a directory the host compiler searches,
+// or in full where that would find another file.
+static char *replayed_include_line(VirtualMachine *vm, const char *header,
+                                   char *line) {
+    char *open  = strchr(line, '"');
+    char *close = open ? strchr(open + 1, '"') : NULL;
+    if (!close || open[1] == '/' || strchr(line, '<'))
+        return line;
+    char      *name = arena_strndup(vm, open + 1, close - open - 1);
+    HostSearch s    = {vm, format_relative_path(vm, header, name)};
+    if (!file_exists((char *)s.path))
+        return line;
+    host_search(&s);
+    s.name = s.path + s.prefix;
+    if (s.prefix)
+        host_search(&s);
+    if (!s.found || s.other)
+        s.name = cc_canonical_path_key(vm, s.path);
+    return strcmp(s.name, name) ? arena_format(vm, "#include \"%s\"", s.name)
+                                : line;
+}
+
+static PendingDirective *push_pending_directive(VirtualMachine *vm,
+                                                const char *header, char *line) {
+    PendingDirective *p = arena_alloc(&vm->compiler.parser_arena, sizeof *p);
+    *p = (PendingDirective){vm->compiler.pending_directives,
+                            header,
+                            line,
+                            NULL,
+                            vm->compiler.emit_directives.len,
+                            vm->compiler.emit_events_tail};
+    return vm->compiler.pending_directives = p;
+}
+
 static void push_emit_directive(VirtualMachine *vm, char *line, bool dedup) {
     if (!line)
         return;
@@ -599,40 +676,13 @@ static void mark_include_target_captured(VirtualMachine *vm, const char *path) {
 // same suffix-match contract as path_basename_is (serialize_type.c)
 // -- duplicated locally (this file has no other reason to depend on the
 // serializer) rather than shared.
-static bool path_ends_in_setjmp_h(const char *path) {
-    if (!path)
-        return false;
-    static const char suf[] = "setjmp.h";
-    size_t            plen = strlen(path), slen = sizeof(suf) - 1;
-    if (plen < slen || strcmp(path + plen - slen, suf) != 0)
-        return false;
-    return plen == slen || path[plen - slen - 1] == '/';
-}
-
-// wraps mark_include_target_captured for the four ac_transitive_
-// capture call sites below only -- deliberately NOT the ac_include_line
-// (top-level) ones. Both call the same underlying mark, which just
-// records "this file's text really reaches the host compiler" with no
-// record of *how* -- insufficient for serialize_synth_setjmp_decls()
-// (serialize_program.c), which needs to know specifically whether a real
-// <setjmp.h> is reachable through a chain the top-level setjmp.h
-// suppression (cc_serialize_program's own directive-replay loop) does NOT
-// cover: a captured, ordinary project header that itself contains
-// `#include <setjmp.h>` (src/core/vm.h is exactly this shape, found via
-//) -- that header's own #include is replayed as
-// ONE line, and the host re-reads its real, unmodified content straight off
-// disk, following its nested #include <setjmp.h> with no chance for CCCC's
-// per-line suppression to intervene. A *top-level* `#include <setjmp.h>`
-// (ac_include_line's own branch) is always suppressed at replay time
-// regardless of this mark, so tracking it the same way would be a false
-// positive -- confirmed: it broke tests/test_serialize_setjmp.c and
-// three siblings ("use of undeclared identifier '_setjmp'") before this was
-// split out from the plain mark.
-static void mark_transitive_include_target(VirtualMachine *vm,
-                                           const char     *path) {
+// The target of an #include that `pending` describes: read by the host through
+// the header it is written in.
+static void mark_transitive_include_target(VirtualMachine   *vm,
+                                           const char       *path,
+                                           PendingDirective *pending) {
+    pending->path = path;
     mark_include_target_captured(vm, path);
-    if (path_ends_in_setjmp_h(path))
-        vm->compiler.setjmp_h_reached_transitively = true;
 }
 
 // Records an -I directory that resolved one of cccc's own headers.
@@ -6944,6 +6994,7 @@ static Token *pragma_emit(VirtualMachine *vm, Token *tok, Token *name) {
     ComptimeCtxEntry *top = ctx_top(vm);
     if (top && top->type == CTX_EMIT)
         error_tok(vm, tok, "#pragma cccc emit: blocks cannot be nested");
+    hashmap_put(&vm->compiler.emit_block_files, tok->file->name, (void *)1);
     ctx_push(vm, CTX_EMIT, true, tok->file, tok);
     return skip_line(vm, after->next);
 }
@@ -7684,7 +7735,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         // above in practice -- a directive that qualifies for direct
         // auto-capture has its own target registered directly by that path
         // instead.
-        bool ac_transitive_capture = false;
+        PendingDirective *ac_pending = NULL;
         {
             ComptimeCtxEntry *_ac = dir_ctx;
             // under --lowered, an unrouted directive from a
@@ -7753,6 +7804,12 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     _ac_line = arena_format(vm, "#%s", _ac_line);
                     normalize_include_operand_spacing(_ac_line);
                 }
+                // cccc's own headers name the host's by these spellings.
+                if (pp_directive(tok) == PP_INCLUDE &&
+                    !cc_file_is_command_line_input(vm, start->file->name) &&
+                    !cc_file_is_cccc_bundled(vm, start->file->name))
+                    _ac_line = replayed_include_line(vm, start->file->name,
+                                                     _ac_line);
                 push_emit_directive(vm, _ac_line,
                                     pp_directive(tok) == PP_INCLUDE);
                 // A cccc-only header's own guard and #defines mean nothing to
@@ -7765,7 +7822,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     ac_include_line = _ac_line;
             } else if (!vm->compiler.comptime.in_macro_mode &&
                        !_ac_in_function_include &&
-                       pp_directive(tok) == PP_INCLUDE && start->file &&
+                       (pp_directive(tok) == PP_INCLUDE ||
+                        pp_directive(tok) == PP_DEFINE ||
+                        pp_directive(tok) == PP_UNDEF) &&
+                       start->file &&
                        !(_ac && _ac->type == CTX_COMPTIME) &&
                        // the includer itself must not be one of
                        // CCCC's own bundled/cccc-only headers -- `#include
@@ -7784,7 +7844,16 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                        hashmap_get(
                            &vm->compiler.captured_include_targets,
                            cc_canonical_path_key(vm, start->file->name))) {
-                ac_transitive_capture = true;
+                char *line = copy_raw_directive_line(vm, one_line ? tok : start);
+                if (one_line)
+                    line = arena_format(vm, "#%s", line);
+                bool is_include = pp_directive(tok) == PP_INCLUDE;
+                if (is_include)
+                    line = replayed_include_line(vm, start->file->name, line);
+                PendingDirective *pending =
+                    push_pending_directive(vm, start->file->name, line);
+                if (is_include)
+                    ac_pending = pending;
             }
         }
 
@@ -7956,7 +8025,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // never added, so a CCCC bundled header *that*
                         // header goes on to #include (e.g. cccc.h's own
                         // `#include <string.h>`) never saw
-                        // ac_transitive_capture set for its own directive
+                        // ac_pending set for its own directive
                         // and stayed uncaptured
                         // fallback-prototype pass then re-declared
                         // memcpy/memset/strlen/etc even though the
@@ -7965,14 +8034,14 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // target here, bundled or not, lets the closure
                         // continue through an arbitrary run of ordinary
                         // headers before it reaches a bundled one; the
-                        // ac_transitive_capture gate itself still requires
+                        // ac_pending gate itself still requires
                         // *this* directive's own includer to be
                         // non-bundled/non-cccc-only, so a bundled ->
                         // bundled chain (uchar.h -> "wchar.h" is the
                         // case) still stops the closure exactly where it
                         // did before.
-                        if (ac_transitive_capture)
-                            mark_transitive_include_target(vm, path);
+                        if (ac_pending)
+                            mark_transitive_include_target(vm, path, ac_pending);
                         tok = include_file(vm, tok, path, start->next->next,
                                            filename,
                                            start->file->is_system_header);
@@ -8008,9 +8077,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                     vm, embedded_header_key(vm, resolved));
                             mark_cccc_bundled_file(
                                 vm, embedded_header_key(vm, resolved));
-                            if (ac_transitive_capture)
+                            if (ac_pending)
                                 mark_transitive_include_target(
-                                    vm, embedded_header_key(vm, resolved));
+                                    vm, embedded_header_key(vm, resolved),
+                                    ac_pending);
                             tok = include_embedded_header(vm, tok, resolved,
                                                           embedded_src,
                                                           start->next->next);
@@ -8098,9 +8168,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // prototype-suppression gate in serialize_program.c.
                         mark_cccc_bundled_file(
                             vm, embedded_header_key(vm, filename));
-                        if (ac_transitive_capture)
+                        if (ac_pending)
                             mark_transitive_include_target(
-                                vm, embedded_header_key(vm, filename));
+                                vm, embedded_header_key(vm, filename),
+                                ac_pending);
                         tok = include_embedded_header(
                             vm, tok, filename, embedded_src, start->next->next);
                         break;
@@ -8142,8 +8213,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // headers before it reaches CCCC's own bundled copy of a
                 // standard header. See that branch's own comment for the
                 // full rationale.
-                if (ac_transitive_capture)
-                    mark_transitive_include_target(vm, path ? path : filename);
+                if (ac_pending)
+                    mark_transitive_include_target(
+                        vm, path ? path : filename, ac_pending);
                 tok = include_file(vm, tok, path ? path : filename,
                                    start->next->next, filename,
                                    !is_dquote || found_in_sys ||

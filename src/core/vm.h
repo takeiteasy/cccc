@@ -650,6 +650,10 @@ typedef struct Compiler {
     bool        url_mirror_used;
     StringArray emit_directives;    // Preprocessor directives to prepend to
                                     // serialized output
+    PendingDirective *pending_directives; // the last one read
+    bool *emit_directives_settled; // per line: it was a pending one
+    int   emit_directives_settled_len;
+    HashMap emit_block_files; // files with an emit block -> (void*)1
     int *emit_directives_tu_starts; // per-command-line-input
                                     // starting index into emit_directives
                                     // (one entry per TU, set once in main.c's
@@ -744,13 +748,12 @@ typedef struct Compiler {
     HashMap  canon_path_memo;
     unsigned canon_path_epoch;
 
-    // true once some ac_transitive_capture-reached header (a
-    // captured, ordinary project header that itself contains `#include
-    // <setjmp.h>`, e.g. src/core/vm.h) has been seen this run -- narrower than
+    // true once a captured, ordinary project header that itself contains
+    // `#include <setjmp.h>` (e.g. src/core/vm.h) has been seen -- narrower than
     // (and NOT derivable from) captured_include_targets above, which also
     // records a plain top-level `#include <setjmp.h>` that
     // cc_serialize_program's own directive-replay loop always suppresses
-    // regardless. Set by mark_transitive_include_target() (preprocess.c),
+    // regardless. Set by settle_pending_directives() (serialize_program.c),
     // read by serialize_synth_setjmp_decls() (serialize_program.c) to skip
     // its own void*-shaped extern declarations when the real ones are
     // already reachable this way.

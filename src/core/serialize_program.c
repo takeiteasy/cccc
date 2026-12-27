@@ -652,6 +652,11 @@ static bool any_real_include_replayed(VirtualMachine *vm) {
     return false;
 }
 
+static bool is_settled(VirtualMachine *vm, int line) {
+    return line < vm->compiler.emit_directives_settled_len &&
+           vm->compiler.emit_directives_settled[line];
+}
+
 // A captured `#include` of a cccc-only header (stdbit.h, uchar.h, ...) or of
 // one of the tool's own comptime headers names a file the host compiler cannot
 // find, so it is never replayed.
@@ -2013,8 +2018,7 @@ static bool prog_calls_any_named(Obj *prog, const char **family, int n) {
 static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
                                          Obj *prog) {
     // vm->compiler.setjmp_h_reached_transitively
-    // (preprocess.c's mark_transitive_include_target(), set only for the
-    // ac_transitive_capture case -- see that function's own comment) means a
+    // (set by settle_pending_directives()) means a
     // real <setjmp.h> is already reachable in this TU through some OTHER
     // captured header's own #include chain: a captured project header H
     // that itself contains `#include <setjmp.h>` (src/core/vm.h is exactly
@@ -6307,8 +6311,10 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
                 continue;
             const char *key      = cc_canonical_path_key(vm, resolved);
             void       *existing = hashmap_get(&candidate_index, key);
+            // A settled line leaves the program's own order alone.
             bool        prev_is_define_same_tu =
-                i > 0 && !crosses_tu_boundary &&
+                i > 0 && !crosses_tu_boundary && !is_settled(vm, i) &&
+                !is_settled(vm, i - 1) &&
                 line_is_define_or_undef_directive(
                     vm->compiler.emit_directives.data[i - 1]);
             if (!existing || prev_is_define_same_tu)
@@ -6857,8 +6863,69 @@ static void serialize_program_adapter(void *p) {
                            a->emit_test_harness, a->no_emit_tests);
 }
 
+// Adds the pending lines of headers that turned out cccc-only where they were
+// read. From the last to the first, so no position shifts before it is used.
+static void settle_pending_directives(VirtualMachine *vm) {
+    StringArray      *lines = &vm->compiler.emit_directives;
+    PendingDirective *p     = vm->compiler.pending_directives;
+    vm->compiler.pending_directives = NULL;
+    if (!p)
+        return;
+    int len = lines->len;
+    for (PendingDirective *q = p; q; q = q->prev)
+        len++;
+    bool *settled = arena_alloc(&vm->compiler.parser_arena, (size_t)len);
+    memset(settled, 0, (size_t)len);
+    if (vm->compiler.emit_directives_settled_len)
+        memcpy(settled, vm->compiler.emit_directives_settled,
+               (size_t)vm->compiler.emit_directives_settled_len);
+    vm->compiler.emit_directives_settled = settled;
+    for (; p; p = p->prev) {
+        if (!cc_file_is_cccc_only(vm, p->header)) {
+            // The host reads <setjmp.h> through this header.
+            if (p->path && path_basename_is(p->path, "setjmp.h"))
+                vm->compiler.setjmp_h_reached_transitively = true;
+            continue;
+        }
+        strarray_push(lines, strdup(p->line));
+        char *added = lines->data[lines->len - 1];
+        memmove(&lines->data[p->directive_pos + 1],
+                &lines->data[p->directive_pos],
+                (size_t)(lines->len - 1 - p->directive_pos) * sizeof(char *));
+        lines->data[p->directive_pos] = added;
+        memmove(&settled[p->directive_pos + 1], &settled[p->directive_pos],
+                (size_t)(lines->len - 1 - p->directive_pos));
+        settled[p->directive_pos] = true;
+        for (int i = 0; i < vm->compiler.emit_directives_tu_starts_count; i++)
+            if (vm->compiler.emit_directives_tu_starts[i] > p->directive_pos)
+                vm->compiler.emit_directives_tu_starts[i]++;
+        if (!p->path)
+            continue;
+        if (!hashmap_get(&vm->compiler.emit_include_paths, p->line))
+            hashmap_put(&vm->compiler.emit_include_paths, p->line,
+                        (void *)p->path);
+
+        // The text of its emit blocks is replayed already.
+        // TODO(#537): an #include in the input itself is replayed as well
+        if (hashmap_get(&vm->compiler.emit_block_files, p->path))
+            continue;
+        EmitEvent *ev = arena_alloc(&vm->compiler.parser_arena, sizeof(*ev));
+        memset(ev, 0, sizeof(*ev));
+        ev->kind   = CCCC_EMIT_SOURCE;
+        ev->source = p->line;
+        EmitEvent **at = p->event_pos ? &p->event_pos->next
+                                      : &vm->compiler.emit_events_head;
+        ev->next = *at;
+        *at      = ev;
+        if (!ev->next)
+            vm->compiler.emit_events_tail = ev;
+    }
+    vm->compiler.emit_directives_settled_len = lines->len;
+}
+
 void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           bool generated_only, bool emit_test_harness) {
+    settle_pending_directives(vm);
     // [[cccc::test]] bodies are emitted only for the harness that runs them.
     SerializeArgs args = {f,
                           vm,
