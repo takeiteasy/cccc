@@ -559,12 +559,23 @@ typedef struct {
     int start, end; // the `${...}` in the template body
 } Hole;
 
+// `$( ... ),*` in the template body
+typedef struct {
+    int         start, close, end; // of the `$(`, the `)` and the whole
+    int         parent; // the group around it, or -1
+    int         parens; // brackets open in it while it is read
+    char        op;     // '*', '+' or '?'
+    const char *sep;    // "": none
+} Group;
+
 typedef struct {
     char   *text; // the bodies, unescaped and joined by newlines
     char  **src;  // where each byte of `text` is written
     Token **from; // the piece it is in
     Hole   *holes;
     int     len, num_holes, cap_holes;
+    Group  *groups;
+    int     num_groups, cap_groups;
 } Quote;
 
 struct Reader {
@@ -636,50 +647,115 @@ static int skip_opaque(const char *s, int p, int end) {
     return s[p] == '`' ? skip_backtick(s, p, end) : p;
 }
 
+// `items` with room for one more than `n`.
+static void *grown(VirtualMachine *vm, void *items, int n, int *cap,
+                   size_t size) {
+    if (n < *cap)
+        return items;
+    *cap      = *cap ? *cap * 2 : 4;
+    void *more = arena_alloc(&vm->compiler.parser_arena, *cap * size);
+    if (n)
+        memcpy(more, items, n * size);
+    return more;
+}
+
+// Reads the `${` at `p`; returns the end of the hole.
+static int read_hole(VirtualMachine *vm, Quote *q, int p, int end) {
+    Token *site  = quote_site(vm, q->from[p], q->src[p]);
+    int    depth = 1, i = p + 2;
+    bool   blank = true;
+    while (i < end) {
+        int next = skip_opaque(q->text, i, end);
+        if (next != i) {
+            blank = blank && q->text[i] == '/';
+            i     = next;
+            continue;
+        }
+        if (q->text[i] == '{')
+            depth++;
+        else if (q->text[i] == '}' && --depth == 0)
+            break;
+        blank = blank && isspace((unsigned char)q->text[i]);
+        i++;
+    }
+    if (i >= end)
+        error_tok(vm, site, "unclosed '${' in token quote");
+    if (blank)
+        error_tok(vm, site, "empty splice");
+    q->holes = grown(vm, q->holes, q->num_holes, &q->cap_holes, sizeof(Hole));
+    q->holes[q->num_holes++] = (Hole){p, i + 1};
+    return i + 1;
+}
+
+static int skip_space(const char *s, int p, int end) {
+    while (p < end && isspace((unsigned char)s[p]))
+        p++;
+    return p;
+}
+
+// Reads what follows a group's `)`: an operator, or one token and then one.
+static void read_group_end(VirtualMachine *vm, Quote *q, Group *g, int p,
+                           int end) {
+    const char *s    = q->text;
+    Token      *site = quote_site(vm, q->from[g->start], q->src[g->start]);
+    p                = skip_space(s, p, end);
+    int from         = p;
+    while (p < end && is_ident_byte(s[p]))
+        p++;
+    if (p == from)
+        while (p < end && ispunct((unsigned char)s[p]) &&
+               !strchr("*+?()[]{}\"'`$", s[p]))
+            p++;
+    g->sep = arena_strndup(vm, s + from, p - from);
+    p      = skip_space(s, p, end);
+    if (p >= end || !strchr("*+?", s[p]))
+        error_tok(vm, site,
+                  "'$(...)' needs '*', '+' or '?' after it, or a separator "
+                  "and then '*' or '+'");
+    g->op  = s[p];
+    g->end = p + 1;
+    if (!*g->sep)
+        return;
+    if (g->op == '?')
+        error_tok(vm, site, "'$(...)?' takes no separator");
+    Token *sep = tokenize_string(vm, "<separator>", (char *)g->sep);
+    if (sep->next->kind != TK_EOF)
+        error_tok(vm, site, "the separator '%s' is more than one token",
+                  g->sep);
+}
+
 static void find_holes(VirtualMachine *vm, Quote *q, int begin, int end) {
+    int open = -1; // the group `p` is in
     for (int p = begin; p < end;) {
-        int next = skip_opaque(q->text, p, end);
+        const char *s    = q->text + p;
+        int         next = skip_opaque(q->text, p, end);
         if (next != p) {
             p = next;
-            continue;
-        }
-        if (strncmp(q->text + p, "${", 2) != 0) {
+        } else if (strncmp(s, "${", 2) == 0) {
+            p = read_hole(vm, q, p, end);
+        } else if (strncmp(s, "$(", 2) == 0) {
+            int n     = q->num_groups;
+            q->groups = grown(vm, q->groups, n, &q->cap_groups, sizeof(Group));
+            q->groups[n] = (Group){.start = p, .parent = open};
+            open         = q->num_groups++;
+            p           += 2;
+        } else if (open >= 0 && *s == ')' &&
+                   !q->groups[open].parens) {
+            Group *g = &q->groups[open];
+            read_group_end(vm, q, g, p + 1, end);
+            g->close = p;
+            p    = g->end;
+            open = g->parent;
+        } else {
+            if (open >= 0)
+                q->groups[open].parens += (*s == '(') - (*s == ')');
             p++;
-            continue;
         }
-
-        Token *site  = quote_site(vm, q->from[p], q->src[p]);
-        int    depth = 1, i = p + 2;
-        bool   blank = true;
-        while (i < end) {
-            next = skip_opaque(q->text, i, end);
-            if (next != i) {
-                blank = blank && q->text[i] == '/';
-                i     = next;
-                continue;
-            }
-            if (q->text[i] == '{')
-                depth++;
-            else if (q->text[i] == '}' && --depth == 0)
-                break;
-            blank = blank && isspace((unsigned char)q->text[i]);
-            i++;
-        }
-        if (i >= end)
-            error_tok(vm, site, "unclosed '${' in token quote");
-        if (blank)
-            error_tok(vm, site, "empty splice");
-
-        if (q->num_holes == q->cap_holes) {
-            q->cap_holes = q->cap_holes ? q->cap_holes * 2 : 4;
-            Hole *holes  = arena_alloc(&vm->compiler.parser_arena,
-                                       q->cap_holes * sizeof(Hole));
-            if (q->num_holes)
-                memcpy(holes, q->holes, q->num_holes * sizeof(Hole));
-            q->holes = holes;
-        }
-        q->holes[q->num_holes++] = (Hole){p, i + 1};
-        p                        = i + 1;
+    }
+    if (open >= 0) {
+        int at = q->groups[open].start;
+        error_tok(vm, quote_site(vm, q->from[at], q->src[at]),
+                  "unclosed '$(' in token quote");
     }
 }
 
@@ -804,15 +880,52 @@ static char *escape_c_string(VirtualMachine *vm, const char *s) {
     return out;
 }
 
+static void blank_out(char *s, int from, int to) {
+    for (int p = from; p < to; p++)
+        if (s[p] != '\n')
+            s[p] = ' ';
+}
+
+// The arguments a quote with groups takes after its values.
+static char *group_arguments(VirtualMachine *vm, Quote *q) {
+    char *text = "(const char*[]){";
+    for (int i = 0; i < q->num_holes; i++) {
+        Hole *h = &q->holes[i];
+        text    = arena_format(
+            vm, "%s%s,", text,
+            escape_c_string(vm, arena_strndup(vm, q->text + h->start,
+                                                 h->end - h->start)));
+    }
+    text = arena_format(vm, "%s},%d,(int[]){", text, q->num_holes);
+    for (int i = 0; i < q->num_groups; i++) {
+        Group *g = &q->groups[i];
+        text = arena_format(vm, "%s%d,%d,%d,", text, g->start, g->end, g->op);
+    }
+    text = arena_format(vm, "%s},(const char*[]){", text);
+    for (int i = 0; i < q->num_groups; i++)
+        text = arena_format(vm, "%s%s,", text,
+                            escape_c_string(vm, q->groups[i].sep));
+    return arena_format(vm, "%s},%d)", text, q->num_groups);
+}
+
 // The call that builds the quote starting at `raw`, followed by an EOF.
 static Token *lower_quote(VirtualMachine *vm, Token *raw) {
     Quote q = read_pieces(vm, raw, false);
 
     char *tmpl = arena_strdup(vm, q.text);
     for (int i = 0; i < q.num_holes; i++)
-        for (int p = q.holes[i].start; p < q.holes[i].end; p++)
-            if (tmpl[p] != '\n')
-                tmpl[p] = ' ';
+        blank_out(tmpl, q.holes[i].start, q.holes[i].end);
+    for (int i = 0; i < q.num_groups; i++) {
+        Group *g    = &q.groups[i];
+        bool   used = false;
+        blank_out(tmpl, g->start, g->start + 2);
+        blank_out(tmpl, g->close, g->end);
+        for (int h = 0; h < q.num_holes; h++)
+            used |= q.holes[h].start > g->start && q.holes[h].end <= g->close;
+        if (!used)
+            error_tok(vm, quote_site(vm, q.from[g->start], q.src[g->start]),
+                      "'$(...)%c' needs a '${...}' in it", g->op);
+    }
 
     Token *site = quote_site(vm, raw, raw->loc);
 
@@ -826,7 +939,10 @@ static Token *lower_quote(VirtualMachine *vm, Token *raw) {
     Token  head = {0};
     Token *cur  = &head;
     char  *text =
-        arena_format(vm, "__builtin_tok_quote(%s,", escape_c_string(vm, tmpl));
+        arena_format(vm, "%s(%s,",
+                     q.num_groups ? "__builtin_tok_quote_groups"
+                                  : "__builtin_tok_quote",
+                     escape_c_string(vm, tmpl));
     cur = append_text(vm, cur, site, text, (int)strlen(text));
     if (!q.num_holes) {
         cur = append_text(vm, cur, site, "0,0,0)", 6);
@@ -836,7 +952,8 @@ static Token *lower_quote(VirtualMachine *vm, Token *raw) {
             text = arena_format(vm, "%d,", q.holes[i].start);
             cur  = append_text(vm, cur, site, text, (int)strlen(text));
         }
-        const char *open = "},(struct __cccc_Token*[]){(";
+        const char *open = q.num_groups ? "},(void*[]){("
+                                        : "},(struct __cccc_Token*[]){(";
         cur              = append_text(vm, cur, site, open, (int)strlen(open));
         for (int i = 0; i < q.num_holes; i++) {
             if (i)
@@ -846,7 +963,9 @@ static Token *lower_quote(VirtualMachine *vm, Token *raw) {
             cur         = append_text(vm, cur, at, q.text + from,
                                       q.holes[i].end - 1 - from);
         }
-        text = arena_format(vm, ")},%d)", q.num_holes);
+        text = q.num_groups
+                   ? arena_format(vm, ")},%s", group_arguments(vm, &q))
+                   : arena_format(vm, ")},%d)", q.num_holes);
         cur  = append_text(vm, cur, site, text, (int)strlen(text));
     }
 
@@ -882,39 +1001,254 @@ Token *cc_lower_token_quotes(VirtualMachine *vm, Token *tok) {
     return head.next;
 }
 
+// What a hole stands for: a token list, or a list of them.
+typedef struct {
+    void *p;
+    bool  is_seq;
+} HoleValue;
+
+enum { GROUP_START, GROUP_END, GROUP_OP, GROUP_INTS };
+
+// A template being filled in.
+typedef struct {
+    VirtualMachine    *vm;
+    char              *text;
+    Token            **tokens;
+    int                num_tokens;
+    const int         *offsets; // of the holes
+    const char *const *names;
+    int                num_holes;
+    const int         *groups; // GROUP_INTS each
+    const char *const *seps;
+    int                num_groups;
+    Token             *cur; // last token of the output
+} Filler;
+
+static int first_token(Filler *f, int offset) {
+    int lo = 0, hi = f->num_tokens;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (f->tokens[mid]->loc - f->text < offset)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+static int first_hole(Filler *f, int offset) {
+    int i = 0;
+    while (i < f->num_holes && f->offsets[i] < offset)
+        i++;
+    return i;
+}
+
+static bool is_empty(HoleValue v) {
+    return !v.p || (v.is_seq && !((TokenSeq *)v.p)->len);
+}
+
+static void fill(Filler *f, int from, int to, int group, HoleValue *values);
+
+// The list that sets how often a group repeats.
+static TokenSeq *repeated_list(Filler *f, int from, int to, char op,
+                               HoleValue *values) {
+    int found = -1, first = first_hole(f, from);
+    for (int i = first; i < f->num_holes && f->offsets[i] < to; i++) {
+        if (!values[i].is_seq)
+            continue;
+        TokenSeq *s = values[i].p, *other = found < 0 ? s : values[found].p;
+        if (s->len != other->len)
+            fail(f->vm, NULL,
+                 arena_format(f->vm,
+                              "'%s' has %d entries and '%s' has %d in one "
+                              "'$(...)%c'",
+                              f->names[found], other->len, f->names[i], s->len,
+                              op));
+        if (found < 0)
+            found = i;
+    }
+    if (found < 0)
+        fail(f->vm, NULL,
+             arena_format(f->vm,
+                          "'%s' is not a TokenSeq *, so '$(...)%c' has nothing "
+                          "to repeat over",
+                          f->names[first], op));
+    TokenSeq *s = values[found].p;
+    if (op == '+' && !s->len)
+        fail(f->vm, NULL,
+             arena_format(f->vm, "'%s' has no entries for a '$(...)+'",
+                          f->names[found]));
+    return s;
+}
+
+static void fill_group(Filler *f, int group, HoleValue *values) {
+    const int *g    = f->groups + group * GROUP_INTS;
+    int        from = g[GROUP_START], to = g[GROUP_END];
+    if (g[GROUP_OP] == '?') {
+        for (int i = first_hole(f, from);
+             i < f->num_holes && f->offsets[i] < to; i++)
+            if (is_empty(values[i]))
+                return;
+        fill(f, from, to, group, values);
+        return;
+    }
+
+    TokenSeq  *list  = repeated_list(f, from, to, (char)g[GROUP_OP], values);
+    HoleValue *round = arena_alloc(&f->vm->compiler.parser_arena,
+                                   f->num_holes * sizeof(*round));
+    Token     *sep   = *f->seps[group]
+                           ? tokenize_string(f->vm, "<cccc token quote>",
+                                             (char *)f->seps[group])
+                           : NULL;
+    memcpy(round, values, f->num_holes * sizeof(*round));
+    for (int n = 0; n < list->len; n++) {
+        for (int i = first_hole(f, from);
+             i < f->num_holes && f->offsets[i] < to; i++)
+            if (values[i].is_seq) {
+                TokenSeq *s = values[i].p;
+                round[i]    = (HoleValue){s->items[n], s->nested};
+            }
+        if (n && sep) {
+            f->cur         = copy_token_onto(f->vm, f->cur, sep);
+            f->cur->at_bol = false;
+        }
+        Token *last = f->cur;
+        fill(f, from, to, group, round);
+        if (n && f->cur != last)
+            last->next->has_space = true;
+    }
+}
+
+static void fill_hole(Filler *f, int hole, HoleValue v) {
+    if (v.is_seq)
+        fail(f->vm, NULL,
+             arena_format(f->vm, "'%s' is a list, and needs a '$(...)*' around "
+                                 "it for each level",
+                          f->names[hole]));
+    Token *last = f->cur;
+    for (Token *t = v.p; t && t->kind != TK_EOF; t = t->next)
+        f->cur = copy_token_onto(f->vm, f->cur, t);
+    if (f->cur == last)
+        return;
+    int at                = f->offsets[hole];
+    last->next->at_bol    = false;
+    last->next->has_space = at > 0 && isspace((unsigned char)f->text[at - 1]);
+}
+
+// Copies the template between two offsets, directly inside `group`.
+static void fill(Filler *f, int from, int to, int group, HoleValue *values) {
+    int t = first_token(f, from), h = first_hole(f, from), g = group + 1;
+    for (;;) {
+        int at_token = t < f->num_tokens
+                           ? (int)(f->tokens[t]->loc - f->text)
+                           : INT_MAX;
+        int at_hole  = h < f->num_holes ? f->offsets[h] : INT_MAX;
+        int at_group = g < f->num_groups
+                           ? f->groups[g * GROUP_INTS + GROUP_START]
+                           : INT_MAX;
+        int at       = at_token < at_hole ? at_token : at_hole;
+        if ((at_group < at ? at_group : at) >= to)
+            return;
+        if (at_group < at) {
+            int end = f->groups[g * GROUP_INTS + GROUP_END];
+            fill_group(f, g, values);
+            t = first_token(f, end);
+            h = first_hole(f, end);
+            while (g < f->num_groups &&
+                   f->groups[g * GROUP_INTS + GROUP_START] < end)
+                g++;
+        } else if (at_hole < at_token) {
+            fill_hole(f, h, values[h]);
+            h++;
+        } else {
+            f->cur = copy_token_onto(f->vm, f->cur, f->tokens[t++]);
+        }
+    }
+}
+
+// Comptime code can call the builtins itself, with offsets of its own.
+static void check_offsets(Filler *f, int len) {
+    bool ok = f->num_holes >= 0 && f->num_groups >= 0 &&
+              (!f->num_holes || f->offsets) &&
+              (!f->num_groups || (f->names && f->groups && f->seps));
+    int last = 0;
+    for (int i = 0; ok && i < f->num_holes; last = f->offsets[i++])
+        ok = f->offsets[i] >= last && f->offsets[i] <= len;
+    last = 0;
+    for (int i = 0; ok && i < f->num_groups; i++) {
+        const int *g    = f->groups + i * GROUP_INTS;
+        int        hole = first_hole(f, g[GROUP_START]);
+        ok = g[GROUP_START] >= last && g[GROUP_END] > g[GROUP_START] &&
+             g[GROUP_END] <= len && hole < f->num_holes &&
+             f->offsets[hole] < g[GROUP_END] && f->seps[i];
+        last = g[GROUP_START];
+    }
+    if (!ok)
+        fail(f->vm, NULL, "token quote: bad splice offsets");
+}
+
+static Token *fill_template(Filler *f, const char *tmpl, HoleValue *values) {
+    VirtualMachine *vm = f->vm;
+    check_offsets(f, (int)strlen(tmpl));
+    f->text            = arena_strdup(vm, tmpl);
+    File *file         = new_file(vm, "<cccc token quote>",
+                                  -(vm->compiler.embedded_file_no + 1), f->text);
+    vm->compiler.embedded_file_no++;
+    Token *tok = reject_deferred_errors(vm, tokenize(vm, file));
+    int    n   = 0;
+    for (Token *t = tok; t->kind != TK_EOF; t = t->next)
+        n++;
+    f->tokens = arena_alloc(&vm->compiler.parser_arena,
+                            (n + 1) * sizeof(*f->tokens));
+    for (; tok->kind != TK_EOF; tok = tok->next)
+        f->tokens[f->num_tokens++] = tok;
+    Token head = {0};
+    f->cur     = &head;
+    fill(f, 0, INT_MAX, -1, values);
+    return finish_list(vm, &head, f->cur);
+}
+
 CC_BUILTIN(__builtin_tok_quote, 4);
 Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
                            Token **splices, int count) {
     VirtualMachine *vm = __builtin_current_vm;
     if (!vm || !tmpl)
         return NULL;
-    char *buf  = arena_strdup(vm, tmpl);
-    File *file = new_file(vm, "<cccc token quote>",
-                          -(vm->compiler.embedded_file_no + 1), buf);
-    vm->compiler.embedded_file_no++;
-    Token *tok  = reject_deferred_errors(vm, tokenize(vm, file));
-    Token  head = {0};
-    Token *cur  = &head;
-    int    i    = 0;
-    for (;; tok = tok->next) {
-        for (; i < count && offsets[i] <= tok->loc - buf; i++) {
-            Token *first = NULL;
-            for (Token *t = splices[i]; t && t->kind != TK_EOF; t = t->next) {
-                cur = copy_token_onto(vm, cur, t);
-                if (!first)
-                    first = cur;
-            }
-            if (first) {
-                first->at_bol    = false;
-                first->has_space = offsets[i] > 0 &&
-                                   isspace((unsigned char)buf[offsets[i] - 1]);
-            }
-        }
-        if (tok->kind == TK_EOF)
-            break;
-        cur = copy_token_onto(vm, cur, tok);
+    HoleValue *values = arena_alloc(&vm->compiler.parser_arena,
+                                    (count > 0 ? count + 1 : 1) * sizeof(*values));
+    for (int i = 0; i < count; i++)
+        values[i] = (HoleValue){splices[i], false};
+    Filler f = {.vm = vm, .offsets = offsets, .num_holes = count};
+    return fill_template(&f, tmpl, values);
+}
+
+CC_BUILTIN(__builtin_tok_quote_groups, 8);
+Token *__builtin_tok_quote_groups(const char *tmpl, const int *offsets,
+                                  void **splices, const char **names,
+                                  int count, const int *groups,
+                                  const char **seps, int num_groups) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !tmpl)
+        return NULL;
+    HoleValue *values = arena_alloc(&vm->compiler.parser_arena,
+                                    (count > 0 ? count + 1 : 1) * sizeof(*values));
+    for (int i = 0; i < count; i++) {
+        bool is_seq = splices[i] &&
+                      cccc_comptime_handle_ok(vm, splices[i], CC_H_TOKEN_SEQ);
+        if (!is_seq && !cccc_comptime_handle_ok(vm, splices[i], CC_H_TOKEN))
+            fail(vm, NULL,
+                 arena_format(vm, "'%s' is not a Token * or a TokenSeq *",
+                              names[i]));
+        values[i] = (HoleValue){splices[i], is_seq};
     }
-    return finish_list(vm, &head, cur);
+    Filler f = {.vm         = vm,
+                .offsets    = offsets,
+                .names      = names,
+                .num_holes  = count,
+                .groups     = groups,
+                .seps       = seps,
+                .num_groups = num_groups};
+    return fill_template(&f, tmpl, values);
 }
 
 // --- Syntax macros -----------------------------------------------------------

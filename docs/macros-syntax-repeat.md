@@ -1,19 +1,27 @@
-# Repetition in Syntax Macros
+# Repeating Tokens
 
-`$( ... )` in a [syntax macro](macros-syntax.md) pattern matches its contents
-any number of times.
+`$( ... )` repeats: in a [syntax macro](macros-syntax.md) pattern it matches its
+contents any number of times, and in a
+[token quote](macros-quoting.md#token-quotes) it writes them once per entry.
 
 ````c
 // clang-format off
-[[cccc::comptime(syntax("sum($( $x:expr ),*)"))]]
-Token *sum(TokenSeq *x) {
-    Token *out = `0`;
-    for (int i = 0; i < TokSeqLen(x); i++)
-        out = `${out} + (${TokSeqAt(x, i)})`;
-    return `(${out})`;
+#define STR(x) #x
+
+[[cccc::comptime(syntax("enum_str $name:ident { $( $v:ident $( = $x:expr )? ),* }"))]]
+Token *enum_str(Token *name, TokenSeq *v, TokenSeq *x) {
+    return ```
+        enum ${name} { $( ${v} $( = ${x} )? ),* };
+        const char *name_of(enum ${name} e) {
+            switch (e) {
+                $( case ${v}: return STR(${v}); )*
+            }
+            return "?";
+        }
+    ```;
 }
 
-sum(1, 2, a ? b : c); // -> (0 + (1) + (2) + (a ? b : c))
+enum_str Color { RED, GREEN = 5, BLUE }
 ````
 
 ## Patterns
@@ -69,7 +77,41 @@ settings { width = 80; height; } // -> int width = 80; int height = -1;
 The functions on a `TokenSeq` are listed under
 [token APIs](macros-api.md#token-lists).
 
-## How rounds end
+## In token quotes
+
+| Group | Writes its contents |
+|---|---|
+| `$( ... )*`, `$( ... ),*` | Once per entry, with the separator in between |
+| `$( ... )+`, `$( ... );+` | The same, and an empty list is an error |
+| `$( ... )?` | Once, unless a `${...}` in it is empty |
+
+- A `TokenSeq *` in a group gives its next entry each round. A `Token *` is
+  written again each time.
+- A list steps in the outermost group around it. A list of lists takes one group
+  for each level: `$( { $( ${x} ),* } ),*`.
+- Lists in one group must have the same length, and a repeated group needs at
+  least one.
+- `$(` in a string, character literal or comment is text.
+
+A `${...}` is evaluated once, before the group repeats. To write something
+computed from each entry, build a second list:
+
+````c
+[[cccc::comptime(syntax("doubled($( $x:int ),*)"))]]
+Token *doubled(TokenSeq *x) {
+    TokenSeq *twice = TokSeqNew();
+    for (int i = 0; i < TokSeqLen(x); i++)
+        TokSeqAdd(twice, `(${TokSeqAt(x, i)} * 2)`);
+    return `{ $( ${twice} ),* }`;
+}
+
+int a[] = doubled(1, 2, 3); // -> { (1 * 2), (2 * 2), (3 * 2) }
+````
+
+A group is also faster than growing a list with `` out = `${out} ...` ``, which
+copies `out` every round.
+
+## How rounds end in a pattern
 
 - A group takes as many rounds as match and never gives one back:
   `$( $x:ident )* $y:ident` never matches, because the group takes every name.

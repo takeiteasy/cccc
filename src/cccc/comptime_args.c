@@ -281,6 +281,8 @@ static const struct {
     {"__builtin_macro_user_warning_at", "- f"},
     {"__builtin_macro_warning_at", "- f"},
     {"__builtin_quote", "s?"},
+    {"__builtin_tok_quote", "s? r@3*=4? r@3*=8? -"},
+    {"__builtin_tok_quote_groups", "s? r@4*=4? r@4*=8? r@4*=8? - r@7*=12? r@7*=8? -"},
     // The standard streams are host handles the guest never dereferences.
     {"__cccc_stderr", "> h"},
     {"__cccc_stdin", "> h"},

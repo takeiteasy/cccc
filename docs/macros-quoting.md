@@ -226,6 +226,7 @@ Token *check(Token *cond) {
 | ```` ```...``` ```` | A quote over several lines; it may hold single backticks |
 | `` `return` `x;` `` | Adjacent quotes join into `return x;` |
 | `` ` ` `` | The empty list, `NULL` |
+| `` `$( ${v} ),*` `` | A group [repeated](macros-syntax-repeat.md#in-token-quotes) for each entry of a `TokenSeq *` |
 
 Splicing:
 
@@ -236,7 +237,7 @@ Splicing:
 | `expr` | Ordinary C, which may itself hold a quote |
 | Macros in `expr` | The file's macros apply, not a `#define` inside the same function |
 | Inside literals | `${` in a string, character literal, comment or backtick text is text |
-| Pieces | A `${...}` opens and closes within one backtick piece |
+| Pieces | A `${...}` or `$( ... )*` opens and closes within one backtick piece |
 
 ````c
 [[cccc::comptime]]
@@ -249,7 +250,7 @@ Inside a one-line quote, a nested quote writes its backticks as `` \` ``.
 
 A quote cannot contain directives. Write `` \` `` for a backtick in the output.
 
-A splice takes only a `Token *`, so `${node}` or `${"x"}` is a compile error
+Outside such a group, a splice takes only a `Token *`, so `${node}` or `${"x"}` is a compile error
 (see [handle conversions](macros-api.md#handle-conversions)). A `Token *` is not
 a `Node *`: use `Quote()` for that. Quotes are not available outside comptime
 functions.

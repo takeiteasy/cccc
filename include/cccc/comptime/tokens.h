@@ -40,6 +40,13 @@ Token *__builtin_tok_tokenize(const char *src);
 Token *__builtin_tok_quote(const char *tmpl, const int *offsets,
                            Token **splices, int count);
 
+/*! @brief What a token quote with `$( ... )*` groups compiles to. A splice may
+ *           also be a @c TokenSeq; @p groups holds three numbers for each. */
+Token *__builtin_tok_quote_groups(const char *tmpl, const int *offsets,
+                                  void **splices, const char **names,
+                                  int count, const int *groups,
+                                  const char **seps, int num_groups);
+
 /*! @brief Make a cursor at the start of a token list. */
 TokCursor *__builtin_tok_open(Token *tokens);
 

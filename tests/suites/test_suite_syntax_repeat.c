@@ -198,3 +198,91 @@ Token *reversed(TokenSeq *x) {
 void lists_a_handler_builds(void) {
     check(reversed(1, 2), "[ <2> <1> -] [ <1> <2>]");
 }
+
+// --- In token quotes ---------------------------------------------------------
+
+[[cccc::comptime(syntax("enum_str $name:ident { $( $v:ident $( = $x:expr )? ),* $(,)? }"))]]
+Token *enum_str(Token *name, TokenSeq *v, TokenSeq *x) {
+    return ```
+        enum ${name} { $( ${v} $( = ${x} )? ),* };
+        static const char *name_of(enum ${name} e) {
+            switch (e) {
+                $( case ${v}: return STR(${v}); )*
+            }
+            return "?";
+        }
+    ```;
+}
+
+enum_str Color { RED, GREEN = 5, BLUE, }
+
+[[cccc::test]]
+void a_template_repeats(void) {
+    AssertStrEq(name_of(GREEN), "GREEN");
+    AssertStrEq(name_of(BLUE), "BLUE");
+    AssertEq(BLUE, 6);
+}
+
+[[cccc::comptime(syntax("table $n:ident { $( $( $x:expr ),+ );* }"))]]
+Token *table(Token *n, TokenSeq *x) {
+    return `STR($( ${n} [ $( ${x} ),+ ] )&&*)`;
+}
+
+[[cccc::test]]
+void nested_groups_and_plain_tokens(void) {
+    check(table m { 1, 2; 3 }, "m [ 1, 2 ] && m [ 3 ]");
+    check(table m { }, "");
+}
+
+[[cccc::comptime(syntax("call $f:ident $( ( $( $a:expr ),* ) )?"))]]
+Token *call(Token *f, TokenSeq *a) {
+    return `STR(${f} $( with $( ${a} ),* )? : "$( ${a} )*" 1$( + ${a} )*)`;
+}
+
+[[cccc::test]]
+void an_optional_group_needs_its_values(void) {
+    check(call f (1, 2), "f with 1, 2 : \"$( ${a} )*\" 1 + 1 + 2");
+    check(call f (), "f : \"$( ${a} )*\" 1");
+    check(call f, "f : \"$( ${a} )*\" 1");
+}
+
+[[cccc::comptime(syntax("squares($( $x:int ),*)"))]]
+Token *squares(TokenSeq *x) {
+    TokenSeq *twice = TokSeqNew();
+    for (int i = 0; i < TokSeqLen(x); i++)
+        TokSeqAdd(twice, `(${TokSeqAt(x, i)} * 2)`);
+    return `(0` ` $( + ${x} * ${twice} / 2 )*)`;
+}
+
+[[cccc::test]]
+void a_computed_list(void) {
+    AssertEq(squares(1, 2, 3), 14);
+    AssertEq(squares(), 0);
+}
+
+[[cccc::comptime(syntax("declare $( $n:ident )*;"))]]
+Token *declare(TokenSeq *n) {
+    return ```
+        $(
+            // a ) in a comment, and (brackets) in the group
+            int ${n} = (int)(sizeof ")" + (1));
+        )*
+    ```;
+}
+
+[[cccc::test]]
+void brackets_inside_a_group(void) {
+    declare a b;
+    AssertEq(a + b, 6);
+}
+
+[[cccc::comptime(syntax("pieces ($( $v:ident ),*) ($( $w:ident ),*)"))]]
+Token *pieces(TokenSeq *v, TokenSeq *w) {
+    return `STR($( ${v} ),* $( ${v} )* $( ${v} )* $( ${v} )* $( ${v} )*`
+           ` : $( ${w} (1) );*)`;
+}
+
+[[cccc::test]]
+void groups_in_joined_pieces(void) {
+    check(pieces (a, b) (c, d), "a, b a b a b a b a b : c (1); d (1)");
+}
