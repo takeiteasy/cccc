@@ -1044,7 +1044,7 @@ static Type *va_arg_promoted_type(Type *ty) {
 // Parameter type an unprototyped call passes `ty` as: the default argument
 // promotions, with arrays and functions decayed to pointers.
 static Type *unprototyped_arg_type(VirtualMachine *vm, Type *ty) {
-    if (ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
+    if (ty && !ty->is_vector && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
         return pointer_to(vm, ty->base);
     if (ty && ty->kind == TY_FUNC)
         return pointer_to(vm, ty);
@@ -3356,7 +3356,8 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // (scalar, struct/union, block-var pointer) keeps plain `=`,
                 // valid C for all of them.
                 bool is_array_cap =
-                    !cap->is_block_var && cap->ty->kind == TY_ARRAY;
+                    !cap->is_block_var && cap->ty->kind == TY_ARRAY &&
+                    !cap->ty->is_vector;
                 if (is_array_cap)
                     fprintf(f, ", __builtin_memcpy(%s.__cap%d, ", desc, i);
                 else
@@ -3731,7 +3732,8 @@ static bool seq_value_is_fixed(SerializeContext *ctx, Node *n) {
 // An array inside a call's returned struct does not outlive the expression
 // that reads it, so it cannot be held.
 static bool seq_is_temporary_array(Node *n) {
-    if (!n->ty || n->ty->kind != TY_ARRAY || n->kind != ND_MEMBER)
+    if (!n->ty || n->ty->kind != TY_ARRAY || n->ty->is_vector ||
+        n->kind != ND_MEMBER)
         return false;
     while (n->kind == ND_MEMBER)
         n = n->lhs;

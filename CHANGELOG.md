@@ -23,6 +23,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **The debugger's `print` takes any C expression**, such as `print arr[i] + 1`, `print *p->next` or a call, evaluated in the selected frame. `print g + 1` printed `g`. A crash in the expression, or in a breakpoint's condition, ends only the expression. `watch`, `rwatch` and `awatch` take anything with an address: `watch p->next->v`.
 
 - **Vector operators.** Arithmetic, bit operators, shifts, comparisons, casts and compound assignment on `vector_size` types work in a native build, with either host compiler. `cccc run` refuses them. See [vectors.md](docs/vectors.md).
+- Vectors as parameters, results, block captures and `...` arguments, in a native build.
 - The inner braces of a `vector_size` vector inside a struct or an array may be left out: `struct { i4 v; } s = {0};`.
 - `NK_VECTOR_OP` and `VectorOp(n)` show a vector operation to comptime code, and `MakeBinary`, `MakeUnary` and `MakeCast` build one.
 

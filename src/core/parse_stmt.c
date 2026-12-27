@@ -713,7 +713,8 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             if (vm->compiler.current_fn && !block_infer_pending) {
                 Type *ty = vm->compiler.current_fn->ty->return_ty;
                 if (ty->kind != TY_VOID) {
-                    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+                    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
+                        ty->is_vector)
                         error_tok(vm, tok,
                                   "non-void aggregate function should return a "
                                   "value");
@@ -742,7 +743,8 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                 exp = cc_defer_conversion(vm, exp, ty, AGGR_RETURN, 0);
             } else if (check_aggregate_conversion(vm, exp, ty, node->tok,
                                                   AGGR_RETURN) &&
-                       ty->kind != TY_STRUCT && ty->kind != TY_UNION) {
+                       ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
+                       !ty->is_vector) {
                 warn_implicit_conversion(vm, exp, ty, node->tok);
                 exp = new_cast(vm, exp, ty);
             }

@@ -353,7 +353,8 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
             if (rets[i]->lhs) {
                 cc_reject_dependent(vm, rets[i]->lhs);
                 inferred = rets[i]->lhs->ty;
-                if (inferred->kind == TY_ARRAY || inferred->kind == TY_VLA)
+                if ((inferred->kind == TY_ARRAY && !inferred->is_vector) ||
+                    inferred->kind == TY_VLA)
                     inferred = pointer_to(vm, rets[i]->lhs->kind == ND_VAR &&
                                                   rets[i]->lhs->var->is_string_literal
                                                   ? unqualified(vm, inferred->base)
@@ -370,7 +371,8 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
         return_ty                = inferred;
         block_func_ty->return_ty = inferred;
 
-        if (inferred->kind != TY_STRUCT && inferred->kind != TY_UNION) {
+        if (inferred->kind != TY_STRUCT && inferred->kind != TY_UNION &&
+            !inferred->is_vector) {
             for (int i = 0; i < num_rets; i++)
                 if (rets[i]->lhs)
                     rets[i]->lhs = new_cast(vm, rets[i]->lhs, inferred);

@@ -28,18 +28,30 @@
 typedef struct {
     Token *tok;
     Type  *ty;
-    bool   vector;
+    const char *vector; // how a vector is used, when that is the reason
 } NativeOnlyUse;
 
 static void note_native_only(NativeOnlyUse *use, Token *tok, Type *ty) {
     if (!use->ty && type_native_only(ty))
-        *use = (NativeOnlyUse){tok, ty, false};
+        *use = (NativeOnlyUse){tok, ty, NULL};
+}
+
+static void note_vector_value(NativeOnlyUse *use, Token *tok, Type *ty) {
+    if (!use->ty && ty && ty->is_vector)
+        *use = (NativeOnlyUse){tok, ty, "passing a vector by value"};
 }
 
 static void note_native_only_node(Node *n, void *ctx) {
     NativeOnlyUse *use = ctx;
     if (n->kind == ND_VECTOR_OP && !use->ty)
-        *use = (NativeOnlyUse){n->tok, n->ty, true};
+        *use = (NativeOnlyUse){n->tok, n->ty, "vector arithmetic"};
+    if (n->kind == ND_FUNCALL || n->kind == ND_BLOCK_CALL) {
+        note_vector_value(use, n->tok, n->ty);
+        for (Node *arg = n->args; arg; arg = arg->next)
+            note_vector_value(use, arg->tok, arg->ty);
+    }
+    if (node_misc(n)->va_form)
+        note_vector_value(use, n->tok, node_misc(n)->va_type);
     note_native_only(use, n->tok, n->ty);
 }
 
@@ -47,8 +59,11 @@ static void note_native_only_node(Node *n, void *ctx) {
 static NativeOnlyUse find_native_only_use(Obj *fn) {
     NativeOnlyUse use = {0};
     note_native_only(&use, fn->tok, fn->ty->return_ty);
-    for (Obj *p = obj_fn(fn)->params; p; p = p->next)
+    note_vector_value(&use, fn->tok, fn->ty->return_ty);
+    for (Obj *p = obj_fn(fn)->params; p; p = p->next) {
         note_native_only(&use, p->tok ? p->tok : fn->tok, p->ty);
+        note_vector_value(&use, p->tok ? p->tok : fn->tok, p->ty);
+    }
     for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
         note_native_only(&use, v->tok ? v->tok : fn->tok, v->ty);
     serialize_ast_walk(obj_fn(fn)->body, note_native_only_node, &use);
@@ -59,8 +74,8 @@ static NativeOnlyUse find_native_only_use(Obj *fn) {
 static void refuse_native_only(VirtualMachine *vm, NativeOnlyUse use) {
     if (use.vector)
         error_tok(vm, use.tok,
-                  "vector arithmetic is not supported in the VM; build natively "
-                  "(bare cccc)");
+                  "%s is not supported in the VM; build natively (bare cccc)",
+                  use.vector);
     char name[32];
     if (is_decimal(use.ty))
         snprintf(name, sizeof name, "%s",

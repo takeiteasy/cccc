@@ -378,7 +378,7 @@ static Live flow_function(VirtualMachine *vm, Obj *fn, bool *comptime) {
 static void append_return_zero(VirtualMachine *vm, Obj *fn, Token *tok) {
     Type *ty  = fn->ty->return_ty;
     Node *ret = new_node(vm, ND_RETURN, tok);
-    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector) {
         Obj  *zero  = new_lvar(vm, "", 0, unqualified(vm, ty));
         Node *clear = new_node(vm, ND_MEMZERO, tok);
         clear->var  = zero;

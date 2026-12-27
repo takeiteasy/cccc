@@ -293,14 +293,29 @@ void test_no_global_init_from_variable(void) {
     static xmm h = g;
 }
 
-[[cccc::test(error = "a vector cannot be passed by value")]]
-void test_no_parameter(void) {
-    void take(xmm x);
+[[cccc::test(error = "incompatible type for argument 1")]]
+void test_no_other_vector_argument(void) {
+    void take(xmm);
+    xi a;
+    take(a);
 }
 
-[[cccc::test(error = "a function cannot return a vector")]]
-void test_no_return(void) {
-    xmm give(void);
+[[cccc::test(error = "incompatible type for argument 1")]]
+void test_no_scalar_argument(void) {
+    void take(xmm);
+    take(1.0f);
+}
+
+[[cccc::test(error = "incompatible type for argument 1")]]
+void test_no_pointer_argument(void) {
+    void take(xmm);
+    float *p = 0;
+    take(p);
+}
+
+[[cccc::test(error = "incompatible types when returning")]]
+void test_no_other_vector_result(void) {
+    xmm give(xi a) { return a; }
 }
 
 [[cccc::test(error = "multiple of the element size")]]

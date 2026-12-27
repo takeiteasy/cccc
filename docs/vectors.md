@@ -87,7 +87,15 @@ Elements of different signs are compared as unsigned, as two ordinary `int` and 
 
 ## Functions
 
-A vector cannot be a parameter or a result; pass a pointer to it.
+Vectors are passed and returned by value, also through function pointers, `...` and blocks:
+
+```c
+f4 scale(f4 v, float by) { return v * by; }
+
+float second = scale(a, 2)[1];     // elements of a result can be read
+```
+
+An argument must have the parameter's type: `scale(i, 2)` is an error. `cccc run` refuses to compile such a function or call; a function that takes a pointer to a vector runs there as long as it does no arithmetic.
 
 ## `_Atomic` vectors
 

@@ -814,8 +814,6 @@ declspec_done:
 // param       = declspec declarator
 
 Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
-    if (ty->is_vector && !vm->compiler.in_type_lookahead)
-        error_tok(vm, tok, "a function cannot return a vector");
     if (equal(tok, "void") && equal(tok->next, ")")) {
         *rest = tok->next->next;
         return func_type(vm, ty);
@@ -896,18 +894,17 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
 
         Token *name = dn.tok;
 
-        if (ty2->is_vector && !vm->compiler.in_type_lookahead)
-            error_tok(vm, param_tok, "a vector cannot be passed by value");
         CustomAttrUse *array_uses =
-            ty2->kind == TY_ARRAY || ty2->kind == TY_VLA
+            (ty2->kind == TY_ARRAY && !ty2->is_vector) || ty2->kind == TY_VLA
                 ? type_attrs(ty2)->custom_attrs
                 : NULL;
         Node *array_len = NULL;
         if (ty2->kind == TY_VLA)
             array_len = type_arr(ty2)->vla_len;
-        else if (ty2->kind == TY_ARRAY && ty2->array_len >= 0)
+        else if (ty2->kind == TY_ARRAY && !ty2->is_vector &&
+                 ty2->array_len >= 0)
             array_len = new_num(vm, ty2->array_len, param_tok);
-        if (ty2->kind == TY_ARRAY) {
+        if (ty2->kind == TY_ARRAY && !ty2->is_vector) {
             // "array of T" is converted to "pointer to T" only in the parameter
             // context. For example, *argv[] is converted to **argv by this.
             // Qualifiers inside [...] apply to the resulting pointer per C99

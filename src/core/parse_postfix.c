@@ -1735,7 +1735,6 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
     if (cc->deferred)
         return arg;
 
-    reject_vector(vm, arg, tok);
     Type *param_ty = cc->param_ty;
     if (!param_ty && !cc->fn_ty->is_variadic) {
         if (vm->collect_errors &&
@@ -1774,7 +1773,8 @@ Node *call_check_arg(VirtualMachine *vm, CallCheck *cc, Node *arg, Token *tok) {
                                    cc->index))
                 error_tok(vm, tok, "incompatible type for argument %d",
                           cc->index);
-        } else if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION) {
+        } else if (param_ty->kind != TY_STRUCT && param_ty->kind != TY_UNION &&
+                   !param_ty->is_vector) {
             warn_implicit_conversion(vm, arg, param_ty, tok);
             arg = new_cast(vm, arg, param_ty);
         }
