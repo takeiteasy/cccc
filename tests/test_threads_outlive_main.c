@@ -10,13 +10,13 @@ static int worker(void *arg) {
     volatile int local[64];
     for (int i = 0; i < 64; i++)
         local[i] = 77;
-    mine = 6;
+    mine = 1;
     for (;;) {
         thrd_yield();
         for (int i = 0; i < 64; i++)
             if (local[i] != 77)
                 _Exit(13);
-        if (mine != 6)
+        if (mine != 1)
             _Exit(14);
     }
 }
@@ -28,14 +28,16 @@ static int deep(int n) {
     return n ? deep(n - 1) + fill[5] - n : 0;
 }
 
+// Each handler finds what the one before it stored.
 static void handler(void) {
-    if (mine != 5)
+    static int stored = 5;
+    if (mine != stored)
         _Exit(15);
     if (deep(50))
         _Exit(16);
-    mine = 8;
+    mine = ++stored;
     thrd_yield();
-    if (mine != 8 || deep(50))
+    if (mine != stored || deep(50))
         _Exit(17);
 }
 

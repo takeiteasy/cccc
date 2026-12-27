@@ -106,7 +106,8 @@ call_once(&once, setup);   // every caller returns after setup has finished
 
 `_Thread_local`, `__thread` and C23 `thread_local` give each thread a private
 copy that starts from the variable's initialiser. A block-scope thread-local
-must be `static` or `extern`. `tss_create` keys work with destructors, which
+must be `static` or `extern`. Constructors, `main`, exit handlers and
+destructors share the main thread's copy. `tss_create` keys work with destructors, which
 run when a thread exits, not on a plain `return` from `main`.[^2]
 
 ## Signals

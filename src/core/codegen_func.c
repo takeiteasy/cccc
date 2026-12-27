@@ -583,6 +583,7 @@ void gen(VirtualMachine *vm, Obj *prog) {
     if (vm->tls_template_cap > 0)
         memset(vm->tls_template, 0, vm->tls_template_cap);
     vm->tls_template_size = 0;
+    vm->tls_live_size     = 0; // a copy of the old template
     for (Obj *var = prog; var && !vm->compiler.native_mode; var = var->next)
         if (!var->is_function && var->is_definition &&
             type_native_only(var->ty))

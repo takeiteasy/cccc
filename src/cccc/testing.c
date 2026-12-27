@@ -805,7 +805,7 @@ typedef struct {
     TestSetupRecord *hook; // points into the local setups copy
     bool             open;
     int              order; // position among the setups run so far
-    char            *snap;  // data segment after a suite hook's setup
+    char            *snap;  // state after a suite hook's setup
 } OnceHook;
 
 typedef struct {
@@ -822,12 +822,25 @@ typedef struct {
     OnceTeardown   *teardowns;
     int             n_teardowns;
     int             next_order;
-    // Data segment outside any suite hook: as compiled, and as hooks without a
-    // suite left it (the same buffer until one runs).
+    // State outside any suite hook: as compiled, and as hooks without a suite
+    // left it (the same buffer until one runs). A snapshot is the data segment
+    // followed by main's thread-locals.
     char           *base_snap;
     char           *cur_snap;
-    size_t          snap_size;
+    size_t          data_size;
+    size_t          tls_size;
 } OnceHooks;
+
+static char *new_snap(const OnceHooks *o) {
+    return malloc(o->data_size + o->tls_size + 1);
+}
+
+static void take_snap(const OnceHooks *o, char *snap) {
+    memcpy(snap, o->vm->data_seg, o->data_size);
+    cc_tls_sync(o->vm);
+    if (o->tls_size)
+        memcpy(snap + o->data_size, o->vm->main_tls_seg, o->tls_size);
+}
 
 // The snapshot of the suite hook opened last, or the one outside any suite.
 static char **once_snap(OnceHooks *o) {
@@ -841,7 +854,10 @@ static char **once_snap(OnceHooks *o) {
 }
 
 static void once_restore_data(OnceHooks *o) {
-    memcpy(o->vm->data_seg, *once_snap(o), o->snap_size);
+    const char *snap = *once_snap(o);
+    memcpy(o->vm->data_seg, snap, o->data_size);
+    if (o->tls_size)
+        memcpy(o->vm->main_tls_seg, snap + o->data_size, o->tls_size);
 }
 
 static bool once_teardown_covers(const TestSetupRecord *t,
@@ -859,20 +875,22 @@ static bool once_teardown_covers(const TestSetupRecord *t,
 // so that no value is a mix of two.
 static void once_carry_out(OnceHooks *o, const char *before) {
     for (Obj *var = o->prog; var; var = var->next) {
-        if (var->is_function || var->is_tls || var->ty->size <= 0)
+        if (var->is_function || var->ty->size <= 0)
             continue;
         size_t size = (size_t)var->ty->size;
-        char  *now  = o->vm->data_seg + var->offset;
-        if (!memcmp(now, before + var->offset, size))
+        size_t at   = (size_t)var->offset + (var->is_tls ? o->data_size : 0);
+        char  *now  = (var->is_tls ? o->vm->main_tls_seg : o->vm->data_seg) +
+                     var->offset;
+        if (!memcmp(now, before + at, size))
             continue;
         if (o->cur_snap == o->base_snap) {
-            o->cur_snap = malloc(o->snap_size);
-            memcpy(o->cur_snap, o->base_snap, o->snap_size);
+            o->cur_snap = new_snap(o);
+            memcpy(o->cur_snap, o->base_snap, o->data_size + o->tls_size);
         }
-        memcpy(o->cur_snap + var->offset, now, size);
+        memcpy(o->cur_snap + at, now, size);
         for (int i = 0; i < o->n; i++)
             if (o->hooks[i].snap && o->hooks[i].snap != before)
-                memcpy(o->hooks[i].snap + var->offset, now, size);
+                memcpy(o->hooks[i].snap + at, now, size);
     }
 }
 
@@ -887,8 +905,8 @@ static bool once_open(OnceHooks *o, OnceHook *h, char fail_msg[512]) {
     if (!h->hook->suite && snap != &o->cur_snap)
         once_carry_out(o, *snap);
     if (!*snap || *snap == o->base_snap)
-        *snap = malloc(o->snap_size);
-    memcpy(*snap, o->vm->data_seg, o->snap_size);
+        *snap = new_snap(o);
+    take_snap(o, *snap);
     h->open  = true;
     h->order = o->next_order++;
     for (int i = 0; i < o->n_teardowns; i++)
@@ -1579,9 +1597,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         }                                                                      \
     } while (0)
 
-    size_t snap_size = (size_t)(vm->data_ptr - vm->data_seg);
-    char  *base_snap = malloc(snap_size);
-    memcpy(base_snap, vm->data_seg, snap_size);
+    size_t data_size = (size_t)(vm->data_ptr - vm->data_seg);
     int n_setups = 0;
     for (TestSetupRecord *s = setups; s; s = s->next)
         n_setups++;
@@ -1592,9 +1608,10 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                       .hooks     = once_hooks,
                       .n         = n_once,
                       .teardowns = once_teardowns,
-                      .base_snap = base_snap,
-                      .cur_snap  = base_snap,
-                      .snap_size = snap_size};
+                      .data_size = data_size,
+                      .tls_size  = vm->tls_template_size};
+    char *base_snap = once.base_snap = once.cur_snap = new_snap(&once);
+    take_snap(&once, base_snap);
     for (TestSetupRecord *s = setups; s; s = s->next)
         if (s->is_teardown && s->once)
             once_teardowns[once.n_teardowns++].hook = s;
@@ -1742,7 +1759,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 // Zero-clear and reset the data segment so gen() re-emits all
                 // globals from scratch (avoids stale bytes for zero-init
                 // globals).
-                memset(vm->data_seg, 0, snap_size);
+                memset(vm->data_seg, 0, data_size);
                 vm->data_ptr = vm->data_seg;
 
                 vm->flags    = req_flags;
@@ -1799,9 +1816,8 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
                 }
 #endif
 
-                // Refresh the base snapshot from the newly initialised data
-                // segment.
-                memcpy(base_snap, vm->data_seg, snap_size);
+                // Refresh the base snapshot from the newly initialised state.
+                take_snap(&once, base_snap);
 
                 cur_vm_flags  = req_flags;
                 cur_warnings  = req_warnings;
@@ -2299,7 +2315,7 @@ int cc_run_tests(VirtualMachine *vm, Obj *prog, const CcTestOptions *opts) {
         for (int i = base_ffi_allow_count; i < vm->ffi_allow_count; i++)
             free(vm->ffi_allow_list[i]);
         vm->ffi_allow_count = base_ffi_allow_count;
-        memset(vm->data_seg, 0, snap_size);
+        memset(vm->data_seg, 0, data_size);
         vm->data_ptr         = vm->data_seg;
         vm->flags            = base_vm_flags;
         vm->ffi_errors_fatal = (base_vm_flags & CCCC_FFI_ERRORS_FATAL) ? 1 : 0;

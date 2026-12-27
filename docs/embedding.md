@@ -38,7 +38,7 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults |
 
-`cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`.
+`cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
 
 ## Minimal library
 

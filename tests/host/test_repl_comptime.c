@@ -324,6 +324,13 @@ static void test_syntax_macros(void) {
     CHECK(eval("gone") == 5, "a refused line takes its syntax macro back");
 }
 
+static void test_thread_locals_stay(void) {
+    run("_Thread_local int mine = 1;");
+    eval("mine = 11");
+    run("[[cccc::comptime]] Node *two(void) { return MakeIntLiteral(2); }");
+    CHECK(eval("two() + mine") == 13, "comptime code leaves its value");
+}
+
 static void test_pragma_handlers(void) {
     run("[[cccc::comptime(pragma(\"demo\", \"getter\"))]]\n"
         "Token *getter(TokCursor *args) {"
@@ -364,6 +371,7 @@ int main(void) {
     test_loaded_generator();
     test_loaded_file();
     test_syntax_macros();
+    test_thread_locals_stay();
     test_pragma_handlers();
 
     cc_destroy(&vm);

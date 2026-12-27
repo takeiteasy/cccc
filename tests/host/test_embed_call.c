@@ -135,7 +135,25 @@ static void calls_with_the_debugger(void) {
     cc_free(vm);
 }
 
+// Thread-locals last from call to call, as globals do; a new run resets them.
+static void thread_locals_last(void) {
+    VirtualMachine *vm = cc_new(0);
+    CHECK(cc_compile_string(vm, "locals.c",
+                            "static _Thread_local int n = 1;\n"
+                            "[[gnu::constructor]] static void up(void) { n += 4; }\n"
+                            "int next(void) { return n++; }\n"
+                            "int main(void) { return next(); }\n") == 0);
+    long long ret = 0;
+    CHECK(cc_call(vm, "next", NULL, &ret, NULL) == 0 && ret == 5);
+    CHECK(cc_call(vm, "next", NULL, &ret, NULL) == 0 && ret == 6);
+    CHECK(cc_run(vm, 0, NULL) == 5);
+    CHECK(cc_run(vm, 0, NULL) == 5);
+    CHECK(cc_call(vm, "next", NULL, &ret, NULL) == 0 && ret == 6);
+    cc_free(vm);
+}
+
 int main(void) {
+    thread_locals_last();
     calls_with_the_debugger();
     faults_reach_the_host();
     calls_beside_threads();

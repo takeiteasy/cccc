@@ -219,7 +219,7 @@ recompile leaks it.
 
 ## Global State Reset
 
-Global variables are automatically reset to their initial (compile-time) values before each positive test runs. This means tests can safely modify global state without affecting each other:
+Global variables, and the main thread's `_Thread_local` variables, are automatically reset to their initial (compile-time) values before each positive test runs. This means tests can safely modify global state without affecting each other:
 
 ```c
 static int g_count = 0;

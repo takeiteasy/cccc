@@ -36,6 +36,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- **The main thread's `_Thread_local` variables keep their values for the whole program under `cccc run`.** A value a constructor stored was gone in `main`, and one `main` stored was gone in `atexit` handlers, `tss` destructors and destructors. In test mode a `test_setup` hook's value was gone in its test. `cc_call` keeps them from call to call, as it does globals.
 - **`cccc debug` runs exit handlers, destructors and constructors.** It ran `main` again in place of each, so a program that called `atexit` never ended. Breakpoints stop in the ones that run after `main`.
 - **`cccc debug` stops in functions a library calls back**, such as a `qsort` comparison. Breakpoints, watchpoints and steps were ignored there without a message, and a fault stopped at the library call instead of its own line.
 - **A breakpoint on a function or its first line sees the function's own parameters.** `print n` and `break f if n == 3` read the caller's `n` there. The program stops just after the frame is set up.

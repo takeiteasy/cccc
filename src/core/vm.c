@@ -1129,6 +1129,12 @@ void cc_tls_sync(VirtualMachine *vm) {
     vm->current_tls_size = vm->tls_live_size;
 }
 
+// Gives main's thread-locals their initial values, for a new program run.
+static void tls_reset(VirtualMachine *vm) {
+    vm->tls_live_size = 0;
+    cc_tls_sync(vm);
+}
+
 void cc_storage_rollback(VirtualMachine *vm, size_t tls_size, int slots) {
     if (vm->tls_live_size > tls_size) {
         memset(vm->main_tls_seg + tls_size, 0, vm->tls_live_size - tls_size);
@@ -3057,10 +3063,10 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     heap_marks_truncate_to(vm, vm->bp);
     cc_safety_frames_unwind(vm, vm->bp); // likewise after a runtime error
 
-    // A fresh copy of the template for each run.
-    // TODO(#531): exit handlers run this too and lose what main stored.
-    vm->tls_live_size = 0;
     cc_tls_sync(vm);
+    // An abandoned thread can have left its own.
+    vm->current_tls_seg  = vm->main_tls_seg;
+    vm->current_tls_size = vm->tls_live_size;
     cc_debug_refresh_watchpoints(vm);
 
     // Pass the entry's argument(s) via integer argument registers (ENT3 spills
@@ -3309,13 +3315,8 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 // gen() (codegen.c), already sorted into execution order. Each is invoked as
 // a complete, non-nested cc_run_at cycle — reusing the normal startup/
 // teardown machinery — rather than being spliced into main's call graph.
-// Non-TLS globals live in vm->data_seg, which persists across these calls,
-// so a constructor's writes are visible to main() and to later destructors.
-// Caveat: cc_run_at() re-copies vm->tls_template into a fresh TLS segment on
-// every call, so writes to _Thread_local variables inside a constructor are
-// NOT visible to main() or to destructors — main-thread TLS is only ever
-// seeded from the compile-time template, never carried across these
-// pre/post-main invocations.
+// Globals and main's thread-locals persist across these calls, so a
+// constructor's writes are visible to main() and to later destructors.
 static void cc_run_init_entries(VirtualMachine *vm, CCCCInitEntry *list,
                                 int count) {
     for (int i = 0; i < count; i++)
@@ -3372,6 +3373,7 @@ void cccc_reset_run_state(VirtualMachine *vm) {
 
 int cc_run(VirtualMachine *vm, int argc, char **argv) {
     cccc_reset_run_state(vm);
+    tls_reset(vm);
 
     // guarantee the guest program observes ISO C's startup contract
     // (round-to-nearest, no pending FP exceptions) regardless of what the
@@ -3429,6 +3431,7 @@ int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
         return -1;
     if (!vm->run_started) {
         cccc_reset_run_state(vm);
+        tls_reset(vm);
         fesetround(FE_TONEAREST);
         feclearexcept(FE_ALL_EXCEPT);
         vm->run_started = true;
