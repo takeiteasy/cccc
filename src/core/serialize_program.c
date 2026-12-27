@@ -3246,8 +3246,13 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
             // renaming on collision) by the loop above, before this one
             // runs -- see hoist_local_type_to_file_scope(). Previously
             // this was a hard error; the fix landed here.
-            Type *field_ty =
-                cap->is_block_var ? pointer_to(vm, cap->ty) : cap->ty;
+            // A run-time-length array is captured by reference, as in the VM.
+            Type *elem = cap->ty;
+            while (elem->kind == TY_VLA || elem->kind == TY_ARRAY)
+                elem = elem->base;
+            Type *field_ty = cap->is_block_var ? pointer_to(vm, cap->ty)
+                             : cap->ty->kind == TY_VLA ? pointer_to(vm, elem)
+                                                       : cap->ty;
             char field_name[32];
             snprintf(field_name, sizeof(field_name), "__cap%d", i);
             fprintf(f, "    ");

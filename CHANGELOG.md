@@ -105,6 +105,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - In a native build, two negative `_BitInt` values wider than 128 bits compare in the right order.
 - **A `switch` on an `__int128` or a `_BitInt` over 64 bits works**, with labels and ranges of up to 128 bits. It always took `default` under `cccc run`, a native build cut labels to 64 bits, and over 128 bits it did not compile.
 - `case 1.5:` is an error, as in clang and gcc. It meant `case 1:`.
+- A block that captures a run-time-length array compiles in a native build. It shares the array, as under `cccc run`.
 
 ## [0.40.0] - 2026-12-25
 

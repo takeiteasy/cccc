@@ -3474,7 +3474,10 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 if (is_array_cap)
                     fprintf(f, ", __builtin_memcpy(%s.__cap%d, ", desc, i);
                 else
-                    fprintf(f, ", %s.__cap%d = ", desc, i);
+                    fprintf(f, ", %s.__cap%d = %s", desc, i,
+                            cap->ty->kind == TY_VLA && !cap->is_block_var
+                                ? "(void *)"
+                                : "");
 
                 // Mirrors codegen's ND_BLOCK_LITERAL capture-copy loop
                 // (codegen.c) exactly, three sources in the same order:
