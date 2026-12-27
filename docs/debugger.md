@@ -11,7 +11,7 @@ It maps bytecode to source with UTF-8-aware columns, and also provides auto-debu
 | Source-level | Shows file, line, column and the source line at each stop |
 | Breakpoints | `break 42`, `break test.c:42`, `break main`, `break test.c:helper`, or a raw bytecode offset |
 | Conditional breakpoints | `break 22 if x > 5` |
-| Watchpoints | `watch <var\|addr>` (write), `rwatch <addr>` (read), `awatch <addr>` (either) |
+| Watchpoints | `watch <var\|addr>` (change), `rwatch` (read), `awatch` (either); see [Watchpoints](#watchpoints) |
 | Execution control | `step`, `next`, `stepi`, `nexti`, `finish`, `continue` |
 | Inspection | Registers, call stack, raw memory, locals and globals by name |
 | Edit and continue | [`fix` and `reload`](debugger-edit.md) |
@@ -60,8 +60,9 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 | `finish` | `f` | Run until the selected frame returns to its caller |
 | `break <loc>` | `b` | Breakpoint at `<line>`, `<file:line>`, `<func>`, `<file:func>` or `<offset>` |
 | `break <loc> if <expr>` | | Conditional breakpoint |
-| `watch`, `rwatch`, `awatch` | `w` | Watchpoints |
+| `watch`, `rwatch`, `awatch` | `w` | Stop at a change, a read or either ([Watchpoints](#watchpoints)) |
 | `info watch` | | List watchpoints |
+| `delete watch <num>` | | Delete a watchpoint |
 | `delete <num>` | `d` | Delete a breakpoint |
 | `list` | `l` | List breakpoints |
 | `backtrace` | `bt` | Frames, innermost first |
@@ -81,6 +82,35 @@ The first stop is in `main`, after the constructors have run, so a breakpoint ca
 ### Stepping
 
 `step` stops in a called function once its parameters are set, and in the caller when the function returns. Both commands pass over signal handlers and the run-time helpers of cccc's own headers, and stop early at a breakpoint or watchpoint on the way. A loop written on one line counts as one line.
+
+## Watchpoints
+
+`watch x` stops at every change of `x`, whatever makes it: an assignment, a pointer, a struct copy, an atomic or a library function. The report names the line that made the change; the program is paused just after it.
+
+```
+(cccc-dbg) watch total
+Watchpoint #0 (write) set at 0x14b603f90 (total)
+(cccc-dbg) continue
+Watchpoint #0 hit
+Type:       write watchpoint (write access)
+Expression: total
+Old value:  (int) 0
+New value:  (int) 19
+Hit count:  1
+Location:   sum.c:7
+```
+
+| Command | Stops at |
+|---|---|
+| `watch` | A change of the value. Storing the value it already has is not one |
+| `rwatch` | A read |
+| `awatch` | A read or a store, also of the same value |
+
+Reads count when the program's own code makes them, or `memcpy`, `memmove`, `memcmp` and the common `str...` functions. A read inside another library function, such as `printf("%s", buf)`, is not seen.
+
+A watchpoint on a local ends with its function. The program stops in the caller and the watchpoint is deleted. At the end of `main` or of a thread it goes with a note only. Recursive calls have locals of their own, which it does not watch.
+
+The program runs slower while a watchpoint exists: about 2 times for a scalar, and 3 times or more for an object over 64 bytes.
 
 ## Call frames
 
@@ -129,7 +159,7 @@ warning: skipped [[cleanup]] handlers in leaf
 | Side effects of popped frames (output, heap and global writes) | Stay |
 | A frame that replaced its caller by a tail call | Appears once |
 | Frames | Stop at the root of the run: `main`, a function a library calls back or a signal handler. `finish` there goes on to the code that called the library |
-| `watch` on a local | Stops only for writes through a pointer, not for `x = 1`[^watch] |
+| A library call that writes while another thread runs | The change can be reported at the other thread's line |
 | After a host signal | The debugger is inspection-only; both commands are rejected |
 
 ## Example session
@@ -172,7 +202,6 @@ total = (int) 19
 | [debugger-source-map.md](debugger-source-map.md) | The source-map API for IDEs and embedders |
 
 [^snapshot]: Under `cccc debug` every function entry copies the argument registers (about 200 bytes), so `restart` never depends on parameters the body has since overwritten. Sessions that enabled the debugger only for crash trapping take no snapshots.
-[^watch]: Tracked in [#529](https://github.com/takeiteasy/cccc/issues/529).
 [^cleanup]: The compiler records, per function, the code ranges in which each cleanup variable is live, and the debugger looks up the pc each popped frame resumes at. A frame paused inside one of its own handlers does not run that handler, or any that ran before it, again.
 [^macros]: A macro the file `#undef`s before its end is not available. A function typed in a REPL session sees the session's macros.
 [^comptime]: The comptime code is generated above the paused program, runs with the debugger off, and is given back before the wrapper is compiled. A condition that calls comptime code keeps its wrapper above the live code rather than moving it into a reclaimed gap, so the comptime code runs once per compile.

@@ -24,8 +24,22 @@ void  cc_debug_step(VirtualMachine *vm, DbgStepKind kind, int frame);
 // Whether the program is where the step goes; asked before each instruction.
 bool  cc_debug_step_done(VirtualMachine *vm);
 int   cc_debug_check_breakpoint(VirtualMachine *vm);
-int   cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
-                                int access_type);
+// Finds what the last instruction did to watched memory, as the watchpoints'
+// `hit`; false if nothing. `ran` is that instruction, if known.
+bool  cc_debug_check_watchpoints(VirtualMachine *vm, Pc ran);
+// Notes an access for the watchpoints that ask for reads or for every write.
+void  cc_debug_watch_access(VirtualMachine *vm, const void *addr, size_t size,
+                            int access);
+// Takes the watched memory as it is now, except where a hit is unreported.
+void  cc_debug_refresh_watchpoints(VirtualMachine *vm);
+void  cc_debug_clear_watchpoints(VirtualMachine *vm);
+// The watchpoint ends with frame `f`, or with none if NULL.
+void  cc_debug_watch_scope(VirtualMachine *vm, int index, const DbgFrame *f);
+// Every frame up to the one with this return slot is gone. Unless the code
+// around them `resumes`, their watchpoints go now.
+void  cc_debug_frames_ended(VirtualMachine *vm, long long *slot, bool resumes);
+// The memory (a stack, or a thread's TLS) is about to be freed.
+void  cc_debug_forget_memory(VirtualMachine *vm, const void *base, size_t size);
 Obj  *cc_debug_function_at(VirtualMachine *vm, Pc pc);
 // The source map entry that covers `pc`, or NULL.
 const SourceMap *cc_source_entry(VirtualMachine *vm, Pc pc);

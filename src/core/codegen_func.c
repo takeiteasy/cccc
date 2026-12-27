@@ -1374,7 +1374,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
             vm->dbg.source_index       = NULL;
             vm->dbg.source_index_count = 0;
             vm->dbg.num_debug_symbols  = 0;
-            vm->dbg.num_watchpoints    = 0;
+            cc_debug_clear_watchpoints(vm);
         }
     }
 

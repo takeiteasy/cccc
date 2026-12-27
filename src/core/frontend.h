@@ -553,6 +553,14 @@ int cc_add_watchpoint(VirtualMachine *vm, void *address, int size, int type,
                       const char *expr);
 
 /*!
+ @brief Remove a watchpoint.
+ @param vm The CCCC instance.
+ @param index Watchpoint index (returned by cc_add_watchpoint).
+ @return 0 on success, -1 if index is invalid.
+*/
+int cc_remove_watchpoint(VirtualMachine *vm, int index);
+
+/*!
  @brief Map a program counter to the name of the enclosing function.
  @param vm The CCCC instance.
  @param pc Instruction-word index (as returned by __builtin_return_address).

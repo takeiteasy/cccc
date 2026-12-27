@@ -492,7 +492,18 @@ static const struct {
     [CALL_STRRCHR] = {"strrchr", 2},
 };
 
-void cc_race_library_call(VirtualMachine *vm, const char *name,
+static void library_access(VirtualMachine *vm, const void *addr, size_t size,
+                           int kind) {
+    if (!size)
+        return;
+    if (vm->race_on)
+        access_range(vm, (uintptr_t)addr, size, kind);
+    if (vm->dbg.watch_accesses)
+        cc_debug_watch_access(vm, addr, size,
+                              kind == RACE_READ ? WATCH_READ : WATCH_WRITE);
+}
+
+void cc_trace_library_call(VirtualMachine *vm, const char *name,
                           const long long *args, int nargs) {
     int call = 0;
     while (call < LIBRARY_CALLS && strcmp(library_calls[call].name, name))
@@ -530,9 +541,9 @@ void cc_race_library_call(VirtualMachine *vm, const char *name,
             break;
         }
     }
-    access_range(vm, (uintptr_t)a, read_a, RACE_READ);
-    access_range(vm, (uintptr_t)b, read_b, RACE_READ);
-    access_range(vm, (uintptr_t)a + write_at, written, RACE_WRITE);
+    library_access(vm, a, read_a, RACE_READ);
+    library_access(vm, b, read_b, RACE_READ);
+    library_access(vm, a + write_at, written, RACE_WRITE);
 }
 
 // ---- Ordering ----
@@ -639,6 +650,7 @@ int cc_race_thread_new(VirtualMachine *vm, bool from_host) {
         take_slot(r, 0, 0, NULL);
     }
     vm->race_on = true;
+    cc_update_trace_memory(vm);
     take_given_up(r);
     int slot = free_slot(r);
     if (slot > MAX_SLOTS)
@@ -702,6 +714,7 @@ void cc_race_recompiled(VirtualMachine *vm) {
         return;
     forget_all(vm->race);
     vm->race_on = vm->flags & CCCC_THREAD_SAFETY;
+    cc_update_trace_memory(vm);
 }
 
 void cc_race_free(VirtualMachine *vm) {
@@ -710,6 +723,7 @@ void cc_race_free(VirtualMachine *vm) {
         return;
     vm->race    = NULL;
     vm->race_on = false;
+    cc_update_trace_memory(vm);
     forget_all(r);
     for (int i = 0; i < r->nslots; i++) {
         clock_clear(&r->slots[i].clock);

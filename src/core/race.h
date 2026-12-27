@@ -41,10 +41,10 @@ void cc_race_atomic_as(VirtualMachine *vm, const void *addr, long long imm,
                        RaceAtomicOp op);
 void cc_race_fence(VirtualMachine *vm, int order_bits);
 
-// Checks what a memory or string function is about to access; other names do
-// nothing.
-void cc_race_library_call(VirtualMachine *vm, const char *name,
-                          const long long *args, int nargs);
+// Reports what a memory or string function is about to access, to the
+// watchpoints too; other names do nothing.
+void cc_trace_library_call(VirtualMachine *vm, const char *name,
+                           const long long *args, int nargs);
 
 // Threads. A slot numbers a running thread; 0 is main.
 // Created by the running thread, or by a library.

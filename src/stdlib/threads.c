@@ -6,6 +6,7 @@
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include "host.h"
+#include "debug.h"
 #include "race.h"
 
 #if !defined(_WIN32) && !defined(_WIN64)
@@ -627,6 +628,7 @@ static void *vm_thread_start(void *arg) {
         errored = true;
     }
     vm->error_jmp_buf = NULL;
+    cc_debug_frames_ended(vm, vm->initial_sp, false);
     bool callback_faulted = cccc_thread_faulted();
     // Before the TSS destructors, which call back into the guest.
     cccc_thread_exit_end();
@@ -650,6 +652,7 @@ static void *vm_thread_start(void *arg) {
     // free the record.
     if (!rec->abandoned && run_tss_destructors(vm, rec) && !rec->comptime_level)
         cccc_thread_fault_report(vm, false);
+    cc_debug_forget_memory(vm, rec->tls_seg, rec->tls_size);
     thread_ended(vm, rec);
     cccc_exec_state_save(vm, &rec->exec);
     vm->active_thread    = saved_active;
@@ -725,6 +728,8 @@ static void adopted_enter(VirtualMachine *vm, ThreadRecord *rec,
 
 static void adopted_leave(VirtualMachine *vm, ThreadRecord *rec,
                           const AdoptedRun *run) {
+    // The thread's exit frees its storage without the GIL.
+    cc_debug_forget_memory(vm, rec->tls_seg, rec->tls_size);
     cc_race_release(vm, NULL);
     cccc_ffi_vm_set(run->ffi_vm);
     cccc_exec_state_save(vm, &rec->exec);

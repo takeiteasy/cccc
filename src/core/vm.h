@@ -146,6 +146,9 @@ typedef struct DebuggerState {
     // Watchpoints (data breakpoints)
     Watchpoint watchpoints[MAX_WATCHPOINTS];
     int        num_watchpoints;
+    int        watch_end;      // one past the last enabled slot
+    bool       watch_accesses; // one of them needs trace_memory
+    Pc         ran_pc;         // somewhere in the last instruction that ran
 
     int         cond_depth; // condition wrappers running; their code stays put
 } DebuggerState;
@@ -154,7 +157,7 @@ typedef enum {
     DBG_STOP_ENTRY,       // at main, before it runs
     DBG_STOP_BREAKPOINT,  // `index` is the breakpoint
     DBG_STOP_STEP,        // what `step` runs to is reached
-    DBG_STOP_WATCH,       // `index`, `access` and `addr` describe the access
+    DBG_STOP_WATCH,       // every watchpoint with a `hit`; see `pc`, `index`
     DBG_STOP_TRAP,        // BTRAP, or raise(SIGTRAP) when `signal` is set
     DBG_STOP_FAULT,       // a VM-detected error; `what` names it
     DBG_STOP_HOST_SIGNAL, // `signal` at `addr` in native code; cannot resume
@@ -162,8 +165,8 @@ typedef enum {
 
 typedef struct DbgStop {
     DbgStopReason reason;
-    int           index;
-    int           access; // WATCH_READ or WATCH_WRITE
+    int           index;  // for DBG_STOP_WATCH, a breakpoint also hit, or -1
+    Pc            pc;     // the instruction that accessed the watched memory
     int           signal;
     void         *addr;
     const char   *what;
@@ -179,6 +182,8 @@ typedef struct VmDebugHooks {
     bool (*condition)(VirtualMachine *vm, Breakpoint *bp);
     // A removed breakpoint's compiled condition, or NULL.
     void (*drop_condition)(VirtualMachine *vm, struct Obj *cond_fn);
+    // Watchpoint `index` is about to go: its thread or run ended.
+    void (*watch_dropped)(VirtualMachine *vm, int index);
     // Runs at a dispatch safe point after cc_request_safe_point.
     void (*safe_point)(VirtualMachine *vm);
     // The input file `obj` was compiled from, or -1.
@@ -1310,6 +1315,8 @@ struct VirtualMachine {
     // -fthread-safety (race.h). race_on: the program has had a second thread.
     struct RaceState *race;
     bool              race_on;
+    // Loads and stores report to the race checker or to a watchpoint.
+    bool              trace_memory;
     // The program refers to pthread_cancel: host calls look for a request.
     bool              cancel_used;
 

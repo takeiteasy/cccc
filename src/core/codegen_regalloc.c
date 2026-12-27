@@ -472,6 +472,8 @@ void add_debug_symbol(VirtualMachine *vm, Obj *var, long long offset,
     sym->scope_depth = 0;
     sym->owner_fn    = owner_fn;
     sym->align_log   = align_log;
+    sym->in_register = is_local && (is_promoted_local(vm, var) ||
+                                    is_fp_promoted_local(vm, var));
 }
 // ========== Register Allocator ==========
 // Simple bitmap allocator for temporary registers T0-T10

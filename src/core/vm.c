@@ -603,6 +603,9 @@ int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc) {
 #undef X
     };
 
+    // The last instruction to run here with a watchpoint set, if any.
+    Pc ran = CCCC_INVALID_PC;
+
 dispatch:
     if (__builtin_expect(vm->dbg.host_fault_signal != 0, 0))
         return CCCC_HOST_SIGNAL_RC;
@@ -725,19 +728,31 @@ dispatch:
             __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
     }
 
-    if (vm->flags & CCCC_BUILT_FLAGS & CCCC_ENABLE_DEBUGGER) {
+    if ((vm->flags & CCCC_BUILT_FLAGS & CCCC_ENABLE_DEBUGGER) &&
+        (vm->dbg.pending_op || vm->dbg.step.kind || vm->dbg.num_breakpoints ||
+         vm->dbg.num_watchpoints)) {
         // A frame operation scheduled by an earlier REPL: an instruction
-        // that entered it (BTRAP, a watchpoint) has finished by now.
+        // that entered it (BTRAP) has finished by now.
         if (vm->dbg.pending_op) {
             cc_apply_frame_op(vm);
             goto dispatch;
         }
+        bool watched =
+            vm->dbg.num_watchpoints && cc_debug_check_watchpoints(vm, ran);
         // A step set at the stops below runs an instruction first.
         DbgStepKind step    = vm->dbg.step.kind;
         bool        stepped = step && cc_debug_step_done(vm);
         int  bp_hit  = vm->dbg.num_breakpoints ? cc_debug_check_breakpoint(vm)
                                                : -1;
-        if (bp_hit >= 0) {
+        if (watched) {
+            cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_WATCH,
+                                         .index  = bp_hit,
+                                         .pc     = ran == CCCC_INVALID_PC
+                                                       ? vm->dbg.ran_pc
+                                                       : ran});
+            if (vm->dbg.pending_op)
+                goto dispatch;
+        } else if (bp_hit >= 0) {
             cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_BREAKPOINT,
                                          .index  = bp_hit});
             if (vm->dbg.pending_op)
@@ -749,6 +764,8 @@ dispatch:
             if (vm->dbg.pending_op)
                 goto dispatch;
         }
+        if (vm->dbg.num_watchpoints)
+            ran = vm->dbg.ran_pc = vm->pc;
     }
 
     {
@@ -2031,13 +2048,7 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->dbg.frame_records.v);
     free(vm->comptime_frames.v);
 
-    // Free watchpoint expressions
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        if (vm->dbg.watchpoints[i].expr) {
-            free(vm->dbg.watchpoints[i].expr);
-            vm->dbg.watchpoints[i].expr = NULL;
-        }
-    }
+    cc_debug_clear_watchpoints(vm);
 
     // Free scope HashMap buckets (heap-allocated; not in the arena)
     for (Scope *sc = vm->compiler.scope; sc; sc = sc->next) {
@@ -3021,6 +3032,9 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
                                        initial_stack);
     }
 
+    // exit() starts a run on the stack main was still using.
+    cc_debug_frames_ended(vm, vm->sp, false);
+
     // Save initial stack/base pointers for exit detection in vm_eval
     vm->initial_sp = vm->sp;
     vm->initial_bp = vm->bp;
@@ -3041,6 +3055,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     // A fresh copy of the template for each run.
     vm->tls_live_size = 0;
     cc_tls_sync(vm);
+    cc_debug_refresh_watchpoints(vm);
 
     // Pass the entry's argument(s) via integer argument registers (ENT3 spills
     // these to the stack frame at bp[-1]/bp[-2], matching the register-based
@@ -3069,6 +3084,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     bool stop_first = (vm->flags & CCCC_ENABLE_DEBUGGER) &&
                       !vm->dbg.crash_debug_auto && entry == vm->text_seg[0];
     int  rc         = stop_first ? cc_debug_run(vm) : vm_eval(vm);
+    cc_debug_frames_ended(vm, vm->initial_sp, false);
     if (rc == CCCC_HOST_SIGNAL_RC && vm->dbg.host_fault_signal > 0)
         rc = 128 + vm->dbg.host_fault_signal;
     if (result)
@@ -3226,6 +3242,9 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 
     *--vm->sp = 0; // sentinel return address, recognized by op_LEV3_fn
     long long *ret_slot = vm->sp;
+    // What the library changed so far happened in the call.
+    Pc call_pc     = saved_pc == CCCC_INVALID_PC ? saved_pc : saved_pc - 1;
+    vm->dbg.ran_pc = call_pc;
     vm->pc              = entry;
     vm_eval(vm);
     t_callback_frame = frame.previous;
@@ -3236,6 +3255,10 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
         step->kind  = DBG_STEP_OUT;
         step->frame = ret_slot;
     }
+    // Called from a host thread or a TSS destructor, no guest code goes on.
+    cc_debug_frames_ended(vm, ret_slot,
+                          saved_pc != 0 && saved_pc != CCCC_INVALID_PC);
+    vm->dbg.ran_pc = call_pc;
     // vm_eval()'s return value is not a status code on the path taken by a
     // normal return -- when the dispatch loop's LEV handler pops the
     // sentinel return address (0) pushed above, it sets vm->pc to

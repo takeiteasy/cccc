@@ -292,6 +292,7 @@ typedef struct DebugSymbol {
     int scope_depth; /**< Scope depth (for handling shadowing). */
     Obj *owner_fn;   // Owning function for locals, NULL for globals
     Obj *var;
+    bool in_register; // for the whole function: its memory is not used
     int  align_log;  /**< Local's address is rounded up to 8<<align_log (0 = no
                         rounding). */
 } DebugSymbol;
@@ -352,15 +353,22 @@ typedef struct TypeNameRecord {
 #define WATCH_READ   (1 << 0) // Trigger on reads
 #define WATCH_WRITE  (1 << 1) // Trigger on writes
 #define WATCH_CHANGE (1 << 2) // Only trigger if value actually changes
+#define WATCH_ENDED  (1 << 3) // As an event: the memory's frame is gone
 
 typedef struct Watchpoint {
     void     *address;        /**< Memory address being watched. */
     int       size;           /**< Size of watched region in bytes. */
     int       type; /**< Type flags: WATCH_READ | WATCH_WRITE | WATCH_CHANGE. */
-    long long old_value; /**< Last known value (for change detection). */
+    char     *old_value;    /**< The bytes as last seen. */
+    struct Type *ty;        /**< How to print them; may be NULL. */
     char     *expr;      /**< Original expression string (for display). */
     int       enabled;   /**< Whether this watchpoint is currently active. */
     int hit_count; /**< Number of times this watchpoint has been triggered. */
+    long long *stack;  /**< Stack of the frame the memory belongs to, or NULL. */
+    long long *frame;  /**< Address of that frame's return slot. */
+    long long fn_start, fn_end; /**< Code of the frame's function. */
+    int       hit;     /**< WATCH_* events since the last stop. */
+    bool      touched; /**< Some of a large object was written. */
 } Watchpoint;
 
 /*!

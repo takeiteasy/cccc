@@ -96,11 +96,9 @@ int vm_stack_grow(VirtualMachine *vm, int slots_needed);
 
 #define STACK_GUARD_SIZE 16
 
-#define WATCHPOINT_CHECK(vm, addr, size, kind)                                 \
-    do {                                                                       \
-        if ((vm)->flags & CCCC_BUILT_FLAGS & CCCC_ENABLE_DEBUGGER)             \
-            cc_debug_check_watchpoint((vm), (addr), (size), (kind));           \
-    } while (0)
+static inline void cc_update_trace_memory(VirtualMachine *vm) {
+    vm->trace_memory = vm->race_on || vm->dbg.watch_accesses;
+}
 
 static inline int check_stack_overflow(VirtualMachine *vm, int slots_needed) {
     if (vm->sp - slots_needed - STACK_GUARD_SIZE < vm->stack_base) {

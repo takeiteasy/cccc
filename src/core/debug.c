@@ -21,10 +21,13 @@
 
 const VmDebugHooks *cc_debug_hooks_default; // installed by the debugger UI
 
+static void clear_watch_hits(VirtualMachine *vm);
+
 void cc_debug_stop(VirtualMachine *vm, const DbgStop *why) {
     vm->dbg.step.kind = DBG_STEP_NONE;
     if (vm->debug_hooks && vm->debug_hooks->stop)
         vm->debug_hooks->stop(vm, why);
+    clear_watch_hits(vm);
 }
 
 // PC-to-symbol lookups behind __builtin_pc_function_name and
@@ -188,7 +191,6 @@ void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym) {
 void cc_debug_init(VirtualMachine *vm) {
     vm->flags               |= CCCC_ENABLE_DEBUGGER; // Make sure it's enabled
     vm->dbg.num_breakpoints  = 0;
-    vm->dbg.num_watchpoints  = 0; // Initialize watchpoint counter
     vm->dbg.debugger_attached     = 0;
 
     // Initialize all breakpoints
@@ -201,16 +203,7 @@ void cc_debug_init(VirtualMachine *vm) {
         vm->dbg.breakpoints[i].cond_compile_failed = false;
     }
 
-    // Initialize all watchpoints
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        vm->dbg.watchpoints[i].address   = NULL;
-        vm->dbg.watchpoints[i].enabled   = 0;
-        vm->dbg.watchpoints[i].size      = 0;
-        vm->dbg.watchpoints[i].type      = 0;
-        vm->dbg.watchpoints[i].expr      = NULL;
-        vm->dbg.watchpoints[i].hit_count = 0;
-        vm->dbg.watchpoints[i].old_value = 0;
-    }
+    cc_debug_clear_watchpoints(vm);
 }
 
 int cc_add_breakpoint(VirtualMachine *vm, Pc pc) {
@@ -491,6 +484,7 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     vm->sp                        = saved_sp;
     vm->flags                     = saved_flags;
     vm->dbg.debugger_attached     = saved_debugger_attached;
+    cc_debug_refresh_watchpoints(vm); // the program did not write these
 
     cc_code_retry_dead(vm);
     return rc;
@@ -674,124 +668,237 @@ int cc_debug_restart(VirtualMachine *vm, int frame, bool run_cleanups) {
 
 // ---- Watchpoints ----
 
+// Comparing more than this after every instruction is slow: a larger object is
+// compared after a store to it and after an instruction not listed below.
+#define WATCH_ALWAYS_COMPARE 64
+
+// Instructions that write no memory, or report it to cc_debug_watch_access.
+// Pushes count: they write below every live object.
+static bool reports_its_writes(long long op) {
+    switch (op) {
+#define C(NAME) case NAME:
+    C(JMP) C(CALL) C(CALLI) C(JZ3) C(JNZ3) C(ADJ) C(PSH3) C(POP3)
+    C(MCPY) C(MSET) C(SX1) C(SX2) C(SX4) C(ZX1) C(ZX2) C(ZX4)
+    C(ADD3) C(SUB3) C(MUL3) C(DIV3) C(UDIV3) C(MOD3) C(UMOD3) C(AND3) C(OR3)
+    C(XOR3) C(SHL3) C(SHR3) C(USHR3) C(SEQ3) C(SNE3) C(SLT3) C(SGE3) C(SGT3)
+    C(SLE3) C(ULT3) C(ULE3) C(LI3) C(LDA3) C(LTA3) C(MOV3) C(NEG3) C(NOT3)
+    C(BNOT3) C(ADDI3) C(LEA3)
+    C(LDR_B) C(LDR_H) C(LDR_W) C(LDR_D) C(LDR_UB) C(LDR_UW) C(FLDR)
+    C(FLDR_F32) C(STR_B) C(STR_H) C(STR_W) C(STR_D) C(FSTR) C(FSTR_F32)
+    C(LDR_LOCAL_B) C(LDR_LOCAL_H) C(LDR_LOCAL_W) C(LDR_LOCAL_D)
+    C(LDR_LOCAL_UB) C(LDR_LOCAL_UW) C(FLDR_LOCAL) C(FLDR_LOCAL_F32)
+    C(STR_LOCAL_B) C(STR_LOCAL_H) C(STR_LOCAL_W) C(STR_LOCAL_D) C(FSTR_LOCAL)
+    C(FSTR_LOCAL_F32)
+    C(FADD3) C(FSUB3) C(FMUL3) C(FDIV3) C(FMOV3) C(FNEG3) C(FEQ3) C(FNE3)
+    C(FLT3) C(FLE3) C(FGT3) C(FGE3) C(I2F3) C(F2I3) C(FR2R) C(R2FR)
+    C(FADD3_F32) C(FSUB3_F32) C(FMUL3_F32) C(FDIV3_F32)
+#undef C
+        return true;
+    }
+    return false;
+}
+
+static void watchpoints_changed(VirtualMachine *vm) {
+    vm->dbg.num_watchpoints = 0;
+    vm->dbg.watch_end       = 0;
+    vm->dbg.watch_accesses  = false;
+    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
+        const Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (!w->enabled)
+            continue;
+        vm->dbg.num_watchpoints++;
+        vm->dbg.watch_end = i + 1;
+        if ((w->type & WATCH_READ) || !(w->type & WATCH_CHANGE) ||
+            w->size > WATCH_ALWAYS_COMPARE)
+            vm->dbg.watch_accesses = true;
+    }
+    cc_update_trace_memory(vm);
+}
+
+void cc_debug_watch_scope(VirtualMachine *vm, int index, const DbgFrame *f) {
+    Watchpoint *w = &vm->dbg.watchpoints[index];
+    w->stack      = f ? vm->stack_seg : NULL;
+    if (!f)
+        return;
+    w->frame    = f->bp + 1;
+    w->fn_start = f->fn ? obj_fn(f->fn)->code_addr : 0;
+    w->fn_end   = f->fn ? obj_fn(f->fn)->code_end_addr : LLONG_MAX;
+}
+
+// Memory on the stack goes with the innermost frame that reaches up to it.
+static void watch_scope_from_address(VirtualMachine *vm, int index) {
+    const void *addr = vm->dbg.watchpoints[index].address;
+    cc_debug_watch_scope(vm, index, NULL);
+    if (addr < (void *)vm->stack_base || addr >= (void *)vm->initial_sp)
+        return;
+    DbgFrame frames[DBG_MAX_FRAMES];
+    int      n = cc_debug_frames(vm, frames, DBG_MAX_FRAMES);
+    for (int i = 0; i < n; i++)
+        if (frames[i].bp && addr < (void *)frames[i].bp) {
+            cc_debug_watch_scope(vm, index, &frames[i]);
+            return;
+        }
+    // Beyond a library's call back into the program, whose saved bp is that of
+    // the calling frame.
+    long long *bp = n && frames[n - 1].bp ? frames[n - 1].bp : vm->bp;
+    while (bp >= vm->sp && bp < vm->initial_sp && addr >= (void *)bp) {
+        long long *outer = (long long *)bp[0];
+        if (outer <= bp)
+            return;
+        bp = outer;
+    }
+    if (bp >= vm->sp && bp < vm->initial_sp)
+        cc_debug_watch_scope(vm, index, &(DbgFrame){.bp = bp});
+}
+
 int cc_add_watchpoint(VirtualMachine *vm, void *address, int size, int type,
                       const char *expr) {
+    if (!address || size <= 0)
+        return -1;
     for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        if (!vm->dbg.watchpoints[i].enabled) {
-            vm->dbg.watchpoints[i].address = address;
-            vm->dbg.watchpoints[i].size    = size;
-            vm->dbg.watchpoints[i].type    = type;
-            switch (size) {
-                case 1:
-                    vm->dbg.watchpoints[i].old_value = *(char *)address;
-                    break;
-                case 2:
-                    vm->dbg.watchpoints[i].old_value = *(short *)address;
-                    break;
-                case 4:
-                    vm->dbg.watchpoints[i].old_value = *(int *)address;
-                    break;
-                case 8:
-                    vm->dbg.watchpoints[i].old_value = *(long long *)address;
-                    break;
-                default:
-                    vm->dbg.watchpoints[i].old_value = 0;
-                    break;
-            }
-            vm->dbg.watchpoints[i].expr      = expr ? strdup(expr) : NULL;
-            vm->dbg.watchpoints[i].enabled   = 1;
-            vm->dbg.watchpoints[i].hit_count = 0;
-            vm->dbg.num_watchpoints++;
-            return i;
-        }
+        if (vm->dbg.watchpoints[i].enabled)
+            continue;
+        char *old = malloc((size_t)size);
+        if (!old)
+            return -1;
+        memcpy(old, address, (size_t)size);
+        vm->dbg.watchpoints[i] = (Watchpoint){.address   = address,
+                                              .size      = size,
+                                              .type      = type,
+                                              .old_value = old,
+                                              .expr = expr ? strdup(expr) : NULL,
+                                              .enabled = 1};
+        watch_scope_from_address(vm, i);
+        watchpoints_changed(vm);
+        return i;
     }
-
     return -1;
 }
 
-// Stops at the first watchpoint the access triggers; returns its index, or -1.
-int cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
-                              int access_type) {
-    if (!vm || !(vm->flags & CCCC_ENABLE_DEBUGGER) ||
-        vm->dbg.num_watchpoints == 0 || !addr) {
-        return -1;
-    }
+static void free_watchpoint(Watchpoint *w) {
+    free(w->old_value);
+    free(w->expr);
+    *w = (Watchpoint){0};
+}
 
-    // Don't check watchpoints if we're already in the debugger REPL
-    if (vm->dbg.debugger_attached) {
+int cc_remove_watchpoint(VirtualMachine *vm, int index) {
+    if (index < 0 || index >= MAX_WATCHPOINTS ||
+        !vm->dbg.watchpoints[index].enabled)
         return -1;
-    }
+    free_watchpoint(&vm->dbg.watchpoints[index]);
+    watchpoints_changed(vm);
+    return 0;
+}
 
-    // Don't check if VM isn't fully initialized (pc, bp, sp should be valid)
-    if (vm->pc == CCCC_INVALID_PC || !vm->bp || !vm->sp || !vm->text_seg) {
-        return -1;
-    }
+void cc_debug_clear_watchpoints(VirtualMachine *vm) {
+    for (int i = 0; i < MAX_WATCHPOINTS; i++)
+        free_watchpoint(&vm->dbg.watchpoints[i]);
+    watchpoints_changed(vm);
+}
 
-    for (int i = 0; i < MAX_WATCHPOINTS; i++) {
-        if (!vm->dbg.watchpoints[i].enabled) {
+static void drop_watchpoint(VirtualMachine *vm, int index) {
+    if (vm->debug_hooks && vm->debug_hooks->watch_dropped)
+        vm->debug_hooks->watch_dropped(vm, index);
+    cc_remove_watchpoint(vm, index);
+}
+
+void cc_debug_forget_memory(VirtualMachine *vm, const void *base, size_t size) {
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        const Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (w->enabled && (uintptr_t)w->address - (uintptr_t)base < size)
+            drop_watchpoint(vm, i);
+    }
+}
+
+void cc_debug_frames_ended(VirtualMachine *vm, long long *slot, bool resumes) {
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (!w->enabled || w->stack != vm->stack_seg || w->frame > slot)
+            continue;
+        if (!resumes) {
+            drop_watchpoint(vm, i);
             continue;
         }
-
-        Watchpoint *wp = &vm->dbg.watchpoints[i];
-
-        // Check if the access overlaps with this watchpoint
-        // Watchpoint range: [wp->address, wp->address + wp->size)
-        // Access range: [addr, addr + size)
-        long long wp_start     = (long long)wp->address;
-        long long wp_end       = wp_start + wp->size;
-        long long access_start = (long long)addr;
-        long long access_end   = access_start + size;
-
-        // Check for overlap
-        if (access_start >= wp_end || access_end <= wp_start) {
-            continue; // No overlap
-        }
-
-        // Check if this watchpoint type matches the access type
-        if ((wp->type & access_type) == 0) {
-            continue; // Type doesn't match
-        }
-
-        // If this is a WATCH_CHANGE watchpoint, check if value changed
-        if ((wp->type & WATCH_CHANGE) && (access_type & WATCH_WRITE)) {
-            // Read current value
-            long long current_value = 0;
-            switch (wp->size) {
-                case 1:
-                    current_value = *(char *)wp->address;
-                    break;
-                case 2:
-                    current_value = *(short *)wp->address;
-                    break;
-                case 4:
-                    current_value = *(int *)wp->address;
-                    break;
-                case 8:
-                    current_value = *(long long *)wp->address;
-                    break;
-                default:
-                    current_value = *(long long *)wp->address;
-                    break;
-            }
-
-            // Check if value changed
-            if (current_value == wp->old_value) {
-                continue; // Value didn't change, don't trigger
-            }
-
-            // Update old value for next check
-            wp->old_value = current_value;
-        }
-
-        // Watchpoint triggered!
-        wp->hit_count++;
-
-        cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_WATCH,
-                                     .index  = i,
-                                     .access = access_type,
-                                     .addr   = addr});
-        return i;
+        // Reported in the code around the call, not in the library's next
+        // callback, whose frame may be at the same address.
+        w->address  = NULL;
+        w->frame    = slot;
+        w->fn_start = 0;
+        w->fn_end   = LLONG_MAX;
     }
+}
 
-    return -1;
+void cc_debug_watch_access(VirtualMachine *vm, const void *addr, size_t size,
+                           int access) {
+    if (!(vm->flags & CCCC_ENABLE_DEBUGGER) || vm->dbg.debugger_attached)
+        return;
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (!w->address || (uintptr_t)addr >= (uintptr_t)w->address + w->size ||
+            (uintptr_t)addr + size <= (uintptr_t)w->address)
+            continue;
+        w->touched |= access & WATCH_WRITE;
+        w->hit |= access & w->type &
+                  (w->type & WATCH_CHANGE ? WATCH_READ : WATCH_READ | WATCH_WRITE);
+    }
+}
+
+static bool watched_bytes_changed(const Watchpoint *w) {
+    if (!w->address)
+        return false;
+    switch (w->size) {
+    case 1:  return *(char *)w->address != *w->old_value;
+    case 4:  return memcmp(w->address, w->old_value, 4) != 0;
+    case 8:  return memcmp(w->address, w->old_value, 8) != 0;
+    default: return memcmp(w->address, w->old_value, (size_t)w->size) != 0;
+    }
+}
+
+bool cc_debug_check_watchpoints(VirtualMachine *vm, Pc ran) {
+    if (vm->pc == CCCC_INVALID_PC)
+        return false;
+    int        hits  = 0;
+    long long *slot  = return_slot(vm);
+    bool       quiet = vm->dbg.watch_accesses && ran != CCCC_INVALID_PC &&
+                 reports_its_writes(vm->text_seg[ran]);
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (!w->enabled)
+            continue;
+        // Before comparing: the caller reuses the memory of an ended frame. A
+        // function reached by a tail call has its caller's return slot.
+        if (w->stack == vm->stack_seg &&
+            (slot > w->frame ||
+             (slot == w->frame &&
+              (vm->pc < w->fn_start || vm->pc >= w->fn_end))))
+            w->hit = WATCH_ENDED;
+        else if ((w->type & WATCH_WRITE) &&
+                 (w->size <= WATCH_ALWAYS_COMPARE || w->touched || !quiet) &&
+                 watched_bytes_changed(w))
+            w->hit |= WATCH_WRITE;
+        w->touched = false;
+        if (w->hit)
+            w->hit_count++;
+        hits |= w->hit;
+    }
+    return hits != 0;
+}
+
+void cc_debug_refresh_watchpoints(VirtualMachine *vm) {
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (w->address && !w->hit)
+            memcpy(w->old_value, w->address, (size_t)w->size);
+    }
+}
+
+// The stop that reported them is over.
+static void clear_watch_hits(VirtualMachine *vm) {
+    for (int i = vm->dbg.watch_end - 1; i >= 0; i--) {
+        Watchpoint *w = &vm->dbg.watchpoints[i];
+        if (w->hit & WATCH_ENDED)
+            cc_remove_watchpoint(vm, i);
+        w->hit = 0;
+    }
+    cc_debug_refresh_watchpoints(vm);
 }

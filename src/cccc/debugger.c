@@ -36,19 +36,29 @@ static int __cccc_pc_to_source(void *pc, const char **out_file, int *out_line) {
 }
 
 
-static int debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
-                                       void **addr, int *size) {
-    DebugSymbol *sym = cc_lookup_symbol(vm, expr);
-    if (!sym) {
-        char *end;
-        *addr = (void *)strtoull(expr, &end, 16);
-        *size = 8;
-        return end != expr && !*end && cc_is_valid_vm_address(vm, *addr);
-    }
+typedef struct {
+    void *addr;
+    int   size;
+    Type *ty;       // NULL for a raw address
+    bool  is_local; // of the selected frame
+} WatchTarget;
 
-    *addr = cc_debug_symbol_address(vm, sym);
-    *size = sym->ty ? sym->ty->size : 8;
-    return cc_is_valid_vm_address(vm, *addr);
+static bool debugger_resolve_watch_expr(VirtualMachine *vm, const char *expr,
+                                        WatchTarget *t) {
+    DebugSymbol *sym = cc_lookup_symbol(vm, expr);
+    if (sym && sym->in_register)
+        return false;
+    if (sym) {
+        *t = (WatchTarget){cc_debug_symbol_address(vm, sym),
+                           sym->ty ? sym->ty->size : 8, sym->ty, sym->is_local};
+    } else {
+        char *end;
+        *t = (WatchTarget){.addr = (void *)strtoull(expr, &end, 16), .size = 8};
+        if (end == expr || *end)
+            return false;
+    }
+    return t->size > 0 && cc_is_valid_vm_address(vm, t->addr) &&
+           cc_is_valid_vm_address(vm, (char *)t->addr + t->size - 1);
 }
 
 
@@ -185,10 +195,11 @@ static void print_help(bool inspect_only) {
     printf("  delete/d <num>           - Delete breakpoint by number\n");
     printf("  list/l                   - List all breakpoints\n");
     printf("\nWatchpoints (Data Breakpoints):\n");
-    printf("  watch/w <var|addr> - Break on write to variable or address\n");
-    printf("  rwatch <addr>      - Break on read from address\n");
-    printf("  awatch <addr>      - Break on read or write to address\n");
-    printf("  info watch         - List all watchpoints\n");
+    printf("  watch/w <var|addr>  - Break when a variable or address changes\n");
+    printf("  rwatch <var|addr>   - Break on read\n");
+    printf("  awatch <var|addr>   - Break on read or write\n");
+    printf("  info watch          - List all watchpoints\n");
+    printf("  delete watch <num>  - Delete watchpoint by number\n");
     printf("\nExecution Control:\n");
     if (inspect_only) {
         printf("  unavailable         - Host faults cannot be resumed\n");
@@ -426,8 +437,15 @@ static bool debugger_explain_entry(VirtualMachine *vm) {
     return true;
 }
 
-// Says why cc_lookup_symbol found no `name`; false if it is unknown.
+// Says why `name` has no memory to read; false if it is unknown.
 static bool debugger_explain_symbol(VirtualMachine *vm, const char *name) {
+    DebugSymbol *found = cc_lookup_symbol(vm, name);
+    if (found && found->in_register) {
+        printf("Error: '%s' is in a register here; `cccc debug` keeps every "
+               "variable in memory\n",
+               name);
+        return true;
+    }
     for (int i = 0; i < vm->dbg.num_debug_symbols; i++) {
         DebugSymbol *sym = &vm->dbg.debug_symbols[i];
         if (sym->is_local || strcmp(sym->name, name))
@@ -509,38 +527,92 @@ static const char *watch_kind(int type) {
     return "";
 }
 
-static void debugger_add_watchpoint(VirtualMachine *vm, void *addr, int size,
-                                    int type, const char *expr) {
-    int i = cc_add_watchpoint(vm, addr, size, type, expr);
+static void debugger_watch_command(VirtualMachine *vm, const char *line,
+                                   const char *cmd, int type) {
+    char expr[128];
+    if (sscanf(line, "%*s %127s", expr) != 1) {
+        printf("Usage: %s <variable> | %s 0x<address>\n", cmd, cmd);
+        return;
+    }
+    WatchTarget t;
+    if (!debugger_resolve_watch_expr(vm, expr, &t)) {
+        debugger_watch_unresolved(vm, expr);
+        return;
+    }
+    int i = cc_add_watchpoint(vm, t.addr, t.size, type, expr);
     if (i < 0) {
         printf("Error: Maximum number of watchpoints (%d) reached\n",
                MAX_WATCHPOINTS);
         return;
     }
-    printf("Watchpoint #%d (%s) set at %p", i, watch_kind(type), addr);
-    if (expr)
-        printf(" (%s)", expr);
+    vm->dbg.watchpoints[i].ty = t.ty;
+    DbgFrame f;
+    if (t.is_local && !cc_debug_frame_at(vm, vm->dbg.selected_frame, &f))
+        cc_debug_watch_scope(vm, i, &f);
+    printf("Watchpoint #%d (%s) set at %p (%s)\n", i, watch_kind(type), t.addr,
+           expr);
+}
+
+static void debugger_print_watched(VirtualMachine *vm, const char *label,
+                                   const Watchpoint *wp, const void *bytes) {
+    printf("%s", label);
+    if (wp->ty) {
+        printf("(");
+        cc_dump_type(stdout, wp->ty);
+        printf(") ");
+        cc_dump_value(stdout, vm, wp->ty, bytes);
+    } else {
+        long long value;
+        memcpy(&value, bytes, sizeof(value));
+        printf("0x%016llx (%lld)", value, value);
+    }
     printf("\n");
 }
 
 static void debugger_watch_report(VirtualMachine *vm, const DbgStop *why) {
-    Watchpoint *wp      = &vm->dbg.watchpoints[why->index];
-    File       *file    = NULL;
-    int         line_no = 0;
-    cc_get_source_location(vm, vm->pc, &file, &line_no, NULL);
+    File *file    = NULL;
+    int   line_no = 0;
+    cc_get_source_location(vm, why->pc, &file, &line_no, NULL);
 
-    printf("\n========== WATCHPOINT TRIGGERED ==========\n");
-    printf("Watchpoint #%d hit\n", why->index);
-    printf("Type:       %s watchpoint (%s access)\n", watch_kind(wp->type),
-           (why->access & WATCH_READ) ? "read" : "write");
-    printf("Address:    %p\n", wp->address);
-    printf("Size:       %d bytes\n", wp->size);
-    if (wp->expr)
-        printf("Expression: %s\n", wp->expr);
-    printf("Hit count:  %d\n", wp->hit_count);
-    if (file && line_no)
-        printf("Location:   %s:%d\n", file->name, line_no);
-    printf("==========================================\n\n");
+    for (int i = 0; i < vm->dbg.watch_end; i++) {
+        const Watchpoint *wp = &vm->dbg.watchpoints[i];
+        if (!wp->hit)
+            continue;
+        if (wp->hit & WATCH_ENDED) {
+            printf("\nWatchpoint #%d deleted: the function of %s has "
+                   "returned\n",
+                   i, wp->expr);
+            continue;
+        }
+        printf("\n========== WATCHPOINT TRIGGERED ==========\n");
+        printf("Watchpoint #%d hit\n", i);
+        printf("Type:       %s watchpoint (%s access)\n", watch_kind(wp->type),
+               wp->hit & WATCH_WRITE ? wp->hit & WATCH_READ ? "read and write"
+                                                            : "write"
+                                     : "read");
+        printf("Address:    %p\n", wp->address);
+        printf("Size:       %d bytes\n", wp->size);
+        if (wp->expr)
+            printf("Expression: %s\n", wp->expr);
+        if (wp->hit & WATCH_WRITE) {
+            debugger_print_watched(vm, "Old value:  ", wp, wp->old_value);
+            debugger_print_watched(vm, "New value:  ", wp, wp->address);
+        } else {
+            debugger_print_watched(vm, "Value:      ", wp, wp->address);
+        }
+        printf("Hit count:  %d\n", wp->hit_count);
+        if (file && line_no)
+            printf("Location:   %s:%d\n", file->name, line_no);
+        printf("==========================================\n\n");
+    }
+    if (why->index >= 0)
+        printf("\nBreakpoint hit at PC %u\n", vm->pc);
+}
+
+static void debugger_watch_dropped(VirtualMachine *vm, int index) {
+    const Watchpoint *wp = &vm->dbg.watchpoints[index];
+    printf("Watchpoint #%d deleted: the function or thread of %s has ended\n",
+           index, wp->expr ? wp->expr : "its memory");
 }
 
 static void debug_repl(VirtualMachine *vm, bool inspect_only) {
@@ -767,13 +839,19 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
         // Delete breakpoint
         else if (STREQ_LIT(cmd, "delete") || STREQ_LIT(cmd, "d")) {
             int num;
-            if (sscanf(line, "%*s %d", &num) == 1) {
+            if (sscanf(line, "%*s watch %d", &num) == 1) {
+                if (cc_remove_watchpoint(vm, num) == 0)
+                    printf("Watchpoint #%d removed\n", num);
+                else
+                    printf("Error: No watchpoint at index %d\n", num);
+            } else if (sscanf(line, "%*s %d", &num) == 1) {
                 if (cc_remove_breakpoint(vm, num) == 0)
                     printf("Breakpoint #%d removed\n", num);
                 else
                     printf("Error: No breakpoint at index %d\n", num);
             } else {
-                printf("Usage: delete <breakpoint_number>\n");
+                printf("Usage: delete <breakpoint_number> | "
+                       "delete watch <watchpoint_number>\n");
             }
         }
         // List breakpoints
@@ -805,7 +883,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
             char expr[128];
             if (sscanf(line, "%*s %127s", expr) == 1) {
                 DebugSymbol *sym = cc_lookup_symbol(vm, expr);
-                if (sym) {
+                if (sym && !sym->in_register) {
                     void *addr = cc_debug_symbol_address(vm, sym);
                     if (cc_is_valid_vm_address(vm, addr)) {
                         printf("%s = (", expr);
@@ -834,52 +912,16 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
                 printf("Usage: print/p <variable> | print/p <hex_address>\n");
             }
         }
-        // Watch (write watchpoint)
         else if (STREQ_LIT(cmd, "watch") || STREQ_LIT(cmd, "w")) {
-            char expr[128];
-            if (sscanf(line, "%*s %127s", expr) == 1) {
-                void *addr = NULL;
-                int   size = 0;
-                if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    debugger_add_watchpoint(vm, addr, size,
-                                            WATCH_WRITE | WATCH_CHANGE, expr);
-                } else {
-                    debugger_watch_unresolved(vm, expr);
-                }
-            } else {
-                printf("Usage: watch <variable> | watch 0x<address>\n");
-            }
+            debugger_watch_command(vm, line, "watch",
+                                   WATCH_WRITE | WATCH_CHANGE);
         }
-        // RWatch (read watchpoint)
         else if (STREQ_LIT(cmd, "rwatch")) {
-            char expr[128];
-            if (sscanf(line, "%*s %127s", expr) == 1) {
-                void *addr = NULL;
-                int   size = 0;
-                if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    debugger_add_watchpoint(vm, addr, size, WATCH_READ, expr);
-                } else {
-                    debugger_watch_unresolved(vm, expr);
-                }
-            } else {
-                printf("Usage: rwatch <variable> | rwatch 0x<address>\n");
-            }
+            debugger_watch_command(vm, line, "rwatch", WATCH_READ);
         }
-        // AWatch (access watchpoint - read or write)
         else if (STREQ_LIT(cmd, "awatch")) {
-            char expr[128];
-            if (sscanf(line, "%*s %127s", expr) == 1) {
-                void *addr = NULL;
-                int   size = 0;
-                if (debugger_resolve_watch_expr(vm, expr, &addr, &size)) {
-                    debugger_add_watchpoint(vm, addr, size,
-                                            WATCH_READ | WATCH_WRITE, expr);
-                } else {
-                    debugger_watch_unresolved(vm, expr);
-                }
-            } else {
-                printf("Usage: awatch <variable> | awatch 0x<address>\n");
-            }
+            debugger_watch_command(vm, line, "awatch",
+                                   WATCH_READ | WATCH_WRITE);
         }
         // Info watch (list watchpoints)
         else if (STREQ_LIT(cmd, "info")) {
@@ -922,6 +964,7 @@ static void debug_repl(VirtualMachine *vm, bool inspect_only) {
         // Quit
         else if (STREQ_LIT(cmd, "quit") || STREQ_LIT(cmd, "q")) {
             printf("Exiting debugger...\n");
+            cc_debug_clear_watchpoints(vm);
             if (inspect_only)
                 break;
             exit(0);
@@ -1953,6 +1996,7 @@ static const VmDebugHooks debugger_hooks = {
     .stop           = debugger_stop,
     .condition      = debugger_eval_condition,
     .drop_condition = debugger_drop_condition,
+    .watch_dropped  = debugger_watch_dropped,
     .safe_point     = cc_watch_apply,
     .input_of       = cc_obj_input,
 };

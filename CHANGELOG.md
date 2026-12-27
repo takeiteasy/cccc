@@ -37,6 +37,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **`cccc debug` runs exit handlers, destructors and constructors.** It ran `main` again in place of each, so a program that called `atexit` never ended. Breakpoints stop in the ones that run after `main`.
 - **`cccc debug` stops in functions a library calls back**, such as a `qsort` comparison. Breakpoints, watchpoints and steps were ignored there without a message, and a fault stopped at the library call instead of its own line.
 - **A breakpoint on a function or its first line sees the function's own parameters.** `print n` and `break f if n == 3` read the caller's `n` there. The program stops just after the frame is set up.
+- **The debugger's `watch` stops at every change of a variable.** It missed `x = 1` on a local, atomics, struct copies, library functions such as `strcpy`, and changes past the first 8 bytes of an array or struct. `rwatch` and `awatch` missed most reads of a local. The report shows the old and new value and the line that made the change, not the next one.
+- A watchpoint on a local ends when its function returns: the program stops in the caller. It kept watching the address, where other functions put their variables. `delete watch <n>` deletes one by hand.
+- The debugger that opens on a crash says that a local is in a register; `print` showed a stale value from memory.
 - The debugger's `print` and `watch` read a struct or union parameter and a `__block` variable. They read the pointer to it as its contents.
 - **`finish` runs until the function returns.** It stopped in the next function called, in another thread, or after one instruction at a function's entry. After `up` it leaves the selected frame.
 - `next` over a recursive call no longer stops in the inner call, the first `step` after a breakpoint moves, and `break main` at the first stop no longer stops there a second time.

@@ -31,6 +31,8 @@ CCCC drops into the debugger when a program hits a fatal VM error or a host `SIG
 | VM-detected error | Stops at the faulting instruction, or at the library call if the error is in a function the library calls back and the program runs without `cccc debug`; `continue` retries it after you inspect or change state |
 | Host signal | Inspection only: registers, stack, source, disassembly and valid memory. `continue`, `finish` and the step commands are rejected because the native frame cannot resume. `quit` or EOF exits with `128 + signal` |
 
+Without `cccc debug` a local can live in a register for its whole function. `print` and `watch` then say so instead of showing a value.
+
 It activates **only when stdin and stdout are both TTYs**; under a pipe, redirect or batch harness the error is printed and the process exits as before.
 
 | Setting | Effect |

@@ -28,10 +28,26 @@ int cc_debug_check_breakpoint(VirtualMachine *vm) {
     return -1;
 }
 
-int cc_debug_check_watchpoint(VirtualMachine *vm, void *addr, int size,
-                              int access_type) {
-    (void)vm, (void)addr, (void)size, (void)access_type;
-    return 0;
+bool cc_debug_check_watchpoints(VirtualMachine *vm, Pc ran) {
+    (void)vm, (void)ran;
+    return false;
+}
+
+void cc_debug_watch_access(VirtualMachine *vm, const void *addr, size_t size,
+                           int access) {
+    (void)vm, (void)addr, (void)size, (void)access;
+}
+
+void cc_debug_refresh_watchpoints(VirtualMachine *vm) { (void)vm; }
+
+void cc_debug_clear_watchpoints(VirtualMachine *vm) { (void)vm; }
+
+void cc_debug_frames_ended(VirtualMachine *vm, long long *slot, bool resumes) {
+    (void)vm, (void)slot, (void)resumes;
+}
+
+void cc_debug_forget_memory(VirtualMachine *vm, const void *base, size_t size) {
+    (void)vm, (void)base, (void)size;
 }
 
 int cc_safety_exec(VirtualMachine *vm, int op) {

@@ -24,6 +24,7 @@
 #include "serialize_internal.h"
 #include "ast_walk.h"
 #include "bytecode.h"
+#include "debug.h"
 #include "lang.h"
 #include "codegen.h"
 #include "vm_runtime.h"
@@ -5159,7 +5160,7 @@ static void init_vm_segments_for_macros(VirtualMachine *vm) {
         vm->dbg.source_index       = NULL;
         vm->dbg.source_index_count = 0;
         vm->dbg.num_debug_symbols  = 0;
-        vm->dbg.num_watchpoints    = 0;
+        cc_debug_clear_watchpoints(vm);
     }
 }
 
