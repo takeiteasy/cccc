@@ -98,6 +98,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A local `_Atomic` struct or union with a brace initializer (`_Atomic struct S s = {5, 6};`) keeps its value in a native build with clang. It read as garbage.
 - **A `_Complex` value assigned through an address that calls a function is stored.** `*at() = z * 2;` stored whatever the call left in the registers under `cccc run`.
 - An expression nested or chained too deeply, such as a sum of 50,000 terms, is an error, `nesting too deep`, wherever the limit is reached. It crashed the compiler.
+- `c ? "a" : "b"` has the type `char *`, so passing it as one no longer warns about a discarded `const` under `-Wall`.
 
 ## [0.40.0] - 2026-12-25
 

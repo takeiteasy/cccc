@@ -1532,6 +1532,15 @@ static void warn_distinct_pointer_compare(VirtualMachine *vm, Node *node) {
              "comparison of distinct pointer types");
 }
 
+// The pointer an array operand converts to. A string literal is an array of
+// plain char, though its type here is const.
+static Type *decayed_array(VirtualMachine *vm, Node *arr) {
+    bool literal =
+        arr->kind == ND_VAR && arr->var && arr->var->is_string_literal;
+    return pointer_to(vm, literal ? unqualified(vm, arr->ty->base)
+                                  : arr->ty->base);
+}
+
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1562,11 +1571,7 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     // An array or function operand converts to a pointer first.
     if ((to->kind == TY_PTR || (is_integer(to) && to->kind != TY_BOOL)) &&
         (from->kind == TY_ARRAY || from->kind == TY_VLA) && from->base) {
-        // A string literal is writable as far as the types go.
-        bool literal = expr->kind == ND_VAR && expr->var &&
-                       expr->var->is_string_literal;
-        from = pointer_to(vm, literal ? unqualified(vm, from->base)
-                                      : from->base);
+        from = decayed_array(vm, expr);
     }
     else if ((to->kind == TY_PTR || to->kind == TY_BLOCK) &&
              from->kind == TY_FUNC)
@@ -2341,12 +2346,14 @@ void add_type(VirtualMachine *vm, Node *node) {
                 // pointers, the conditional has a pointer type.  Resolve to
                 // that pointer type and cast both arms to it, so codegen never
                 // integer-truncates a 64-bit pointer down to int.
-                Type *tp = !t_ptr                ? NULL
-                           : t->kind == TY_ARRAY ? pointer_to(vm, t->base)
+                Type *tp = !t_ptr ? NULL
+                           : t->kind == TY_ARRAY
+                               ? decayed_array(vm, node_ctl(node)->then)
                            : t->kind == TY_FUNC  ? pointer_to(vm, t)
                                                  : t;
-                Type *ep = !e_ptr                ? NULL
-                           : e->kind == TY_ARRAY ? pointer_to(vm, e->base)
+                Type *ep = !e_ptr ? NULL
+                           : e->kind == TY_ARRAY
+                               ? decayed_array(vm, node_ctl(node)->els)
                            : e->kind == TY_FUNC  ? pointer_to(vm, e)
                                                  : e;
                 Type *pty;
