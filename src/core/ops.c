@@ -1273,10 +1273,8 @@ static inline int op_NEG3_fn(VirtualMachine *vm) {
 // load/store the compiler would emit for an aligned access. The signed integer
 // loads return long long so the narrow->wide conversion sign-extends, matching
 // the original `*(short*)`/`*(int*)` semantics.
-//
-// The atomic-tagged opcodes (ALDR/ASTR/AXCHG/ACAS) keep direct derefs: C
-// atomics require natural alignment, so an unaligned atomic is a guest-program
-// bug, not something the VM should silently paper over.
+// The atomic opcodes use them too, for an `_Atomic` member of a packed struct:
+// the GIL makes the access atomic, not the host instruction.
 static inline long long ld_i16(const void *p) {
     short v;
     __builtin_memcpy(&v, p, 2);
@@ -1489,15 +1487,14 @@ static inline int op_ALDR_fn(VirtualMachine *vm) {
                                            : (long long)*(signed char *)addr;
                 break;
             case 2:
-                vm->regs[rd] = is_unsigned ? (long long)*(unsigned short *)addr
-                                           : (long long)*(short *)addr;
+                vm->regs[rd] = is_unsigned ? (long long)(unsigned short)ld_i16(addr)
+                                           : ld_i16(addr);
                 break;
             case 4:
-                vm->regs[rd] = is_unsigned ? (long long)*(unsigned int *)addr
-                                           : (long long)*(int *)addr;
+                vm->regs[rd] = is_unsigned ? ld_u32(addr) : ld_i32(addr);
                 break;
             default: /* sz == 8 */
-                vm->regs[rd] = *(long long *)addr;
+                vm->regs[rd] = ld_i64(addr);
                 break;
         }
     }
@@ -1521,13 +1518,13 @@ static inline int op_ASTR_fn(VirtualMachine *vm) {
             *(char *)addr = (char)vm->regs[rd];
             break;
         case 2:
-            *(short *)addr = (short)vm->regs[rd];
+            st_i16(addr, vm->regs[rd]);
             break;
         case 4:
-            *(int *)addr = (int)vm->regs[rd];
+            st_i32(addr, vm->regs[rd]);
             break;
         default: /* sz == 8 */
-            *(long long *)addr = vm->regs[rd];
+            st_i64(addr, vm->regs[rd]);
             break;
     }
     return 0;
@@ -1557,18 +1554,17 @@ static inline int op_AXCHG_fn(VirtualMachine *vm) {
             *(char *)addr = (char)new_val;
             break;
         case 2:
-            old_val        = is_unsigned ? (long long)*(unsigned short *)addr
-                                         : (long long)*(short *)addr;
-            *(short *)addr = (short)new_val;
+            old_val = is_unsigned ? (long long)(unsigned short)ld_i16(addr)
+                                  : ld_i16(addr);
+            st_i16(addr, new_val);
             break;
         case 4:
-            old_val      = is_unsigned ? (long long)*(unsigned int *)addr
-                                       : (long long)*(int *)addr;
-            *(int *)addr = (int)new_val;
+            old_val = is_unsigned ? ld_u32(addr) : ld_i32(addr);
+            st_i32(addr, new_val);
             break;
         default: /* sz == 8 */
-            old_val            = *(long long *)addr;
-            *(long long *)addr = new_val;
+            old_val = ld_i64(addr);
+            st_i64(addr, new_val);
             break;
     }
     vm->regs[REG_A0] = old_val;
@@ -1612,30 +1608,30 @@ static inline int op_ACAS_fn(VirtualMachine *vm) {
             break;
         }
         case 2: {
-            short cur = *(short *)obj_ptr;
-            if (cur == *(short *)exp_ptr) {
-                *(short *)obj_ptr = (short)desired;
-                success           = 1;
+            long long cur = ld_i16(obj_ptr);
+            if (cur == ld_i16(exp_ptr)) {
+                st_i16(obj_ptr, desired);
+                success = 1;
             } else
-                *(short *)exp_ptr = cur;
+                st_i16(exp_ptr, cur);
             break;
         }
         case 4: {
-            int cur = *(int *)obj_ptr;
-            if (cur == *(int *)exp_ptr) {
-                *(int *)obj_ptr = (int)desired;
-                success         = 1;
+            long long cur = ld_i32(obj_ptr);
+            if (cur == ld_i32(exp_ptr)) {
+                st_i32(obj_ptr, desired);
+                success = 1;
             } else
-                *(int *)exp_ptr = cur;
+                st_i32(exp_ptr, cur);
             break;
         }
         default: { /* sz == 8 */
-            long long cur = *(long long *)obj_ptr;
-            if (cur == *(long long *)exp_ptr) {
-                *(long long *)obj_ptr = desired;
-                success               = 1;
+            long long cur = ld_i64(obj_ptr);
+            if (cur == ld_i64(exp_ptr)) {
+                st_i64(obj_ptr, desired);
+                success = 1;
             } else
-                *(long long *)exp_ptr = cur;
+                st_i64(exp_ptr, cur);
             break;
         }
     }

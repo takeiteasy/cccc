@@ -2029,6 +2029,8 @@ void claim_cleanup(VirtualMachine *vm, Obj *var, VarAttr *attr) {
         type_attrs_mut(vm, var->ty)->cleanup_fn = NULL;
     obj_attr_mut(vm, var)->cleanup_fn     = fn;
     obj_attr_mut(vm, var)->cleanup_seq    = ++vm->compiler.cleanup_seq;
+    // TODO(#532): a nested function that uses its parent's variables is called
+    // without the parent's frame, and crashes.
     fn->is_live         = true;
     fn->is_root         = true;
 }

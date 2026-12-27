@@ -55,6 +55,7 @@ exec "$(real_cc)" "\$@"
 EOS
 chmod +x keep.sh
 CCCC_NATIVE_CC=$TMP/keep.sh expect_exit 0 "$CCCC" -c packed.c -o packed.o
-grep -q '(_Atomic int \*)((char \*)' lowered.c || fail "no packed element access"
+grep -q '__packed__)) { _Atomic int __cccc_m; } \*)((char \*)' lowered.c ||
+    fail "no packed element access"
 ! grep -q '(void \*)' lowered.c || fail "a packed element is taken for aligned"
 echo "ok: packed"
