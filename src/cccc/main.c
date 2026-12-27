@@ -991,9 +991,12 @@ int main(int argc, const char *argv[]) {
     Subcommand           sub       = subcommand_named(argv[1]);
     bool                 compile_word = !strcmp(argv[1], "compile");
     // Drops the subcommand word, since the config splice inserts at argv[1].
+    static const char **peeled_words[2]; // argv points into them until exit
+    int                 num_peeled = 0;
     #define PEEL_SUBCOMMAND()                                                  \
         do {                                                                   \
             const char **peeled = malloc(sizeof *peeled * (size_t)argc);       \
+            peeled_words[num_peeled++] = peeled;                               \
             if (!peeled)                                                       \
                 error("out of memory");                                        \
             peeled[0] = argv[0];                                               \

@@ -172,6 +172,9 @@ void tsearch_keeps_a_sorted_tree(void) {
     AssertTrue(tfind("fig", &root, compare_strings) != NULL);
     AssertTrue(tdelete("fig", &root, compare_strings) != NULL);
     AssertTrue(tfind("fig", &root, compare_strings) == NULL);
+    tdelete("pear", &root, compare_strings);
+    tdelete("apple", &root, compare_strings);
+    AssertTrue(root == NULL);
 }
 
 static int compare_ints(const void *a, const void *b) {

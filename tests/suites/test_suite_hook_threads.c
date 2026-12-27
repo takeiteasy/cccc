@@ -1,4 +1,5 @@
 // CCCC_NATIVE_SKIP: the threads outlive every test, a race on real host threads
+// CCCC_LEAKS_SKIP: the threads still run at exit and keep their records
 // Threads a once hook starts run beside every test, on their own stacks.
 #include <cccc/testing.h>
 #include <threads.h>

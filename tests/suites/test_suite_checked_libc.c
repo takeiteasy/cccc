@@ -201,7 +201,9 @@ void test_sized_strings(void) {
     strftime(a, eight, "%H", &when);
     mbstowcs(w, b, four);
     wcstombs(a, w, eight);
-    AssertEq(getcwd(NULL, 0) != NULL, 1);
+    char *dir = getcwd(NULL, 0);
+    AssertEq(dir != NULL, 1);
+    free(dir);
     gethostname(b, sizeof b);
     readlink("/nowhere", a, eight);
 }

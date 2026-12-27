@@ -42,6 +42,8 @@ int probe(void) {
     tsearch("a", &root, by_name);
     ok += tfind("a", &root, by_name) != 0;
 
+    tdelete("a", &root, by_name);
+    tdelete("b", &root, by_name);
     glob_t g;
     ok += glob("/*", 0, 0, &g) == 0 && g.gl_pathc > 0;
     globfree(&g);

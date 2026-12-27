@@ -494,12 +494,15 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         case ND_BITXOR:
             return eval(vm, node->lhs) ^ eval(vm, node->rhs);
         case ND_SHL:
-            return wrap_to_int_type(node->ty, eval(vm, node->lhs)
-                                                  << eval(vm, node->rhs));
+            // Unsigned, and the count masked as the host's instruction does.
+            return wrap_to_int_type(
+                node->ty, (int64_t)((uint64_t)eval(vm, node->lhs)
+                                    << (eval(vm, node->rhs) & 63)));
         case ND_SHR:
             if (node->ty->is_unsigned && node->ty->size == 8)
-                return (uint64_t)eval(vm, node->lhs) >> eval(vm, node->rhs);
-            return eval(vm, node->lhs) >> eval(vm, node->rhs);
+                return (uint64_t)eval(vm, node->lhs) >>
+                       (eval(vm, node->rhs) & 63);
+            return eval(vm, node->lhs) >> (eval(vm, node->rhs) & 63);
         // EQ/NE/LT/LE produce an `int` result, so the wide
         // interception above (keyed on node->ty) doesn't apply here even
         // when the *operands* are wide -- fold those through

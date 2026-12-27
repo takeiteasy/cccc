@@ -388,6 +388,9 @@ static int kept_buffer(FILE *f) {
 [[cccc::test]]
 void test_libc_that_keeps_a_pointer(void) {
     AssertEq(kept_entry(), 0);
+    char *value = getenv("CCCC_BORROW");
+    unsetenv("CCCC_BORROW");
+    free(value - strlen("CCCC_BORROW="));
     FILE *f = tmpfile();
     if (!f)
         return;
@@ -1419,7 +1422,9 @@ void test_struct_results(void) {
     t = new_buf("de");
     AssertEq(t.p[1], 'e');
     free(t.p);
-    AssertEq(partly_searched(strdup("x"), strdup("y"), 0), 'x');
+    char *kept_y = strdup("y");
+    AssertEq(partly_searched(strdup("x"), kept_y, 0), 'x');
+    free(kept_y);
     char *kept_x = strdup("x");
     AssertEq(partly_searched(kept_x, strdup("y"), 1), 'x');
     free(kept_x);

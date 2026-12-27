@@ -2376,28 +2376,44 @@ static bool init_has_macro_call(Initializer *init, Type *ty) {
     return found;
 }
 
-// Reports what assigning each slot would: a static-storage initializer is
-// written out as data, so no assignment checks it.
+typedef struct SlotCheck SlotCheck;
+struct SlotCheck {
+    SlotCheck *next;
+    Node      *expr;
+    Type      *ty;
+};
+
 typedef struct {
     VirtualMachine *vm;
-    HashMap         checked; // Node *, which a range designator repeats
+    HashMap         seen; // Node *, which a range designator repeats
+    SlotCheck      *first, **last;
 } InitCheck;
 
-static void check_init_conversion(Initializer *init, Type *ty, void *ctx) {
+static void collect_slot_check(Initializer *init, Type *ty, void *ctx) {
     InitCheck *c = ctx;
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector ||
-        hashmap_get2(&c->checked, (char *)&init->expr, sizeof init->expr))
+        hashmap_get2(&c->seen, (char *)&init->expr, sizeof init->expr))
         return;
-    hashmap_put2(&c->checked, (char *)&init->expr, sizeof init->expr, c);
-    add_type(c->vm, init->expr);
-    warn_implicit_conversion(c->vm, init->expr, ty, init->expr->tok);
+    hashmap_put2(&c->seen, (char *)&init->expr, sizeof init->expr, c);
+    SlotCheck *slot = arena_alloc(&c->vm->compiler.parser_arena, sizeof *slot);
+    *slot           = (SlotCheck){.expr = init->expr, .ty = ty};
+    *c->last        = slot;
+    c->last         = &slot->next;
 }
 
+// Reports what assigning each slot would: a static-storage initializer is
+// written out as data, so no assignment checks it. An error leaves by
+// longjmp, so the table is gone before the first check.
 static void check_static_init(VirtualMachine *vm, Initializer *init,
                               Type *ty) {
-    InitCheck ctx = {.vm = vm};
-    each_init_expr(init, ty, check_init_conversion, &ctx);
-    hashmap_deinit(&ctx.checked);
+    InitCheck c = {.vm = vm};
+    c.last      = &c.first;
+    each_init_expr(init, ty, collect_slot_check, &c);
+    hashmap_deinit(&c.seen);
+    for (SlotCheck *slot = c.first; slot; slot = slot->next) {
+        add_type(vm, slot->expr);
+        warn_implicit_conversion(vm, slot->expr, slot->ty, slot->expr->tok);
+    }
 }
 
 typedef struct {
