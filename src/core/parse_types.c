@@ -2506,6 +2506,143 @@ static void check_member_type(VirtualMachine *vm, Token *name, Token *tok,
     error_tok(vm, name, "field '%.*s' %s", name->len, name->loc, problem);
 }
 
+static Token *skip_group(Token *tok) {
+    int depth = 0;
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "(") || equal(tok, "[") || equal(tok, "{"))
+            depth++;
+        else if ((equal(tok, ")") || equal(tok, "]") || equal(tok, "}")) &&
+                 --depth == 0)
+            return tok->next;
+    }
+    return tok;
+}
+
+// The token after the attribute at tok; tok when there is none.
+static Token *skip_attribute(Token *tok) {
+    if (equal(tok, "[") && equal(tok->next, "["))
+        return skip_group(tok);
+    if ((equal(tok, "__attribute__") || equal(tok, "__attribute")) &&
+        equal(tok->next, "("))
+        return skip_group(tok->next);
+    return tok;
+}
+
+// Whether tok, before a declared name, says nothing of its type.
+static bool is_no_type(Token *tok) {
+    static const char *const words[] = {
+        "const",  "volatile",   "restrict", "_Atomic",   "static",
+        "extern", "inline",     "__inline", "__inline__", "register",
+        "struct", "union",      "enum",     "_Noreturn", "constexpr",
+        "auto",   "__const",    "__volatile__", "__extension__"};
+    for (size_t i = 0; i < sizeof(words) / sizeof(*words); i++)
+        if (equal(tok, words[i]))
+            return true;
+    return false;
+}
+
+// Whether tok starts `type name(...);` or `type name(...) { ... }`, which no
+// member does; `T (x);` declares a member x.
+static bool is_struct_function(Token *tok, StructFn *fn) {
+    Token *prev  = NULL;
+    bool   typed = false;
+    *fn          = (StructFn){.start = tok};
+    for (Token *t = tok; t->kind != TK_EOF;) {
+        Token *past = skip_attribute(t);
+        if (past != t) {
+            typed |= prev && !is_no_type(prev);
+            t    = past;
+            prev = NULL;
+            continue;
+        }
+        if (equal(t, ";") || equal(t, "{") || equal(t, "}") || equal(t, "=") ||
+            equal(t, ",") || equal(t, "[") || equal(t, ":"))
+            return false;
+        if (!equal(t, "(")) {
+            typed |= prev && !is_no_type(prev);
+            prev = t;
+            t    = t->next;
+            continue;
+        }
+        if (!prev || equal(t->next, "*") || equal(t->next, "^"))
+            return false;
+        Token *after = skip_group(t);
+        if (prev->kind != TK_IDENT) { // typeof(...), _BitInt(...)
+            typed |= !equal(prev, "_Alignas") && !equal(prev, "alignas");
+            prev = NULL;
+            t    = after;
+            continue;
+        }
+        for (Token *t = after; (after = skip_attribute(t)) != t;)
+            t = after;
+        if (!typed || (!equal(after, ";") && !equal(after, "{")))
+            return false;
+        fn->name = prev;
+        fn->body = after;
+        fn->end  = equal(after, "{") ? skip_group(after) : after->next;
+        return true;
+    }
+    return false;
+}
+
+// Marks the files with functions in a struct body, which the host compiler
+// cannot read. Before the parse, which asks of each type it meets whether the
+// host sees its header.
+void mark_struct_function_files(VirtualMachine *vm, Token *tok) {
+    if (vm->compiler.comptime.in_macro_mode || !cc_struct_functions_handler(vm))
+        return;
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        if (!equal(tok, "struct") && !equal(tok, "union"))
+            continue;
+        Token *t = tok->next;
+        for (Token *past; (past = skip_attribute(t)) != t;)
+            t = past;
+        if (t->kind == TK_IDENT)
+            t = t->next;
+        if (!equal(t, "{"))
+            continue;
+        StructFn fn;
+        bool     found = false;
+        for (t = t->next; !found && t->kind != TK_EOF && !equal(t, "}");) {
+            found = is_struct_function(t, &fn);
+            while (!found && t->kind != TK_EOF && !equal(t, ";") &&
+                   !equal(t, "}"))
+                t = equal(t, "{") || equal(t, "(") || equal(t, "[")
+                        ? skip_group(t)
+                        : t->next;
+            if (equal(t, ";"))
+                t = t->next;
+        }
+        if (found)
+            cc_mark_cccc_only_file(vm, cc_token_used_in(fn.name)->name);
+    }
+}
+
+static void queue_struct_function(VirtualMachine *vm, Type *owner,
+                                  StructFn fn) {
+    // The comptime copy of a struct shares only its layout.
+    if (vm->compiler.comptime.in_macro_mode || vm->compiler.in_type_lookahead)
+        return;
+    if (type_agg(owner)->block_scope)
+        error_tok(vm, fn.name,
+                  "a %s inside a function cannot have functions in its body",
+                  owner->kind == TY_UNION ? "union" : "struct");
+    PendingStruct **link = &vm->compiler.pending_structs;
+    while (*link && (*link)->owner != owner)
+        link = &(*link)->next;
+    PendingStruct *p = *link;
+    if (!p) {
+        p  = arena_alloc(&vm->compiler.parser_arena, sizeof(*p));
+        *p = (PendingStruct){.owner = owner};
+        p->fns_end = &p->fns;
+        *link      = p;
+    }
+    StructFn *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(*copy));
+    *copy          = fn;
+    *p->fns_end    = copy;
+    p->fns_end     = &copy->next;
+}
+
 // struct-members = (declspec declarator (","  declarator)* ";")*
 static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                            Type *ty) {
@@ -2517,8 +2654,15 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
     int saved_type_name          = vm->compiler.in_type_name;
     vm->compiler.defer_attr_args = 1;
     vm->compiler.in_type_name    = 0;
+    bool takes_functions         = cc_struct_functions_handler(vm) != NULL;
 
     while (!equal(tok, "}")) {
+        StructFn fn;
+        if (takes_functions && is_struct_function(tok, &fn)) {
+            queue_struct_function(vm, ty, fn);
+            tok = fn.end;
+            continue;
+        }
         // a `#pragma pack` between two members of one struct changes
         // GCC's per-member alignment mid-declaration, a form this
         // implementation doesn't support -- reject it explicitly rather than
@@ -2989,19 +3133,37 @@ static Token *skip_attr_args(Token *tok, char **first_string) {
     return tok;
 }
 
-static void record_custom_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
-                               Token *ns, Token *name_tok, Node *args,
-                               int arg_count, Token *args_tok) {
+static CustomAttrUse *record_custom_attr(VirtualMachine *vm, Type *ty,
+                                         VarAttr *attr, Token *ns,
+                                         Token *name_tok, Node *args,
+                                         int arg_count, Token *args_tok) {
     if (vm->compiler.in_type_lookahead)
-        return;
+        return NULL;
     CustomAttrUse **list = attr ? &attr->custom_attrs
                            : ty ? &type_attrs_mut(vm, ty)->custom_attrs
                                 : NULL;
     if (!list)
         error_tok(vm, name_tok, "custom attribute '%.*s' is not valid here",
                   name_tok->len, name_tok->loc);
-    append_custom_attr(vm, list, ns, name_tok, args, arg_count)->args_tok =
-        args_tok;
+    CustomAttrUse *use =
+        append_custom_attr(vm, list, ns, name_tok, args, arg_count);
+    use->args_tok = args_tok;
+    return use;
+}
+
+// A copy of the tokens between the "(" at `open` and its ")", or NULL when
+// there are none.
+static Token *copy_attr_tokens(VirtualMachine *vm, Token *open) {
+    Token head = {}, *cur = &head, *end = skip_attr_args(open, NULL);
+    for (Token *t = open->next; t != end; t = t->next) {
+        Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+        token_assign(vm, copy, t);
+        cur = cur->next = copy;
+    }
+    // The ")" becomes the end, so an error there has a position.
+    cur->kind = TK_EOF;
+    cur->next = NULL;
+    return head.next->kind == TK_EOF ? NULL : head.next;
 }
 
 static bool is_func_type(Type *ty) {
@@ -3869,6 +4031,13 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
     // A handler owns its namespace and name, so it comes before the registry,
     // which may know the name in other namespaces.
     MacroFn *handler = find_attribute_macro(vm, site->ns, name_tok);
+    if (handler && attr_handler_has(handler, "tokens")) {
+        CustomAttrUse *use =
+            record_custom_attr(vm, ty, attr, site->ns, name_tok, NULL, 0, NULL);
+        if (use && equal(tok, "("))
+            use->raw = copy_attr_tokens(vm, tok);
+        return skip_optional_args(tok);
+    }
     if (handler) {
         Node *args      = NULL;
         int   arg_count = 0;

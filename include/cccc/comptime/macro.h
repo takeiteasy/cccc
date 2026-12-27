@@ -147,6 +147,13 @@ Node *__builtin_node_list(Node **nodes, int count);
  */
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
 
+/*! @brief Make a function a method of a struct or union.
+ * @details `v.name(args)` and `p->name(args)` call `fn` with the receiver
+ *          first. With `is_static` the function has no receiver.
+ */
+void __builtin_register_method(Obj *fn, Type *ty, const char *name,
+                               bool is_static);
+
 /*! @brief The kinds of pass RegisterPass takes. */
 typedef enum PassKind {
     PASS_FUNCTION,
@@ -265,6 +272,22 @@ void __builtin_emit_directive(const char *line);
  * @param hook The comptime function, as `__cccc_reflect(fn)`. */
 #define RegisterMemberHook(ty, member, hook)                                   \
     __builtin_register_member_hook(ty, member, hook)
+
+/*! @def RegisterMethod
+ * @brief Make `v.name(...)` call a function with `v` as its first argument.
+ * @param fn The function. Its first parameter is `ty` or a pointer to it.
+ * @param ty The struct or union type.
+ * @param name The name the call uses. */
+#define RegisterMethod(fn, ty, name)                                           \
+    __builtin_register_method(fn, ty, name, 0)
+
+/*! @def RegisterStaticMethod
+ * @brief Make a function a method without a receiver.
+ * @param fn The function.
+ * @param ty The struct or union type.
+ * @param name The name the call uses. */
+#define RegisterStaticMethod(fn, ty, name)                                     \
+    __builtin_register_method(fn, ty, name, 1)
 
 /*! @def EmitDirective
  * @brief Emit one raw preprocessor directive line into generated output.

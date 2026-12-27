@@ -594,6 +594,12 @@ int cccc_build_parse_words(int argc, const char **argv, CcBuildOptions *o);
 
 // A copy of `tok` alone, for handing a source token to comptime code; its
 // `next` would otherwise reach the rest of the file.
+Token    *cc_struct_type_tokens(VirtualMachine *vm, PendingStruct *p,
+                                Token *name);
+struct TokenSeq *cc_struct_function_seq(VirtualMachine *vm, PendingStruct *p);
+// Whether `out` is what a struct_functions handler returns; fills p->out.
+bool cc_struct_function_result(VirtualMachine *vm, struct TokenSeq *out,
+                               PendingStruct *p);
 Token *cc_one_token_list(VirtualMachine *vm, Token *tok);
 
 // Where the running comptime code is, for an error a builtin reports; the

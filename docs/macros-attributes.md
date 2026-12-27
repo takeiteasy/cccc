@@ -113,6 +113,52 @@ void bounds(AttrTarget *t, Node *first, ...) {
 }
 ```
 
+### Arguments as tokens
+
+`tokens` leaves the arguments unparsed, so they can be types or names that mean
+nothing in C. The handler takes only the target and reads them with the
+[token APIs](macros-api.md#token-apis):
+
+```c
+[[cccc::comptime(attribute("tagged"), tokens)]]
+void tagged(AttrTarget *t) {                          // @tagged(Vec2, len)
+    TokCursor *c = TokOpen(AttrTargetTokens(t));
+    Type *type = TokExpectType(c);
+    TokExpectPunct(c, ",");
+    const char *name = TokText(TokExpectIdent(c));
+}
+```
+
+`AttrTargetTokens` is `NULL` when there are no arguments. Two declarations have
+the same arguments when they are spelled the same.
+
+### Before the body
+
+A handler on a function runs after its body. With `before_body` it runs once the
+function's parameters are known, so what it registers applies inside the body:
+`attribute("method"), tokens, before_body`. It cannot see the body.
+
+## Functions in a struct
+
+One comptime function can take over the functions written in struct and union
+bodies, which are an error otherwise. [Methods](methods.md) are such a handler.
+
+```c
+[[cccc::comptime(struct_functions)]]
+TokenSeq *functions(Type *owner, Token *type, TokenSeq *functions) { ... }
+```
+
+| Parameter | Holds |
+|---|---|
+| `owner` | The struct or union, complete |
+| `type` | Its name as written in C: `Vec2`, `struct S` |
+| `functions` | One `TokenSeq *` per function: what comes before the name, the name, the parameters and what follows them, and the body, `NULL` for a prototype |
+
+It runs after the declaration that holds the struct and returns a `TokenSeq *` of
+two entries: declarations and definitions. Both are parsed there at file scope.
+With nested structs, the declarations of all of them come before the first
+definition.
+
 ## Where attributes can go
 
 | Position | Target | Handler runs |

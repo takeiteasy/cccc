@@ -21,6 +21,7 @@ struct CustomAttrUse {
     int            arg_count;
     CustomAttrUse *next;
     Token         *args_tok; // argument list not parsed yet, else NULL
+    Token         *raw; // the argument tokens, for a handler that takes tokens
     bool           handled;  // the handler already ran, on a typedef
 };
 
@@ -48,6 +49,7 @@ typedef struct AttrTarget {
     Type          *owner; // MEMBER: the struct/union declaring it; PARAM: the
                           // function type
     int param_index;      // ATTR_TARGET_PARAM: position in the parameter list
+    Token *raw;           // the argument tokens, for a handler taking tokens
 } AttrTarget;
 
 // A parameter list carrying custom attributes, queued by func_params() until
@@ -78,6 +80,25 @@ typedef struct PendingAttrs {
     int                  param_index;
 } PendingAttrs;
 
+// One function written in a struct or union body.
+typedef struct StructFn {
+    struct StructFn *next;
+    Token           *start;  // up to `name`: what comes before the name
+    Token           *name;
+    Token           *body;   // its "{", or the ";" of a prototype
+    Token           *end;    // the token after the declaration
+} StructFn;
+
+// The functions of one struct or union, queued until the declaration that holds
+// it is complete (see run_struct_functions).
+typedef struct PendingStruct {
+    struct PendingStruct *next;
+    Type                 *owner;
+    Token                *typedef_name;
+    StructFn             *fns, **fns_end;
+    Token                *out[2]; // from the handler: declarations, bodies
+} PendingStruct;
+
 /*!
  @brief Represents a compile-time macro function.
  @details Macro functions are functions marked with [[cccc::comptime]] or
@@ -98,6 +119,7 @@ typedef struct MacroFn {
     bool is_variadic;   // True if declaration has a trailing ...
     bool is_attribute_handler; // True for [[cccc::comptime(attribute("name"))]]
                                // handlers
+    bool takes_struct_functions; // [[cccc::comptime(struct_functions)]]
     StringArray     attribute_names;   // "name" in cccc, else "ns::name"
     int             fixed_param_count; // Number of named parameters before ...
     struct MacroFn *next; /**< Pointer to next macro in linked list. */
@@ -156,6 +178,7 @@ typedef enum ParseSiteKind {
     SITE_RESOLVE_TYPENAME, // tok: undeclared typedef name -> splice, retry
     SITE_RESOLVE_TAG,      // tok: undeclared struct/union/enum tag
     SITE_RESOLVE_VAR,      // tok: undeclared variable or function
+    SITE_STRUCT_FNS, // fn, tok (the type's name), owner -> owner->out
     SITE_MEMBER_CALL,      // hook, node (receiver lvalue), args, argc -> call
     SITE_NOTE_SIGNATURE, // name, ty, file: a `__builtin_*` prototype was parsed
     SITE_NOTE_HANDLE,    // ptr, handle_kind: a Type or Obj reflect_name took
@@ -169,6 +192,7 @@ typedef struct ParseSite {
     int           argc;
     MacroFn      *fn;     // SITE_ATTR: handler
     AttrTarget   *target; // SITE_ATTR: what the attribute is on
+    PendingStruct *owner; // SITE_STRUCT_FNS
     Obj          *hook;   // SITE_MEMBER_CALL: registered hook function
     bool          done;   // out: handled (resolvers: spliced, retry the lookup)
     const char   *name;   // SITE_NOTE_SIGNATURE: function name
@@ -178,12 +202,15 @@ typedef struct ParseSite {
     int           handle_kind; // SITE_NOTE_HANDLE: a CC_H_* kind
 } ParseSite;
 
-// A comptime function registered for calls of a name that is no member of the
-// struct or union `ty` (the root of its origin chain).
+// What calls of a name that is no member of the struct or union `ty` (the root
+// of its origin chain) mean: a comptime function that builds the call, or a
+// method, called with the receiver as its first argument.
 typedef struct MemberHook {
     Type       *ty;
     const char *name;
     Obj        *fn;
+    bool        is_method;
+    bool        is_static; // a method without a receiver
 } MemberHook;
 
 typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);

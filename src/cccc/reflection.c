@@ -1872,6 +1872,11 @@ Token *__builtin_attr_target_token(AttrTarget *target) {
     return vm && target ? cc_one_token_list(vm, target->tok) : NULL;
 }
 
+CC_BUILTIN(__builtin_attr_target_tokens, 1);
+Token *__builtin_attr_target_tokens(AttrTarget *target) {
+    return target ? target->raw : NULL;
+}
+
 CC_BUILTIN(__builtin_attr_target_member, 1);
 Member *__builtin_attr_target_member(AttrTarget *target) {
     return target ? target->mem : NULL;

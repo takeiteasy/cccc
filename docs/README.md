@@ -64,6 +64,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [borrow.md](borrow.md) | Use after free, double free and leaks found when compiling |
 | [borrow-lifetimes.md](borrow-lifetimes.md) | Pointers that calls return or keep, and pointers to locals |
 | [borrow-strict.md](borrow-strict.md) | `@borrowed` code, and what it does not prove |
+| [methods.md](methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |

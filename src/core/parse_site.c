@@ -81,6 +81,22 @@ Node *cc_eager_expand_macro_call(VirtualMachine *vm, Node *node) {
     return site.node;
 }
 
+MacroFn *cc_struct_functions_handler(VirtualMachine *vm) {
+    for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next)
+        if (m->takes_struct_functions)
+            return m;
+    return NULL;
+}
+
+void cc_struct_function_decls(VirtualMachine *vm, PendingStruct *owner,
+                              Token *name) {
+    ParseSite site = {.kind  = SITE_STRUCT_FNS,
+                      .tok   = name,
+                      .fn    = cc_struct_functions_handler(vm),
+                      .owner = owner};
+    vm->compiler.parse_site(vm, &site);
+}
+
 void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
                                 AttrTarget *target, Node *args, int arg_count) {
     if (!vm->compiler.parse_site)
@@ -129,14 +145,13 @@ static bool hook_name_is(const MemberHook *h, const char *name, int len) {
     return (int)strlen(h->name) == len && !memcmp(h->name, name, (size_t)len);
 }
 
-bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
-                        Obj *fn) {
-    Type *key = hook_key(ty);
-    int   len = (int)strlen(name);
+MemberHook *cc_add_member_hook(VirtualMachine *vm, MemberHook hook) {
+    int len = (int)strlen(hook.name);
+    hook.ty = hook_key(hook.ty);
     for (int i = 0; i < vm->compiler.num_member_hooks; i++) {
         MemberHook *h = &vm->compiler.member_hooks[i];
-        if (h->ty == key && hook_name_is(h, name, len))
-            return false;
+        if (h->ty == hook.ty && hook_name_is(h, hook.name, len))
+            return h;
     }
     if (vm->compiler.num_member_hooks == vm->compiler.member_hooks_cap) {
         int         cap   = vm->compiler.member_hooks_cap * 2 + 8;
@@ -148,17 +163,18 @@ bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
         vm->compiler.member_hooks     = grown;
         vm->compiler.member_hooks_cap = cap;
     }
-    vm->compiler.member_hooks[vm->compiler.num_member_hooks++] =
-        (MemberHook){key, arena_strndup(vm, name, len), fn};
-    return true;
+    hook.name = arena_strndup(vm, hook.name, len);
+    vm->compiler.member_hooks[vm->compiler.num_member_hooks++] = hook;
+    return NULL;
 }
 
-Obj *cc_find_member_hook(VirtualMachine *vm, Type *ty, const Token *name) {
+MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
+                                const Token *name) {
     Type *key = hook_key(ty);
     for (int i = 0; i < vm->compiler.num_member_hooks; i++) {
         MemberHook *h = &vm->compiler.member_hooks[i];
         if (h->ty == key && hook_name_is(h, name->loc, name->len))
-            return h->fn;
+            return h;
     }
     return NULL;
 }

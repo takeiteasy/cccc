@@ -157,6 +157,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         if (ty->kind != TY_STRUCT && ty->kind != TY_UNION &&
             ty->kind != TY_ENUM)
             ty = copy_type(vm, ty);
+        name_pending_struct(vm, ty, dn.tok);
         // Written among the specifiers; the declarator applies its own.
         ty = apply_type_flags(vm, ty, attr);
         CustomAttrUse *own_uses = attr->custom_attrs;
@@ -1118,6 +1119,8 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
 
     // Before the body, which may use the operator.
     cc_bind_operators(vm, fn, attr);
+    if (!is_nested)
+        run_early_fn_attrs(vm, fn, ty, attr);
 
     if (nested_decl)
         set_nested_fn(vm, fn, parent_fn, vm->compiler.fn_nesting_depth + 1);
@@ -2389,6 +2392,40 @@ static bool is_file_scope_item(VirtualMachine *vm, Token *tok) {
            is_decl_start(vm, tok);
 }
 
+static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
+                                     bool stop_at_expr);
+
+// Declares the functions written in struct bodies, once the declaration holding
+// them is complete, so the struct has its name and its size.
+static void run_struct_functions(VirtualMachine *vm) {
+    Compiler *c = &vm->compiler;
+    if (c->comptime.in_macro_mode || c->current_fn)
+        return;
+    PendingStruct *all = c->pending_structs;
+    c->pending_structs = NULL;
+    for (PendingStruct *p = all; p; p = p->next) {
+        Token *tag         = type_tag_token(p->owner);
+        Token *name        = p->typedef_name ? p->typedef_name : tag;
+        if (!name)
+            error_tok(vm, p->fns->name,
+                      "a %s with functions needs a tag or a typedef name",
+                      p->owner->kind == TY_UNION ? "union" : "struct");
+        cc_struct_function_decls(vm, p, name);
+        for (int i = 0; i < 2; i++) {
+            // What the library wrote is under the pragmas the struct is under.
+            for (Token *t = p->out[i]; t; t = t->next)
+                if (!t->state)
+                    t->state = p->fns->name->state;
+            cc_region_inherit(vm, p->out[i], NULL, p->fns->name);
+        }
+    }
+    // Every function is declared before the first body, which may call it.
+    for (int i = 0; i < 2; i++)
+        for (PendingStruct *p = all; p; p = p->next)
+            if (p->out[i])
+                parse_file_scope_decls(vm, p->out[i], false);
+}
+
 // `stop_at_expr` returns at the first token that starts no declaration.
 static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
                                      bool stop_at_expr) {
@@ -2397,6 +2434,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
         cc_check_operator_attrs(vm, operator_mark);
         run_fn_type_attrs(vm);
         run_pending_attrs(vm);
+        run_struct_functions(vm);
 
         if (stop_at_expr && !is_file_scope_item(vm, tok))
             break;
@@ -2512,6 +2550,7 @@ static Token *parse_file_scope_decls(VirtualMachine *vm, Token *tok,
     cc_check_operator_attrs(vm, operator_mark);
     run_fn_type_attrs(vm);
     run_pending_attrs(vm);
+    run_struct_functions(vm);
     return tok;
 }
 
@@ -2638,6 +2677,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
         vm->compiler.runtime_file_scope = vm->compiler.scope;
 
     reject_raw_text(vm, tok);
+    mark_struct_function_files(vm, tok);
     declare_builtin_functions(vm);
     vm->compiler.globals = NULL;
     // reset the per-TU global-declaration canonicalization map. Must
@@ -2722,6 +2762,7 @@ CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
         .pending_attrs      = c->pending_attrs,
         .pending_attrs_tail = c->pending_attrs_tail,
         .pending_param_attrs       = c->pending_param_attrs,
+        .pending_structs     = c->pending_structs,
         .proto_params        = c->proto_params,
         .defer_attr_args     = c->defer_attr_args,
         .in_type_name        = c->in_type_name,
@@ -2759,6 +2800,7 @@ void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
     c->pending_attrs  = t->pending_attrs;
     c->pending_attrs_tail = t->pending_attrs_tail;
     c->pending_param_attrs   = t->pending_param_attrs;
+    c->pending_structs       = t->pending_structs;
     c->proto_params          = t->proto_params;
     c->defer_attr_args       = t->defer_attr_args;
     c->in_type_name          = t->in_type_name;

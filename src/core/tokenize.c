@@ -392,16 +392,25 @@ static char *format_expansion_frame(VirtualMachine *vm, ExpansionFrame *fr) {
     }
 }
 
+// `fr`, or the first frame around it that is not an attribute a library writes
+// for itself.
+static ExpansionFrame *shown_frame(ExpansionFrame *fr) {
+    while (fr && fr->kind == EXPANSION_ATTR_HANDLER && fr->name &&
+           !strncmp(fr->name, "__", 2))
+        fr = fr->parent;
+    return fr;
+}
+
 // Direct-mode (unbuffered stderr) note printing, capped at
 // EXPANSION_NOTE_DEPTH_CAP with a "... N more" summary line.
 static void print_expansion_notes(FILE *f, VirtualMachine *vm,
                                   ExpansionFrame *chain) {
     int total = 0;
-    for (ExpansionFrame *fr = chain; fr; fr = fr->parent)
+    for (ExpansionFrame *fr = shown_frame(chain); fr; fr = shown_frame(fr->parent))
         total++;
     int i = 0;
-    for (ExpansionFrame *fr = chain; fr && i < EXPANSION_NOTE_DEPTH_CAP;
-         fr                 = fr->parent, i++)
+    for (ExpansionFrame *fr = shown_frame(chain); fr && i < EXPANSION_NOTE_DEPTH_CAP;
+         fr = shown_frame(fr->parent), i++)
         fprintf(f, "  note: %s\n", format_expansion_frame(vm, fr));
     if (total > EXPANSION_NOTE_DEPTH_CAP) {
         int rest = total - EXPANSION_NOTE_DEPTH_CAP;
@@ -419,12 +428,12 @@ static CompileError *build_expansion_notes(VirtualMachine *vm,
     if (!vm || !chain)
         return NULL;
     int total = 0;
-    for (ExpansionFrame *fr = chain; fr; fr = fr->parent)
+    for (ExpansionFrame *fr = shown_frame(chain); fr; fr = shown_frame(fr->parent))
         total++;
     CompileError *head = NULL, *tail = NULL;
     int           i = 0;
-    for (ExpansionFrame *fr = chain; fr && i < EXPANSION_NOTE_DEPTH_CAP;
-         fr                 = fr->parent, i++) {
+    for (ExpansionFrame *fr = shown_frame(chain); fr && i < EXPANSION_NOTE_DEPTH_CAP;
+         fr = shown_frame(fr->parent), i++) {
         CompileError *note =
             arena_alloc(&vm->compiler.parser_arena, sizeof(CompileError));
         memset(note, 0, sizeof(CompileError));
@@ -560,11 +569,11 @@ static void vdiagnostic_at(VirtualMachine *vm, const char *filename, char *input
         if (chain) {
             fprintf(out, ",\"notes\":[");
             int total = 0;
-            for (ExpansionFrame *fr = chain; fr; fr = fr->parent)
+            for (ExpansionFrame *fr = shown_frame(chain); fr; fr = shown_frame(fr->parent))
                 total++;
             int i = 0;
-            for (ExpansionFrame *fr = chain; fr && i < EXPANSION_NOTE_DEPTH_CAP;
-                 fr                 = fr->parent, i++) {
+            for (ExpansionFrame *fr = shown_frame(chain); fr && i < EXPANSION_NOTE_DEPTH_CAP;
+                 fr = shown_frame(fr->parent), i++) {
                 if (i)
                     fprintf(out, ",");
                 char  *note_msg = format_expansion_frame(vm, fr);

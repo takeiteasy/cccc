@@ -366,11 +366,17 @@ void cc_note_builtin_signature(VirtualMachine *vm, const char *name,
 void cc_note_comptime_handle(VirtualMachine *vm, const void *p, int kind);
 void cc_check_macro_arity(VirtualMachine *vm, MacroFn *pm, Token *tok,
                           int arg_count);
+MacroFn *cc_struct_functions_handler(VirtualMachine *vm);
+void     cc_mark_cccc_only_file(VirtualMachine *vm, const char *filename);
+// Runs the handler on the functions in `owner`, called `name`.
+void cc_struct_function_decls(VirtualMachine *vm, PendingStruct *owner,
+                              Token *name);
 void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
                                 AttrTarget *target, Node *args, int arg_count);
-bool cc_add_member_hook(VirtualMachine *vm, Type *ty, const char *name,
-                        Obj *fn);
-Obj *cc_find_member_hook(VirtualMachine *vm, Type *ty, const Token *name);
+// NULL when added, else the entry that has the name.
+MemberHook *cc_add_member_hook(VirtualMachine *vm, MemberHook hook);
+MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
+                                const Token *name);
 Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
                           int argc, Token *name);
 void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,

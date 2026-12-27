@@ -83,6 +83,20 @@ struct is the place to register, because it receives the parsed `Type *`.
 The `auto` global probe parses its initializer twice, so a hook must not have
 side effects.
 
+### Methods
+
+`RegisterMethod` puts a runtime function in the same table (`MemberHook.is_method`).
+`member_hook_call` then builds the receiver and goes through `funcall`, so the
+call is checked and typed like a written one, also while the parser is only
+probing a type. `is_typename_ex` answers no for `T.` and `struct S.` once the
+table has an entry, and `type_method_call` resolves the type itself.
+
+`struct_members` queues the functions of a struct body as `StructFn` records on
+`Compiler.pending_structs`. `run_struct_functions` hands them to the
+`struct_functions` handler after the file-scope declaration and parses its
+output. The file is marked cccc-only, so a native build does not replay its
+`#include`. The comptime copy of a struct skips its functions.
+
 ## Typed passes
 
 `run_passes` (`src/cccc/macros.c`) runs at the end of `cc_expand_macros`, after

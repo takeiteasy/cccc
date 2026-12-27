@@ -444,6 +444,15 @@ MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
     return NULL;
 }
 
+bool attr_handler_has(const MacroFn *handler, const char *option) {
+    for (int i = 0; i < handler->attribute_names.len; i++) {
+        const char *key = handler->attribute_names.data[i];
+        if (!strncmp(key, "opt ", 4) && !strcmp(key + 4, option))
+            return true;
+    }
+    return false;
+}
+
 CustomAttrUse *append_custom_attr(VirtualMachine *vm, CustomAttrUse **list,
                                   Token *ns, Token *name_tok, Node *args,
                                   int arg_count) {
@@ -587,6 +596,14 @@ Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
     return tok->next;
 }
 
+static MacroFn *attr_use_handler(VirtualMachine *vm, CustomAttrUse *use) {
+    for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next)
+        for (int i = 0; i < m->attribute_names.len; i++)
+            if (!strcmp(m->attribute_names.data[i], use->name))
+                return m;
+    return NULL;
+}
+
 static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              AttrTargetKind kind, char *name, Type *ty,
                              Obj *obj, Token *tok, Member *mem, Type *owner,
@@ -594,11 +611,7 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
     for (CustomAttrUse *use = attrs; use; use = use->next) {
         if (use->handled)
             continue;
-        MacroFn *pm = NULL;
-        for (MacroFn *m = vm->compiler.comptime.macro_fns; m && !pm; m = m->next)
-            for (int i = 0; i < m->attribute_names.len && !pm; i++)
-                if (!strcmp(m->attribute_names.data[i], use->name))
-                    pm = m;
+        MacroFn *pm = attr_use_handler(vm, use);
         if (!pm)
             error_tok(vm, use->tok, "undefined custom attribute '%s'",
                       use->name);
@@ -619,6 +632,7 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
         target->mem   = mem;
         target->owner = owner;
         target->param_index = param_index;
+        target->raw         = use->raw;
         cc_execute_attribute_macro(vm, pm, use->tok, target, use->args,
                                    use->arg_count);
     }
@@ -941,6 +955,23 @@ static void queue_written_member_attrs(VirtualMachine *vm, Member *mem,
     p->owner        = owner;
 }
 
+static bool same_struct(Type *a, Type *b) {
+    while (a->origin)
+        a = a->origin;
+    while (b->origin)
+        b = b->origin;
+    return a == b;
+}
+
+// `typedef struct { ... } T;` names the functions written in the body.
+void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name) {
+    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        return;
+    for (PendingStruct *p = vm->compiler.pending_structs; p; p = p->next)
+        if (!p->typedef_name && same_struct(p->owner, ty))
+            p->typedef_name = name;
+}
+
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner) {
     queue_written_member_attrs(vm, mem, owner);
     Token *at = mem->name ? mem->name : mem->tok;
@@ -1130,6 +1161,12 @@ static bool attr_arg_equal(VirtualMachine *vm, Node *a, Node *b) {
 static bool attr_use_equal(VirtualMachine *vm, CustomAttrUse *a,
                            CustomAttrUse *b) {
     if (a->arg_count != b->arg_count)
+        return false;
+    Token *s = a->raw, *t = b->raw;
+    while (s && t && s->kind != TK_EOF && s->len == t->len &&
+           !memcmp(s->loc, t->loc, (size_t)s->len))
+        s = s->next, t = t->next;
+    if ((s && s->kind != TK_EOF) || (t && t->kind != TK_EOF))
         return false;
     for (Node *x = a->args, *y = b->args; x; x = x->next, y = y->next)
         if (!attr_arg_equal(vm, x, y))
@@ -1362,6 +1399,27 @@ static void keep_fn_attrs(VirtualMachine *vm, Obj *fn, CustomAttrUse *from) {
         copy->next = NULL;
         append_custom_attr_list(&obj_fn_mut(vm, fn)->custom_attrs, copy);
     }
+}
+
+// Runs the function's own handlers that ask for it before the body is parsed.
+void run_early_fn_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
+                        VarAttr *attr) {
+    CustomAttrUse *lists[] = {attr->custom_attrs,
+                              type_attrs(decl_ty)->custom_attrs};
+    for (int i = 0; i < 2; i++)
+        for (CustomAttrUse *use = lists[i]; use; use = use->next) {
+            MacroFn *pm = attr_use_handler(vm, use);
+            if (use->handled || !pm || !attr_handler_has(pm, "before_body"))
+                continue;
+            CustomAttrUse one = *use;
+            one.next          = NULL;
+            resolve_fn_attr_args(vm, decl_ty, &one, NULL);
+            run_custom_attrs(vm, &one, ATTR_TARGET_FUNCTION, fn->name, fn->ty,
+                             fn, fn->tok, NULL, NULL, 0);
+            one.next    = use->next;
+            one.handled = true;
+            *use        = one;
+        }
 }
 
 // Runs the handlers of every attribute on a declaration of `fn`: on its

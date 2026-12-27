@@ -567,7 +567,7 @@ bool cc_file_is_own_header(VirtualMachine *vm, const char *filename) {
 // attributes) -- never valid to hand to a downstream
 // system compiler as raw text. See cc_native_build's re-emission filter
 // (main.c) and cc_file_is_cccc_only below.
-static void mark_cccc_only_file(VirtualMachine *vm, const char *filename) {
+void cc_mark_cccc_only_file(VirtualMachine *vm, const char *filename) {
     if (!filename)
         return;
     hashmap_put(&vm->compiler.cccc_only_files, filename, (void *)1);
@@ -1328,16 +1328,23 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
 
     for (int i = 0; i < attribute_names.len; i++) {
         const char *key = attribute_names.data[i];
-        if (!strncmp(key, "word ", 5)) // handlers may share a word
+        // Handlers may share a word or an option.
+        if (!strncmp(key, "word ", 5) || !strncmp(key, "opt ", 4))
             continue;
         for (MacroFn *e = vm->compiler.comptime.macro_fns;
              e != vm->compiler.comptime.macro_fns_floor; e = e->next)
             for (int j = 0; j < e->attribute_names.len; j++)
                 if (strcmp(e->name, name) &&
-                    !strcmp(e->attribute_names.data[j], key))
+                    !strcmp(e->attribute_names.data[j], key)) {
+                    if (!strcmp(key, "struct functions"))
+                        error_tok(vm, func_name_tok,
+                                  "functions in a struct already have a "
+                                  "handler, '%s'",
+                                  e->name);
                     error_tok(vm, func_name_tok,
                               "attribute '%s%s' already has a handler, '%s'",
                               strchr(key, ':') ? "" : "cccc::", key, e->name);
+                }
     }
 
     // Create MacroFn entry
@@ -1350,7 +1357,10 @@ static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
     pm->is_macro_entry       = is_macro_entry;
     pm->is_void_macro        = is_void_macro;
     pm->is_variadic          = is_variadic;
-    pm->is_attribute_handler = attribute_names.len > 0;
+    pm->takes_struct_functions =
+        attribute_names.len && !strcmp(attribute_names.data[0], "struct functions");
+    pm->is_attribute_handler =
+        attribute_names.len > 0 && !pm->takes_struct_functions;
     pm->attribute_names      = attribute_names;
     pm->fixed_param_count    = fixed_param_count;
     pm->next                 = vm->compiler.comptime.macro_fns;
@@ -4391,7 +4401,7 @@ static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
     }
     tail->next = shorthand_tokens(vm, at, "]]", next);
     // The host compiler cannot read the spelling in a replayed file.
-    mark_cccc_only_file(vm, at->file->name);
+    cc_mark_cccc_only_file(vm, at->file->name);
     *tok_ptr = open;
     return true;
 }
@@ -5155,6 +5165,11 @@ static Token *read_words_option(VirtualMachine *vm, Token *p,
     return skip(vm, end, ")");
 }
 
+// `tokens` and `before_body`, kept as keys "opt <option>".
+static bool is_handler_flag(Token *p) {
+    return equal(p, "tokens") || equal(p, "before_body");
+}
+
 // region("name"[, "on-attribute"[, "off-attribute"]]), as the key of an
 // attribute handler (see region.c).
 static Token *read_region_option(VirtualMachine *vm, Token *p,
@@ -5298,6 +5313,13 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                 arena_strarray_push(vm, attribute_names, key);
         } else if (equal(p, "words")) {
             p = read_words_option(vm, p, attribute_names);
+        } else if (is_handler_flag(p)) {
+            arena_strarray_push(vm, attribute_names,
+                                arena_format(vm, "opt %.*s", p->len, p->loc));
+            p = p->next;
+        } else if (equal(p, "struct_functions")) {
+            arena_strarray_push(vm, attribute_names, "struct functions");
+            p = p->next;
         } else if (equal(p, "region")) {
             p = read_region_option(vm, p, attribute_names);
         } else if (equal(p, "pragma")) {
@@ -5337,14 +5359,23 @@ static void read_macro_attr_options(VirtualMachine *vm, Token *macro_tok,
                       "and a %s",
                       *is_reader ? "reader" : "syntax macro");
     }
-    bool words = false, handles = false;
+    const char *extra   = NULL;
+    bool        handles = false;
     for (int i = 0; i < attribute_names->len; i++) {
-        bool word  = !strncmp(attribute_names->data[i], "word ", 5);
-        words     |= word;
-        handles   |= !word;
+        const char *key = attribute_names->data[i];
+        if (!strncmp(key, "word ", 5))
+            extra = "words(...)";
+        else if (!strncmp(key, "opt ", 4))
+            extra = key + 4;
+        else
+            handles = true;
     }
-    if (words && !handles)
-        error_tok(vm, macro_tok, "words(...) needs an attribute(...)");
+    if (extra && !handles)
+        error_tok(vm, macro_tok, "%s needs an attribute(...)", extra);
+    for (int i = 0; attribute_names->len > 1 && i < attribute_names->len; i++)
+        if (!strcmp(attribute_names->data[i], "struct functions"))
+            error_tok(vm, macro_tok,
+                      "a struct_functions handler takes no other option");
 }
 
 // Records a syntax macro case or a reader at the point the preprocessor has
@@ -5670,7 +5701,7 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
     // *written*, same granularity already uses.
     if (is_comptime_kind && tok->file &&
         !is_private_header_tag(tok->file->name))
-        mark_cccc_only_file(vm, tok->file->name);
+        cc_mark_cccc_only_file(vm, tok->file->name);
 
     // [[cccc::comptime]] typedef...; -- a typedef is neither a
     // function nor a variable. Drop the attribute and let the typedef
@@ -6959,7 +6990,7 @@ static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
     if (tok->file && cc_name_is_cccc_header(tok->file->name) &&
         !cc_name_is_library_header(tok->file->name)) {
         ctx_top(vm)->header_block = true;
-        mark_cccc_only_file(vm, tok->file->name);
+        cc_mark_cccc_only_file(vm, tok->file->name);
         queue_file_for_comptime(vm, tok->file);
     } else {
         ctx_top(vm)->outer = macro_view(vm);
@@ -7691,7 +7722,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
         if (start->file &&
             (in_shared || (dir_ctx && dir_ctx->type == CTX_COMPTIME &&
                            pp_directive(tok) == PP_INCLUDE)))
-            mark_cccc_only_file(vm, start->file->name);
+            cc_mark_cccc_only_file(vm, start->file->name);
 
         // Auto-capture: when not using --emit-only, record directives from any
         // command-line input file (not just input_files[0]) that are outside
@@ -8073,7 +8104,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                     vm, embedded_header_key(vm, resolved));
                             }
                             if (is_cccc_supplied_only_header(resolved))
-                                mark_cccc_only_file(
+                                cc_mark_cccc_only_file(
                                     vm, embedded_header_key(vm, resolved));
                             mark_cccc_bundled_file(
                                 vm, embedded_header_key(vm, resolved));
@@ -8150,7 +8181,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         // suppresses it and this header's own content is
                         // re-derived instead of relied upon.
                         if (is_cccc_supplied_only_header(filename)) {
-                            mark_cccc_only_file(
+                            cc_mark_cccc_only_file(
                                 vm, embedded_header_key(vm, filename));
                             // The includer cannot be replayed either: the
                             // host would open it and fail on this include.
@@ -8193,7 +8224,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // embedded-table case the ticket described.
                 if (is_cccc_supplied_only_header(filename) &&
                     path_is_cccc_copy(filename, path))
-                    mark_cccc_only_file(vm, path ? path : filename);
+                    cc_mark_cccc_only_file(vm, path ? path : filename);
                 // an on-disk hit (e.g. `-I./include`) for a name
                 // CCCC also bundles (get_std_header() != NULL, independent
                 // of wants_builtin_header()'s "prefer host" policy) is

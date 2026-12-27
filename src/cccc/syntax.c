@@ -20,6 +20,7 @@
 // The comptime token API (Tokenize, cursors, token quotes) and the pre-parse
 // pass that expands syntax macros and readers.
 
+#include "parse_internal.h"
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"
@@ -194,6 +195,27 @@ static Token *copy_range(VirtualMachine *vm, Token *from, Token *to) {
     for (Token *t = from; t != to; t = t->next)
         cur = copy_token_onto(vm, cur, t);
     return finish_list(vm, &head, cur);
+}
+
+// The word `text`, placed where `at` is.
+static Token *renamed_token(VirtualMachine *vm, Token *at, const char *text) {
+    Token *t = tokenize_string(vm, "<rename>", arena_strdup(vm, text));
+    convert_pp_tokens(vm, t);
+    t->file                        = at->file;
+    t->filename                    = at->filename;
+    t->line_no                     = at->line_no;
+    t->col_no                      = at->col_no;
+    t->state                       = at->state;
+    tok_rare_mut(vm, t)->src_site  = at;
+    return t;
+}
+
+static bool is_identifier_text(const char *s) {
+    if (!isalpha((unsigned char)*s) && *s != '_')
+        return false;
+    while (isalnum((unsigned char)*s) || *s == '_')
+        s++;
+    return !*s;
 }
 
 Token *cc_one_token_list(VirtualMachine *vm, Token *tok) {
@@ -453,6 +475,21 @@ CC_BUILTIN(__builtin_tok_expect_expr, 2);
 Token *__builtin_tok_expect_expr(TokCursor *c, const char *stop) {
     VirtualMachine *vm = __builtin_current_vm;
     return vm && stop ? take_until(vm, check_cursor(c), &stop, 1, true) : NULL;
+}
+
+CC_BUILTIN(__builtin_tok_expect_type, 1);
+Type *__builtin_tok_expect_type(TokCursor *c) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    if (at_end(check_cursor(c)) || !is_typename(vm, c->pos)) {
+        expected(vm, c, "a type");
+        return NULL;
+    }
+    Token *end = NULL;
+    Type  *ty  = typename(vm, &end, c->pos);
+    advance(c, end);
+    return ty;
 }
 
 CC_BUILTIN(__builtin_tok_rest, 1);
@@ -1856,6 +1893,58 @@ static void *seq_entry(TokenSeq *s, int index, bool nested) {
              nested ? "TokSeqSeqAt: the entries are Token *, use TokSeqAt"
                     : "TokSeqAt: the entries are TokenSeq *, use TokSeqSeqAt");
     return s->items[index];
+}
+
+// `T` for a typedef, else `struct S`.
+Token *cc_struct_type_tokens(VirtualMachine *vm, PendingStruct *p,
+                             Token *name) {
+    Token head = {}, *cur = &head;
+    if (!p->typedef_name)
+        cur = copy_token_onto(
+            vm, cur,
+            renamed_token(vm, name,
+                          p->owner->kind == TY_UNION ? "union" : "struct"));
+    cur = copy_token_onto(vm, cur, name);
+    return finish_list(vm, &head, cur);
+}
+
+// One list per function: what comes before the name, the name, the parameters
+// with what follows them, and the body, NULL for a prototype.
+TokenSeq *cc_struct_function_seq(VirtualMachine *vm, PendingStruct *p) {
+    TokenSeq *all = new_seq(vm);
+    for (StructFn *fn = p->fns; fn; fn = fn->next) {
+        TokenSeq *one = new_seq(vm);
+        seq_add(vm, one, copy_range(vm, fn->start, fn->name), false);
+        seq_add(vm, one, copy_range(vm, fn->name, fn->name->next), false);
+        seq_add(vm, one, copy_range(vm, fn->name->next, fn->body), false);
+        seq_add(vm, one,
+                equal(fn->body, "{") ? copy_range(vm, fn->body, fn->end) : NULL,
+                false);
+        seq_add(vm, all, one, true);
+    }
+    return all;
+}
+
+bool cc_struct_function_result(VirtualMachine *vm, TokenSeq *out,
+                               PendingStruct *p) {
+    if (!out || !cccc_comptime_handle_ok(vm, out, CC_H_TOKEN_SEQ) ||
+        out->nested || out->len != 2)
+        return false;
+    p->out[0] = out->items[0];
+    p->out[1] = out->items[1];
+    return true;
+}
+
+CC_BUILTIN(__builtin_tok_rename, 2);
+Token *__builtin_tok_rename(Token *tok, const char *name) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    if (!tok || tok->kind == TK_EOF)
+        fail(vm, NULL, "TokRename: the token list is empty");
+    if (!name || !is_identifier_text(name))
+        fail(vm, tok, "TokRename: the new spelling is not an identifier");
+    return cc_one_token_list(vm, renamed_token(vm, tok, name));
 }
 
 CC_BUILTIN(__builtin_tok_seq_new, 0);

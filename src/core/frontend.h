@@ -428,6 +428,7 @@ typedef struct {
     Token                *type_name_candidate;
     PendingAttrs   *pending_attrs, *pending_attrs_tail;
     PendingParamAttrs    *pending_param_attrs;
+    PendingStruct        *pending_structs;
     Node                 *current_switch, *gotos, *labels;
     char                 *brk_label, *cont_label;
     CleanupChainNode     *cur_cleanup_chain;

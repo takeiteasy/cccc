@@ -364,6 +364,8 @@ void append_custom_attr_list(CustomAttrUse **dst, CustomAttrUse *src);
 CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
+void mark_struct_function_files(VirtualMachine *vm, Token *tok);
+void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name);
 void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
 void queue_type_name_attrs(VirtualMachine *vm, Type *ty);
 void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
@@ -384,6 +386,9 @@ Type *merge_decl_type_attrs(VirtualMachine *vm, Type *into, Type *from,
                             const char *what, const char *name);
 Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
+bool attr_handler_has(const MacroFn *handler, const char *option);
+void run_early_fn_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
+                        VarAttr *attr);
 void run_fn_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
                          VarAttr *attr);
 void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use);
@@ -507,6 +512,7 @@ bool is_type_name_start(VirtualMachine *vm, Token *tok);
 bool is_end(Token *tok);
 bool is_lone_function(VirtualMachine *vm, Token *tok, Type *basety);
 bool is_typename(VirtualMachine *vm, Token *tok);
+bool names_type_method(VirtualMachine *vm, Token *tok);
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice);
 void leave_scope(VirtualMachine *vm);
 void free_scope_maps(Scope *sc); // buckets only; the Scope is arena-owned

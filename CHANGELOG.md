@@ -7,6 +7,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Added
+
+- **Methods**: with `<cccc/methods.h>`, functions written in the body of a struct or union, or marked `@method`, are called as `v.len()` and `p->len()`. `static` ones and `@static_method` functions are called as `Vec2.make(1, 2)`, and `T.f(...)` reaches every method. See [methods.md](docs/methods.md).
+- `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
+- Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
+- `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
+- `TokExpectType(c)` takes a type name from a token cursor, and `TokRename(t, name)` makes an identifier at another token's position.
+
 ### Fixed
 
 - Two files that include a header holding both comptime code and a `static` function or variable build natively in one command. The host compiler reported a redefinition.

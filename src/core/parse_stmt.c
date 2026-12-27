@@ -34,6 +34,16 @@ static bool decl_shaped(Token *tok) {
     return next->kind == TK_IDENT;
 }
 
+// `T.` or `struct S.`: a method called through its type. Nothing else in C
+// starts so.
+bool names_type_method(VirtualMachine *vm, Token *tok) {
+    if (!vm->compiler.num_member_hooks)
+        return false;
+    if (equal(tok, "struct") || equal(tok, "union"))
+        return tok->next->kind == TK_IDENT && equal(tok->next->next, ".");
+    return tok->kind == TK_IDENT && equal(tok->next, ".");
+}
+
 // Returns true if a given token represents a type. `allow_splice` gates the
 // demand-driven comptime splice below: a caller that is only probing
 // whether the *next* token continues a type-specifier list (declspec's loop
@@ -44,6 +54,8 @@ static bool decl_shaped(Token *tok) {
 bool is_typename_ex(VirtualMachine *vm, Token *tok, bool allow_splice) {
     pthread_once(&typename_map_once, init_typename_map);
 
+    if (names_type_method(vm, tok))
+        return false;
     if (hashmap_get2(&typename_map, tok->loc, tok->len) ||
         find_typedef(vm, tok))
         return true;

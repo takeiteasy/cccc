@@ -687,8 +687,18 @@ Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok) {
     for (;;) {
         Member *mem = get_struct_member(ty, tok);
         if (!mem) {
+            MemberHook *hook = cc_find_member_hook(vm, ty, tok);
             char *what = ty->size < 0 ? "member '%.*s' of an incomplete type"
-                                      : "no such member '%.*s'";
+                         : hook && hook->is_method
+                             ? arena_format(vm,
+                                            "'%%.*s' is a method; call it, or "
+                                            "name the function '%s'",
+                                            obj_display_name(hook->fn))
+                         : vm->compiler.comptime.in_macro_mode &&
+                                 equal(tok->next, "(")
+                             ? "no such member '%.*s'; comptime functions "
+                               "cannot call methods"
+                             : "no such member '%.*s'";
             if (vm->collect_errors &&
                 error_tok_recover(vm, tok, what, tok->len, tok->loc)) {
                 Node *err_node = new_node(vm, ND_MEMBER, tok);
@@ -709,13 +719,34 @@ Node *cc_member_ref(VirtualMachine *vm, Node *node, Token *tok) {
     return node;
 }
 
-// `recv.name(args)` where `name` is no member of recv's struct but a comptime
-// hook is registered for it: runs the hook on the receiver lvalue and the
-// parsed arguments, and returns its typed result. NULL when no hook applies.
+static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
+                     Node *recv);
+static Node *object_ref(VirtualMachine *vm, Obj *fn, Token *tok);
+
+// The receiver as the method's first argument: its address or its value, as the
+// first parameter asks. A temporary has no address, so it is copied first.
+static Node *method_receiver(VirtualMachine *vm, Obj *method, Node *recv,
+                             Token *tok) {
+    if (method->ty->params->kind != TY_PTR)
+        return recv;
+    if (recv->kind == ND_DEREF)
+        return recv->lhs;
+    if (node_is_lvalue(recv, 0))
+        return new_unary(vm, ND_ADDR, recv, tok);
+    Obj  *copy = new_lvar(vm, "", 0, unqualified(vm, recv->ty));
+    Node *set  = new_binary(vm, ND_ASSIGN, new_var_node(vm, copy, tok), recv,
+                            tok);
+    return new_binary(vm, ND_COMMA, set,
+                      new_unary(vm, ND_ADDR, new_var_node(vm, copy, tok), tok),
+                      tok);
+}
+
+// `recv.name(args)` where `name` is no member of recv's struct: a call of the
+// method of that name, or the result of the comptime hook registered for it.
+// NULL when there is neither.
 static Node *member_hook_call(VirtualMachine *vm, Token **rest, Node *recv,
                               Token *name) {
-    if (!vm->compiler.num_member_hooks || !equal(name->next, "(") ||
-        vm->compiler.in_type_lookahead)
+    if (!vm->compiler.num_member_hooks || !equal(name->next, "("))
         return NULL;
     add_type(vm, recv);
     Type *ty = recv->ty;
@@ -726,8 +757,19 @@ static Node *member_hook_call(VirtualMachine *vm, Token **rest, Node *recv,
         ty = ty->origin;
     if (get_struct_member(ty, name))
         return NULL;
-    Obj *hook = cc_find_member_hook(vm, ty, name);
+    MemberHook *hook = cc_find_member_hook(vm, ty, name);
     if (!hook)
+        return NULL;
+    if (hook->is_static)
+        error_tok(vm, name,
+                  "'%.*s' is a static method; call it through the type",
+                  name->len, name->loc);
+    if (hook->is_method) {
+        Node *arg = method_receiver(vm, hook->fn, recv, name);
+        return funcall(vm, rest, name->next->next,
+                       object_ref(vm, hook->fn, name), arg);
+    }
+    if (vm->compiler.in_type_lookahead)
         return NULL;
 
     Token *tok  = name->next->next;
@@ -743,7 +785,7 @@ static Node *member_hook_call(VirtualMachine *vm, Token **rest, Node *recv,
         argc++;
     }
     *rest = skip(vm, tok, ")");
-    return cc_member_hook_call(vm, hook, recv, head.next, argc, name);
+    return cc_member_hook_call(vm, hook->fn, recv, head.next, argc, name);
 }
 
 // Convert A++ to `(typeof A)((A += 1) - 1)`
@@ -859,8 +901,6 @@ bool is_compound_literal_head(VirtualMachine *vm, Token *tok) {
     return false;
 }
 
-static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn);
-
 // "__builtin_offsetof" "(" type-name "," ident ("." ident | "[" expr "]")* ")"
 // Builds `(size_t)&((type *)0)->designator`.
 static Node *builtin_offsetof(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -952,6 +992,16 @@ void mark_function_referenced(VirtualMachine *vm, Obj *fn) {
         arena_strarray_push(vm, &obj_fn_mut(vm, vm->compiler.current_fn)->refs, fn->name);
     else
         fn->is_root = true;
+}
+
+// A use of the variable or function `obj` at `tok`.
+static Node *object_ref(VirtualMachine *vm, Obj *obj, Token *tok) {
+    mark_function_referenced(vm, obj);
+    obj->is_used = true;
+    if (obj->is_deprecated)
+        warn_deprecated_use(vm, tok, obj_display_name(obj),
+                            obj_attr(obj)->deprecated_msg);
+    return new_var_node(vm, obj, tok);
 }
 
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
@@ -1067,7 +1117,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                                  : ty_void;
                 node       = call;
             } else {
-                node = funcall(vm, &tok, tok->next, node);
+                node = funcall(vm, &tok, tok->next, node, NULL);
             }
             continue;
         }
@@ -1930,7 +1980,9 @@ Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
 }
 
 // funcall = (assign ("," assign)*)? ")"
-static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
+// `recv` is a method's receiver, which comes before the written arguments.
+static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
+                     Node *recv) {
     add_type(vm, fn);
 
     cc_reject_dependent(vm, fn);
@@ -1945,6 +1997,10 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn) {
     Node *cur        = &head;
     bool  parsed_arg = false;
 
+    if (recv) {
+        add_type(vm, recv);
+        cur = cur->next = call_check_arg(vm, &cc, recv, recv->tok);
+    }
     while (!equal(tok, ")")) {
         if (parsed_arg)
             tok = skip(vm, tok, ",");
@@ -2336,9 +2392,34 @@ static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
     return blk;
 }
 
+// `T.name(args)`: a call of T's method with the arguments as written. NULL when
+// tok names no struct or union.
+static Node *type_method_call(VirtualMachine *vm, Token **rest, Token *tok) {
+    bool   tagged = !equal(tok->next, ".");
+    Type  *ty     = tagged ? find_tag(vm, tok->next) : find_typedef(vm, tok);
+    Token *name   = tagged ? tok->next->next->next : tok->next->next;
+    if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
+        return NULL;
+    MemberHook *hook = cc_find_member_hook(vm, ty, name);
+    if (!hook || !hook->is_method)
+        error_tok(vm, name, "the type has no method '%.*s'", name->len,
+                  name->loc);
+    if (!equal(name->next, "("))
+        error_tok(vm, name,
+                  "'%.*s' is a method; call it, or name the function '%s'",
+                  name->len, name->loc, obj_display_name(hook->fn));
+    return funcall(vm, rest, name->next->next, object_ref(vm, hook->fn, name),
+                   NULL);
+}
+
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
 
+    if (names_type_method(vm, tok)) {
+        Node *call = type_method_call(vm, rest, tok);
+        if (call)
+            return call;
+    }
 
     // C23 true/false/nullptr - only when actually classified as keywords
     // (pre-C23 these are downgraded to TK_IDENT and may be used as
@@ -3249,7 +3330,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (fwd) {
         Token *name_tok = tok;
         return funcall(vm, rest, skip(vm, tok->next, "("),
-                       new_var_node(vm, fwd, name_tok));
+                       new_var_node(vm, fwd, name_tok), NULL);
     }
 
     // __builtin_fabs/sqrt/floor/... (+ f/l): forward to libm like the mem*
@@ -3641,16 +3722,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             cc_comptime_resolve_var(vm, tok))
             sc = find_var(vm, tok);
 
-        if (sc && sc->var)
-            mark_function_referenced(vm, sc->var);
-
         if (sc) {
             if (sc->var) {
-                sc->var->is_used = true;
-                if (sc->var->is_deprecated)
-                    warn_deprecated_use(vm, tok, obj_display_name(sc->var),
-                                        obj_attr(sc->var)->deprecated_msg);
-                Node *var_node = new_var_node(vm, sc->var, tok);
+                Node *var_node = object_ref(vm, sc->var, tok);
                 if (sc->fn_ty)
                     var_node->ty = pointer_to(vm, sc->fn_ty);
                 return var_node;

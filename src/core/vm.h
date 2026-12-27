@@ -551,6 +551,7 @@ typedef struct Compiler {
     int    in_type_name;    // >0: a cast or other type name, no declaration
     PendingAttrs *pending_attrs; // FIFO head; tail via _tail
     PendingAttrs *pending_attrs_tail;
+    PendingStruct *pending_structs; // FIFO
     PendingParamAttrs  *pending_param_attrs;
     struct Type       **incomplete_copies; // struct/union copies to complete
     int                 incomplete_copies_len, incomplete_copies_cap;

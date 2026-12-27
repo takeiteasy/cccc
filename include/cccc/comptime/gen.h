@@ -46,6 +46,11 @@ Obj *__builtin_attr_target_obj(AttrTarget *target);
  */
 Token *__builtin_attr_target_token(AttrTarget *target);
 
+/*! @brief Return the attribute's arguments as written, or NULL when there are
+ * none. For a handler declared with the `tokens` option.
+ */
+Token *__builtin_attr_target_tokens(AttrTarget *target);
+
 /*! @brief Return the attributed member of an ATTR_TARGET_MEMBER target, else
  * NULL.
  */
@@ -497,6 +502,12 @@ void __builtin_ast_pop_fn(void);
  * @brief Return a source token for the decorated declaration.
  * @param target The attribute target to inspect. */
 #define AttrTargetToken(target) __builtin_attr_target_token(target)
+
+/*! @def AttrTargetTokens
+ * @brief Return the attribute's arguments as written, or NULL when there are
+ * none. For a handler declared with the `tokens` option.
+ * @param target The attribute target to inspect. */
+#define AttrTargetTokens(target) __builtin_attr_target_tokens(target)
 
 /*! @def AttrTargetMember
  * @brief Return the attributed member of an ATTR_TARGET_MEMBER target.

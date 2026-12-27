@@ -76,6 +76,12 @@ Token *__builtin_tok_until(TokCursor *c, const char *stop);
  * before p fails, and a ':' closing a '?' does not end it. */
 Token *__builtin_tok_expect_expr(TokCursor *c, const char *stop);
 
+/*! @brief An identifier at the position of another token. */
+Token *__builtin_tok_rename(Token *tokens, const char *name);
+
+/*! @brief Take a type name (`Vec2`, `struct S *`) or error. */
+Type *__builtin_tok_expect_type(TokCursor *c);
+
 /*! @brief Whether the current group or list has no more tokens. */
 bool __builtin_tok_at_end(TokCursor *c);
 /*! @brief ReaderError(r, offset, message): fatal error at the byte of the
@@ -195,6 +201,11 @@ void __builtin_region_pop(const char *region);
  */
 #define TokExpectExpr(c, stop) __builtin_tok_expect_expr(c, stop)
 
+/*! @def TokExpectType
+ * @brief Take a type name and return its @c Type, or error.
+ * @param c The cursor. */
+#define TokExpectType(c) __builtin_tok_expect_type(c)
+
 /*! @def TokAtEnd
  * @brief Whether the current group is used up.
  * @param c The cursor. */
@@ -254,6 +265,12 @@ void __builtin_region_pop(const char *region);
  * @brief The first token's spelling.
  * @param tokens The list. */
 #define TokText(tokens) __builtin_tok_text(tokens)
+
+/*! @def TokRename
+ * @brief A one-token list spelled @a name, at the position of the first token.
+ * @param tokens The list whose position is kept.
+ * @param name The new spelling, an identifier. */
+#define TokRename(tokens, name) __builtin_tok_rename(tokens, name)
 
 /*! @def TokKind
  * @brief The first token's TokenClass.

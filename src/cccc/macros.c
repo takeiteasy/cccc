@@ -3110,15 +3110,14 @@ static Type *non_node_param(MacroFn *pm, int first, int *at) {
     return NULL;
 }
 
-// `tok` carrying a note that names where `pm` is defined, for the error
+// `tok` carrying a note that names where `obj` is defined, for the error
 // reported at it.
-static Token *with_definition_note(VirtualMachine *vm, Token *tok,
-                                   MacroFn *pm) {
+static Token *with_object_note(VirtualMachine *vm, Token *tok, Obj *obj) {
     ExpansionFrame *frame =
         arena_alloc(&vm->compiler.parser_arena, sizeof(ExpansionFrame));
     frame->kind     = EXPANSION_DEFINITION;
-    frame->name     = pm->name;
-    frame->call_tok = pm->compiled_fn->tok;
+    frame->name     = obj->name;
+    frame->call_tok = obj->tok;
     frame->parent   = tok_rare(tok)->expansion ? tok_rare(tok)->expansion
                                                : vm->compiler.comptime.expansion_stack;
     Token *copy     = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
@@ -3126,6 +3125,11 @@ static Token *with_definition_note(VirtualMachine *vm, Token *tok,
     copy->next                       = NULL;
     tok_rare_mut(vm, copy)->expansion = frame;
     return copy;
+}
+
+static Token *with_definition_note(VirtualMachine *vm, Token *tok,
+                                   MacroFn *pm) {
+    return with_object_note(vm, tok, pm->compiled_fn);
 }
 
 static void report_non_node_param(VirtualMachine *vm, Token *tok, MacroFn *pm,
@@ -3152,6 +3156,19 @@ static void check_attribute_handler(VirtualMachine *vm, MacroFn *pm) {
     Type *param = non_node_param(pm, 1, &at);
     if (param)
         report_non_node_param(vm, tok, pm, param, at, "an attribute");
+}
+
+static void check_struct_functions_handler(VirtualMachine *vm, MacroFn *pm) {
+    Type *owner = pm->compiled_fn->ty->params;
+    Type *name  = owner ? owner->next : NULL;
+    Type *fns   = name ? name->next : NULL;
+    if (pm->is_variadic || !fns || fns->next || !is_reflect_ptr(owner, "Type") ||
+        !is_reflect_ptr(name, "Token") || !is_reflect_ptr(fns, "TokenSeq") ||
+        !is_reflect_ptr(pm->compiled_fn->ty->return_ty, "TokenSeq"))
+        error_tok(vm, pm->compiled_fn->tok,
+                  "struct_functions handler '%s' must be declared "
+                  "'TokenSeq *%s(Type *, Token *, TokenSeq *)'",
+                  pm->name, pm->name);
 }
 
 // Preprocesses the comptime program, with the warnings the caller has turned
@@ -3336,6 +3353,8 @@ static bool compile_macro_program_ex(VirtualMachine    *vm,
     for (int i = 0; i < count; i++)
         if (macros[i]->is_attribute_handler)
             check_attribute_handler(vm, macros[i]);
+        else if (macros[i]->takes_struct_functions)
+            check_struct_functions_handler(vm, macros[i]);
 
     // pull in the bodies of ordinary functions the comptime code
     // calls but only has a signature for (definitions living in another
@@ -4168,6 +4187,7 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             old->is_void_macro        = nw->is_void_macro;
             old->is_variadic          = nw->is_variadic;
             old->is_attribute_handler = nw->is_attribute_handler;
+            old->takes_struct_functions = nw->takes_struct_functions;
             old->attribute_names      = nw->attribute_names;
             old->fixed_param_count    = nw->fixed_param_count;
             *link                     = nw->next;
@@ -4710,6 +4730,27 @@ Token *cc_run_syntax_case(VirtualMachine *vm, MacroFn *pm, SyntaxReg *reg,
     long long none = 0;
     return (Token *)execute_macro_fn_ex(vm, pm, site, NULL, count,
                                         count ? args : &none, count, &hint);
+}
+
+static void comptime_struct_functions(VirtualMachine *vm, MacroFn *pm,
+                                      Token *name, PendingStruct *p) {
+    init_vm_segments_for_macros(vm);
+    compile_all_macros(vm);
+    if (!pm->is_compiled)
+        error_tok(vm, name, "'%s' failed to compile", pm->name);
+    cccc_comptime_handle_add(vm, p->owner, CC_H_TYPE);
+    Token *type = cc_struct_type_tokens(vm, p, name);
+    cccc_comptime_handle_add(vm, type, CC_H_TOKEN);
+    long long args[] = {(long long)p->owner, (long long)type,
+                        (long long)cc_struct_function_seq(vm, p)};
+    ExpansionFrameHint hint = {.kind = EXPANSION_MACRO_CALL, .name = pm->name};
+    struct TokenSeq *out = (struct TokenSeq *)execute_macro_fn_ex(
+        vm, pm, name, NULL, 3, args, 3, &hint);
+    if (!cc_struct_function_result(vm, out, p))
+        error_tok(vm, name,
+                  "'%s' must return a list of two token lists: the "
+                  "declarations and the bodies",
+                  pm->name);
 }
 
 static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
@@ -6900,9 +6941,64 @@ void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook) {
     if (param)
         report_non_node_param(vm, with_definition_note(vm, tok, pm), pm, param,
                               at, "a member hook call");
-    if (!cc_add_member_hook(vm, ty, member, hook))
+    if (cc_add_member_hook(vm, (MemberHook){.ty = ty, .name = member, .fn = hook}))
         error_tok(vm, with_definition_note(vm, tok, pm),
                   "member hook '%s' is already registered", member);
+}
+
+static bool same_aggregate(Type *a, Type *b) {
+    while (a->origin)
+        a = a->origin;
+    while (b->origin)
+        b = b->origin;
+    return a == b;
+}
+
+// Makes `v.name(...)` on a struct or union `ty` a call of `fn`, whose first
+// parameter is the receiver; with `is_static` there is none.
+CC_BUILTIN(__builtin_register_method, 4);
+void __builtin_register_method(Obj *fn, Type *ty, const char *name,
+                               bool is_static) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    Token *tok = cc_comptime_site_tok(vm);
+    if (!fn || !fn->is_function)
+        error_tok(vm, tok, "a method needs a function");
+    if (fn->tok)
+        tok = fn->tok;
+    if (fn->is_nested)
+        error_tok(vm, tok, "a nested function cannot be a method");
+    if (!name || !*name)
+        error_tok(vm, tok, "method: the name is empty");
+    if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
+        error_tok(vm, tok, "method '%s': the type is not a struct or union",
+                  name);
+    if (!is_static) {
+        Type *recv = fn->ty->params;
+        if (recv && recv->kind == TY_PTR)
+            recv = recv->base;
+        if (!recv || !same_aggregate(recv, ty))
+            error_tok(vm, tok,
+                      "method '%s' must take the struct or union, or a pointer "
+                      "to it, as its first parameter",
+                      name);
+    }
+    MemberHook  method = {.ty        = ty,
+                          .name      = name,
+                          .fn        = fn,
+                          .is_method = true,
+                          .is_static = is_static};
+    MemberHook *old    = cc_add_member_hook(vm, method);
+    if (!old)
+        return;
+    // A later declaration of the function, or its new definition in a live
+    // session.
+    if (!old->is_method || strcmp(old->fn->name, fn->name) ||
+        old->is_static != is_static)
+        error_tok(vm, with_object_note(vm, tok, old->fn),
+                  "method '%s' is already defined for this type", name);
+    old->fn = fn;
 }
 
 // The parser's comptime entry (see src/core/parse_site.c).
@@ -6917,6 +7013,9 @@ static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
         case SITE_ATTR:
             comptime_execute_attribute(vm, site->fn, site->tok, site->target,
                                        site->args, site->argc);
+            break;
+        case SITE_STRUCT_FNS:
+            comptime_struct_functions(vm, site->fn, site->tok, site->owner);
             break;
         case SITE_RESOLVE_TYPENAME:
             site->done = comptime_resolve_typename(vm, site->tok);

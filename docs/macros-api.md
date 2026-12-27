@@ -183,11 +183,13 @@ A `Token *` is a token list, and `NULL` is the empty one. Write one with a [toke
 | `TokRest(c)` | Take the rest of the current group |
 | `TokUntil(c, "p")` | Take the trees before `p`, at least one; `p` stays |
 | `TokExpectExpr(c, "p")` | `TokUntil` for one expression: a `,` or `;` before `p` fails, and a `:` closing a `?` does not end it |
+| `TokExpectType(c)` | Take a type name (`Vec2`, `struct S *`) and return its `Type *` |
 | `TokAtEnd(c)` | The current group or list has no more tokens |
 | `TokError(c, msg)` | Fatal error at the cursor |
 | `TokToplevel(t)` | In a syntax macro or reader: emit `t` at file scope, before the declaration holding the use |
 | `ReaderError(r, offset, msg)` | In a reader: fatal error at the byte of its text at `offset` |
 | `TokText(t)` | Spelling of the first token, backtick delimiters included |
+| `TokRename(t, "x")` | An identifier `x` at the position of the first token |
 | `TokKind(t)` | `TOKEN_IDENT`, `_KEYWORD`, `_PUNCT`, `_NUM`, `_STR`, `_CHAR`, `_RAW` or `_EOF` |
 | `TokIs(t, "x")` | The first token is spelled `x` (digraphs match their punctuator) |
 
@@ -229,7 +231,9 @@ A `TokenSeq *` is a list of token lists: what a [repeated capture](macros-syntax
 | Convenience macro | Description |
 |-------------------|-------------|
 | `RegisterPass(kind, pass)` | Add a function or unit pass ([passes](macros-passes.md)) |
-| `RegisterMemberHook(ty, member, hook)` | Answer `x.member` on a type that has no such member |
+| `RegisterMemberHook(ty, member, hook)` | Answer `x.member(...)` with a comptime function, on a type that has no such member |
+| `RegisterMethod(fn, ty, name)` | Make `x.name(...)` and `T.name(...)` call `fn` ([methods](methods.md)) |
+| `RegisterStaticMethod(fn, ty, name)` | Make `T.name(...)` call `fn` |
 
 ### Node Setters
 
