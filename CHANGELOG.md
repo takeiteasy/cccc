@@ -7,6 +7,20 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-27
+
+A general release: SIMD vector operators in native builds, `<pthread.h>`, repetition in syntax macros, a debugger that steps by source line, and many fixes to native builds, `cccc run` with several files and the `-2` and `-3` checks.
+
+Some code that compiled before is now an error, mostly because it crashed or gave wrong results:
+
+- a struct, union or vector as a condition, and `switch` on anything but an integer
+- access to a member of an `_Atomic` struct or union
+- `static int a[n];`, and other arrays that need a constant length
+- a nested function used as a pointer, or called from a block outside which it is defined
+- `case 1.5:`
+- vectors whose element count is not a power of two, or with `_Bool`, enum or `_BitInt` elements
+- unknown or wrong options in a test's or a hook's attribute
+
 ### Added
 
 - **Repetition in syntax macro patterns**: `$( ... )*`, `+` and `?`, with an optional separator and nesting, as in `syntax("sum($( $x:expr ),*)")`. A repeated capture reaches the handler as a `TokenSeq *`. See [macros-syntax-repeat.md](docs/macros-syntax-repeat.md).
@@ -21,7 +35,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Custom attributes may follow a `*` in a type name: a cast, `sizeof`, `_Generic`, `typeof`, `va_arg` or a compound literal. A cast to a marked pointer, `(int *@array @count(n))p`, is checked like a cast to a typedef with those marks. Handlers see the new target kind `ATTR_TARGET_TYPE_NAME`.
 - `__attribute__((malloc(fn)))` and `malloc(fn, n)`, which name the function that releases the result. Lowered C passes them on to gcc 11 and later, for its `-Wmismatched-dealloc`.
 - **The debugger's `print` takes any C expression**, such as `print arr[i] + 1`, `print *p->next` or a call, evaluated in the selected frame. `print g + 1` printed `g`. A crash in the expression, or in a breakpoint's condition, ends only the expression. `watch`, `rwatch` and `awatch` take anything with an address: `watch p->next->v`.
-
 - **Vector operators.** Arithmetic, bit operators, shifts, comparisons, casts and compound assignment on `vector_size` types work in a native build, with either host compiler. `cccc run` refuses them. See [vectors.md](docs/vectors.md).
 - Vectors as parameters, results, block captures and `...` arguments, in a native build.
 - `__builtin_shufflevector` and `__builtin_convertvector`, in a native build.
