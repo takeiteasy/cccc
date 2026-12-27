@@ -348,9 +348,9 @@ static long long __cccc_bitint_cmp(const uint64_t *a, const uint64_t *b, int wor
         // Same sign: compare unsigned (sign-extended) from MSW down.
         for (int i = words - 1; i >= 0; i--) {
             if (sa[i] < sb[i])
-                return neg_a ? 1 : -1;
+                return -1;
             if (sa[i] > sb[i])
-                return neg_a ? -1 : 1;
+                return 1;
         }
         return 0;
     }
