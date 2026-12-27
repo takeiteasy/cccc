@@ -939,7 +939,10 @@ static void rename_colliding_static_names(VirtualMachine *vm, Obj *prog,
                 : files_are_same(first_file, this_file);
         bool nested_involved = (obj->is_nested && !obj->is_block) ||
                                (first->is_nested && !first->is_block);
-        if (same_file && !nested_involved)
+        // Two inputs that include a header only cccc reads each print its
+        // statics; a header the host reads supplies them itself.
+        if (same_file && !nested_involved &&
+            !(this_file && cc_file_is_cccc_only(vm, this_file)))
             continue;
         serialize_rename_global(obj,
                                 arena_format(vm, "%s__cccc_dup%d", obj->name,

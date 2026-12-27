@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Fixed
+
+- Two files that include a header holding both comptime code and a `static` function or variable build natively in one command. The host compiler reported a redefinition.
+
 ## [0.41.0] - 2026-12-27
 
 A general release: SIMD vector operators in native builds, `<pthread.h>`, repetition in syntax macros, a debugger that steps by source line, and many fixes to native builds, `cccc run` with several files and the `-2` and `-3` checks.
