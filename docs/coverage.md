@@ -45,7 +45,7 @@ See [threading.md](threading.md). Per-feature rows are below and in [stdlib.md](
 | Explicit cast expressions | ✓ | |
 | `if` / `else` | ✓ | |
 | `for`, `while`, `do`-`while` | ✓ | |
-| `switch` / `case` / `default` | ✓ | Duplicate/overlapping `case` values and multiple `default:` labels in one switch are compile errors |
+| `switch` / `case` / `default` | ✓ | On any integer type, `__int128` and wide `_BitInt` included; a label fits in 128 bits. Duplicate/overlapping `case` values and multiple `default:` labels in one switch are compile errors |
 | `break`, `continue`, `return` | ✓ | |
 | `goto` and labels | ✓ | |
 | Function declarations and definitions | ✓ | |

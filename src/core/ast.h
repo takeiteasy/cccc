@@ -872,6 +872,10 @@ typedef struct NodeCtl {
     Type    *case_end_layout_ty;
     LayoutOp case_begin_layout_is_align;
     LayoutOp case_end_layout_is_align;
+    // A switch on more than 64 bits, whose condition picks a case by number:
+    // the value switched on and, in each case, the bounds of its label.
+    struct Obj *switch_value;
+    uint64_t   *wide_bounds;
     // A block-scope `_Static_assert` parses to an otherwise-empty ND_BLOCK; its
     // condition and message are kept here so the serializer can re-emit it.
     Node *static_assert_cond;

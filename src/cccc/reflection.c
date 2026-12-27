@@ -2532,6 +2532,9 @@ void __builtin_ast_switch_add_case(Node *switch_node, Node *value, Node *body) {
     Node   *case_node = alloc_node(vm, ND_CASE);
     add_type(vm, node_ctl(switch_node)->cond);
     Type *cond_ty = node_ctl(switch_node)->cond->ty;
+    if (cond_ty && is_integer(cond_ty) && cond_ty->size > 8)
+        reflect_link_error(vm, "SwitchAddCase: a condition wider than 64 bits "
+                               "needs a quoted switch");
     long  v       = case_value(cond_ty, cc_eval(vm, value));
     node_ctl_mut(vm, case_node)->begin = v;
     node_ctl_mut(vm, case_node)->end   = v;

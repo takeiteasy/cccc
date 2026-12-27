@@ -460,6 +460,8 @@ bool eval_truthy(VirtualMachine *vm, Node *node);
 // be an integer type. Reuses the src/stdlib/wide_bitint.c runtime helpers so
 // the fold is bit-identical to the VM's own wide-_BitInt arithmetic.
 void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst);
+// The order of two values of integer type `ty` that eval_wide() wrote.
+long long wide_cmp(Type *ty, const uint64_t *a, const uint64_t *b);
 Node *expr(VirtualMachine *vm, Token **rest, Token *tok);
 MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok);
 TestFnRecord *find_neg_test_record(VirtualMachine *vm, const char *name);

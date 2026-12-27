@@ -395,6 +395,124 @@ void check_case_conflict(VirtualMachine *vm, Type *cond_ty, Node *chain,
     }
 }
 
+static bool is_wide_switch_type(Type *ty) {
+    return ty && is_integer(ty) && ty->size > 8;
+}
+
+// The host's `switch`, and the VM's, take at most 64 bits. A wider value goes
+// into a temporary, and the condition becomes the number of the matching case,
+// which add_wide_case() extends for each label.
+static void lower_wide_switch(VirtualMachine *vm, Node *sw) {
+    NodeCtl *ctl = node_ctl_mut(vm, sw);
+    add_type(vm, ctl->cond);
+    if (!is_wide_switch_type(ctl->cond->ty))
+        return;
+    Token *tok        = ctl->cond->tok;
+    ctl->switch_value = new_lvar(vm, "", 0, unqualified(vm, ctl->cond->ty));
+    Node *store = new_binary(vm, ND_ASSIGN,
+                             new_var_node(vm, ctl->switch_value, tok),
+                             ctl->cond, tok);
+    ctl->cond   = new_binary(vm, ND_COMMA, store, new_num(vm, -1, tok), tok);
+    add_type(vm, ctl->cond);
+}
+
+static void check_case_label_type(VirtualMachine *vm, Token *tok, Type *ty) {
+    if (ty && !is_integer(ty))
+        error_tok(vm, tok, "case label has type '%s', not an integer type",
+                  cc_type_spelling(vm, ty));
+}
+
+static Node *case_label(VirtualMachine *vm, Token **rest, Token *tok) {
+    Node *label = cc_expand_const_macro_calls(vm, conditional(vm, rest, tok));
+    add_type(vm, label);
+    check_case_label_type(vm, tok, label->ty);
+    return label;
+}
+
+static long case_bound(VirtualMachine *vm, Token **rest, Token *tok,
+                       Type *cond_ty, Type **layout_ty, LayoutOp *layout_op) {
+    Type *ty = NULL;
+    long  v  = const_expr_typed(vm, rest, tok, layout_ty, layout_op, &ty);
+    check_case_label_type(vm, tok, ty);
+    return case_value(cond_ty, v);
+}
+
+// Parses the label of `node`, or a GNU range `1 ... 5`, up to its ':'.
+static Token *parse_case_label(VirtualMachine *vm, Type *cond_ty, Node *node,
+                               Token *tok) {
+    NodeCtl *ctl = node_ctl_mut(vm, node);
+    ctl->begin   = case_bound(vm, &tok, tok, cond_ty, &ctl->case_begin_layout_ty,
+                              &ctl->case_begin_layout_is_align);
+    ctl->end                      = ctl->begin;
+    ctl->case_end_layout_ty       = ctl->case_begin_layout_ty;
+    ctl->case_end_layout_is_align = ctl->case_begin_layout_is_align;
+    if (equal(tok, "...")) {
+        ctl->end = case_bound(vm, &tok, tok->next, cond_ty,
+                              &ctl->case_end_layout_ty,
+                              &ctl->case_end_layout_is_align);
+        if (case_lt(case_unsigned(cond_ty), ctl->end, ctl->begin))
+            error_tok(vm, tok, "empty case range specified");
+    }
+    return tok;
+}
+
+// As parse_case_label(), and extends the condition of `sw`.
+static Token *add_wide_case(VirtualMachine *vm, Node *sw, Node *node,
+                            Token *tok) {
+    Obj      *value = node_ctl(sw)->switch_value;
+    Type     *ty    = value->ty;
+    int       words = ty->size / 8;
+    uint64_t *lo    = arena_alloc(&vm->compiler.parser_arena,
+                                  (size_t)ty->size * 2);
+    uint64_t *hi    = lo + words;
+    Token    *start = tok;
+    Node     *first = case_label(vm, &tok, tok), *last = NULL;
+    eval_wide(vm, first, ty, lo);
+    memcpy(hi, lo, (size_t)ty->size);
+    if (equal(tok, "...")) {
+        last = case_label(vm, &tok, tok->next);
+        eval_wide(vm, last, ty, hi);
+        if (wide_cmp(ty, hi, lo) < 0)
+            error_tok(vm, tok, "empty case range specified");
+    }
+    long number = node_ctl_mut(vm, sw)->end++;
+    node_ctl_mut(vm, node)->wide_bounds = lo;
+    node_ctl_mut(vm, node)->begin       = number;
+    node_ctl_mut(vm, node)->end         = number;
+
+    first      = new_cast(vm, first, ty);
+    Node *test = new_binary(vm, last ? ND_LE : ND_EQ,
+                            last ? first : new_var_node(vm, value, start),
+                            last ? new_var_node(vm, value, start) : first,
+                            start);
+    if (last)
+        test = new_binary(vm, ND_LOGAND, test,
+                          new_binary(vm, ND_LE, new_var_node(vm, value, start),
+                                     new_cast(vm, last, ty), start),
+                          start);
+    Node *pick                   = new_node(vm, ND_COND, start);
+    node_ctl_mut(vm, pick)->cond = test;
+    node_ctl_mut(vm, pick)->then = new_num(vm, number, start);
+    node_ctl_mut(vm, pick)->els  = node_ctl(sw)->cond->rhs;
+    node_ctl(sw)->cond->rhs      = pick;
+    add_type(vm, pick);
+    return tok;
+}
+
+static void check_wide_case_conflicts(VirtualMachine *vm, Node *sw) {
+    Type *ty = node_ctl(sw)->switch_value->ty;
+    for (Node *c = node_ctl(sw)->case_next; c; c = node_ctl(c)->case_next) {
+        const uint64_t *lo = node_ctl(c)->wide_bounds, *hi = lo + ty->size / 8;
+        for (Node *o = node_ctl(c)->case_next; o; o = node_ctl(o)->case_next) {
+            const uint64_t *other = node_ctl(o)->wide_bounds;
+            if (wide_cmp(ty, other, hi) <= 0 &&
+                wide_cmp(ty, lo, other + ty->size / 8) <= 0)
+                error_tok(vm, c->tok->loc > o->tok->loc ? c->tok : o->tok,
+                          "duplicate (or overlapping) case value");
+        }
+    }
+}
+
 static bool declared_cleanup_var(VirtualMachine *vm,
                                  VarScopeNode   *vars_before) {
     for (VarScopeNode *sv = vm->compiler.scope->vars; sv != vars_before;
@@ -829,6 +947,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         check_condition_operands(vm, node);
         cc_reject_dependent(vm, node_ctl(node)->cond);
         tok        = skip(vm, tok, ")");
+        lower_wide_switch(vm, node);
 
         if (vm->compiler.warnings & CCCC_WARN_SWITCH_BOOL) {
             add_type(vm, node_ctl(node)->cond);
@@ -859,10 +978,13 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         // the fully-populated case_next chain) rather than at case
         // registration so sequential and nested duplicate labels report
         // identically.
-        for (Node *c1 = node_ctl(node)->case_next; c1;
-             c1       = node_ctl(c1)->case_next)
-            check_case_conflict(vm, node_ctl(node)->cond->ty,
-                                node_ctl(c1)->case_next, c1);
+        if (node_ctl(node)->switch_value)
+            check_wide_case_conflicts(vm, node);
+        else
+            for (Node *c1 = node_ctl(node)->case_next; c1;
+                 c1       = node_ctl(c1)->case_next)
+                check_case_conflict(vm, node_ctl(node)->cond->ty,
+                                    node_ctl(c1)->case_next, c1);
 
         if (vm->compiler.warnings &
             (CCCC_WARN_SWITCH | CCCC_WARN_SWITCH_ENUM)) {
@@ -949,39 +1071,15 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             return new_node(vm, ND_NULL_EXPR, tok);
         }
 
-        Node *node                  = new_node(vm, ND_CASE, tok);
-        Type *begin_layout_ty       = NULL;
-        LayoutOp begin_layout_is_align = LAYOUT_SIZEOF;
-        Type    *cond_ty = node_ctl(vm->compiler.current_switch)->cond->ty;
-        long     begin   = case_value(
-            cond_ty, const_expr_layout(vm, &tok, tok->next, &begin_layout_ty,
-                                       &begin_layout_is_align));
-        long     end;
-        Type *end_layout_ty       = begin_layout_ty;
-        LayoutOp end_layout_is_align = begin_layout_is_align;
-
-        if (equal(tok, "...")) {
-            // [GNU] Case ranges, e.g. "case 1 ... 5:"
-            end = case_value(cond_ty, const_expr_layout(vm, &tok, tok->next,
-                                                        &end_layout_ty,
-                                                        &end_layout_is_align));
-            if (case_lt(case_unsigned(cond_ty), end, begin))
-                error_tok(vm, tok, "empty case range specified");
-        } else {
-            end = begin;
-        }
-
-        tok         = skip(vm, tok, ":");
+        Node *node = new_node(vm, ND_CASE, tok);
+        Node *sw   = vm->compiler.current_switch;
+        if (node_ctl(sw)->switch_value)
+            tok = add_wide_case(vm, sw, node, tok->next);
+        else
+            tok = parse_case_label(vm, node_ctl(sw)->cond->ty, node, tok->next);
+        tok                           = skip(vm, tok, ":");
         node_ctl_mut(vm, node)->label = new_unique_name(vm);
-        node->lhs   = stmt_or_decl(vm, rest, tok, in_substatement);
-        node_ctl_mut(vm, node)->begin = begin;
-        node_ctl_mut(vm, node)->end   = end;
-        // see Node.case_begin_layout_ty's own comment.
-        node_ctl_mut(vm, node)->case_begin_layout_ty = begin_layout_ty;
-        node_ctl_mut(vm, node)->case_end_layout_ty   = end_layout_ty;
-        node_ctl_mut(vm, node)->case_begin_layout_is_align =
-            begin_layout_is_align;
-        node_ctl_mut(vm, node)->case_end_layout_is_align = end_layout_is_align;
+        node->lhs = stmt_or_decl(vm, rest, tok, in_substatement);
         node_ctl_mut(vm, node)->case_next =
             node_ctl(vm->compiler.current_switch)->case_next;
         node_ctl_mut(vm, vm->compiler.current_switch)->case_next = node;

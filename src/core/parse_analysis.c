@@ -355,6 +355,23 @@ void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst) {
     }
 }
 
+long long wide_cmp(Type *ty, const uint64_t *a, const uint64_t *b) {
+    int words, width;
+    wide_words_of(ty, &words, &width);
+    if (words <= 2)
+        return __cccc_bitint_cmp(a, b, words, width, !ty->is_unsigned);
+    // The VM's own comparison stops at 128 bits.
+    int  sign_bit = (width - 1) & 63;
+    bool a_neg    = !ty->is_unsigned && (a[words - 1] >> sign_bit & 1);
+    bool b_neg    = !ty->is_unsigned && (b[words - 1] >> sign_bit & 1);
+    if (a_neg != b_neg)
+        return a_neg ? -1 : 1;
+    for (int i = words - 1; i >= 0; i--)
+        if (a[i] != b[i])
+            return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
 // compare two (possibly mixed narrow/wide) operands at their common
 // width, for eval2's EQ/NE/LT/LE arms when either side is a wide _BitInt.
 // Signedness is keyed off the left operand only, matching the pre-existing

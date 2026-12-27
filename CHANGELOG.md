@@ -103,6 +103,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Atomic access to an `_Atomic` member that a packed struct misaligns no longer faults in a native build with clang on aarch64: `p.a[i] = 3`, `p.a *= 3`, `atomic_fetch_add(&p.f, 1)`.
 - **`return f(2);` passes an `__int128` or wide `_BitInt` argument under `cccc run`.** `f` read whatever its own frame held there.
 - In a native build, two negative `_BitInt` values wider than 128 bits compare in the right order.
+- **A `switch` on an `__int128` or a `_BitInt` over 64 bits works**, with labels and ranges of up to 128 bits. It always took `default` under `cccc run`, a native build cut labels to 64 bits, and over 128 bits it did not compile.
+- `case 1.5:` is an error, as in clang and gcc. It meant `case 1:`.
 
 ## [0.40.0] - 2026-12-25
 
