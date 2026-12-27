@@ -2572,6 +2572,19 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_BITNOT:
         case ND_ADDR:
         case ND_DEREF: {
+            // An anonymous member has no name to take the address of.
+            if (node->kind == ND_ADDR && node->lhs &&
+                node->lhs->kind == ND_MEMBER && node->lhs->member &&
+                !node->lhs->member->name) {
+                Node outer = {.kind = ND_ADDR,
+                              .tok  = node->tok,
+                              .lhs  = node->lhs->lhs,
+                              .ty   = pointer_to(vm, node->lhs->lhs->ty)};
+                fprintf(f, "((void *)((char *)");
+                serialize_expr(f, vm, ctx, &outer, node_prec);
+                fprintf(f, " + %d))", node->lhs->member->offset);
+                break;
+            }
             // & never distributes over a comma chain -- C's comma
             // operator yields an rvalue even when its last operand is an
             // lvalue, so the naive spelling of `&(struct P){30, 12}`
