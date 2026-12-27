@@ -341,14 +341,14 @@ bool can_emit_tail_call(VirtualMachine *vm, Node *expr) {
     int nargs = 0;
     for (Node *a = expr->args; a; a = a->next) {
         nargs++;
-        // A complex arg's address is a compiler-synthesized scratch slot in
-        // *this* frame (gen_complex_arg_ptr), invisible to
+        // A complex or wide _BitInt arg's address is a compiler-synthesized
+        // scratch slot in *this* frame (gen_complex_arg_ptr), invisible to
         // tail_arg_carries_frame_addr/addr_escapes below since it never
         // appears as such in the AST. CALLT reuses the caller's frame, so
         // that address would dangle the instant the callee's prologue
         // overwrites the slot -- same hazard class as. Reject
         // outright rather than trying to teach the escape scan about it.
-        if (is_complex(a->ty))
+        if (is_complex(a->ty) || is_wide_bitint(a->ty))
             return false;
     }
     if (nargs > 8)
