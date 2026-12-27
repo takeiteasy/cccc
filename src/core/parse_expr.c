@@ -40,6 +40,7 @@ Node *expr(VirtualMachine *vm, Token **rest, Token *tok) {
 }
 
 double eval_double(VirtualMachine *vm, Node *node) {
+    cc_stack_check(vm, node->tok);
     add_type(vm, node);
 
     // _Decimal32/64/128: node->fval is never populated for these -- the
@@ -118,6 +119,7 @@ double eval_double(VirtualMachine *vm, Node *node) {
 // exactly. gen_complex_expr uses the naive textbook formulas (no Smith
 // scaling); so does this.
 void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im) {
+    cc_stack_check(vm, node->tok);
     add_type(vm, node);
 
     // A real operand undergoes the usual real->complex conversion: (r, 0).

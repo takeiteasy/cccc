@@ -21,6 +21,7 @@
 // `return 0` appended where the end can be reached, and -Wdiv-by-zero.
 
 #include "./parse_internal.h"
+#include "host.h"
 
 // How a program point is reached. LIVE_UNNAMED: only when an enum holds a value
 // that no enumerator names, by falling out of a `switch` that handles them all.
@@ -166,6 +167,7 @@ static void check_divisor(Flow *f, Node *div) {
 static Live flow_expr(Flow *f, Node *node, Live live) {
     if (!node)
         return live;
+    cc_stack_check(f->vm, node->tok);
     switch (node->kind) {
         case ND_NUM:
         case ND_VAR:

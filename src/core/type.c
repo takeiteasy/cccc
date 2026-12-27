@@ -2129,6 +2129,7 @@ static bool depends_on_comptime(Node *node) {
 void add_type(VirtualMachine *vm, Node *node) {
     if (!node || (node->ty && node->kind != ND_COMPLEX))
         return;
+    cc_stack_check(vm, node->tok);
 
     add_type(vm, node->lhs);
     add_type(vm, node->rhs);

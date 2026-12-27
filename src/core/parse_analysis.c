@@ -22,6 +22,7 @@
 // allocation tracking, and the flow-sensitive nonnull checker.
 
 #include "./parse_internal.h"
+#include "host.h"
 
 int64_t eval(VirtualMachine *vm, Node *node) {
     return eval2(vm, node, NULL);
@@ -163,6 +164,7 @@ bool eval_truthy(VirtualMachine *vm, Node *node) {
 // coverage, but every arithmetic/bitwise/shift op routes through the
 // wide_bitint.c word-array helpers instead of native int64_t operators.
 static void eval_wide_node(VirtualMachine *vm, Node *node, uint64_t *dst) {
+    cc_stack_check(vm, node->tok);
     add_type(vm, node);
     Type *ty = node->ty;
     int   words, width;
@@ -400,6 +402,7 @@ static int64_t wrap_to_int_type(Type *ty, int64_t v) {
 }
 
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
+    cc_stack_check(vm, node->tok);
     add_type(vm, node);
 
     // Already reported, and an error node may have no operands.
@@ -637,6 +640,7 @@ static bool is_offsetof_null_base(Node *node) {
 }
 
 static bool is_offsetof_chain(VirtualMachine *vm, Node *node) {
+    cc_stack_check(vm, node->tok);
     switch (node->kind) {
         case ND_MEMBER:
         case ND_DEREF:
@@ -655,6 +659,7 @@ static bool is_offsetof_chain(VirtualMachine *vm, Node *node) {
 // `evaluated` is false in the operand a constant `&&` or `||` skips, where
 // `1/0` does no harm.
 static bool is_const_operand(VirtualMachine *vm, Node *node, bool evaluated) {
+    cc_stack_check(vm, node->tok);
     add_type(vm, node);
     // eval() has no value for one.
     if (node->ty && node->ty->kind == TY_BITINT && node->ty->size > 16)
@@ -1193,6 +1198,10 @@ bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
     return true;
 }
 
+// The first walk over a finished body, so the one that refuses a tree too deep
+// for the others, which do not check the stack: 256 MB leaves them 2.6 KB a level.
+#define MAX_TREE_DEPTH 100000
+
 // post-parse pass resolving deferred __builtin_object_size queries on
 // malloc-tracked pointers. Must run after the whole function body has been
 // parsed (mirrors resolve_goto_labels) so that a reassignment or address-of
@@ -1201,11 +1210,13 @@ bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
 // allocation size is only trusted when it is assigned exactly once (its
 // declaration initializer, exempted via Obj.objsize_init_assign) and never
 // has its address taken.
-static void objsize_poison_scan(Node *node) {
+static void objsize_poison_scan(VirtualMachine *vm, Node *node, int depth) {
     // Iterate the `next` chain rather than recursing on it — a function body
     // is a linked list of statements, and recursing here would blow the host
     // stack on long straight-line bodies (unlike ND_COMMA trees elsewhere in
     // the parser, which are deliberately kept balanced for this reason).
+    if (node && depth > MAX_TREE_DEPTH)
+        error_tok(vm, node->tok, "nesting too deep");
     for (; node; node = node->next) {
         switch (node->kind) {
             case ND_ASSIGN:
@@ -1238,16 +1249,16 @@ static void objsize_poison_scan(Node *node) {
             default:
                 break;
         }
-        objsize_poison_scan(node->lhs);
-        objsize_poison_scan(node->rhs);
-        objsize_poison_scan(node_ctl(node)->cond);
-        objsize_poison_scan(node_ctl(node)->then);
-        objsize_poison_scan(node_ctl(node)->els);
-        objsize_poison_scan(node_ctl(node)->init);
-        objsize_poison_scan(node_ctl(node)->inc);
-        objsize_poison_scan(node->body);
+        objsize_poison_scan(vm, node->lhs, depth + 1);
+        objsize_poison_scan(vm, node->rhs, depth + 1);
+        objsize_poison_scan(vm, node_ctl(node)->cond, depth + 1);
+        objsize_poison_scan(vm, node_ctl(node)->then, depth + 1);
+        objsize_poison_scan(vm, node_ctl(node)->els, depth + 1);
+        objsize_poison_scan(vm, node_ctl(node)->init, depth + 1);
+        objsize_poison_scan(vm, node_ctl(node)->inc, depth + 1);
+        objsize_poison_scan(vm, node->body, depth + 1);
         for (Node *a = node->args; a; a = a->next)
-            objsize_poison_scan(a);
+            objsize_poison_scan(vm, a, depth + 1);
     }
 }
 
@@ -1685,7 +1696,7 @@ void resolve_objsize_queries(VirtualMachine *vm, Node *body) {
     // the same Obj — see codegen's static-link walk), and that poisoning
     // must land on the shared Obj before the enclosing function's own
     // resolve_objsize_queries call reads objsize_unsafe.
-    objsize_poison_scan(body);
+    objsize_poison_scan(vm, body, 0);
     for (struct ObjSizeQuery *q = vm->compiler.objsize_queries; q;
          q                      = q->next) {
         // subtract the interior-pointer offset (0 for a bare

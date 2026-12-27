@@ -18,6 +18,7 @@
 */
 
 #include "codegen_internal.h"
+#include "host.h"
 #include "parse_internal.h"
 
 // Evaluates `args[0..n)` into `regs[0..n)`. An argument holding a call
@@ -3418,6 +3419,8 @@ static void emit_aggregate_race_check(VirtualMachine *vm, Node *node,
 }
 
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg) {
+    if (node)
+        cc_stack_check(vm, node->tok);
     if (node && dest_reg != REG_ZERO)
         mark_frame_value(vm, node);
     gen_expr_value(vm, node, dest_reg);

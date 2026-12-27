@@ -18,6 +18,7 @@
 */
 
 #include "./codegen_internal.h"
+#include "host.h"
 #include "./parse_internal.h"
 #include "./serialize_internal.h"
 #include "wait_stop.h"
@@ -907,6 +908,7 @@ void cc_reject_nested_value(VirtualMachine *vm, Obj *fn, Token *tok) {
 }
 
 void gen_addr(VirtualMachine *vm, Node *node, int dest_reg) {
+    cc_stack_check(vm, node->tok);
     switch (node->kind) {
         case ND_VAR:
             if (node->var->is_function) {
@@ -1151,6 +1153,7 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
                       int imag_reg) {
     if (!node)
         error("codegen: null complex expression node");
+    cc_stack_check(vm, node->tok);
 
     if (!is_complex(node->ty)) {
         gen_expr(vm, node, real_reg);

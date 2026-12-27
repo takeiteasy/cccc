@@ -3641,6 +3641,8 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
 
 void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     Node *node, int parent_prec) {
+    if (node)
+        cc_stack_check(vm, node->tok);
     // No subtree of an effect-free one needs looking at again.
     bool pure = !ctx->seq_pure && node && !seq_has_effects(ctx, node);
     if (!ctx->seq_pure && !pure && serialize_sequenced(f, vm, ctx, node))

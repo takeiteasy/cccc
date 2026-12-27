@@ -278,7 +278,7 @@ Attribute support (`__attribute__((...))` and `[[...]]`) has its own reference: 
 
 ## Limits
 
-Nested expressions, statements, blocks, declarators, initializers and `#if` expressions are limited only by the compiler's 256 MB stack, tens of thousands of levels deep. Deeper input is an error, `nesting too deep`.
+Nested expressions, statements, blocks, declarators, initializers and `#if` expressions can be tens of thousands of levels deep; the limit is the compiler's 256 MB stack, or 100,000 levels in a function body. Deeper input is an error, `nesting too deep`.
 
 ## See also
 
