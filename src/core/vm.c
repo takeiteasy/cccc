@@ -2916,8 +2916,13 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
 
     bool          live             = vm->compiler.comptime.comptime_on_live_stack;
     LiveStackSave live_save;
+    FReg          saved_fregs[NUM_REGS];
+    // A builtin that comptime code called can run more of it, on top.
+    bool nested = !live && vm->comptime_depth > 0;
     if (live)
         live_stack_enter(vm, &live_save);
+    else if (nested)
+        memcpy(saved_fregs, vm->fregs, sizeof(saved_fregs));
     else {
         vm->sp = vm->initial_sp;
         vm->bp = vm->initial_bp;
@@ -2990,6 +2995,8 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     memcpy(vm->regs, saved_regs, sizeof(saved_regs));
     if (live)
         live_stack_leave(vm, &live_save);
+    else if (nested)
+        memcpy(vm->fregs, saved_fregs, sizeof(saved_fregs));
     vm->compiler.current_fn = saved_current_fn;
     vm->current_tls_seg     = saved_tls_seg;
     vm->current_tls_size    = saved_tls_size;
