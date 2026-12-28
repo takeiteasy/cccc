@@ -1,6 +1,7 @@
 // testcheck -- run one loose test file against a cccc binary.
 //
-//   testcheck [--timeout SECS] [--native | --leaks] [--suite] <cccc> <test.c>
+//   testcheck [--timeout SECS] [--native | --leaks | --asan] [--suite]
+//             <cccc> <test.c>
 //   testcheck --lint <test.c>...        compile every pattern, run nothing
 //
 // --suite treats the file as a tests/suites/ suite: no CCCC_FLAGS means
@@ -11,6 +12,9 @@
 // followed. Guest malloc is made visible with -V unless the test needs the VM
 // heap (-V, --testing, or CCCC_LEAKS_KEEP_VM_HEAP). An
 // EXPECT_COMPILE_ERROR test is not rerun: error() exits without teardown.
+//
+// --asan is for a sanitizer build of cccc: any sanitizer report fails the test,
+// also when it expects an error.
 //
 // --native builds the test as a native executable and runs the binary (a --testing
 // test runs as --testing=native). It skips tests that expect a compile error,
@@ -41,6 +45,7 @@
 //   CCCC_EXPECT_LEAK[: reason]     a leak found by --leaks is not a failure
 //   CCCC_LEAKS_KEEP_VM_HEAP        --leaks does not inject -V
 //   CCCC_LEAKS_SKIP: reason        left out of the --leaks pass
+//   CCCC_ASAN_SKIP: reason         left out of the --asan pass
 //   CCCC_SAFETY_OFF: names -- why  suites only: detectors test_safety leaves off
 // Otherwise the program must exit 42 (see pass_rule()).
 //
@@ -90,7 +95,7 @@ typedef struct {
     int   nexpect_out, nreject_out, nexpect_err, nreject_err;
     int   compile_error, runtime_error;
     int   testing, build, drives_output;
-    char *native_skip, *native_gcc_macos_skip, *leaks_skip, *vm_skip;
+    char *native_skip, *native_gcc_macos_skip, *leaks_skip, *asan_skip, *vm_skip;
     char *host_cc[MAX_ARGS];
     int   nhost_cc, host_cc_check, no_include_dir;
     char *env[MAX_ARGS];
@@ -229,6 +234,10 @@ static char *apply_directive(Header *h, char *p, const char *file) {
         }
         if (!strcmp(name, "CCCC_LEAKS_SKIP")) {
             h->leaks_skip = strdup(*v ? v : "CCCC_LEAKS_SKIP");
+            return NULL;
+        }
+        if (!strcmp(name, "CCCC_ASAN_SKIP")) {
+            h->asan_skip = strdup(*v ? v : "CCCC_ASAN_SKIP");
             return NULL;
         }
         if (!strcmp(name, "CCCC_SAFETY_OFF")) // read by build.c's test_safety
@@ -981,8 +990,17 @@ static int leak_pass(const Header *h, char *const *args, int timeout,
     return 0;
 }
 
+static int has_sanitizer_report(const Buf *b) {
+    static const char *const marks[] = {
+        "ERROR: AddressSanitizer", "ERROR: LeakSanitizer", ": runtime error: "};
+    for (size_t i = 0; i < sizeof(marks) / sizeof(*marks); i++)
+        if (b->len && memmem(b->data, b->len, marks[i], strlen(marks[i])))
+            return 1;
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    int timeout = 600, native = 0, leaks = 0, suite = 0, a = 1;
+    int timeout = 600, native = 0, leaks = 0, asan = 0, suite = 0, a = 1;
 #ifdef __linux__
     prctl(PR_SET_CHILD_SUBREAPER, 1);
 #endif
@@ -999,6 +1017,9 @@ int main(int argc, char **argv) {
         } else if (a < argc && !strcmp(argv[a], "--leaks")) {
             leaks = 1;
             a++;
+        } else if (a < argc && !strcmp(argv[a], "--asan")) {
+            asan = 1;
+            a++;
         } else if (a < argc && !strcmp(argv[a], "--suite")) {
             suite = 1;
             a++;
@@ -1007,10 +1028,12 @@ int main(int argc, char **argv) {
         }
     }
     if (argc - a != 2)
-        die("usage: testcheck [--timeout SECS] [--native | --leaks] [--suite] "
-            "<cccc> <test.c> | --lint <test.c>...");
-    if (native && leaks)
-        die("testcheck: --native and --leaks are exclusive");
+        die("usage: testcheck [--timeout SECS] [--native | --leaks | --asan] "
+            "[--suite] <cccc> <test.c> | --lint <test.c>...");
+    if (asan) // --leaks looks for leaks
+        setenv("ASAN_OPTIONS", "detect_leaks=0", 0);
+    if (native + leaks + asan > 1)
+        die("testcheck: --native, --leaks and --asan are exclusive");
     const char *cccc = argv[a], *file = argv[a + 1];
 
     Header      h = {0};
@@ -1021,6 +1044,10 @@ int main(int argc, char **argv) {
     }
     if (leaks && h.leaks_skip) {
         printf("SKIP %s: %s\n", file, h.leaks_skip);
+        return 0;
+    }
+    if (asan && h.asan_skip) {
+        printf("SKIP %s: %s\n", file, h.asan_skip);
         return 0;
     }
 
@@ -1155,6 +1182,9 @@ int main(int argc, char **argv) {
             why = h.testing ? "test run failed" : "expected exit 42";
         }
     }
+    if (asan && status != -1 &&
+        (has_sanitizer_report(&out) || has_sanitizer_report(&err)))
+        why = "sanitizer report";
     if (!why && !check_patterns(&h, &out, &err, file))
         why = "";
     if (!why && h.testing && !check_failure_lines(&h, &out, &err, file))

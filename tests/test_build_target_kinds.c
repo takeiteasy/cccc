@@ -2,7 +2,7 @@
 // CCCC_EXPECT_STDOUT: build succeeded \(4 targets, 0 errors\)
 // CCCC_EXPECT_STDOUT: ar rcs
 // CCCC_EXPECT_STDOUT: -shared
-// CCCC_EXPECT_STDOUT: cccc .*-o .*/bin/
+// CCCC_EXPECT_STDOUT: cccc([_-][a-z]+)? .*-o .*/bin/
 //
 // Dry-run all four target kinds (exe, static, dynamic, cccc executable) in
 // one graph. Asserts `ar rcs` for the static lib, `-shared` for the dynamic

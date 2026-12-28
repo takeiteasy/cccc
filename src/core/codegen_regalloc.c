@@ -319,9 +319,9 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                     long long slot  = var->offset + rel->offset;
                     long long token = CCCC_FFI_TOKEN_BASE - ffi_idx;
                     if (var->is_tls)
-                        *(long long *)(vm->tls_template + slot) = token;
+                        memcpy(vm->tls_template + slot, &token, sizeof token);
                     else
-                        *(long long *)(vm->data_seg + slot) = token;
+                        memcpy(vm->data_seg + slot, &token, sizeof token);
                     continue;
                 }
             }
@@ -349,9 +349,9 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                     (long long)(intptr_t)vm->compiler.cdata_table[cd].addr +
                     rel->addend;
                 if (var->is_tls)
-                    *(long long *)(vm->tls_template + slot) = host;
+                    memcpy(vm->tls_template + slot, &host, sizeof host);
                 else
-                    *(long long *)(vm->data_seg + slot) = host;
+                    memcpy(vm->data_seg + slot, &host, sizeof host);
                 continue;
             }
             if (!target->is_definition && !target->is_tentative &&
@@ -385,11 +385,11 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
         if (var->is_tls) {
             // TLS pointer initialiser: patch into tls_template and record
             // the reloc so it can be re-applied after.c4 load.
-            *(long long *)(vm->tls_template + slot_offset) = value;
+            memcpy(vm->tls_template + slot_offset, &value, sizeof value);
             add_tls_reloc(vm, slot_offset, segment, target_offset,
                           rel->addend);
         } else {
-            *(long long *)(vm->data_seg + slot_offset) = value;
+            memcpy(vm->data_seg + slot_offset, &value, sizeof value);
             add_data_reloc(vm, slot_offset, segment, target_offset,
                            rel->addend);
         }

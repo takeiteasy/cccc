@@ -337,8 +337,8 @@ static inline float __cccc_native_getpayloadf(const float *x) {
 }
 
 static inline int __cccc_c23_setpayload(double *x, double payload, int quiet) {
-    if (payload < 0.0 || payload != (double)(uint64_t)payload ||
-        (uint64_t)payload > __CCCC_C23_DBL_PAYLOAD_MAX ||
+    if (!(payload >= 0.0) || payload > (double)__CCCC_C23_DBL_PAYLOAD_MAX ||
+        payload != (double)(uint64_t)payload ||
         (!quiet && (uint64_t)payload == 0)) {
         *x = 0.0;
         return 1;
@@ -350,8 +350,8 @@ static inline int __cccc_c23_setpayload(double *x, double payload, int quiet) {
     return 0;
 }
 static inline int __cccc_c23_setpayloadf(float *x, float payload, int quiet) {
-    if (payload < 0.0f || payload != (float)(uint32_t)payload ||
-        (uint32_t)payload > __CCCC_C23_FLT_PAYLOAD_MAX ||
+    if (!(payload >= 0.0f) || payload > (float)__CCCC_C23_FLT_PAYLOAD_MAX ||
+        payload != (float)(uint32_t)payload ||
         (!quiet && (uint32_t)payload == 0)) {
         *x = 0.0f;
         return 1;

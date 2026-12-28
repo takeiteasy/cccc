@@ -43,6 +43,7 @@ builds its own fresh copy, so `make` is not required first. See
 | `test_release` | `test` against the `-O2` `cccc-release` binary |
 | `test_msan` | `test` against an MSan build (Linux + clang) |
 | `test_ubsan` / `test_asan` / `test_tsan` | `test` against a UBSan, ASan+UBSan or TSan build; `test_ubsan` and `test_asan` abort on any UBSan report. `test_tsan` caps each suite step at 600s (`StepTimeout`), so a stall fails fast |
+| `test_asan_loose` | The loose tests against the ASan+UBSan build. Any report but a leak fails a test, also one that expects an error |
 | `opt_test_O1` / `_O2` / `_O3` | `test` against cccc built at that host `-O` level |
 
 Each suite is its own build target, so `-j8` parallelises across
@@ -167,6 +168,10 @@ use `--testing`, `-fno-vm-heap`, or carry `CCCC_LEAKS_KEEP_VM_HEAP`.
 | `CCCC_LEAKS_SKIP: reason` | left out of the pass; the reason cites the open ticket for a known compiler bug, or names what cccc cannot follow (a guest fork) or what the leak tool reports in the host libc |
 
 A suite takes `CCCC_LEAKS_SKIP` in its header like the other two lines.
+
+### Sanitizer pass
+
+`test_asan_loose` runs every loose test through `testcheck --asan` against `cccc-asan`. `CCCC_ASAN_SKIP: reason` leaves a test out, for one whose point is an access the sanitizer reports first.
 
 ### Not covered
 

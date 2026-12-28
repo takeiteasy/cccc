@@ -54,7 +54,9 @@ Before tagging, run the full matrix:
 ./cccc build build.c --target=opt_test_O3   # host -O3
 ./cccc build build.c --target=test_ubsan   # suites against cccc-ubsan
 ./cccc build build.c --target=test_asan    # suites against cccc-asan
+./cccc build build.c --target=test_asan_loose  # loose tests against cccc-asan
 ./cccc build build.c --target=test_tsan    # suites against cccc-tsan
+./cccc build build.c --target=test_extra   # also on Linux amd64 and arm64
 ```
 
 The `opt_test_*` targets exist to catch UB the interpreter gets away with at

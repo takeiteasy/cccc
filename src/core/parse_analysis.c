@@ -455,14 +455,17 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
 
     switch (node->kind) {
         case ND_ADD:
-            return wrap_to_int_type(node->ty, eval2(vm, node->lhs, label) +
-                                                  eval(vm, node->rhs));
+            return wrap_to_int_type(
+                node->ty, (int64_t)((uint64_t)eval2(vm, node->lhs, label) +
+                                    (uint64_t)eval(vm, node->rhs)));
         case ND_SUB:
-            return wrap_to_int_type(node->ty, eval2(vm, node->lhs, label) -
-                                                  eval(vm, node->rhs));
+            return wrap_to_int_type(
+                node->ty, (int64_t)((uint64_t)eval2(vm, node->lhs, label) -
+                                    (uint64_t)eval(vm, node->rhs)));
         case ND_MUL:
-            return wrap_to_int_type(node->ty,
-                                    eval(vm, node->lhs) * eval(vm, node->rhs));
+            return wrap_to_int_type(
+                node->ty, (int64_t)((uint64_t)eval(vm, node->lhs) *
+                                    (uint64_t)eval(vm, node->rhs)));
         case ND_DIV: {
             int64_t rhs = eval(vm, node->rhs);
             if (rhs == 0)
@@ -476,7 +479,8 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                 node->ty, rhs == -1 ? (int64_t)(0 - (uint64_t)lhs) : lhs / rhs);
         }
         case ND_NEG:
-            return wrap_to_int_type(node->ty, -eval(vm, node->lhs));
+            return wrap_to_int_type(
+                node->ty, (int64_t)(0 - (uint64_t)eval(vm, node->lhs)));
         case ND_MOD: {
             int64_t rhs = eval(vm, node->rhs);
             if (rhs == 0)

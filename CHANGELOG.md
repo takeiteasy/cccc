@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Fixed
+
+- `setpayload` and its variants, constant expressions that overflow 64 bits, and pointers in the initializer of a packed struct no longer depend on undefined behaviour of the compiler that built cccc.
+
 ## [0.42.0] - 2026-12-28
 
 Structs get methods, constructors, keyed arguments with defaults, and operators, each from a header of its own that a program includes when it wants it. Attributes have one spelling, `@name`, and packed bit-fields are laid out as the system compiler does.

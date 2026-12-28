@@ -1,5 +1,6 @@
 // EXPECT_COMPILE_ERROR
 // CCCC_FLAGS: -fno-ffi
+// CCCC_ASAN_SKIP: the sanitizer reports the null access before cccc does
 // CCCC_EXPECT_STDOUT: Write of 4 byte\(s\) at .* is outside VM memory
 // CCCC_EXPECT_STDERR: compile-time macro 'poke' aborted
 

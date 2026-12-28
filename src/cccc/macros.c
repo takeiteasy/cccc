@@ -2895,9 +2895,10 @@ static void compile_pending_body(VirtualMachine *vm, ComptimePending *pd,
                     vm->text_seg[site->loc] = (Pc)obj_fn(def)->code_addr;
                 else if (site->kind == PS_ADDR)
                     cc_write_i64_at(vm, site->loc, to);
-                else
-                    *(long long *)(vm->data_seg + site->loc) =
-                        to + site->addend;
+                else {
+                    long long value = to + site->addend;
+                    memcpy(vm->data_seg + site->loc, &value, sizeof value);
+                }
             }
             for (ComptimePending **pp = &cc_tooling(vm)->comptime_pending; *pp;
                  pp                   = &(*pp)->next)

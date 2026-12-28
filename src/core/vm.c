@@ -2389,8 +2389,8 @@ void cc_patch_cdata_relocs(VirtualMachine *vm) {
         if (!addr)
             continue;
         long long host = (long long)(intptr_t)addr + r->addend;
-        *(long long *)((r->tls ? vm->tls_template : vm->data_seg) + r->slot) =
-            host;
+        memcpy((r->tls ? vm->tls_template : vm->data_seg) + r->slot, &host,
+               sizeof host);
     }
 }
 

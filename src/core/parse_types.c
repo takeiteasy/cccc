@@ -2151,7 +2151,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
             max_uval = (uint64_t)val;
         first_enum = false;
 
-        val++;
+        val = (int64_t)((uint64_t)val + 1);
     }
 
     *rest = attribute_list(vm, *rest, ty, NULL);

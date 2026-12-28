@@ -20,8 +20,9 @@
 //   test_leaks, test_safety (the suites with -3 added; part of test_extra),
 //   test / test_vm /
 //   test_native / test_release / test_msan / test_ubsan /
-//   test_asan / test_tsan; test_extra (the loose tests) = test_warnings /
-//   test_serialize / test_build_mode / test_macros / test_misc /
+//   test_asan / test_asan_loose / test_tsan;
+//   test_extra (the loose tests) = test_warnings / test_serialize /
+//   test_build_mode / test_macros / test_misc /
 //   test_native_loose (the loose tests as native builds) docs Doxygen HTML API
 //   docs for include/cccc/*.h (needs doxygen) build_cache_toolchain_smoke
 //   regression guard (same-arch, different-compiler-family --cache reuse;
@@ -1023,9 +1024,8 @@ static BuildTarget *make_testcheck(Builder *ctx) {
     return t;
 }
 
-// `native` runs each test through `testcheck --native` (native build); `leaks`
-// through `testcheck --leaks`.
-enum { LOOSE_VM, LOOSE_NATIVE, LOOSE_LEAKS };
+// Which pass `testcheck` makes: the default, --native, --leaks or --asan.
+enum { LOOSE_VM, LOOSE_NATIVE, LOOSE_LEAKS, LOOSE_ASAN };
 
 // Caps a leak-checked file, so a stall costs seconds instead of testcheck's
 // 600s default. A valgrind leak pass is legitimately 10-50x slower than a
@@ -1046,6 +1046,7 @@ static BuildTarget *area_tests_with(Builder *ctx, BuildTarget *cccc,
     snprintf(agg_name, sizeof(agg_name), "%s%s",
              mode == LOOSE_NATIVE  ? "native-loose-"
              : mode == LOOSE_LEAKS ? "leaks-"
+             : mode == LOOSE_ASAN  ? "asan-"
                                    : "",
              AREAS[area].target);
     BuildTarget *agg     = RunCustom(ctx, agg_name, "true");
@@ -1063,6 +1064,8 @@ static BuildTarget *area_tests_with(Builder *ctx, BuildTarget *cccc,
             else if (mode == LOOSE_LEAKS)
                 snprintf(modeflag, sizeof(modeflag), " --leaks --timeout %d",
                          leak_timeout(ctx));
+            else if (mode == LOOSE_ASAN)
+                snprintf(modeflag, sizeof(modeflag), " --asan");
             snprintf(cmd, sizeof(cmd), "\"%s\"%s \"%s\" %s",
                      TargetOutput(check), modeflag, TargetOutput(cccc),
                      files[i]);
@@ -1177,6 +1180,19 @@ BuildTarget *test_leaks(Builder *ctx) {
     DependsOn(all, leak_suite_tests(ctx, cccc, check));
     for (int i = 0; i < NAREAS; i++)
         DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_LEAKS));
+    return all;
+}
+
+// The loose tests against the binary test_asan runs the suites with.
+@build
+BuildTarget *test_asan_loose(Builder *ctx) {
+    BuildTarget *bt    = make_libbacktrace(ctx);
+    BuildTarget *cccc  = make_sanitizer_variant(ctx, bt, "cccc-asan",
+                                                "-fsanitize=address,undefined");
+    BuildTarget *check = make_testcheck(ctx);
+    BuildTarget *all   = RunCustom(ctx, "test-asan-loose", "true");
+    for (int i = 0; i < NAREAS; i++)
+        DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_ASAN));
     return all;
 }
 
