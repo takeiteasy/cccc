@@ -2138,17 +2138,7 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     strcmp_ty->params->next     = pointer_to(vm, ty_char);
     vm->compiler.builtin_strcmp = new_private_func_obj(vm, "strcmp", strcmp_ty);
 
-    // __builtin_memset/memcpy/memmove/memcmp -- GCC/clang recognise
-    // these as ordinary aliases of the libc functions of the same name
-    // (minus the __builtin_ prefix), forwarded here the same way
-    // __builtin_strlen/__builtin_strcmp already are: a private stub Obj,
-    // not in global scope, so it doesn't conflict with (or require) the
-    // user's own <string.h> declaration for the VM path. Signatures mirror
-    // include/string.h's own memset/memcpy/memmove/memcmp exactly.
-    // fixed the matching a native build/-m/--lowered gap: serialize_expr.c's
-    // ND_VAR case now prints these (and strlen/strcmp above) using their
-    // literal __builtin_ spelling, the same way it already did for
-    // builtin_alloca, so no native declaration is ever needed either.
+    // Private stubs as well. The signatures mirror include/string.h.
     Type *memset_ty               = func_type(vm, pointer_to(vm, ty_void));
     memset_ty->params             = pointer_to(vm, ty_void);
     memset_ty->params->next       = copy_type(vm, ty_int);
@@ -2184,6 +2174,14 @@ static void declare_builtin_functions(VirtualMachine *vm) {
     memcmp_ty->params->next->base->is_const = true;
     memcmp_ty->params->next->next           = copy_type(vm, ty_long);
     vm->compiler.builtin_memcmp = new_private_func_obj(vm, "memcmp", memcmp_ty);
+
+    // Nothing declares the libc names in lowered C.
+    Obj *stubs[] = {vm->compiler.builtin_strlen,  vm->compiler.builtin_strcmp,
+                    vm->compiler.builtin_memset,  vm->compiler.builtin_memcpy,
+                    vm->compiler.builtin_memmove, vm->compiler.builtin_memcmp};
+    for (size_t i = 0; i < sizeof stubs / sizeof *stubs; i++)
+        obj_attr_mut(vm, stubs[i])->builtin_spelling =
+            arena_format(vm, "__builtin_%s", stubs[i]->name);
 
     Type *malloc_ty             = func_type(vm, pointer_to(vm, ty_void));
     malloc_ty->params           = copy_type(vm, ty_long);
