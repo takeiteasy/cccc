@@ -1031,7 +1031,8 @@ int main(int argc, char **argv) {
         die("usage: testcheck [--timeout SECS] [--native | --leaks | --asan] "
             "[--suite] <cccc> <test.c> | --lint <test.c>...");
     if (asan) // --leaks looks for leaks
-        setenv("ASAN_OPTIONS", "detect_leaks=0", 0);
+        setenv("ASAN_OPTIONS",
+               "detect_leaks=0:detect_stack_use_after_return=1", 0);
     if (native + leaks + asan > 1)
         die("testcheck: --native, --leaks and --asan are exclusive");
     const char *cccc = argv[a], *file = argv[a + 1];

@@ -5503,12 +5503,11 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         return NULL;
     }
 
-    // 4. Build placeholder scope on the stack
-    Scope  quote_scope;
+    // 4. Build the placeholder scope. Not on the stack: a syntax error in the
+    //    template longjmps past this frame and leaves it on the chain.
+    enter_scope(vm);
+    Scope *quote_scope  = vm->compiler.scope;
     Scope *older_scopes = vm->compiler.all_scopes;
-    memset(&quote_scope, 0, sizeof(Scope));
-    quote_scope.next   = vm->compiler.scope;
-    vm->compiler.scope = &quote_scope;
 
     QuoteSubstState subst;
     memset(&subst, 0, sizeof(subst));
@@ -5520,7 +5519,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     for (int k = 1; k <= max_index; k++) {
         Node *arg  = (k - 1 < n) ? nodes[k - 1] : NULL;
         char *name = arena_format(vm, "$%d", k);
-        Obj  *var  = quote_push_placeholder(vm, &quote_scope, name, arg);
+        Obj  *var  = quote_push_placeholder(vm, quote_scope, name, arg);
         subst.placeholder_vars[k - 1] = var;
     }
 
@@ -5531,7 +5530,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
         char *name = arena_format(vm, "$@%d", k);
         // Type doesn't matter for splice placeholders — the whole
         // ND_EXPR_STMT wrapper is discarded during substitution.
-        Obj *var = quote_push_placeholder(vm, &quote_scope, name, NULL);
+        Obj *var = quote_push_placeholder(vm, quote_scope, name, NULL);
         var->is_splice_placeholder = true;
         subst.splice_vars[k - 1]   = var;
     }
@@ -5638,15 +5637,15 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
 
     // Comptime calls keep their scope until they expand, after quote_scope is
     // gone: its own calls, and those in the template's blocks.
-    quote_rebind_macro_scope(vm, result, &quote_scope, quote_scope.next);
+    quote_rebind_macro_scope(vm, result, quote_scope, quote_scope->next);
     for (Scope *sc = vm->compiler.all_scopes; sc != older_scopes;
          sc = sc->owned_next)
-        if (sc->next == &quote_scope)
-            sc->next = quote_scope.next;
+        if (sc->next == quote_scope)
+            sc->next = quote_scope->next;
 
     // 6. Restore outer scope, freeing any hashmap buckets accumulated in the
     //    quote scope (var_map from push_scope, tag_map from struct/enum tags).
-    while (vm->compiler.scope != quote_scope.next) {
+    while (vm->compiler.scope != quote_scope->next) {
         hashmap_deinit_borrowed(&vm->compiler.scope->var_map);
         hashmap_deinit_borrowed(&vm->compiler.scope->tag_map);
         vm->compiler.scope = vm->compiler.scope->next;
