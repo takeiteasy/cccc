@@ -26,6 +26,7 @@
  * | `@equals`, `@hash`, `@hashable`, `@equals_skip` | <cccc/derive/equality.h> |
  * | `@compare`, `@ordered`, `@compare_order(n)`, `@compare_desc` | <cccc/derive/compare.h> |
  * | `@dump`, `@dump_skip` | <cccc/derive/dump.h> |
+ * | `@clone`, `@destroy`, `@lifecycle`, `@clone_skip`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
  *
  * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.
  */
@@ -36,5 +37,6 @@
 #include <cccc/derive/compare.h>
 #include <cccc/derive/dump.h>
 #include <cccc/derive/equality.h>
+#include <cccc/derive/lifecycle.h>
 
 #endif // __CCCC_DERIVE_H

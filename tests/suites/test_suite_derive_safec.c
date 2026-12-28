@@ -80,3 +80,37 @@ typedef struct {
     int (*order)(const Named *, const Named *) = Named_compare;
     AssertEq(order(&a, &b), 0);
 }
+
+@lifecycle
+@equals
+typedef struct Owned {
+    int   n;
+    int  *v @owned @array @count(n);
+    char *raw @owned(n) @array @count(n);
+    char *text @owned @ntarray;
+    char *@owned *names @owned(n);
+    struct Owned *next @owned;
+} Owned;
+
+// Copying and freeing, with every pointer followed by the borrow checker.
+@borrowed int copy_and_free(const Owned *a) {
+    Owned b;
+    if (a->clone(&b))
+        return 1;
+    int n = b.n;
+    b.destroy();
+    return n;
+}
+
+@test void lifecycle_of_checked_pointers(void) {
+    Owned a = {.n = 2, .v = calloc(2, sizeof(int)), .raw = calloc(2, 1),
+               .names = calloc(2, sizeof(char *))};
+    Owned b;
+    AssertEq(copy_and_free(&a), 2);
+    AssertEq(a.clone(&b), 0);
+    AssertTrue(a == b && b.v != a.v);
+    b.v[1] = 3;
+    AssertTrue(a != b);
+    b.destroy();
+    a.destroy();
+}

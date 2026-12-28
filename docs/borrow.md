@@ -117,6 +117,8 @@ void drop(struct vec *v @owned) {
 | Setting such a member again | `v->data = malloc(4); v->data = malloc(8);` |
 | Handing on a struct after freeing a member, or handing on two copies of it | `t = *v; vec_drop(&t); vec_drop(v);` |
 
+[`@destroy`](derive-lifecycle.md) writes the function that frees all `@owned` members, and `@clone` one that copies them.
+
 What a member held before the function got the struct is [only judged in `@borrowed` code](borrow-strict.md#freeing-a-struct). Members without `@owned` are never reported.
 
 ## Pointers into an Object

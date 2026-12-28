@@ -7052,6 +7052,17 @@ Obj *__builtin_ast_type_method(Type *ty, const char *name) {
     return cc_type_method(vm, ty, name, vm->compiler.comptime.macro_call_tok);
 }
 
+CC_BUILTIN(__builtin_ast_type_method_so_far, 2);
+Obj *__builtin_ast_type_method_so_far(Type *ty, const char *name) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    lookup_type(vm, ty, "TypeMethodSoFar");
+    if (!name)
+        error_tok(vm, cc_comptime_site_tok(vm), "TypeMethodSoFar: no name");
+    return cc_type_method(vm, ty, name, NULL);
+}
+
 // Makes `T(...)`, where T is the type `fn` returns, a call of `fn`.
 CC_BUILTIN(__builtin_register_constructor, 1);
 void __builtin_register_constructor(Obj *fn) {

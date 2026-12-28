@@ -383,7 +383,8 @@ MemberHook *cc_add_member_hook(VirtualMachine *vm, MemberHook hook);
 MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
                                 const Token *name);
 // The function that is the operator `sym` for two operands of the struct or union
-// `ty`, or its method `name`; NULL is noted, and defining one later is an error.
+// `ty`, or its method `name`; NULL is noted, and defining one later is an error,
+// unless `tok` is NULL.
 Obj  *cc_type_operator(VirtualMachine *vm, Type *ty, const char *sym,
                        Token *tok);
 Obj  *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,

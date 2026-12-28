@@ -366,6 +366,13 @@ Obj *__builtin_ast_type_operator(Type *ty, const char *symbol);
  * @details Convenience wrapper: TypeMethod(ty, name).
  */
 Obj *__builtin_ast_type_method(Type *ty, const char *name);
+/*! @brief As TypeMethod(), but the method may still be defined after NULL.
+ * @param ty The struct or union.
+ * @param name The method's name.
+ * @return Its Obj*, or NULL.
+ * @details Convenience wrapper: TypeMethodSoFar(ty, name).
+ */
+Obj *__builtin_ast_type_method_so_far(Type *ty, const char *name);
 
 // Global Symbol Introspection
 /*! @brief Look up a global symbol by name.
@@ -822,6 +829,11 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @param ty The struct or union.
  * @param name The method's name. */
 #define TypeMethod(ty, name) __builtin_ast_type_method(ty, name)
+/*! @def TypeMethodSoFar
+ * @brief As TypeMethod, but the method may still be defined after NULL.
+ * @param ty The struct or union.
+ * @param name The method's name. */
+#define TypeMethodSoFar(ty, name) __builtin_ast_type_method_so_far(ty, name)
 
 /*! @def FindGlobal
  * @brief Look up a global symbol by name.

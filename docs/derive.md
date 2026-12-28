@@ -30,6 +30,8 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@compare` | `a < b`, `a <=> b` and the rest, `T_compare(&a, &b)` | `<cccc/derive/compare.h>` | [derive-compare.md](derive-compare.md) |
 | `@ordered` | `@equals` and `@compare` | the same | |
 | `@dump` | `a.dump(file)`, `T_dump(&a, file)` | `<cccc/derive/dump.h>` | [below](#dump) |
+| `@clone`, `@destroy` | `a.clone(&b)`, `a.destroy()` | `<cccc/derive/lifecycle.h>` | [derive-lifecycle.md](derive-lifecycle.md) |
+| `@lifecycle` | `@clone` and `@destroy` | the same | |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles a little
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
@@ -53,7 +55,7 @@ strings are equal but separate are then different. Say what it points to:
 | `int *p @content;` | One `int` |
 | `int *p @content(n);` | `n` of them, where `n` is an integer member |
 | `char *p @content(n);` | `n` bytes, zeros included |
-| `@owned` for `@content` | The same, and the struct [frees it](borrow.md#saying-who-frees-it) |
+| `@owned` for `@content` | The same, and the struct [frees it](derive-lifecycle.md) |
 
 `@count(n)` on a [checked pointer](checked-pointers-arrays.md) gives the length
 too: `int *v @owned @array @count(n);`.
@@ -96,8 +98,9 @@ struct Owner {
 
 A member that is itself a struct uses its type's own function, written by hand
 or generated: `==` for `@equals`, `<=>` for `@compare`, a method `hash` for
-`@hash`, a method `dump` for `@dump`. Without one, its members are taken one by one, so an inner struct
-needs no mark.
+`@hash`, a method `dump` for `@dump`, and [`clone` and
+`destroy`](derive-lifecycle.md#struct-members). Without one, its members are
+taken one by one, so an inner struct needs no mark.
 
 ```c
 typedef struct {
@@ -120,7 +123,9 @@ comes too late is an error.
 ## Leaving members out
 
 `@equals_skip` leaves a member out of `==`, the hash and the order, `@dump_skip`
-out of the output. These members have to be left out:
+out of the output, and [`@clone_skip`](derive-lifecycle.md#members-that-need-more-than-free)
+out of a copy. These members have to be left out, except for `@clone` and
+`@destroy`, which have [rules of their own](derive-lifecycle.md#what-is-refused):
 
 | Member | Why |
 |---|---|

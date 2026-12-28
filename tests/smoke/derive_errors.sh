@@ -66,3 +66,64 @@ refuses "@compare_order needs an integer constant" \
 printf '#include <cccc/derive.h>\n@dump struct F { int a; };\nint main(void) { return 42; }\n' >refused.c
 expect_exit 1 "$CCCC" run refused.c
 grep -qF "@dump needs #include <stdio.h>" err.txt || fail "@dump without <stdio.h>"
+
+headers='#include <cccc/derive.h>
+#include <stdlib.h>
+#include <dirent.h>
+#include <cccc/methods.h>'
+refuses "@clone needs a struct" '@clone union U { int a; };'
+refuses "@destroy needs a struct" '@destroy enum E { A };'
+refuses "undefined function: F_destroy" \
+    '@clone struct F { char *a @owned; }; void f(struct F *x) { F_clone(x, x); }'
+refuses "'a' is a FILE *, which 'free' does not close; mark it @free_with(fclose)" \
+    '@destroy struct F { FILE *a @owned; };'
+refuses "@free_with(closedir)" '@destroy struct F { DIR *a @owned; };'
+refuses "'a' is @free_with(fclose), and nothing says how to copy it; mark it @clone_skip" \
+    '@lifecycle struct F { FILE *a @owned @free_with(fclose); };'
+refuses "'a': @free_with needs @owned" 'struct F { FILE *a @free_with(fclose); };'
+refuses "@free_with is for members" 'FILE *a @free_with(fclose);'
+refuses "@free_with frees all that the member leads to" \
+    'struct F { int *a @owned(n) @free_with(free); int n; };'
+refuses "@free_with frees all that the member leads to" \
+    'struct F { char *@owned *a @owned @free_with(free); };'
+refuses "@free_with needs the name of a function that takes one pointer" \
+    'struct F { int *a @owned @free_with(abs); };'
+refuses "@free_with needs the name of a function that takes one pointer" \
+    'struct F { int *a @owned @free_with(1); };'
+refuses "@clone_skip is for members" '@clone_skip struct F { int a; };'
+refuses "@clone: 'a' points to void, so its size is not known; mark it @clone_skip" \
+    '@lifecycle struct F { void *a @owned; };'
+refuses "@destroy: 'a' points to a function" \
+    '@destroy struct F { void (*@owned a)(void); };'
+refuses "@destroy: 'a' is _Atomic" '@destroy struct F { int *_Atomic a @owned; };'
+refuses "@clone: 'b' is an array without a length, which is not copied; mark it @clone_skip" \
+    '@lifecycle struct F { int a; int b[]; };'
+refuses "'a' leads to a 'O', which ends in an array without a length" \
+    'struct O { int n; int v[]; }; @lifecycle struct F { struct O *a @owned; };'
+refuses "@clone: 'n' is @clone_skip, but 'a' needs it as its length" \
+    '@lifecycle struct F { int *a @owned(n); int n @clone_skip; };'
+refuses "'u' is a union that owns something" \
+    '@destroy struct F { union { int a; char *b @owned; } u; };'
+refuses "'(unnamed)' is a union that owns something" \
+    '@destroy struct F { union { int a; char *b @owned; }; };'
+refuses "'u' is a union that owns something" \
+    '@lifecycle struct F { int k; union { struct { char *b @owned; } s; int a; } u; };'
+refuses "@destroy: 'N' contains itself through a pointer; mark it @destroy too" \
+    'struct N { struct N *n @owned; }; @destroy struct F { struct N *a @owned; };'
+refuses "'a' is an array of 'W', which has to be defined before" \
+    'struct W; @destroy struct F { struct W *a @owned(n); int n; };'
+refuses "existing definition 'F_destroy'" '@lifecycle @destroy struct F { int a; };'
+own='typedef struct { int v; } I;'
+refuses "@clone: 'a' is a 'I', which has its own method 'destroy' but no 'clone'" \
+    "$own @method(destroy) void i_end(I *i); @lifecycle struct F { I a; };"
+refuses "@clone: 'a' is a 'I', which has its own method 'clone' but no 'destroy'" \
+    "$own @method(clone) int i_copy(const I *i, I *o); @lifecycle struct F { I a; };"
+refuses "whose own 'clone' has to be int i_copy(const I *, I *)" \
+    "$own @method(destroy) void i_end(I *i); @method(clone) I i_copy(const I *i);
+     @lifecycle struct F { I a; };"
+refuses "'destroy' for 'struct I' has to be declared before" \
+    "$own @destroy struct F { I a; }; @method(destroy) void i_end(I *i);"
+
+headers='#include <cccc/derive.h>'
+refuses "@destroy needs #include <stdlib.h>" '@destroy struct F { char *a @owned; };'
+refuses "@clone needs #include <stdlib.h>" '@clone struct F { char *a @owned; };'

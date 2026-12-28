@@ -56,6 +56,8 @@ struct __cccc_derive {
     int         loops;
     Type       *walked[32]; // the structs around the member
     int         depth;
+    bool        changes; // the first parameter is not const
+    const char *list;    // @clone: the member a loop follows already
 
     void (*scalar)(struct __cccc_derive *g, Type *type, const char *a,
                    const char *b, const char *name);
@@ -431,7 +433,7 @@ void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
                      "@%s: '%s' has no members here; mark its definition",
                      g->mark, AttrTargetName(target));
     g->type_name = AttrTargetName(target);
-    Type *self   = __cccc_unkept(MakePointer(MakeConst(type)));
+    Type *self   = __cccc_unkept(MakePointer(g->changes ? type : MakeConst(type)));
     g->fn = MakeFunction(__cccc_format("%s_%s", g->type_name, g->mark), result);
     FnAddParam(g->fn, "a", self);
     if (!alone)
@@ -445,14 +447,9 @@ void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
     RegisterMethod(g->fn, type, g->mark);
 }
 
-// Ends the function with `last`, after what each member needs.
+// Makes the text the body of the function.
 [[cccc::comptime]]
-void __cccc_derive_end(struct __cccc_derive *g, AttrTarget *target,
-                       const char *first, const char *last) {
-    __CCCC_PUT(g, "{%s", first);
-    __cccc_walk_struct(g, AttrTargetType(target), "$1->",
-                       TypeParamCount(ObjType(g->fn)) > 1 ? "$2->" : "", "");
-    __CCCC_PUT(g, "%s}", last);
+void __cccc_derive_body(struct __cccc_derive *g) {
     Node *params[2];
     int   count = TypeParamCount(ObjType(g->fn));
     WithFn(g->fn) {
@@ -461,6 +458,17 @@ void __cccc_derive_end(struct __cccc_derive *g, AttrTarget *target,
             params[1] = MakeParamRef(g->fn, "b");
         FnSetBody(g->fn, QuoteN(g->text, params, count));
     }
+}
+
+// Ends the function with `last`, after what each member needs.
+[[cccc::comptime]]
+void __cccc_derive_end(struct __cccc_derive *g, AttrTarget *target,
+                       const char *first, const char *last) {
+    __CCCC_PUT(g, "{%s", first);
+    __cccc_walk_struct(g, AttrTargetType(target), "$1->",
+                       TypeParamCount(ObjType(g->fn)) > 1 ? "$2->" : "", "");
+    __CCCC_PUT(g, "%s}", last);
+    __cccc_derive_body(g);
 }
 
 [[cccc::comptime]]

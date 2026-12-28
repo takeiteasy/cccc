@@ -207,7 +207,7 @@ Obj *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,
     MemberHook *h    = cc_find_member_hook(vm, ty, &word);
     if (h && h->is_method && !h->is_static)
         return h->fn;
-    if (ty->size >= 0)
+    if (tok && ty->size >= 0)
         cc_note_missed_lookup(vm, ty, name, tok);
     return NULL;
 }
