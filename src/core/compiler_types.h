@@ -12,6 +12,7 @@ typedef struct CondIncl {
     Token *tok;
     bool   included;
     bool   by_cccc; // the host may decide it differently: it names __CCCC__
+    bool   within_cccc; // it, or one around it, is by_cccc
     bool   settled; // left out of --emit=lowered: cccc has decided it
 } CondIncl;
 

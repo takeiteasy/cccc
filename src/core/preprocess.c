@@ -120,6 +120,7 @@ static char *include_resolve(VirtualMachine *vm, const char *name, char *why,
 }
 static Macro *find_macro(VirtualMachine *vm, Token *tok);
 static bool guarded_by_cccc(VirtualMachine *vm, const File *file);
+static void mark_cccc_guarded_file(VirtualMachine *vm, const File *file);
 static bool probe_function_definition(Token *tok);
 static void queue_file_undef(VirtualMachine *vm, Token *name);
 static void queue_comptime_entry(VirtualMachine *vm, ComptimeKind kind,
@@ -2428,6 +2429,7 @@ static bool cccc_decides(VirtualMachine *vm, Token *tok) {
 
 static void note_cccc_decides(CondIncl *ci, bool decides) {
     ci->by_cccc |= decides;
+    ci->within_cccc |= decides;
 }
 
 // Whether a conditional open in `file` itself depends on cccc.
@@ -2438,6 +2440,24 @@ static bool guarded_by_cccc(VirtualMachine *vm, const File *file) {
     return false;
 }
 
+// The host would read `file` without code that cccc sees in it, so a native
+// build prints its contents instead of the #include.
+static void mark_cccc_guarded_file(VirtualMachine *vm, const File *file) {
+    if (vm->compiler.emit_generated_only || vm->compiler.comptime.in_macro_mode ||
+        vm->compiler.pp_const_expr_depth ||
+        hashmap_get(&vm->compiler.cccc_only_files, file->name) ||
+        cc_file_is_command_line_input(vm, file->name) ||
+        cc_file_is_own_header(vm, file->name))
+        return;
+    cc_mark_cccc_only_file(vm, file->name);
+}
+
+// `file` holds code here, inside a conditional.
+static void note_conditional_code(VirtualMachine *vm, const File *file) {
+    if (guarded_by_cccc(vm, file))
+        mark_cccc_guarded_file(vm, file);
+}
+
 static CondIncl *push_cond_incl(VirtualMachine *vm, Token *tok, bool included) {
     CondIncl *ci = arena_alloc(&vm->compiler.parser_arena, sizeof(CondIncl));
     memset(ci, 0, sizeof(CondIncl));
@@ -2445,6 +2465,7 @@ static CondIncl *push_cond_incl(VirtualMachine *vm, Token *tok, bool included) {
     ci->ctx                = IN_THEN;
     ci->tok                = tok;
     ci->included           = included;
+    ci->within_cccc        = ci->next && ci->next->within_cccc;
     vm->compiler.cond_incl = ci;
     return ci;
 }
@@ -3145,6 +3166,8 @@ static bool expand_macro(VirtualMachine *vm, Token **rest, Token *tok) {
         return false;
 
     m->use_count++;
+    if (m->by_cccc)
+        mark_cccc_guarded_file(vm, cc_token_used_in(tok));
 
     // __has_*(...) called outside #if; a bare name stays an identifier.
     if (m->is_pp_operator) {
@@ -7657,6 +7680,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 Token *scan = tok;
                 try_extract_attr_macro(vm, &scan, /*emit_scan=*/true);
             }
+            note_conditional_code(vm, start->file);
             emit_block_line(vm, &block, start, brace_depth > 0);
             bool first_token = true;
             while (tok->kind != TK_EOF && (first_token || !tok->at_bol)) {
@@ -7794,6 +7818,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 }
             }
         }
+
+        if (vm->compiler.cond_incl && vm->compiler.cond_incl->within_cccc &&
+            !is_hash(tok))
+            note_conditional_code(vm, cc_token_used_in(tok));
 
         // If it is a macro, expand it.
         if (expand_macro(vm, &tok, tok))
@@ -8162,6 +8190,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                 }
                 tok = skip_line(vm, tok);
+                if (!cc_name_is_cccc_header(filename))
+                    note_conditional_code(vm, start->file);
 
                 // Claimed names (URLs, with both <...> and "...")
                 if (include_claimed(vm, filename)) {

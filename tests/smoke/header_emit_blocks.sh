@@ -15,10 +15,8 @@ check() {
         cd "$1" || exit 1
         { cat m.c; echo "$main"; } >full.c
         expect_exit 42 "$CCCC" run full.c
-        [ "$2" = vm_and_lowered ] || {
-            expect_exit 0 "$CCCC" full.c -o native
-            expect_exit 42 ./native
-        }
+        expect_exit 0 "$CCCC" full.c -o native
+        expect_exit 42 ./native
         expect_exit 0 "$CCCC" --emit=lowered -o lowered.c full.c
         echo "$main" >>lowered.c
         for cc in $hosts; do
@@ -36,7 +34,7 @@ check plain
 
 printf '#ifdef __CCCC__\n%s\n#endif\n' "$block" >guarded/part.h
 echo '#include "part.h"' >guarded/m.c
-check guarded vm_and_lowered
+check guarded
 
 cat >own_type/part.h <<'EOF'
 #pragma once
@@ -48,7 +46,7 @@ int helper(int a) { P p = {a}; return p.x + 1; }
 #endif
 EOF
 echo '#include "part.h"' >own_type/m.c
-check own_type vm_and_lowered
+check own_type
 
 cat >std/part.h <<'EOF'
 #include <stdlib.h>
