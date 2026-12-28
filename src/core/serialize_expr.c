@@ -4174,6 +4174,10 @@ void serialize_discard_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         // and emit only that -- the surrounding cast and the compensating
         // term both exist solely to reconstruct `A++`'s value, dead here.
         Node *rmw = node->lhs;
+        if (rmw && rmw->kind == ND_COMMA) { // a bit-field: drop the old value
+            serialize_discard_expr(f, vm, ctx, rmw->lhs, parent_prec);
+            return;
+        }
         if (rmw && rmw->kind == ND_ADD && rmw->lhs) {
             rmw = rmw->lhs;
             while (rmw && rmw->kind == ND_CAST && rmw->lhs)

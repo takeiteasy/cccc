@@ -130,6 +130,19 @@ static bool next_bitfield_piece(VirtualMachine *vm, const Member *mem,
     return true;
 }
 
+// Reduces `reg` to the value of the field `mem` whose bits start at `shift`.
+static void emit_bitfield_value(VirtualMachine *vm, Member *mem, int reg,
+                                int shift) {
+    if (bitfield_is_unsigned(mem->ty)) {
+        if (shift > 0)
+            emit_rri(vm, SHRI3, reg, reg, shift);
+        emit_rri(vm, ANDI3, reg, reg, low_bits(mem->bit_width));
+    } else {
+        emit_rri(vm, SHLI3, reg, reg, 64 - mem->bit_width - shift);
+        emit_rri(vm, SHRI3, reg, reg, 64 - mem->bit_width); // keeps the sign
+    }
+}
+
 // Loads the bit-field `node` names, whose container is at r_addr, into dest,
 // sign- or zero-extended per the declared type. Narrow (<= 64-bit) fields only.
 void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
@@ -170,14 +183,7 @@ void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
             free_temp_reg(dest);
     }
 
-    if (bitfield_is_unsigned(mem->ty)) {
-        if (shift > 0)
-            emit_rri(vm, SHRI3, dest, dest, shift);
-        emit_rri(vm, ANDI3, dest, dest, low_bits(mem->bit_width));
-    } else {
-        emit_rri(vm, SHLI3, dest, dest, 64 - mem->bit_width - shift);
-        emit_rri(vm, SHRI3, dest, dest, 64 - mem->bit_width); // keeps the sign
-    }
+    emit_bitfield_value(vm, mem, dest, shift);
 }
 
 // Replaces the `width` bits of r_into from bit `at` with those of r_val from
@@ -1260,11 +1266,19 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 free_temp_reg(r_val);
                 free_temp_reg(r_dest);
 
-                // Assignment result is the (untruncated) RHS value's address,
-                // matching the narrow-bitfield RMW arm's convention below
-                // ("If bitfield, r_val holds the RHS value").
-                if (dest_reg != REG_ZERO)
-                    emit_local_load(vm, ty_long, dest_reg, r_src_spill);
+                // The result is the right side cut to the field's width.
+                if (dest_reg != REG_ZERO) {
+                    int       words = mem->ty->size / 8;
+                    long long value = alloc_wide_bitint_temp(vm, words);
+                    emit_lea3(vm, REG_A0, value);
+                    emit_local_load(vm, ty_long, REG_A1, r_src_spill);
+                    emit_li3(vm, REG_A2, 0);
+                    emit_li3(vm, REG_A3, mem->bit_width);
+                    emit_li3(vm, REG_A4, words);
+                    emit_li3(vm, REG_A5, mem->ty->is_unsigned ? 0 : 1);
+                    emit_wide_helper(vm, "__cccc_bitfield_extract", 6);
+                    emit_lea3(vm, dest_reg, value);
+                }
                 return;
             }
 
@@ -1443,11 +1457,13 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (lhs_indexed)
                 free_indexed_regs(&ix);
 
-            // Assignment result is the value
-            // If bitfield, r_val holds the RHS value, which is correct
             if (dest_reg != REG_ZERO && dest_reg != r_val) {
                 emit_mov3(vm, dest_reg, r_val);
             }
+            if (dest_reg != REG_ZERO && node->lhs->kind == ND_MEMBER &&
+                node->lhs->member->is_bitfield &&
+                node->lhs->member->bit_width < 64)
+                emit_bitfield_value(vm, node->lhs->member, dest_reg, 0);
 
             if (need_free) {
                 free_temp_reg(r_val);
@@ -1553,6 +1569,11 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_CAST:
             // A discarded `A++` needs only the store, not the `+ -1` that
             // rebuilds its old value (see new_inc_dec).
+            if (dest_reg == REG_ZERO && node->is_inc_dec_result &&
+                node->lhs->kind == ND_COMMA) {
+                gen_expr(vm, node->lhs->lhs, REG_ZERO);
+                return;
+            }
             if (dest_reg == REG_ZERO && node->is_inc_dec_result &&
                 node->lhs->kind == ND_ADD && node->lhs->lhs &&
                 cg_opt_enabled(vm)) {

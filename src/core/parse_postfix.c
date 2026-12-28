@@ -788,6 +788,37 @@ static Node *member_hook_call(VirtualMachine *vm, Token **rest, Node *recv,
     return cc_member_hook_call(vm, hook->fn, recv, head.next, argc, name);
 }
 
+// `s.f++` on a bit-field: `p = &s, p->f = (old = p->f) + addend, old`.
+// The stored value is cut to the field's width, so it does not give the old one.
+static Node *bitfield_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
+                              int addend) {
+    Type *ty   = unqualified(vm, node->ty);
+    Obj  *p    = new_lvar(vm, "", 0, pointer_to(vm, node->lhs->ty));
+    Obj  *old  = new_lvar(vm, "", 0, ty);
+    Node *addr = new_unary(vm, ND_ADDR, node->lhs, tok);
+    addr->rmw_addr_feeds_temp = true;
+    Node *field[2];
+    for (int i = 0; i < 2; i++) {
+        field[i] = new_unary(
+            vm, ND_MEMBER,
+            new_unary(vm, ND_DEREF, new_var_node(vm, p, tok), tok), tok);
+        field[i]->member                            = node->member;
+        node_chk_mut(vm, field[i]->lhs)->rmw_lvalue = node->lhs;
+    }
+    Node *set =
+        new_binary(vm, ND_ASSIGN, new_var_node(vm, p, tok), addr, tok);
+    Node *save  = new_binary(vm, ND_ASSIGN, new_var_node(vm, old, tok),
+                             field[0], tok);
+    Node *sum   = new_cast(
+        vm, new_add(vm, save, new_num(vm, addend, tok), tok), ty);
+    Node *store = new_binary(vm, ND_ASSIGN, field[1], sum, tok);
+    Node *seq   = new_binary(vm, ND_COMMA, set, store, tok);
+    seq  = new_binary(vm, ND_COMMA, seq, new_var_node(vm, old, tok), tok);
+    seq  = new_cast(vm, seq, ty);
+    seq->is_inc_dec_result = true;
+    return seq;
+}
+
 // Convert A++ to `(typeof A)((A += 1) - 1)`
 static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
                          int addend) {
@@ -798,11 +829,13 @@ static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
         return to_assign_post(vm, addend > 0 ? new_add(vm, node, one, tok)
                                              : new_sub(vm, node, one, tok));
     }
+    if (node->kind == ND_MEMBER && node->member && node->member->is_bitfield &&
+        !node->ty->is_atomic)
+        return bitfield_inc_dec(vm, node, tok, addend);
     // A _Bool store saturates to 0/1 and `+ 1` absorbs a vector's small
     // elements, so the old value cannot be rebuilt from the new one:
     // `p = &A, old = *p, *p += addend, old`.
-    if ((node->ty->kind == TY_BOOL &&
-         !(node->kind == ND_MEMBER && node->member->is_bitfield)) ||
+    if (node->ty->kind == TY_BOOL ||
         (node->ty->is_vector && !node->ty->is_atomic)) {
         Obj  *p                = new_lvar(vm, "", 0, pointer_to(vm, node->ty));
         Obj  *old              = new_lvar(vm, "", 0, unqualified(vm, node->ty));
