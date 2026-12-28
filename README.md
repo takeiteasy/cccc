@@ -6,9 +6,9 @@
 > [!NOTE]
 > This project was made largely or entirely with AI.
 
-`CCCC` (**C**omprehensive **C** **C**ompiler **C**ompanion) is a C23 compiler. It compiles C to custom bytecode and runs it in a built-in VM, or lowers the program to portable C for a native compiler (`cc` / `clang` / `gcc`) to build. CCCC is not designed to be a replacement for those compilers, instead it's a drop-in frontend for them.
+`CCCC` (**C**omprehensive **C** **C**ompiler **C**ompanion) is a C23 toolchain that works as a drop-in frontend for your native compiler (`cc` / `clang` / `gcc`). It runs C directly on a built-in bytecode VM, or lowers it to portable C for the native compiler to build. It works alongside those compilers and is not designed to replace them.
 
-CCCC adds compile-time macro expansion and AST building on top of the existing toolchain: functions marked `[[cccc::comptime]]` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
+CCCC adds compile-time macro expansion and AST building to C: functions marked `[[cccc::comptime]]` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
 
 Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases). Issues: [github.com/takeiteasy/cccc/issues](https://github.com/takeiteasy/cccc/issues). Generated API docs for the public headers: [takeiteasy.github.io/cccc](https://takeiteasy.github.io/cccc/).
 
@@ -149,8 +149,8 @@ int main(void) { puts("hello"); return 0; }
 
 | Command | What happens |
 |---|---|
-| `cccc file.c` | Build a native executable with `cc` ([native.md](docs/native.md)); what a bare `cccc` does is configurable ([config.md](docs/config.md#default-command)) |
-| `cccc compile file.c` | The same build, named: always builds, whatever the config sets |
+| `cccc file.c` | `compile` by default; a config file can change it to `run` or `debug` ([config.md](docs/config.md#default-command)) |
+| `cccc compile file.c` | Build a native executable with `cc` ([native.md](docs/native.md)) |
 | `cccc run file.c` | Run `main()` on the VM |
 | `cccc debug file.c` | Run under the debugger ([debugger.md](docs/debugger.md)) |
 | `cccc build file.c` | Run the `@build` recipes, or a build script's `main` ([build.md](docs/build.md)) |
@@ -173,10 +173,6 @@ A function marked `[[cccc::comptime]]` is ordinary C that runs *while compiling*
 | Every command and option | [cli.md](docs/cli.md) |
 | Explore interactively | [repl.md](docs/repl.md), [debugger.md](docs/debugger.md) |
 | Set defaults per project | [config.md](docs/config.md) |
-
-## Speed
-
-Compiling cccc's own sources takes about 2 minutes with a bare `cccc` build and 19 seconds with a parallel host `cc -O2` build (Apple M1). The VM is roughly 55x to 870x slower than `gcc -O2`; a native build runs at native speed. Details are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Documentation
 

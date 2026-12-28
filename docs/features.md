@@ -1,6 +1,6 @@
 # Features
 
-CCCC is a C23 compiler that runs programs on a built-in bytecode VM or lowers them to portable C, and acts as a drop-in frontend for `cc`/`clang`/`gcc`.
+CCCC is a C23 toolchain that runs programs on a built-in bytecode VM or lowers them to portable C, and acts as a drop-in frontend for `cc`/`clang`/`gcc`.
 
 ## Language
 
