@@ -7,18 +7,29 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-28
+
+Structs get methods, constructors, keyed arguments with defaults, and operators, each from a header of its own that a program includes when it wants it. Attributes have one spelling, `@name`, and packed bit-fields are laid out as the system compiler does.
+
+Some code that compiled before is now an error, or changes meaning:
+
+- defining an operator without `<cccc/operators.h>`, and `<=>` in comptime code
+- an unknown `@name` or `[[cccc::name]]`
+- a name or a value inside a type name, as in `sizeof(T(x))`
+- structs with a `packed` member, or with bit-fields under `packed` or `#pragma pack`, change size
+- an assignment to a bit-field narrower than 32 bits is an `int` in arithmetic
+
 ### Added
 
 - **Methods**: with `<cccc/methods.h>`, functions written in the body of a struct or union, or marked `@method`, are called as `v.len()` and `p->len()`. `static` ones and `@static_method` functions are called as `Vec2.make(1, 2)`, and `T.f(...)` reaches every method. See [methods.md](docs/methods.md).
 - **Keyed arguments and defaults**: with `<cccc/arguments.h>`, `f(1, .c = 3)` names the parameter an argument is for, and `int f(int a, int b @default(a + 1))` lets a call leave `b` out. Both work for functions, methods and `T.f()`, in `cccc run` and native builds.
 - **Constructing structs**: with `<cccc/constructors.h>`, `Vec2(3, 4)` and `Vec2(.y = 1, .x = 2)` build any struct or union typedef, also at file scope. `int y = 0;` or `int y @default(0);` in a struct gives a member a default for such calls, and `@ctor` makes `T(...)` call a function of your own. See [constructors.md](docs/constructors.md).
-- `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
-- Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
 - **Operators on structs**: with `<cccc/operators.h>`, `@operator("+")` makes a function `a + b` for a struct or union. All of C's arithmetic, comparison and unary operators and `[]` can be overloaded; `+=`, `++`, `!=` and `<` follow from them. See [operators.md](docs/operators.md).
 - Operators can be written in a struct's body, `Num operator+(Num a, Num b) { ... }`, with `<cccc/methods.h>` and `<cccc/operators.h>`.
 - `TypeSame(a, b)` compares two types in compile-time code, ignoring qualifiers.
 - `NodeIsConstant(node)` tells comptime code whether an expression is constant.
-- `RegisterConstructor(fn)` does what `@ctor` does from comptime code.
+- `RegisterMethod`, `RegisterStaticMethod` and `RegisterConstructor` do what `@method`, `@static_method` and `@ctor` do, from comptime code.
+- Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
 - Every attribute cccc knows is spelled `@name` or `[[cccc::name]]` too, as in `@packed struct S { ... };` or `@format(printf, 1, 2)`, and reaches the host compiler in its own spelling. `@packed` and `@aligned(N)` apply to a definition from before `struct`, after it or after the closing brace.
 - `TokExpectType(c)` takes a type name from a token cursor, and `TokRename(t, name)` makes an identifier at another token's position.
@@ -27,7 +38,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - A name or a value inside a type name is an error, as in clang and gcc. `sizeof(T(x))` and `typeof(T(1, 2))` were read as the type `T`, and `int (a 5);` declared `a`.
 - A parameter written as a function without a name, as in `int apply(int (int), int x)`, keeps its function type.
-- A header that uses keyed arguments builds natively when only the file that includes it includes `<cccc/arguments.h>`.
 - A function marked `@operator` works in a file with `<cccc/borrow.h>`, `<cccc/checked.h>` or `<cccc/safec.h>`. It was reported as undefined, or not declared in native builds.
 - After an error in a function's body, the REPL forgets that function and its locals.
 - The REPL and debugger expand an operator bound to a comptime function, also inside a function typed at the prompt.
@@ -54,7 +64,6 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Local structs without a tag that differ only in their bit-field widths or packing stay separate types in native builds. The second one silently got the layout of the first.
 - A static union whose bit-fields have different widths keeps its value in native builds.
 - `aligned(N)` on a struct with an unnamed bit-field, as in `struct __attribute__((aligned(2))) { char c; int : 0; }`, reaches the host compiler. The native build stopped with a layout error.
-
 - An emit block in a header reaches `--emit=lowered` output once. The block was printed below the `#include` of its header, which the host compiler reported as a redefinition.
 - An emit block or `#include` inside `#ifdef __CCCC__` in the main input reaches `--emit=lowered` output without the `#ifdef`, which hid it from the host compiler.
 - Header code inside `#ifdef __CCCC__` works in native builds. The host compiler reported it as undeclared, or silently used the header's `#else` version.

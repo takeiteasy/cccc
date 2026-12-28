@@ -1,6 +1,6 @@
 # Benchmarks
 
-The VM runs about 1.4x slower than Lua and about 18x slower than `gcc -O2`. Use a native build when speed matters.
+The VM runs about 1.4x slower than Lua and about 19x slower than `gcc -O2`. Use a native build when speed matters.
 
 ## Running code
 
@@ -16,19 +16,19 @@ Apple M1, macOS 27, release-built `cccc`, 3 timed runs after 1 warmup.
 
 | Benchmark | `cccc` | `lua` | `gcc-O0` | `gcc-O2` |
 |---|---|---|---|---|
-| ackermann | 109.0 | 48.3 | 13.9 | 4.7 |
-| binary_tree | 156.4 | 111.7 | 17.5 | 16.0 |
-| dispatch | 155.9 | 170.0 | 12.0 | 6.1 |
-| ffi_calls | 196.7 | 202.3 | 42.7 | 41.2 |
-| fib | 106.7 | 52.4 | 6.4 | 4.1 |
-| mandelbrot | 384.1 | 388.1 | 61.2 | 28.4 |
-| matrix_mul | 371.1 | 236.1 | 18.9 | 4.7 |
-| nqueens | 66.7 | 59.0 | 8.3 | 5.8 |
-| quicksort | 135.7 | 63.2 | 12.6 | 7.8 |
-| sieve | 404.6 | 320.4 | 34.1 | 17.4 |
-| **Geometric mean** | **176.4** | **126.7** | **17.9** | **9.8** |
+| ackermann | 112.7 | 50.4 | 14.3 | 4.3 |
+| binary_tree | 162.7 | 130.1 | 18.3 | 16.7 |
+| dispatch | 163.7 | 176.7 | 12.4 | 5.9 |
+| ffi_calls | 197.9 | 212.5 | 44.4 | 42.9 |
+| fib | 110.8 | 54.5 | 6.3 | 3.8 |
+| mandelbrot | 401.3 | 401.8 | 63.8 | 29.4 |
+| matrix_mul | 385.3 | 243.8 | 20.2 | 4.2 |
+| nqueens | 68.9 | 61.4 | 8.4 | 5.4 |
+| quicksort | 136.8 | 65.6 | 12.8 | 7.8 |
+| sieve | 423.7 | 319.8 | 33.8 | 17.6 |
+| **Geometric mean** | **182.3** | **132.7** | **18.3** | **9.6** |
 
-The VM is up to 2.3x slower than Lua (1.4x on the geometric mean; level on `mandelbrot` and `ffi_calls`, slightly ahead on `dispatch`) and 4.8x to 79x slower than `gcc -O2` (18x), worst on tight double-precision loops such as `matrix_mul`. `ffi_calls` measures calls into the host C library (`snprintf`, `strlen`, `sqrt`), so its native columns are mostly libc time. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
+The VM is up to 2.2x slower than Lua (1.4x on the geometric mean; level on `mandelbrot`, slightly ahead on `dispatch` and `ffi_calls`) and 4.6x to 92x slower than `gcc -O2` (19x), worst on tight double-precision loops such as `matrix_mul`. `ffi_calls` measures calls into the host C library (`snprintf`, `strlen`, `sqrt`), so its native columns are mostly libc time. Tiny native timings (`fib`, `binary_tree`) are dominated by process start-up, so `gcc-O0` can beat `gcc-O2` there.
 
 A native build hands the program to a host compiler and runs at native speed.
 
