@@ -614,6 +614,10 @@ static void run_custom_attrs(VirtualMachine *vm, CustomAttrUse *attrs,
                              AttrTargetKind kind, char *name, Type *ty,
                              Obj *obj, Token *tok, Member *mem, Type *owner,
                              int param_index) {
+    // A type parsed early, for GetType, has its handlers run at its declaration.
+    if (vm->compiler.comptime.in_index_splice &&
+        (kind == ATTR_TARGET_TYPE || kind == ATTR_TARGET_TYPEDEF))
+        return;
     for (CustomAttrUse *use = attrs; use; use = use->next) {
         if (use->handled)
             continue;
