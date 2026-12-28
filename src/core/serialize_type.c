@@ -383,6 +383,13 @@ void serialize_type_stats_report(SerializeContext *ctx) {
             g_pending_peak, ctx->tags_len, ctx->typedefs_len, ctx->defs.len);
 }
 
+// The type a typedef's aligned(N) was applied to.
+static const Type *body_type(const Type *ty) {
+    while (ty->align_set && ty->origin)
+        ty = ty->origin;
+    return ty;
+}
+
 static bool same_type_or_origin_impl(Type *a, Type *b) {
     for (Type *pa = a; pa; pa = pa->origin)
         for (Type *pb = b; pb; pb = pb->origin)
@@ -586,6 +593,7 @@ static void type_name_push(TypeName **items, int *len, int *cap, Type *ty,
     (*items)[*len].file_path    = file_path;
     (*items)[*len].defines_type = defines_type;
     (*items)[*len].synth_tag    = false;
+    (*items)[*len].body_ty      = NULL;
     (*len)++;
 }
 
@@ -2693,8 +2701,9 @@ static void serialize_opaque_members(FILE *f, const Type *obj) {
     static int  seq;
     OpaqueSlots slots    = opaque_pointer_slots(ty);
     char        attr[64] = "";
-    if (ty->align > 1)
-        snprintf(attr, sizeof attr, " __attribute__((aligned(%d)))", ty->align);
+    int         align    = body_type(ty)->align;
+    if (align > 1)
+        snprintf(attr, sizeof attr, " __attribute__((aligned(%d)))", align);
     int cur = 0;
     for (int i = 0; i <= slots.n; i++) {
         int end = i < slots.n ? slots.off[i] : (int)ty->size;
@@ -2856,7 +2865,8 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
             natural = contributed;
     }
 
-    bool has_align = ty->align > natural;
+    int  align     = body_type(ty)->align;
+    bool has_align = align > natural;
 
     serialize_alias_flags(f, ty, false);
     if (!ty->is_packed && !has_align)
@@ -2866,7 +2876,7 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
     if (ty->is_packed)
         fprintf(f, "packed");
     if (has_align)
-        fprintf(f, "%saligned(%d)", ty->is_packed ? ", " : "", ty->align);
+        fprintf(f, "%saligned(%d)", ty->is_packed ? ", " : "", align);
     fprintf(f, "))");
 }
 
@@ -3287,10 +3297,12 @@ static void serialize_layout_guards(FILE *f, SerializeContext *ctx, Type *ty,
 
 // A tagless body cannot lower its own alignment, only a typedef of it can: the
 // body takes a placeholder name and the typedef the real one. True when it did.
-static bool serialize_body_name(FILE *f, Type *ty, TypeName *tag,
-                                TypeName *alias) {
+static bool serialize_body_name(FILE *f, SerializeContext *ctx, Type *ty,
+                                TypeName *tag, TypeName *alias) {
     if (tag || !alias)
         return false;
+    alias->body_ty       = ty;
+    ctx->aligned_bodies |= ty->align_set;
     fprintf(f, " %s%.*s", ty->align_set ? "__cccc_unaligned_" : "",
             alias->name_len, alias->name);
     return ty->align_set;
@@ -3363,7 +3375,7 @@ static void serialize_struct_def(FILE *f, SerializeContext *ctx, Type *ty) {
     fprintf(f, "}");
     serialize_aggregate_attrs(f, ty);
 
-    bool lowered = serialize_body_name(f, ty, tag, alias);
+    bool lowered = serialize_body_name(f, ctx, ty, tag, alias);
     fprintf(f, ";\n");
     if (lowered)
         serialize_lowered_typedef(f, alias, ty->align);
@@ -3432,8 +3444,12 @@ static void serialize_enum_def(FILE *f, SerializeContext *ctx, Type *ty) {
     fprintf(f, "}");
     if (ty->is_packed && !type_agg(ty)->enum_base_type)
         fprintf(f, " __attribute__((packed))");
+    // gcc ignores this one, and the layout check below then reports it.
+    int align = body_type(ty)->align;
+    if (align > ty->size)
+        fprintf(f, " __attribute__((aligned(%d)))", align);
 
-    bool lowered = serialize_body_name(f, ty, tag, alias);
+    bool lowered = serialize_body_name(f, ctx, ty, tag, alias);
     fprintf(f, ";\n");
     if (lowered)
         serialize_lowered_typedef(f, alias, ty->align);
@@ -4398,6 +4414,48 @@ bool typedef_alias_header_suppressed(SerializeContext *ctx, TypeName *alias) {
     return false;
 }
 
+static bool shares_origin(Type *a, Type *b) {
+    for (; a; a = a->origin)
+        for (Type *t = b; t; t = t->origin)
+            if (a == t)
+                return true;
+    return false;
+}
+
+// `typedef struct {...} A, B __attribute__((aligned(16)));`: the body has one
+// definition, printed under one of the names or supplied by a header. Prints
+// `alias` in terms of it when their alignments differ, since the uses of
+// `alias` then can't be spelled by the other name.
+static bool serialize_realigned_typedef(FILE *f, SerializeContext *ctx,
+                                        TypeName *alias) {
+    if (!alias->ty->align_set && !ctx->aligned_bodies)
+        return false;
+    TypeName *end  = ctx->typedefs + ctx->typedefs_len;
+    TypeName *body = NULL;
+    bool      raw  = false;
+    for (TypeName *t = ctx->typedefs; t < end && !body; t++)
+        if (t->body_ty && t != alias && name_visible(t, ctx->current_fn) &&
+            (t->body_ty->align_set || alias->ty->align_set) &&
+            shares_origin(t->body_ty, alias->ty)) {
+            body = t;
+            raw  = t->body_ty->align_set;
+        }
+    for (TypeName *t = ctx->typedefs;
+         t < end && !body && alias->ty->align_set; t++)
+        if (t->ty && t->ty->kind == alias->ty->kind &&
+            shares_origin(t->ty, alias->ty) &&
+            typedef_alias_header_suppressed(ctx, t))
+            body = t;
+    if (!body || (body->name_len == alias->name_len &&
+                  !strncmp(body->name, alias->name, alias->name_len)))
+        return false;
+    fprintf(f, "typedef %s%.*s %.*s", raw ? "__cccc_unaligned_" : "",
+            body->name_len, body->name, alias->name_len, alias->name);
+    serialize_alias_flags(f, alias->ty, true);
+    fprintf(f, ";\n\n");
+    return true;
+}
+
 static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
                                     TypeName *alias) {
     if (!alias || aggregate_typedef_is_definition(ctx, alias))
@@ -4565,15 +4623,24 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     if (td->owner_fn != owner_fn)
         return;
 
-    // style self-hide (see serialize_typedef_alias's own matching
-    // comment): temporarily blank this record so a typedef-of-typedef's own
-    // right-hand-side lookup (below) can't match itself, then pull in
-    // whatever OTHER typedef this one's own spelling depends on (a chain
-    // like `typedef lu_byte TStatus;`) before this one.
-    Type *real_ty = td->ty;
-    td->ty        = NULL;
-    ensure_typedef_for_type_emitted(f, ctx, real_ty, owner_fn, typedef_done);
-    td->ty = real_ty;
+    Type *real_ty    = td->ty;
+    bool  definition = aggregate_typedef_is_definition(ctx, td);
+    if (definition) {
+        if (real_ty->kind != TY_ENUM)
+            for (Member *m = type_agg(real_ty)->members; m; m = m->next)
+                ensure_typedef_for_type_emitted(f, ctx, m->ty, owner_fn,
+                                                typedef_done);
+    } else {
+        // style self-hide (see serialize_typedef_alias's own matching
+        // comment): temporarily blank this record so a typedef-of-typedef's
+        // own right-hand-side lookup (below) can't match itself, then pull in
+        // whatever OTHER typedef this one's own spelling depends on (a chain
+        // like `typedef lu_byte TStatus;`) before this one.
+        td->ty = NULL;
+        ensure_typedef_for_type_emitted(f, ctx, real_ty, owner_fn,
+                                        typedef_done);
+        td->ty = real_ty;
+    }
 
     // when `td` is itself the defining alias of an anonymous
     // struct/union/enum (aggregate_typedef_is_definition -- the combined
@@ -4591,9 +4658,9 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     // for the same declaration -- comptime re-parse -- so this must be
     // idempotent) and the same header-suppression rule
     // serialize_typedef_alias applies to the alias line itself.
-    if (aggregate_typedef_is_definition(ctx, td) &&
-        !type_vec_contains_nominal(ctx, &ctx->emitted_defs, real_ty) &&
-        !typedef_alias_header_suppressed(ctx, td)) {
+    if (definition && !typedef_alias_header_suppressed(ctx, td) &&
+        !serialize_realigned_typedef(f, ctx, td) &&
+        !type_vec_contains_nominal(ctx, &ctx->emitted_defs, real_ty)) {
         type_vec_push_nominal(ctx, &ctx->emitted_defs, real_ty);
         if (real_ty->kind == TY_ENUM)
             serialize_enum_def(f, ctx, real_ty);

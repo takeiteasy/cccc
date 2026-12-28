@@ -142,3 +142,51 @@ struct X { char c; E2l e; };
     ll x = 1;
     AssertEq(__alignof__(+x), 4);
 }
+
+typedef struct { char c; } r1 __attribute__((aligned(16)));
+typedef struct { char c; } plain1, r2 __attribute__((aligned(8))), *r2p;
+typedef struct { char c; } r3 __attribute__((aligned(8))), plain2;
+typedef r1 r1b __attribute__((aligned(32)));
+typedef union { short s; char c; } ru __attribute__((aligned(16)));
+typedef enum { RE_A = 3 } re __attribute__((aligned(16)));
+typedef struct __attribute__((aligned(4))) { char c; } r4 __attribute__((aligned(16)));
+typedef struct { int v[4]; } r16 __attribute__((aligned(16)));
+struct raised { char c; r1 a; plain1 b; r2 d; };
+
+static r2     global = {7};
+static r16    array[2] = {{{1}}, {{2, 3}}};
+static int    raised_param(r2 v, const r1 *p) { return v.c + p->c; }
+
+[[cccc::test]] void test_raises_a_typedef(void) {
+    AssertEq(_Alignof(r1), 16);
+    AssertEq(sizeof(r1), 1);
+    AssertEq(_Alignof(plain1), 1);
+    AssertEq(_Alignof(r2), 8);
+    AssertEq(_Alignof(r3), 8);
+    AssertEq(_Alignof(plain2), 1);
+    AssertEq(_Alignof(r1b), 32);
+    AssertEq(sizeof(ru), 2);
+    AssertEq(_Alignof(re), 16);
+    AssertEq(sizeof(r4), 4);
+    AssertEq(offsetof(struct raised, b), 17);
+    AssertEq(offsetof(struct raised, d), 24);
+}
+
+[[cccc::test]] void test_raised_values(void) {
+    typedef r1 local __attribute__((aligned(64)));
+    r1            a = {1};
+    plain1        b = {2};
+    r3            c = {3};
+    plain2        d = {4};
+    r1b           e = {5};
+    ru            u = {.s = 6};
+    re            n = RE_A;
+    r4            f = {8};
+    local         g = {9};
+    r2p           p = &b;
+    struct raised s = {1, {2}, {3}, {4}};
+    AssertEq(raised_param(global, &a), 8);
+    AssertEq(b.c + c.c + d.c + e.c + u.s + n + f.c + g.c + p->c, 42);
+    AssertEq(s.a.c + s.b.c + s.d.c, 9);
+    AssertEq(array[1].v[1], 3);
+}

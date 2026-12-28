@@ -22,6 +22,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A local whose address only comptime code takes, as in `Quote("&$1", v)`, stays valid in a call in a `return`. `cccc run` could give a wrong result, and `-3` a false `DANGLING STACK POINTER`.
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
 - `packed` on a single member packs it: `struct { char c; int x __attribute__((packed)); }` is 5 bytes, as in clang and gcc, not 8. An `aligned(N)` that comes from a member's typedef no longer survives `packed`. **Such structs change size.**
+- A typedef that raises the alignment of a struct, union or enum, as in `typedef struct { char c; } T __attribute__((aligned(16)));`, works in native builds. They stopped with a layout error. So do several typedefs of one struct with different alignments.
+- An aligned enum definition keeps its alignment in native builds with clang.
 
 - An emit block in a header reaches `--emit=lowered` output once. The block was printed below the `#include` of its header, which the host compiler reported as a redefinition.
 - An emit block or `#include` inside `#ifdef __CCCC__` in the main input reaches `--emit=lowered` output without the `#ifdef`, which hid it from the host compiler.
