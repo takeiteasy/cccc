@@ -665,8 +665,13 @@ static Token *block_declaration(VirtualMachine *vm, Token *tok, Node **cur) {
     Token  *start  = tok;
     VarAttr attr   = {};
     Type   *basety = object_declspec(vm, &tok, tok, &attr);
-    if (equal(tok, ";"))
+    if (equal(tok, ";")) {
+        if (attr.custom_attrs && basety->kind != TY_FUNC)
+            error_tok(vm, tok,
+                      "custom attributes on a type are only supported on "
+                      "file-scope declarations");
         warn_empty_declaration(vm, start, tok, basety, &attr);
+    }
 
     Node *before = *cur;
     bool  lone   = !attr.is_typedef && is_lone_function(vm, tok, basety);

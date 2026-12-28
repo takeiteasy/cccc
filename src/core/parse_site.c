@@ -179,6 +179,39 @@ MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
     return NULL;
 }
 
+void cc_note_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
+                           Token *tok) {
+    MissedLookup *m = arena_alloc(&vm->compiler.parser_arena, sizeof *m);
+    *m = (MissedLookup){.next = vm->compiler.missed_lookups,
+                        .ty   = hook_key(ty),
+                        .name = arena_strdup(vm, name),
+                        .tok  = tok};
+    vm->compiler.missed_lookups = m;
+}
+
+void cc_check_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
+                            Token *tok) {
+    for (MissedLookup *m = vm->compiler.missed_lookups; m; m = m->next)
+        if (m->ty == hook_key(ty) && !strcmp(m->name, name))
+            error_tok(vm, tok,
+                      "'%s' for '%s' has to be declared before line %d of %s, "
+                      "which generated a function without it",
+                      name, cc_type_spelling(vm, ty), m->tok->line_no,
+                      m->tok->file->display_name ? m->tok->file->display_name
+                                                 : m->tok->file->name);
+}
+
+Obj *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,
+                    Token *tok) {
+    Token       word = {.loc = (char *)name, .len = (int)strlen(name)};
+    MemberHook *h    = cc_find_member_hook(vm, ty, &word);
+    if (h && h->is_method && !h->is_static)
+        return h->fn;
+    if (ty->size >= 0)
+        cc_note_missed_lookup(vm, ty, name, tok);
+    return NULL;
+}
+
 // The function T(...) calls, or NULL. No member can have the hook's name.
 MemberHook *cc_find_constructor(VirtualMachine *vm, Type *ty) {
     Token name = {.loc = CONSTRUCTOR_HOOK, .len = sizeof CONSTRUCTOR_HOOK - 1};

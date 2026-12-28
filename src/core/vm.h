@@ -852,6 +852,7 @@ typedef struct Compiler {
     MemberHook *member_hooks;  // registered member-call hooks
     int         num_member_hooks; // in use
     int         member_hooks_cap; // allocated
+    MissedLookup *missed_lookups;
     void       *asm_user_data; // User-provided context for callback
     bool        asm_passthru;  // -fasm-passthru flag: compile asm via native CC
     char       *asm_passthru_src;   // thunks awaiting cc_asm_passthru_flush

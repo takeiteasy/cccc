@@ -382,6 +382,16 @@ void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
 MemberHook *cc_add_member_hook(VirtualMachine *vm, MemberHook hook);
 MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
                                 const Token *name);
+// The function that is the operator `sym` for two operands of the struct or union
+// `ty`, or its method `name`; NULL is noted, and defining one later is an error.
+Obj  *cc_type_operator(VirtualMachine *vm, Type *ty, const char *sym,
+                       Token *tok);
+Obj  *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,
+                     Token *tok);
+void  cc_note_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
+                            Token *tok);
+void  cc_check_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
+                             Token *tok);
 #define CONSTRUCTOR_HOOK "()"
 MemberHook *cc_find_constructor(VirtualMachine *vm, Type *ty);
 bool       *cc_constructed(VirtualMachine *vm, Type *ty);

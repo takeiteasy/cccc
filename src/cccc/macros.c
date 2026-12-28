@@ -4875,9 +4875,11 @@ static void comptime_execute_attribute(VirtualMachine *vm, MacroFn *pm,
         .target_desc = target_desc,
         .target_tok  = target->tok ? target->tok : tok,
     };
-    Node *result = execute_macro_fn_ex(vm, pm, tok, NULL, total_args,
-                                       fixed_values, fixed_count, &hint);
-    (void)result;
+    bool saved_recording                 = cc_tooling(vm)->macro_emit_recording;
+    cc_tooling(vm)->macro_emit_recording = true;
+    execute_macro_fn_ex(vm, pm, tok, NULL, total_args, fixed_values, fixed_count,
+                        &hint);
+    cc_tooling(vm)->macro_emit_recording = saved_recording;
     for (Obj *o = vm->compiler.globals; o && o != globals_before; o = o->next)
         if (o->is_macro_generated)
             obj_fn_mut(vm, o)->attr_origin = tok;
@@ -7007,8 +7009,11 @@ void __builtin_register_method(Obj *fn, Type *ty, const char *name,
                           .is_method = true,
                           .is_static = is_static};
     MemberHook *old    = cc_add_member_hook(vm, method);
-    if (!old)
+    if (!old) {
+        if (!is_static)
+            cc_check_missed_lookup(vm, ty, name, tok);
         return;
+    }
     // A later declaration of the function, or its new definition in a live
     // session.
     if (!old->is_method || strcmp(old->fn->name, fn->name) ||
@@ -7016,6 +7021,35 @@ void __builtin_register_method(Obj *fn, Type *ty, const char *name,
         error_tok(vm, with_object_note(vm, tok, old->fn),
                   "method '%s' is already defined for this type", name);
     old->fn = fn;
+}
+
+static Type *lookup_type(VirtualMachine *vm, Type *ty, const char *what) {
+    if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
+        error_tok(vm, cc_comptime_site_tok(vm),
+                  "%s: the type is not a struct or union", what);
+    return ty;
+}
+
+CC_BUILTIN(__builtin_ast_type_operator, 2);
+Obj *__builtin_ast_type_operator(Type *ty, const char *symbol) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    lookup_type(vm, ty, "TypeOperator");
+    if (!symbol)
+        error_tok(vm, cc_comptime_site_tok(vm), "TypeOperator: no operator");
+    return cc_type_operator(vm, ty, symbol, vm->compiler.comptime.macro_call_tok);
+}
+
+CC_BUILTIN(__builtin_ast_type_method, 2);
+Obj *__builtin_ast_type_method(Type *ty, const char *name) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    lookup_type(vm, ty, "TypeMethod");
+    if (!name)
+        error_tok(vm, cc_comptime_site_tok(vm), "TypeMethod: no name");
+    return cc_type_method(vm, ty, name, vm->compiler.comptime.macro_call_tok);
 }
 
 // Makes `T(...)`, where T is the type `fn` returns, a call of `fn`.

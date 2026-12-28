@@ -42,6 +42,7 @@ that receives it.
 | `TypeIsUnsigned(ty)` | Test unsigned integer type |
 | `TypeIsConst(ty)` | Test const-qualified type |
 | `TypeIsVolatile(ty)` / `TypeIsAtomic(ty)` | Test a `volatile` or `_Atomic` type |
+| `TypeIsVector(ty)` | Test a vector type, whose kind is `TK_ARRAY` |
 | `TypeBase(ty)` | Get pointer or array base type |
 | `TypeArrayLen(ty)` | Get array length, or `-1` |
 | `TypeVlaLen(ty)` | Length of a variable-length array type as a `Node *`, or `NULL` (also for `[*]`) |
@@ -232,6 +233,8 @@ A `TokenSeq *` is a list of token lists: what a [repeated capture](macros-syntax
 |-------------------|-------------|
 | `RegisterPass(kind, pass)` | Add a function or unit pass ([passes](macros-passes.md)) |
 | `RegisterMemberHook(ty, member, hook)` | Answer `x.member(...)` with a comptime function, on a type that has no such member |
+| `TypeOperator(ty, "==")` | The function that is the [operator](operators.md) for two `ty` operands, or `NULL` |
+| `TypeMethod(ty, "hash")` | The method of that name, or `NULL`. After a `NULL` from either, defining one later is an error, because what was generated does without it |
 | `RegisterMethod(fn, ty, name)` | Make `x.name(...)` and `T.name(...)` call `fn` ([methods](methods.md)) |
 | `RegisterStaticMethod(fn, ty, name)` | Make `T.name(...)` call `fn` |
 | `RegisterConstructor(fn)` | Make `T(...)` call `fn`, which returns `T` ([constructors](constructors.md)) |

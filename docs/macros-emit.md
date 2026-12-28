@@ -117,8 +117,12 @@ AddAttribute(fn, "cccc::build");
 AddAttribute(fn, "cccc::build(\"default\")");
 AddAttribute(fn, "nodiscard(\"check return value\")");
 AddAttribute(fn, "__attribute__((noreturn))");
+AddAttribute(fn, "gnu::weak");                        // one copy when several files generate it
+AddAttribute(fn, "cccc::operator(\"==\")");            // `==` for its operands, with <cccc/operators.h>
 AddAttribute(fn, "__attribute__((myattr))");           // custom attribute handler
 ```
+
+Add the parameters before an operator, and call `AddAttribute` outside `WithFn`.
 
 `MarkAsTest(fn)` and `MarkAsBuild(fn)` are shorthands; use `AddAttribute` for the default build factory, test options or standard attributes (`AddAttribute(fn, "cccc::build(\"default\")")`).
 

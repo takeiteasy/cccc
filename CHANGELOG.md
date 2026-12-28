@@ -7,8 +7,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Added
+
+- **Generated functions**: `AddAttribute` makes a function weak (`gnu::weak`) or an operator (`cccc::operator("==")`), and `TypeOperator(ty, "==")` and `TypeMethod(ty, "hash")` find the functions a type has. `TypeIsVector(ty)`, `TK_COMPLEX`, `TK_NULLPTR`, `TK_BITINT` and `TK_FLOAT16` tell more types apart. See [macros-api.md](docs/macros-api.md).
+
 ### Fixed
 
+- `--emit=lowered` includes the functions an attribute handler publishes.
+- `MakeFunction` for a function the file has already declared no longer doubles its parameters.
+- A custom attribute on a struct declared inside a function, `@mark struct Local { ... };`, is an error like the other local forms, instead of being ignored.
 - `setpayload` and its variants, constant expressions that overflow 64 bits, and pointers in the initializer of a packed struct no longer depend on undefined behaviour of the compiler that built cccc.
 
 ## [0.42.0] - 2026-12-28

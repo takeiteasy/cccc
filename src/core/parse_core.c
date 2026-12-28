@@ -1539,9 +1539,10 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
                    attr.is_noreturn || attr.is_nodiscard || attr.is_pure ||
                    attr.is_func_const || attr.format_style || attr.cleanup_fn ||
                    attr.align > 0;
-    bool has_custom = attr.custom_attrs != NULL;
+    bool has_custom  = attr.custom_attrs != NULL;
+    bool has_linkage = attr.opaque || attr.is_weak || attr.alias_target;
 
-    if (!has_std && !has_custom)
+    if (!has_std && !has_custom && !has_linkage && !attr.operators)
         error_tok(vm, site_tok ? site_tok : toks,
                   "AddAttribute: unrecognized attribute '%s'", attr_text);
 
@@ -1550,6 +1551,9 @@ void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,
         if (attr.align > 0)
             fn->align = attr.align;
     }
+    if (has_linkage)
+        obj_add_linkage(vm, fn, attr.opaque, attr.is_weak, attr.alias_target);
+    cc_bind_operators(vm, fn, &attr);
     if (has_custom)
         run_decl_custom_attrs(vm, NULL, &attr, ATTR_TARGET_FUNCTION, fn->name,
                               fn->ty, fn, site_tok);

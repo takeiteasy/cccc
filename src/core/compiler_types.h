@@ -227,6 +227,15 @@ typedef struct MemberHook {
     bool        is_static; // a method without a receiver
 } MemberHook;
 
+// An operator or method a generator looked for on `ty` and did not find. Defining
+// it later is an error, since what was generated does without it.
+typedef struct MissedLookup {
+    struct MissedLookup *next;
+    Type                *ty;
+    const char          *name;
+    Token               *tok; // where it was looked for
+} MissedLookup;
+
 typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);
 extern ParseSiteFn cc_parse_site_default; // installed by the comptime engine
 

@@ -86,6 +86,9 @@ bool __builtin_ast_type_is_volatile(Type *ty);
 /*! @brief Whether a type is _Atomic.
  * @param ty Type, or NULL. */
 bool __builtin_ast_type_is_atomic(Type *ty);
+/*! @brief Whether a type is a vector, whose kind is TK_ARRAY.
+ * @param ty Type, or NULL. */
+bool __builtin_ast_type_is_vector(Type *ty);
 /*! @brief The type without const, volatile, restrict or _Atomic.
  * @param ty Type, or NULL. */
 Type *__builtin_ast_type_unqualified(Type *ty);
@@ -340,6 +343,22 @@ int __builtin_ast_member_bitfield_width(Member *m);
  */
 int64_t __builtin_ast_offsetof_chain(Type *ty, const char **names, int n);
 
+/*! @brief The function that is an operator for two operands of a struct or union.
+ * @param ty The struct or union.
+ * @param symbol The operator, as "==".
+ * @return Its Obj*, or NULL. After NULL, defining the operator later in the
+ *         file is an error, so generated code never disagrees with it.
+ * @details Convenience wrapper: TypeOperator(ty, symbol).
+ */
+Obj *__builtin_ast_type_operator(Type *ty, const char *symbol);
+/*! @brief The method of a struct or union with a name, static ones excluded.
+ * @param ty The struct or union.
+ * @param name The method's name.
+ * @return Its Obj*, or NULL, with the same rule as TypeOperator().
+ * @details Convenience wrapper: TypeMethod(ty, name).
+ */
+Obj *__builtin_ast_type_method(Type *ty, const char *name);
+
 // Global Symbol Introspection
 /*! @brief Look up a global symbol by name.
  * @param name The global name to look up.
@@ -553,6 +572,9 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 /*! @def TypeIsAtomic
  * @brief Whether a type is _Atomic. */
 #define TypeIsAtomic(ty) __builtin_ast_type_is_atomic(ty)
+/*! @def TypeIsVector
+ * @brief Whether a type is a vector, whose kind is TK_ARRAY. */
+#define TypeIsVector(ty) __builtin_ast_type_is_vector(ty)
 /*! @def ObjIsCaptured
  * @brief Whether a block or nested function reads or writes a local. */
 #define ObjIsCaptured(obj) __builtin_ast_obj_is_captured(obj)
@@ -774,6 +796,17 @@ Obj *__builtin_ast_obj_next(Obj *obj);
     MakeIntLiteral(__builtin_ast_offsetof_chain(                               \
         type, (const char *[]){__VA_ARGS__},                                   \
         (int)(sizeof((const char *[]){__VA_ARGS__}) / sizeof(const char *))))
+
+/*! @def TypeOperator
+ * @brief The function that is an operator for two operands of a type.
+ * @param ty The struct or union.
+ * @param symbol The operator, as "==". */
+#define TypeOperator(ty, symbol) __builtin_ast_type_operator(ty, symbol)
+/*! @def TypeMethod
+ * @brief The method of a type with a name.
+ * @param ty The struct or union.
+ * @param name The method's name. */
+#define TypeMethod(ty, name) __builtin_ast_type_method(ty, name)
 
 /*! @def FindGlobal
  * @brief Look up a global symbol by name.

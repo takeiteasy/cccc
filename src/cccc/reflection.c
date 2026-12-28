@@ -608,6 +608,11 @@ bool __builtin_ast_type_is_atomic(Type *ty) {
     return ty ? ty->is_atomic : false;
 }
 
+CC_BUILTIN(__builtin_ast_type_is_vector, 1);
+bool __builtin_ast_type_is_vector(Type *ty) {
+    return ty ? ty->is_vector : false;
+}
+
 CC_BUILTIN(__builtin_ast_type_unqualified, 1);
 Type *__builtin_ast_type_unqualified(Type *ty) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -3514,6 +3519,8 @@ Obj *__builtin_ast_function(const char *name, Type *return_type) {
         if (existing->ty && existing->ty->kind == TY_FUNC) {
             existing->ty->return_ty = return_type;
         }
+        // The caller may add the parameters again.
+        existing->params_restart = true;
         return existing;
     }
 
@@ -3622,6 +3629,16 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     reflect_require(vm, fn, "FnAddParam: function");
     reflect_require(vm, name, "FnAddParam: name");
     reflect_require(vm, type, "FnAddParam: type");
+
+    if (fn->params_restart) {
+        Type *ty = arena_alloc(&vm->compiler.parser_arena, sizeof(Type));
+        type_assign(vm, ty, fn->ty);
+        ty->params         = NULL;
+        fn->ty             = ty;
+        fn->params_restart = false;
+        if (obj_fn(fn)->params)
+            obj_fn_mut(vm, fn)->params = NULL;
+    }
 
     // Create parameter local variable
     Obj *param = arena_alloc(&vm->compiler.parser_arena, sizeof(Obj));

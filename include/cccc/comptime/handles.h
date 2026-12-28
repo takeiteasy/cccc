@@ -100,6 +100,10 @@ typedef enum {
     TK_STRUCT  = 14,
     TK_UNION   = 15,
     TK_BLOCK   = 17,
+    TK_COMPLEX = 18,
+    TK_NULLPTR = 19,
+    TK_BITINT  = 20, // _BitInt(N) and __int128
+    TK_FLOAT16 = 25,
 } TypeKind;
 
 /*! @brief Discriminates the operator/statement kind of a Node, e.g. as passed
