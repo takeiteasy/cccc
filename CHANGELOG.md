@@ -13,6 +13,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
+- Every attribute cccc knows is spelled `@name` or `[[cccc::name]]` too, as in `@packed struct S { ... };` or `@format(printf, 1, 2)`, and reaches the host compiler in its own spelling. `@packed` and `@aligned(N)` apply to a definition from before `struct`, after it or after the closing brace.
 - `TokExpectType(c)` takes a type name from a token cursor, and `TokRename(t, name)` makes an identifier at another token's position.
 
 ### Fixed
@@ -21,6 +22,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A local whose address only comptime code takes, as in `Quote("&$1", v)`, stays valid in a call in a `return`. `cccc run` could give a wrong result, and `-3` a false `DANGLING STACK POINTER`.
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
 - `packed` on a single member packs it: `struct { char c; int x __attribute__((packed)); }` is 5 bytes, as in clang and gcc, not 8. An `aligned(N)` that comes from a member's typedef no longer survives `packed`. **Such structs change size.**
+
+### Changed
+
+- **An unknown `@name` or `[[cccc::name]]` is an error**, not a warning, so a misspelled mark, or one whose library is not included, is no longer ignored.
 
 ## [0.41.0] - 2026-12-27
 

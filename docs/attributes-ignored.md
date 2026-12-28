@@ -11,9 +11,10 @@ cccc ignores only the attributes it knows are safe to ignore. An unknown vendor 
 | Recognized by `__has_attribute` | `__attribute__((cold))`, `[[gnu::noinline]]` | Accepted silently |
 | Known, but `__has_attribute` is 0 | `nothrow`, `no_sanitize`, `no_sanitize_address`, `no_address_safety_analysis`, `availability`, `format_arg` | Ignored with a `-Wattributes` warning |
 | Unknown vendor name | `__attribute__((bogus))`, `[[gnu::bogus]]`, `[[clang::bogus]]` | Error: `'bogus' is not supported` |
+| Unknown cccc name | `@bogus`, `[[cccc::bogus]]` | Error: `unknown attribute 'bogus'` |
 | Unknown unscoped or other namespace | `[[bogus]]`, `[[foo::bogus]]` | `-Wattributes` warning, as C23 requires |
 | `aligned` after a function declarator's suffix | `int (*fp)(void) [[gnu::aligned(16)]];` | Ignored with a `-Wattributes` warning; it applies to the type, not the pointer |
-| Known name in a namespace it lacks | `[[cold]]`, `[[cccc::cold]]` | `-Wunknown-attributes` warning (on by default) naming its spelling ([namespaces](attributes-syntax.md#namespaces)) <!-- attr-ns: ok --> |
+| Known name in a namespace it lacks | `[[cold]]`, `[[clang::cold]]` | `-Wunknown-attributes` warning (on by default) naming its spelling ([namespaces](attributes-syntax.md#namespaces)) <!-- attr-ns: ok --> |
 
 A header that checks `__has_attribute(cold)` before using it compiles cleanly under `-Wall -Werror`.
 

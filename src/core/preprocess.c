@@ -2012,6 +2012,8 @@ static long is_has_c_attribute_supported(VirtualMachine *vm, char *name,
     const AttrDef *a = lookup_attr(name, strlen(name));
     if (!a || !attr_in_ns(a, vendor, vendor ? strlen(vendor) : 0))
         return 0;
+    if (vendor && !strcmp(vendor, "cccc"))
+        return a->apply || a->marker != ATTR_MARK_NONE;
     return a->cat == ATTR_GNU || (vendor && a->cat == ATTR_STD) ? a->has_attr
                                                                 : a->date;
 }
@@ -4401,9 +4403,32 @@ static bool try_rewrite_at_attr(VirtualMachine *vm, Token **tok_ptr) {
     }
     tail->next = shorthand_tokens(vm, at, "]]", next);
     // The host compiler cannot read the spelling in a replayed file.
-    cc_mark_cccc_only_file(vm, at->file->name);
+    cc_mark_cccc_only_file(vm, cc_token_used_in(at)->name);
     *tok_ptr = open;
     return true;
+}
+
+// `[[cccc::packed]]` and other compilers' attributes in cccc's spelling, which
+// the host compiler would ignore in a replayed file.
+static void mark_cccc_spelled_attrs(VirtualMachine *vm, Token *tok) {
+    if (!equal(tok, "[") || !equal(tok->next, "["))
+        return;
+    int depth = 0;
+    for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
+        if (equal(t, "["))
+            depth++;
+        else if (equal(t, "]") && --depth == 0)
+            return;
+        if (depth != 2 || !equal(t, "cccc") || !equal(t->next, ":") ||
+            !equal(t->next->next, ":"))
+            continue;
+        Token         *name = t->next->next->next;
+        const AttrDef *def  = lookup_attr(name->loc, name->len);
+        if (def && def->cat != ATTR_CCCC) {
+            cc_mark_cccc_only_file(vm, cc_token_used_in(t)->name);
+            return;
+        }
+    }
 }
 
 static bool try_rewrite_cccc_keyword_attr(VirtualMachine *vm, Token **tok_ptr) {
@@ -5131,7 +5156,7 @@ static Token *read_attribute_option(VirtualMachine *vm, Token *p, char **key) {
         error_tok(vm, spec, "attribute(...) expects identifiers");
     bool cccc = !strcmp(ns, "cccc");
     const AttrDef *def = lookup_attr(name, strlen(name));
-    if (cccc && def && attr_in_ns(def, "cccc", 4))
+    if (cccc && def && attr_is_ccccs_own(def))
         error_tok(vm, spec, "'cccc::%s' is a built-in attribute", name);
     if (cccc && def && def->cat == ATTR_STD)
         error_tok(vm, spec, "'@%s' means [[%s]], which a handler cannot take",
@@ -7494,6 +7519,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (try_rewrite_at_attr(vm, &tok) ||
                     try_rewrite_cccc_keyword_attr(vm, &tok))
                     continue;
+                mark_cccc_spelled_attrs(vm, tok);
                 // The host compiler gets the text, but not cccc's own blocks.
                 if (equal(tok, "_Pragma") && equal(tok->next, "(") &&
                     tok->next->next->kind == TK_STR) {
@@ -7645,6 +7671,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             vm->compiler.pp_out_last  = cur == &head ? NULL : cur;
             if (try_extract_attr_macro(vm, &tok, false))
                 continue;
+
+            mark_cccc_spelled_attrs(vm, tok);
 
             // _Pragma("string") — C99 §6.10.9: equivalent to #pragma string
             if (equal(tok, "_Pragma")) {

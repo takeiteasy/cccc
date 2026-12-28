@@ -174,11 +174,15 @@ static unsigned ns_bit(const char *ns, size_t len) {
 }
 
 bool attr_in_ns(const AttrDef *a, const char *ns, size_t len) {
-    return a->ns & ns_bit(ns, len);
+    return (a->ns | ATTR_NS_CCCC) & ns_bit(ns, len);
+}
+
+bool attr_is_ccccs_own(const AttrDef *a) {
+    return a->ns & ATTR_NS_CCCC;
 }
 
 bool attr_is_vendor_spelling(bool bracketed, const char *ns, size_t len) {
-    return !bracketed || (ns_bit(ns, len) & (ATTR_NS_GNU | ATTR_NS_CLANG));
+    return !bracketed || (ns_bit(ns, len) & ~ATTR_NS_NONE);
 }
 
 bool attr_has_c23_spelling(const AttrDef *a) {

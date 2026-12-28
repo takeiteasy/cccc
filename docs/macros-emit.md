@@ -59,6 +59,8 @@ In a native build the host compiler evaluates a conditional of the block:
 | A declaration | Always compiled, as in the VM |
 | A directive, when the `#endif` is in a later block | Always applies |
 
+The text is copied, so a block meant for `--emit=lowered` spells attributes for the host compiler: `__attribute__((packed))`, not `@packed` or `[[cccc::packed]]`. <!-- TODO(#558) -->
+
 `--emit=lowered` replays the lines in the order written, without their indentation. What a file-scope call generates stays between the blocks around the call:
 
 ```c

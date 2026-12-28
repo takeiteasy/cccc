@@ -422,7 +422,13 @@ MacroFn *find_macro_fn(VirtualMachine *vm, Token *tok) {
 }
 
 MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
-    if (vm->compiler.comptime.in_macro_mode || !ns)
+    return vm->compiler.comptime.in_macro_mode
+               ? NULL
+               : declared_attribute_macro(vm, ns, name);
+}
+
+MacroFn *declared_attribute_macro(VirtualMachine *vm, Token *ns, Token *name) {
+    if (!ns)
         return NULL;
     if (name->kind != TK_IDENT && name->kind != TK_KEYWORD)
         return NULL;

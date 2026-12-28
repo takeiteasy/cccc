@@ -14,7 +14,7 @@ int has_expect = __has_builtin(__builtin_expect);   // 1
 | `__has_feature`, `__has_extension` | Support for `c99`, `c11`, `c23`, `c_alignas`, `c_alignof`, `c_generic_selections`, `c_static_assert`. Parsed-but-incomplete features (`_Atomic`, `_Thread_local`) return 0 |
 | `__has_builtin` | 1 only for builtins with compiler semantics |
 | `__has_attribute` | 1 for attributes with compiler semantics, and for GNU attributes that are inert on a bytecode VM but recognised by name, so headers that feature-test them agree with GCC and Clang ([attributes-ignored.md](attributes-ignored.md)). Unknown attributes, and a few ignored ones listed on that page, return 0 |
-| `__has_c_attribute` | The C23 version date (`202311L`) for standard C23 attributes; 1 for CCCC vendor attributes; 1 for a GNU attribute in the `gnu` or `__gnu__` scope; 1 for the Clang attribute `unavailable` in the `clang` or `__clang__` scope; 0 for a name outside its namespaces ([namespaces](attributes-syntax.md#namespaces)) or an unknown name |
+| `__has_c_attribute` | The C23 version date (`202311L`) for standard C23 attributes; 1 in the `cccc` scope for every attribute cccc acts on, whichever compiler it comes from; 1 for a GNU attribute in the `gnu` or `__gnu__` scope; 1 for the Clang attribute `unavailable` in the `clang` or `__clang__` scope; 0 for a name outside its namespaces ([namespaces](attributes-syntax.md#namespaces)) or an unknown name |
 | `__has_cpp_attribute` | Always 0 |
 | `__has_declspec_attribute`, `__has_warning` | Recognised so headers parse, but always 0: there are no `__declspec` attributes and no `-W`-name registry |
 

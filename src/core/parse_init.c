@@ -140,6 +140,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
         Type    *ty = object_declarator(vm, &tok, tok, basety, &dn,
                                         !(attr && attr->is_auto));
 
+        warn_unused_packed(vm, dn.own_packed);
         reject_fn_initializer(vm, ty, dn, tok);
         if (ty->kind == TY_FUNC && dn.tok && !attr->is_auto) {
             declare_function_prototype(vm, ty, dn, attr, tok);

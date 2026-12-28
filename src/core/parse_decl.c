@@ -117,6 +117,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         Type    *ty = declarator(vm, &tok, tok, basety, &dn);
         if (!dn.tok)
             error_tok(vm, dn.pos, "typedef name omitted");
+        warn_unused_packed(vm, dn.own_packed);
         // for a plain typedef of a builtin scalar (`typedef unsigned
         // long DyValue;`), declarator() above returns `basety` itself
         // unmodified (type_suffix() is a no-op with no `[`/`(` following
@@ -938,6 +939,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
+    warn_unused_packed(vm, dn.own_packed);
     if (attr->is_auto)
         check_auto_declarator(vm, attr, ty, dn.tok, false);
     reject_fn_initializer(vm, ty, dn, tok);
@@ -1683,6 +1685,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
                                         !attr->is_auto);
         if (!dn.tok)
             error_tok(vm, dn.pos, "variable name omitted");
+        warn_unused_packed(vm, dn.own_packed);
         reject_fn_initializer(vm, ty, dn, tok);
         if (ty->kind == TY_FUNC && !attr->is_auto) {
             declare_function_prototype(vm, ty, dn, attr, tok);

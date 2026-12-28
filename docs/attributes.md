@@ -2,6 +2,8 @@
 
 GNU `__attribute__` and C23 `[[...]]`. The common diagnostic and layout attributes are implemented; a few more are parsed and ignored, and an unknown vendor attribute is an error.
 
+Every attribute in the table also works as `@name` and `[[cccc::name]]`; the *Syntax* column lists its other spellings ([attributes-syntax.md](attributes-syntax.md)).
+
 Status: **yes** has full semantics, **~** is parsed and mostly informational.
 
 ## Quick reference

@@ -239,14 +239,14 @@ DeclKw declspec_kw(Token *tok) {
 }
 
 static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
-                            bool *defined);
+                            VarAttr *lead, bool *defined);
 static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                         bool bare_decl, bool in_member_list, bool *defined);
+                         bool bare_decl, VarAttr *lead, bool *defined);
 static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok);
 static Type *typeof_unqual_specifier(VirtualMachine *vm, Token **rest,
                                      Token *tok);
 static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                        bool bare_decl, bool in_member_list, bool *defined);
+                        bool bare_decl, VarAttr *lead, bool *defined);
 
 // declspec = ("void" | "_Bool" | "char" | "short" | "int" | "long"
 //             | "typedef" | "static" | "extern" | "inline"
@@ -274,6 +274,7 @@ static Type  *vector_type(VirtualMachine *vm, Type *ty, long long bytes,
                           Token *tok);
 static void   add_opaque(VirtualMachine *vm, VarAttr *attr, const char *prefix,
                          Token *start, Token *end, const char *suffix);
+static void   take_lead_attrs(Type *ty, VarAttr *lead);
 
 static Token *skip_c23_attributes(Token *tok) {
     while (equal(tok, "[") && equal(tok->next, "[")) {
@@ -536,16 +537,15 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                     goto declspec_done;
                 // C11 6.7.2.3p7: a lone `struct S;` declares S in this scope.
                 bool bare_decl = attr && !attr->in_member_list && tok == start;
-                bool in_list   = attr && attr->in_member_list;
                 bool defined   = false;
                 if (dk == DK_STRUCT)
-                    ty = struct_decl(vm, &tok, tok->next, bare_decl, in_list,
+                    ty = struct_decl(vm, &tok, tok->next, bare_decl, spec_attr,
                                      &defined);
                 else if (dk == DK_UNION)
-                    ty = union_decl(vm, &tok, tok->next, bare_decl, in_list,
+                    ty = union_decl(vm, &tok, tok->next, bare_decl, spec_attr,
                                     &defined);
                 else if (dk == DK_ENUM)
-                    ty = enum_specifier(vm, &tok, tok->next, &defined);
+                    ty = enum_specifier(vm, &tok, tok->next, spec_attr, &defined);
                 else if (dk == DK_TYPEOF)
                     ty = typeof_specifier(vm, &tok, tok->next);
                 else if (dk == DK_TYPEOF_UNQUAL)
@@ -765,6 +765,8 @@ declspec_done:
         !(counter & DOUBLE))
         error_tok(vm, start, "invalid type");
 
+    if (!spec_attr->in_member_list)
+        warn_unused_packed(vm, spec_attr->own_packed);
     if (!attr && type_name_attr.cleanup_fn)
         cleanup_on_type(vm, type_name_attr.cleanup_tok);
 
@@ -877,6 +879,7 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
                 error_tok(vm, attr.auto_tok,
                           "invalid storage class for a parameter");
             ty2 = declarator(vm, &tok, tok, ty2, &dn);
+            warn_unused_packed(vm, dn.own_packed);
         }
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
         drop_cleanup_attr(vm, ty2, &attr, dn.tok ? dn.tok : param_tok);
@@ -1304,6 +1307,8 @@ Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list) {
 static Type *apply_declared_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
                                   DeclName *dn) {
     dn->is_packed |= attr->is_packed;
+    if (attr->own_packed)
+        dn->own_packed = attr->own_packed;
     ty = with_custom_attrs(vm, ty, attr->custom_attrs);
     ty = apply_var_attrs_to_type(vm, ty, attr);
     forward_fn_attrs_to_pointee(vm, ty, attr);
@@ -1905,7 +1910,7 @@ static void mark_block_scope(VirtualMachine *vm, Type *ty) {
 }
 
 static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
-                            bool *defined) {
+                            VarAttr *lead, bool *defined) {
     Type *ty = enum_type(vm);
 
     tok      = attribute_list(vm, tok, ty, NULL);
@@ -1994,6 +1999,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     Token *body = tok;
     tok         = skip(vm, tok, "{");
     *defined    = true;
+    take_lead_attrs(ty, lead);
     mark_block_scope(vm, ty);
     type_agg_mut(vm, ty)->enum_in_body = true;
 
@@ -3107,11 +3113,8 @@ bool is_attr_name(Token *tok, char *name) {
            !memcmp(tok->loc + 2 + len, "__", 2);
 }
 
-// An unknown `[[cccc::name]]` is its own on-by-default category; the other
-// spellings stay under -Wattributes.
-static CCCCWarning unknown_attr_warning(const AttrSite *site) {
-    return site->ns && equal(site->ns, "cccc") ? CCCC_WARN_UNKNOWN_ATTRIBUTES
-                                               : CCCC_WARN_ATTRIBUTES;
+static bool site_is_cccc(const AttrSite *site) {
+    return site->ns && equal(site->ns, "cccc");
 }
 
 // Archetype of format(<archetype>, i, j), with or without __x__ decoration.
@@ -3533,9 +3536,35 @@ Token *attr_packed(VirtualMachine *vm, Token *tok, const AttrSite *site,
     warn_ignored_after_brace(vm, site, ty);
     if (ty && site->allow_ty_align)
         ty->is_packed = true;
-    if (attr)
+    if (attr) {
         attr->is_packed = true;
+        if (site_is_cccc(site))
+            attr->own_packed = site->name_tok;
+    }
     return tok;
+}
+
+// Before a definition, `@packed` and `@aligned(N)` belong to its type and not
+// to what it declares, unlike the other spellings.
+static void take_lead_attrs(Type *ty, VarAttr *lead) {
+    if (lead->own_packed) {
+        ty->is_packed    = true;
+        lead->is_packed  = false;
+        lead->own_packed = NULL;
+    }
+    if (lead->own_align > ty->align)
+        ty->align = lead->own_align;
+    if (lead->own_align == lead->gnu_align)
+        lead->gnu_align = 0;
+    lead->own_align = 0;
+}
+
+void warn_unused_packed(VirtualMachine *vm, Token *packed) {
+    if (packed && !vm->compiler.in_type_lookahead)
+        warn_tok(vm, packed, CCCC_WARN_UNKNOWN_ATTRIBUTES,
+                 "'%.*s' ignored: it applies to a member or to the definition "
+                 "of a struct, union or enum",
+                 packed->len, packed->loc);
 }
 
 // Two independent write targets: `ty` for the pre-tag/pointer-suffix
@@ -3559,6 +3588,8 @@ Token *attr_aligned(VirtualMachine *vm, Token *tok, const AttrSite *site,
     }
     if (attr && align > attr->gnu_align)
         attr->gnu_align = align;
+    if (attr && site_is_cccc(site) && align > attr->own_align)
+        attr->own_align = align;
     return tok;
 }
 
@@ -4132,6 +4163,16 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
         if (!def && attr_is_vendor_spelling(
                         site->c23, site->ns ? site->ns->loc : NULL,
                         site->ns ? (size_t)site->ns->len : 0)) {
+            // A runtime function comptime code calls; its own compile reports.
+            if (site_is_cccc(site) &&
+                (vm->compiler.comptime.quiet_splice ||
+                 declared_attribute_macro(vm, site->ns, name_tok)))
+                return tok;
+            if (site_is_cccc(site))
+                error_tok(vm, name_tok,
+                          "unknown attribute '%.*s': cccc has none of that "
+                          "name, and no included library or handler adds it",
+                          name_tok->len, name_tok->loc);
             error_tok(vm, attr_tok, "'%.*s' is not supported", name_tok->len,
                       name_tok->loc);
             return tok;
@@ -4140,7 +4181,7 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
                      cc_has_attribute(name_tok->loc, name_tok->len);
         if (!known)
             warn_tok(
-                vm, attr_tok, unknown_attr_warning(site),
+                vm, attr_tok, CCCC_WARN_ATTRIBUTES,
                 "unknown attribute '%.*s' ignored",
                 (int)(name_tok->loc + name_tok->len - site->shown_tok->loc),
                 site->shown_tok->loc);
@@ -4218,6 +4259,8 @@ Token *c23_attribute_list_ex(VirtualMachine *vm, Token *tok, Type *ty,
                 site.name_tok = tok->next->next->next;
             }
             bool ours           = ns && equal(ns, "cccc");
+            // Only gcc's own spelling has gcc's rule for the closing brace.
+            site.allow_ty_align |= ours;
             site.quiet_if_known = ns && !ours;
             site.shown_tok =
                 ns && !ours && !equal(ns, "gnu") && !equal(ns, "__gnu__")
@@ -4247,7 +4290,7 @@ Token *c23_attribute_list(VirtualMachine *vm, Token *tok, Type *ty,
 // would recompute member offsets on an already-complete type.
 static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
                                TypeKind kind, bool *is_definition,
-                               bool bare_decl, bool in_member_list) {
+                               bool bare_decl, VarAttr *lead) {
     *is_definition = false;
     Type *ty       = struct_type(vm);
     ty->kind       = kind;
@@ -4307,13 +4350,14 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     Token *body = tok;
     tok         = skip(vm, tok, "{");
     install_spliced_tag(vm, body, tag, kind);
+    take_lead_attrs(ty, lead);
 
     // Construct a struct object.
     mark_block_scope(vm, ty);
     struct_members(vm, &tok, tok, ty);
     // The list it is in resolves them once it knows whether this is an
     // anonymous member, which can name the members around it.
-    if (!in_member_list)
+    if (!lead->in_member_list)
         resolve_member_attr_args(vm, type_agg(ty)->members);
     vm->compiler.agg_body = body;
     tok = attribute_list(vm, tok, ty, NULL);
@@ -4353,11 +4397,11 @@ static Type *struct_union_decl(VirtualMachine *vm, Token **rest, Token *tok,
 
 // struct-decl = struct-union-decl
 static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                         bool bare_decl, bool in_member_list, bool *defined) {
+                         bool bare_decl, VarAttr *lead, bool *defined) {
     bool  is_definition = false;
     Type *ty =
         struct_union_decl(vm, rest, tok, TY_STRUCT, &is_definition, bare_decl,
-                          in_member_list);
+                          lead);
     *defined = is_definition;
 
     if (ty->size < 0)
@@ -4528,11 +4572,11 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
 
 // union-decl = struct-union-decl
 static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
-                        bool bare_decl, bool in_member_list, bool *defined) {
+                        bool bare_decl, VarAttr *lead, bool *defined) {
     bool  is_definition = false;
     Type *ty =
         struct_union_decl(vm, rest, tok, TY_UNION, &is_definition, bare_decl,
-                          in_member_list);
+                          lead);
     *defined = is_definition;
 
     if (ty->size < 0)

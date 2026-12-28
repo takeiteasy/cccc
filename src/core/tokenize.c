@@ -2883,6 +2883,80 @@ static bool next_attr_item(Token **cur, Token *close, AttrItem *it) {
     return true;
 }
 
+static Token *skip_attr_lists(Token *t) {
+    for (Token *close;;) {
+        if ((close = find_c23_attr_close(t)) || (close = find_gnu_attr_close(t)))
+            t = close->next->next;
+        else
+            return t;
+    }
+}
+
+static bool is_tag_keyword(Token *t) {
+    return equal(t, "struct") || equal(t, "union") || equal(t, "enum");
+}
+
+// The struct, union or enum keyword of the definition an attribute list ending
+// at `t` leads, or NULL.
+static Token *led_definition(Token *t) {
+    static char *const before[] = {
+        "typedef", "static",    "extern",        "const",        "volatile",
+        "auto",    "register",  "_Thread_local", "thread_local", "__thread",
+        "_Atomic", "constexpr", "__extension__", "inline"};
+    for (;;) {
+        t         = skip_attr_lists(t);
+        bool skip = false;
+        for (size_t i = 0; !skip && i < sizeof(before) / sizeof(*before); i++)
+            skip = equal(t, before[i]);
+        if (!skip)
+            break;
+        t = t->next;
+    }
+    Token *keyword = t;
+    if (!is_tag_keyword(t))
+        return NULL;
+    t = skip_attr_lists(t->next);
+    if (t->kind == TK_IDENT)
+        t = t->next;
+    if (equal(keyword, "enum") && equal(t, ":"))
+        while (t->kind == TK_IDENT || t->kind == TK_KEYWORD || equal(t, ":"))
+            t = t->next;
+    return equal(t, "{") ? keyword : NULL;
+}
+
+static bool is_layout_attr(const AttrItem *it) {
+    const AttrDef *def = lookup_attr(it->name->loc, it->name->len);
+    return def && (def->apply == attr_packed || def->apply == attr_aligned);
+}
+
+// `@packed` and `@aligned(N)` before a definition apply to its type; the host's
+// spelling does so only after the keyword.
+static bool attr_follows_keyword(VirtualMachine *vm, const AttrItem *it) {
+    if (!attr_ns_is(it->ns, "cccc") ||
+        (vm && find_attribute_macro(vm, it->ns, it->name)))
+        return false;
+    return is_layout_attr(it);
+}
+
+// Prints after `keyword` what output_attr left out of the lists before it.
+static void output_led_attrs(FILE *f, VirtualMachine *vm, Token *lists,
+                             Token *keyword) {
+    for (Token *t = lists; t != keyword; t = t->next) {
+        Token *close = find_c23_attr_close(t);
+        if (!close)
+            continue;
+        AttrItem it;
+        for (Token *cur = t->next->next; next_attr_item(&cur, close, &it);) {
+            if (!attr_follows_keyword(vm, &it))
+                continue;
+            fputs(" __attribute__((", f);
+            cc_print_token_run(f, it.name, it.end);
+            fputs("))", f);
+        }
+        t = close->next;
+    }
+}
+
 // Each attribute prints in its home spelling whatever it was written in:
 // cccc attributes are dropped, standard ones follow --std, the rest print as
 // `__attribute__`. An unknown name in a vendor namespace, or a known one
@@ -2910,6 +2984,7 @@ static AttrOut classify_attr(VirtualMachine *vm, const AttrItem *it,
         return (AttrOut){OUT_C23, it->ns};
     int home = attr_output_home(name, strlen(name));
     if (known && (known->flags & ATTR_OUT_GNU_VENDOR) &&
+        !attr_ns_is(it->ns, "cccc") &&
         attr_is_vendor_spelling(bracketed, it->ns ? it->ns->loc : NULL,
                                 it->ns ? (size_t)it->ns->len : 0))
         home = ATTR_GNU;
@@ -2956,8 +3031,9 @@ static bool attr_before_suffix(Token *prev, Token *close) {
     return equal(next, "[") || equal(next, "(");
 }
 
+// `ends_type`: the attributes follow the `}` of a struct, union or enum.
 static bool output_attr(FILE *f, VirtualMachine *vm, Token *prev,
-                        Token **tok_ptr) {
+                        Token **tok_ptr, bool leads, bool ends_type) {
     Token *tok = *tok_ptr;
     bool   c23 = token_is_c23_attr_start(tok);
     bool   gnu = token_is_gnu_attr_start(tok);
@@ -2979,6 +3055,12 @@ static bool output_attr(FILE *f, VirtualMachine *vm, Token *prev,
         bool     open = false;
         AttrItem it;
         for (Token *cur = payload; next_attr_item(&cur, close, &it);) {
+            if (leads && attr_follows_keyword(vm, &it))
+                continue;
+            // Ignored there, unlike `__attribute__`.
+            if (c23 && ends_type && attr_ns_is(it.ns, "gnu") &&
+                is_layout_attr(&it))
+                continue;
             AttrOut out = classify_attr(vm, &it, c23);
             if (out.kind != order[k])
                 continue;
@@ -3013,6 +3095,10 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
     int    at_bol = *at_bol_io;
     Token *prev   = NULL;
     Token *before_attrs = NULL; // what a run of attributes follows
+    Token *led = NULL, *keyword = NULL; // a definition and its leading lists
+    bool  *of_type = NULL; // for each open brace, whether it holds a type's body
+    int    depth = 0, capacity = 0;
+    bool   opens_type = false, ends_type = false;
     for (; t && t->kind != TK_EOF;) {
         // An operator bound to a comptime function, which is not printed.
         if (cc_is_operator_bind(t)) {
@@ -3045,7 +3131,13 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
         if ((t->has_space || fuses) && !at_bol)
             fprintf(f, " ");
 
-        if (output_attr(f, vm, prev ? prev : before_attrs, &t)) {
+        if (token_is_c23_attr_start(t) && !keyword) {
+            Token *close = find_c23_attr_close(t);
+            keyword      = close ? led_definition(close->next->next) : NULL;
+            led          = t;
+        }
+        if (output_attr(f, vm, prev ? prev : before_attrs, &t, keyword,
+                        ends_type)) {
             if (prev)
                 before_attrs = prev;
             prev   = NULL;
@@ -3099,10 +3191,30 @@ static void output_tokens(FILE *f, VirtualMachine *vm, Token *t,
                 break;
         }
 
+        if (t == keyword) {
+            output_led_attrs(f, vm, led, keyword);
+            keyword = NULL;
+        }
+        ends_type = false;
+        if (is_tag_keyword(t) && led_definition(t)) {
+            opens_type = true;
+        } else if (equal(t, "{")) {
+            if (depth == capacity) {
+                capacity = capacity ? capacity * 2 : 64;
+                of_type  = realloc(of_type, (size_t)capacity * sizeof(*of_type));
+                if (!of_type)
+                    error("out of memory");
+            }
+            of_type[depth++] = opens_type;
+            opens_type       = false;
+        } else if (equal(t, "}") && depth) {
+            ends_type = of_type[--depth];
+        }
         at_bol = 0;
         prev   = t;
         t      = t->next;
     }
+    free(of_type);
     *at_bol_io = at_bol;
 }
 

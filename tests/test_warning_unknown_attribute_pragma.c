@@ -1,7 +1,7 @@
-// CCCC_REJECT_STDERR: unknown attribute
+// CCCC_REJECT_STDERR: warning
 #pragma cccc diagnostic push
 #pragma cccc diagnostic ignored "-Wunknown-attributes"
-int x [[cccc::no_such_handler]];
+[[cold]] int x;
 #pragma cccc diagnostic pop
 
 int main(void) {

@@ -96,7 +96,10 @@ void test_has_attribute_spellings(void) {
     AssertTrue(__has_c_attribute(cccc::comptime));
     AssertTrue(__has_c_attribute(deprecated));
     AssertTrue(__has_c_attribute(comptime));
-    AssertFalse(__has_c_attribute(cccc::aligned));
+    AssertTrue(__has_c_attribute(cccc::aligned));
+    AssertTrue(__has_c_attribute(cccc::vector_size));
+    AssertTrue(__has_c_attribute(cccc::nodiscard));
+    AssertFalse(__has_c_attribute(cccc::nothrow));
     AssertFalse(__has_c_attribute(clang::aligned));
     AssertFalse(__has_c_attribute(aligned));
     AssertFalse(__has_c_attribute(gnu::comptime));

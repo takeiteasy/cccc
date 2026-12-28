@@ -148,6 +148,8 @@ bool try_extract_attr_macro(VirtualMachine *vm, Token **tok_ptr,
                             bool emit_scan);
 // The user [[cccc::comptime(attribute(...))]] handler for [[ns::name]], or NULL.
 MacroFn *find_attribute_macro(VirtualMachine *vm, Token *ns, Token *name);
+// The same in comptime code, where no handler runs.
+MacroFn *declared_attribute_macro(VirtualMachine *vm, Token *ns, Token *name);
 // The attribute registry (src/core/attr_registry.c).
 typedef enum { ATTR_CCCC, ATTR_STD, ATTR_GNU } AttrCategory;
 enum {
@@ -244,10 +246,13 @@ AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_mode, attr_may_alias, attr_transparent_union, attr_vector_size;
 // The attribute `name` (or its `__name__` spelling), or NULL.
 const AttrDef *lookup_attr(const char *name, size_t len);
-// True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form.
+// True when `[[ns::name]]` names `a`; `ns` NULL is the unscoped form. `cccc`
+// has every name.
 bool attr_in_ns(const AttrDef *a, const char *ns, size_t len);
+// True for an attribute no other compiler has, whose name no handler can take.
+bool attr_is_ccccs_own(const AttrDef *a);
 // True for a vendor spelling: `__attribute__` (`bracketed` false) or a
-// `gnu::`/`clang::` namespace.
+// `gnu::`/`clang::`/`cccc::` namespace.
 bool attr_is_vendor_spelling(bool bracketed, const char *ns, size_t len);
 // True when `a` has a `[[ ]]` spelling in some namespace.
 bool attr_has_c23_spelling(const AttrDef *a);

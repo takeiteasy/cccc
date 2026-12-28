@@ -1,6 +1,6 @@
 // CCCC_FLAGS: -Werror=unused
 // CCCC_REJECT_STDERR: noop|zap|'array'|'count'
-// CCCC_EXPECT_STDERR: unknown attribute 'nope' ignored
+// CCCC_EXPECT_STDERR: 'cold' is not a standard attribute
 // CCCC_EXPECT_STDERR: 1 warning generated
 // A function that comptime code calls is compiled twice and warns once. An
 // attribute with a handler is known both times.
@@ -18,7 +18,7 @@ static int sum(int *p @array @count(n), int n) {
         s += p[i];
     return s;
 }
-@nope static int four(void) { return 4; }
+[[cold]] static int four(void) { return 4; }
 
 [[cccc::comptime]] Node *total(void) {
     int a[2] = {20, 15};

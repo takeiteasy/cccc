@@ -33,16 +33,16 @@ Custom comptime attributes run on file-scope declarations (types, typedefs, func
 |---|---|
 | `@x`, `x` a C23 standard attribute (`@nodiscard`) | `[[x]]` |
 | `@x` otherwise (`@test`, `@serialize`) | `[[cccc::x]]` |
-| `@ns::x` (`@gnu::packed`) | `[[ns::x]]` |
+| `@ns::x` (`@acme::tag`) | `[[ns::x]]` |
 
 ```c
 @test
 void test_add(void) { AssertEq(1 + 1, 2); }
 
-struct @gnu::packed point { char x; int y; };
+struct @packed point { char x; int y; };
 ```
 
-A GNU attribute needs its namespace: `@packed` is `[[cccc::packed]]`. `@` is left alone inside literals, comments and backtick text. It cannot mark a directive; use a [`#pragma cccc` block](macros-includes.md). <!-- attr-ns: ok -->
+Every attribute cccc knows works this way, whichever compiler it comes from: `@packed` is `[[cccc::packed]]`, and the host compiler gets `__attribute__((packed))`. A [custom handler](macros-attributes.md) of the same name comes first. A name nobody knows is an error, so a misspelled mark, or one whose library is not included, is never dropped. `@` is left alone inside literals, comments and backtick text. It cannot mark a directive; use a [`#pragma cccc` block](macros-includes.md).
 
 ## Output
 
@@ -50,10 +50,10 @@ A GNU attribute needs its namespace: `@packed` is `[[cccc::packed]]`. `@` is lef
 
 | Home | `--emit=preprocessed` prints | Examples |
 |---|---|---|
-| CCCC | Nothing | `[[cccc::test]]`, `@serialize` |
+| CCCC | Nothing | `[[cccc::test]]`, `@serialize`; also `@assume(e)`, which some hosts have no spelling for |
 | A custom handler in another namespace | `[[ns::name]]` in C23 mode, else nothing | `@liba::tag` |
 | Standard C23 | `[[name]]` in C23 mode, else the GNU spelling[^stdgnu] | `[[nodiscard]]` prints `[[nodiscard]]`; with `--std=c17` it prints `__attribute__((warn_unused_result))` |
-| GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))` |
+| GNU | `__attribute__((name))` | `[[gnu::packed]]` prints `__attribute__((packed))`; `@packed struct S` prints `struct __attribute__((packed)) S`, where the host applies it |
 | Unknown name in a namespace, or a known name in a namespace it lacks | `[[ns::name]]` as written; nothing under `cccc::` | `[[acme::foo(1)]]`, `[[acme::packed]]` <!-- attr-ns: ok --> |
 
 A list that mixes homes prints one group per spelling, `[[...]]` first.
@@ -104,7 +104,7 @@ int buf[4] [[__gnu__::__aligned__(16)]];  // same as [[gnu::aligned(16)]]
 
 ### Namespaces
 
-In `[[ ]]` form each attribute takes only the namespaces it has, as in GCC and Clang:
+`cccc::` has every attribute in the table below. In `[[ ]]` form the other namespaces have only their own, as in GCC and Clang:
 
 | Attribute | Namespaces | Example |
 |---|---|---|
@@ -123,11 +123,11 @@ A known name in a namespace it lacks is ignored with a `-Wunknown-attributes` wa
 
 <!-- attr-ns: ok -->
 ```c
-struct [[cccc::packed]] S { char c; int x; };
-// warning: 'packed' is not a 'cccc' attribute; write [[gnu::packed]] [-Wunknown-attributes]
+[[cold]] void fail(void);
+// warning: 'cold' is not a standard attribute; write [[gnu::cold]] [-Wunknown-attributes]
 ```
 
-A namespaced custom handler takes its namespace and name even where the table lacks it, as `[[acme::cold]]` would. An unknown `gnu::` or `clang::` name is an error; one in another namespace is ignored with a `-Wattributes` warning. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` is 1, `__has_c_attribute(packed)` and `__has_c_attribute(cccc::packed)` are 0. <!-- attr-ns: ok -->
+A namespaced custom handler takes its namespace and name even where the table lacks it, as `[[acme::cold]]` would. An unknown `cccc::`, `gnu::` or `clang::` name is an error; one in another namespace is ignored with a `-Wattributes` warning. `__has_c_attribute(ns::name)` follows the same table: `__has_c_attribute(gnu::packed)` and `__has_c_attribute(cccc::packed)` are 1, `__has_c_attribute(packed)` is 0. <!-- attr-ns: ok -->
 
 The structural markers `comptime`, `test`, `test_setup`, `test_teardown`, `build` take `cccc::` or no namespace. In any other namespace they are an error: `[[gnu::test]]` reports `'test' is a cccc attribute; write [[cccc::test]]`. <!-- attr-ns: ok -->
 
