@@ -1,0 +1,142 @@
+# Generating functions from a struct
+
+`<cccc/derive.h>` writes the functions you would otherwise write member by
+member. Mark the struct with what you want:
+
+```c
+#include <cccc/derive.h>
+#include <stdio.h>
+
+@equals
+@hash
+@dump
+typedef struct {
+    int         id;
+    const char *name @content;         // the string counts, not its address
+    int         cache @equals_skip @dump_skip;
+} Item;
+
+Item a = {1, "ann", 7}, b = {1, "ann", 8};
+a == b;                                // true
+a.hash() == b.hash();                  // true
+a.dump(stdout);                        // Item { id = 1, name = "ann" }
+```
+
+| Mark | Gives | Header | Page |
+|---|---|---|---|
+| `@equals` | `a == b`, `a != b`, `T_equals(&a, &b)` | `<cccc/derive/equality.h>` | [derive-equality.md](derive-equality.md) |
+| `@hash` | `a.hash()`, `T_hash(&a)` | the same | [derive-equality.md](derive-equality.md) |
+| `@hashable` | `@equals` and `@hash` | the same | |
+| `@dump` | `a.dump(file)`, `T_dump(&a, file)` | `<cccc/derive/dump.h>` | [below](#dump) |
+
+`<cccc/derive.h>` includes all of them; a header of its own compiles a little
+faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
+longer example is `examples/derive/tasks.c`.
+
+- The struct is defined at file scope, and has a tag or a typedef that names it.
+- The functions are weak[^weak], so a marked struct can sit in a header that
+  several files include.
+- The method calls need no other header. Pass `T_equals` or `T_hash` where a
+  function pointer is wanted.
+
+## Pointers
+
+An unmarked pointer member stands for its address. Two structs whose `name`
+strings are equal but separate are then different. Say what it points to:
+
+| Member | Its value |
+|---|---|
+| `char *p;` | The address |
+| `char *p @content;` | A string |
+| `int *p @content;` | One `int` |
+| `int *p @content(n);` | `n` of them, where `n` is an integer member |
+| `char *p @content(n);` | `n` bytes, zeros included |
+| `@owned` for `@content` | The same, and the struct [frees it](borrow.md#saying-who-frees-it) |
+
+`@count(n)` on a [checked pointer](checked-pointers-arrays.md) gives the length
+too: `int *v @owned @array @count(n);`.
+
+`NULL` is a value of its own, equal only to `NULL`. Two members that hold the
+same pointer are equal without a look at what it points to. A negative length is no
+elements.
+
+A pointer can lead to a struct of the same type, such as `next` in a list. The
+generated function then calls itself for each node, so a very long list needs as
+much stack.
+
+The struct a member points to can be defined later in the file. It needs the
+mark itself, and a tag that is the same as its typedef:
+
+```c
+typedef struct Owner Owner;
+
+@equals
+typedef struct {
+    int    id;
+    Owner *owner @content;
+} Pet;
+
+@equals
+struct Owner {
+    char name[16];
+};
+```
+
+## Struct members
+
+A member that is itself a struct uses its type's own function, written by hand
+or generated: `==` for `@equals`, a method `hash` for `@hash`, a method `dump`
+for `@dump`. Without one, its members are taken one by one, so an inner struct
+needs no mark.
+
+```c
+typedef struct {
+    double value;
+} Rough;
+
+@operator("==")
+bool rough_equals(Rough a, Rough b) { return fabs(a.value - b.value) < 0.01; }
+
+@equals
+typedef struct {
+    int   id;
+    Rough weight;                      // compared with rough_equals
+} Sample;
+```
+
+Declare that function before the outer struct; a prototype is enough. One that
+comes too late is an error.
+
+## Leaving members out
+
+`@equals_skip` leaves a member out of `==` and the hash, `@dump_skip` out of the
+output. These members have to be left out:
+
+| Member | Why |
+|---|---|
+| A union | Nothing says which member is set |
+| A flexible array, `int v[];` | It has no length |
+| `_Atomic` | Another thread may change it meanwhile |
+| A vector | |
+
+An anonymous union is fine when each of its members is left out.
+
+## Dump
+
+`@dump` needs `<stdio.h>` and prints one line without a newline:
+
+```text
+Item { id = 1, color = GREEN, name = "ann", scores = { 1, 2 }, next = NULL }
+```
+
+| Member | Printed as |
+|---|---|
+| `char` array, string | `"ann"`, with C escapes |
+| `bool` | `true` or `false` |
+| Enum | The name of the constant, or the number if none has the value |
+| `float`, `double` | Enough digits to read the same value back |
+| Unmarked pointer | The address, or `NULL` |
+| `signed char`, `unsigned char` | A number; their arrays are lists |
+
+[^weak]: As for [methods](methods.md), a weak function is not inlined by the
+    host compiler.

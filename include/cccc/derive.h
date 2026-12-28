@@ -1,0 +1,38 @@
+/*
+ CCCC: Comprehensive C Compiler Companion
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*!
+ * @file derive.h
+ * @brief Functions generated from the members of a struct.
+ *
+ * | Mark | Header |
+ * |---|---|
+ * | `@equals`, `@hash`, `@hashable`, `@equals_skip` | <cccc/derive/equality.h> |
+ * | `@dump`, `@dump_skip` | <cccc/derive/dump.h> |
+ *
+ * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.
+ */
+
+#ifndef __CCCC_DERIVE_H
+#define __CCCC_DERIVE_H
+
+#include <cccc/derive/dump.h>
+#include <cccc/derive/equality.h>
+
+#endif // __CCCC_DERIVE_H

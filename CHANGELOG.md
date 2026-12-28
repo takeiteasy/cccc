@@ -13,6 +13,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- **`@equals`, `@hash` and `@dump`** generate `==`, a hash and printing from the members of a struct, with `#include <cccc/derive.h>`. They follow pointers marked `@owned` or `@content`, and use the functions a member's type has of its own. See [derive.md](docs/derive.md).
 - **`@content` and `@content(n)`** mark a pointer member whose target, a string or `n` elements, is part of the struct's value without being owned. See [borrow.md](docs/borrow.md#saying-who-frees-it).
 - **Generated functions**: `AddAttribute` makes a function weak (`gnu::weak`) or an operator (`cccc::operator("==")`), and `TypeOperator(ty, "==")` and `TypeMethod(ty, "hash")` find the functions a type has. `TypeIsVector(ty)`, `TK_COMPLEX`, `TK_NULLPTR`, `TK_BITINT` and `TK_FLOAT16` tell more types apart. See [macros-api.md](docs/macros-api.md).
 

@@ -24,6 +24,9 @@ INPUT                   = include/cccc/building.h \
                            include/cccc/methods.h \
                            include/cccc/arguments.h \
                            include/cccc/constructors.h \
+                           include/cccc/derive.h \
+                           include/cccc/derive/equality.h \
+                           include/cccc/derive/dump.h \
                            include/cccc/operators.h \
                            src/core/cccc.h \
                            include/cccc/comptime/handles.h \

@@ -117,8 +117,9 @@ def check_file(file):
 
 def public_headers():
     headers = ["src/core/cccc.h"]
-    for folder in ("include/cccc", "include/cccc/comptime"):
+    for folder in ("include/cccc", "include/cccc/comptime", "include/cccc/derive"):
         headers += [f"{folder}/{n}" for n in sorted(os.listdir(folder)) if n.endswith(".h")]
+    headers.remove("include/cccc/derive/common.h")  # shared by the others
     return headers
 
 

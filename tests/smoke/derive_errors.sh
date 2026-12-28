@@ -1,0 +1,57 @@
+# What the marks of <cccc/derive.h> refuse, and that the message is at the struct.
+. "$(dirname "$0")/lib.sh"
+
+# refuses MESSAGE SOURCE
+headers='#include <cccc/checked.h>
+#include <cccc/derive.h>'
+refuses() {
+    printf '%s\n#include <stdio.h>\n%s\nint main(void) { return 42; }\n' "$headers" "$2" >refused.c
+    expect_exit 1 "$CCCC" run refused.c
+    grep -qF -- "$1" err.txt || fail "expected '$1' for: $2
+$(cat err.txt)"
+}
+
+refuses "@equals needs a struct" '@equals union U { int a; };'
+refuses "@equals needs a struct" '@equals enum E { A };'
+refuses "@hash needs a struct" '@hash int x;'
+refuses "'F' has no members here" '@equals struct F;'
+refuses "only supported on file-scope declarations" \
+    'void f(void) { @equals struct F { int a; }; }'
+refuses "called with 2 arguments" '@equals("app") struct F { int a; };'
+refuses "existing definition 'F_equals'" '@equals @equals struct F { int a; };'
+refuses "refused.c:4: " '@equals struct F { _Atomic int a; };'
+refuses "@equals: 'a' is _Atomic; mark it @equals_skip" \
+    '@equals struct F { _Atomic int a; };'
+refuses "@equals: 'a' is _Atomic" \
+    '@equals struct F { int *_Atomic a @owned(n); int n; };'
+refuses "@dump: 'a' is a vector; mark it @dump_skip" \
+    'typedef float v4 __attribute__((vector_size(16))); @dump struct F { v4 a; };'
+refuses "@hash: 'b' is an array without a length" \
+    '@hash struct F { int a; int b[]; };'
+refuses "@equals: 'in.u' is a union; mark it @equals_skip" \
+    '@equals struct F { struct { union { int a; float b; } u; } in; };'
+refuses "'F' has an anonymous union; mark its members @equals_skip" \
+    '@equals struct F { union { int a @equals_skip; float b; }; };'
+refuses "'a' points to void" '@equals struct F { void *a @owned; };'
+refuses "'N' contains itself through a pointer; mark it @equals too" \
+    'struct N { struct N *n @owned; }; @equals struct F { struct N *a @owned; };'
+refuses "'a' is an array of 'W', which has to be defined before" \
+    'struct W; @equals struct F { struct W *a @owned(n); int n; };'
+refuses "'a' has two lengths, @owned(n) and @count(m)" \
+    '@equals struct F { int *a @owned(n) @array @count(m); int n, m; };'
+refuses "the @count of 'a' has to be the name of a member" \
+    '@equals struct F { int *a @owned @array @count(n + 1); int n; };'
+refuses "'a' is an array and needs a length, @content(n)" \
+    '@equals struct F { int *a @content @ntarray; };'
+refuses "@equals_skip is for members" '@equals_skip struct F { int a; };'
+
+own='typedef struct { int v; } I; @operator("==") bool same(I a, I b);'
+refuses "@hash: 'a' is a 'I', which has its own '==' (same) but no method 'hash'" \
+    "$own @hash struct F { I a; };"
+headers='#include <cccc/derive.h>'
+refuses "'==' for 'struct I' has to be declared before line 3" \
+    'typedef struct { int v; } I; @equals struct F { I a; }; @operator("==") bool same(I a, I b);'
+
+printf '#include <cccc/derive.h>\n@dump struct F { int a; };\nint main(void) { return 42; }\n' >refused.c
+expect_exit 1 "$CCCC" run refused.c
+grep -qF "@dump needs #include <stdio.h>" err.txt || fail "@dump without <stdio.h>"

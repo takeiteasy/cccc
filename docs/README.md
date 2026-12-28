@@ -67,6 +67,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [methods.md](methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [arguments.md](arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [constructors.md](constructors.md) | `Vec2(3, 4)`, `int y = 0;` in a struct and `@ctor`: constructing structs and unions |
+| [derive.md](derive.md) | `@equals`, `@hash` and `@dump`: functions generated from a struct's members |
+| [derive-equality.md](derive-equality.md) | What `==` and the hash of a struct cover |
 | [operators.md](operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
