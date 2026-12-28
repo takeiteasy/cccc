@@ -1718,6 +1718,8 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
         return;
 
     if (is_integer(from) && is_integer(to)) {
+        if (to->kind == TY_BOOL)
+            return;
         // Constant-fit suppression: if the value is known to fit, stay silent.
         if (node_int_const_fits(vm, expr, to))
             return;

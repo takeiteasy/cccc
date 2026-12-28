@@ -18,6 +18,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `-Wall` no longer warns about correct code: `printf` conversions with flags (`%+.3f`, `%-5d`), string literals and arrays for `%s`, signed values for `%x` and `%u`, `bool` and enum values for `%d`, `%*d` in `scanf`, and an integer converted to `bool`.
 - `--emit=lowered` includes the functions an attribute handler publishes.
 - `MakeFunction` for a function the file has already declared no longer doubles its parameters.
 - A custom attribute on a struct declared inside a function, `@mark struct Local { ... };`, is an error like the other local forms, instead of being ignored.

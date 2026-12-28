@@ -1252,6 +1252,10 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
     }
 }
 
+static const char *skip_format_flags(const char *p) {
+    return p + strspn(p, "-+ #0'");
+}
+
 // Expected argument types for format string validation
 enum {
     FMT_EXPECT_INT,
@@ -1364,7 +1368,11 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                 p++;
                 continue;
             }
+            p = skip_format_flags(p);
 
+            // scanf's `*` reads the input and stores nothing.
+            int  expected_before = num_expected, count_before = fmt_count;
+            bool suppressed      = style != 1 && *p == '*';
             if (*p == '*') {
                 expected[num_expected++] = FMT_EXPECT_INT;
                 fmt_count++;
@@ -1594,6 +1602,10 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                 fmt_count++;
                 p++;
             }
+            if (suppressed) {
+                num_expected = expected_before;
+                fmt_count    = count_before;
+            }
         } else {
             p++;
         }
@@ -1607,6 +1619,7 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                 p++;
                 continue;
             }
+            p = skip_format_flags(p);
             if (*p == '*') {
                 fmt_count++;
                 p++;
@@ -1658,16 +1671,15 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
         if (vararg_idx >= type_attrs(func_ty)->format_fmt_first_arg) {
             int   exp    = expected[check_idx];
             Type *arg_ty = vararg->ty;
-            bool  ok     = true;
+            if (arg_ty->kind == TY_ARRAY || arg_ty->kind == TY_VLA)
+                arg_ty = pointer_to(vm, arg_ty->base);
+            bool ok = true;
             switch (exp) {
                 case FMT_EXPECT_INT:
-                    ok = (arg_ty->kind == TY_INT || arg_ty->kind == TY_CHAR ||
-                          arg_ty->kind == TY_SHORT || arg_ty->kind == TY_LONG);
-                    break;
-                case FMT_EXPECT_UINT:
-                    ok = arg_ty->is_unsigned &&
-                         (arg_ty->kind == TY_INT || arg_ty->kind == TY_CHAR ||
-                          arg_ty->kind == TY_SHORT || arg_ty->kind == TY_LONG);
+                case FMT_EXPECT_UINT: // either sign, as clang and gcc
+                    ok = arg_ty->kind == TY_INT || arg_ty->kind == TY_CHAR ||
+                         arg_ty->kind == TY_SHORT || arg_ty->kind == TY_LONG ||
+                         arg_ty->kind == TY_BOOL || arg_ty->kind == TY_ENUM;
                     break;
                 case FMT_EXPECT_DOUBLE:
                     // a `long double` handed to a plain %f/%e/%g is a
@@ -1709,10 +1721,8 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
                            arg_ty->base->kind == TY_LDOUBLE));
                     break;
                 case FMT_EXPECT_LONG:
-                    ok = (arg_ty->kind == TY_LONG);
-                    break;
                 case FMT_EXPECT_ULONG:
-                    ok = (arg_ty->kind == TY_LONG && arg_ty->is_unsigned);
+                    ok = (arg_ty->kind == TY_LONG);
                     break;
                 case FMT_EXPECT_LDOUBLE:
                     ok = (arg_ty->kind == TY_LDOUBLE);
