@@ -1399,3 +1399,26 @@ int test_member_of_struct_rvalue(void) {
 }
 
 #pragma cccc suite end
+
+[[cccc::test]] void test_local_structs_with_other_bitfield_widths(void) {
+    {
+        struct { unsigned p : 3; unsigned q : 9; } s = {7, 500};
+        AssertEq(s.q, 500);
+    }
+    {
+        struct { unsigned p : 3; unsigned q : 5; } s = {7, 31};
+        s.q++;
+        AssertEq(s.q, 0);
+    }
+}
+
+[[cccc::test]] void test_local_structs_that_differ_in_packing(void) {
+    {
+        struct { int a : 3; } s[2];
+        AssertEq((char *)&s[1] - (char *)&s[0], 4);
+    }
+    {
+        struct __attribute__((packed)) { int a : 3; } s[2];
+        AssertEq((char *)&s[1] - (char *)&s[0], 1);
+    }
+}

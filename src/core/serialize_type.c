@@ -454,10 +454,20 @@ static bool same_type_or_origin_impl(Type *a, Type *b) {
                 (ma->name->len != mb->name->len ||
                  strncmp(ma->name->loc, mb->name->loc, ma->name->len) != 0))
                 return false;
+            if (ma->offset != mb->offset || ma->bit_offset != mb->bit_offset ||
+                ma->is_bitfield != mb->is_bitfield ||
+                ma->bit_width != mb->bit_width)
+                return false;
             if (!same_type_or_origin(ma->ty, mb->ty))
                 return false;
         }
-        return ma == NULL && mb == NULL;
+        if (ma || mb)
+            return false;
+        const Type *va = body_type(atomic_value(a));
+        const Type *vb = body_type(atomic_value(b));
+        // An _Atomic copy without its origin hides the plain layout.
+        return va->is_atomic || vb->is_atomic ||
+               (va->size == vb->size && va->align == vb->align);
     }
 
     // same gap as TY_PTR above, one level removed -- a struct member
