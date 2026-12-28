@@ -27,6 +27,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Writing a `_BitInt` bit-field under `cccc run` keeps the bit-fields that share its bytes.
 - An unnamed bit-field counts towards the size of a union, as in clang and gcc, and a bit-field of a `_BitInt` wider than 128 bits counts with its own width, not its type's. **Such unions change size.**
 - A typedef that raises the alignment of a struct, union or enum, as in `typedef struct { char c; } T __attribute__((aligned(16)));`, works in native builds. They stopped with a layout error. So do several typedefs of one struct with different alignments.
+- A typedef of a struct, union or enum that a header defines without a tag, as in `typedef div_t DT;`, is the same type in native builds. The host compiler rejected assignments between the two.
+- A `const` local of an over-aligned struct typedef builds natively.
 - An aligned enum definition keeps its alignment in native builds with clang.
 - Local structs without a tag that differ only in their bit-field widths or packing stay separate types in native builds. The second one silently got the layout of the first.
 - A static union whose bit-fields have different widths keeps its value in native builds.

@@ -6183,6 +6183,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         free(ctx.seen.data);
         free(ctx.defs.data);
         hashmap_deinit(&ctx.collected_aggs);
+        hashmap_deinit(&ctx.header_bodies);
         hashmap_deinit(&ctx.seq_effects);
         free(ctx.tags);
         free(ctx.typedefs);
@@ -6835,6 +6836,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     free(ctx.seen.data);
     free(ctx.defs.data);
     hashmap_deinit(&ctx.collected_aggs);
+    hashmap_deinit(&ctx.header_bodies);
     hashmap_deinit(&ctx.seq_effects);
     free(ctx.tags);
     free(ctx.typedefs);

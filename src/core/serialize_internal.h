@@ -152,6 +152,10 @@ typedef struct {
     int anon_global_counter; // names non-string-literal `.L..N` globals
     int anon_tag_counter; // names synthesized `__cccc_anon<N>` aggregate tags
     bool aligned_bodies; // a TypeName.body_ty has a typedef's alignment
+    // Origin root of a header's struct, union or enum -> its first typedef's
+    // index + 1. See header_body_typedef().
+    HashMap header_bodies;
+    int     header_bodies_scanned;
     // resolved paths of headers actually auto-captured into
     // generated_only (--lowered) output -- built once in
     // cc_serialize_program from vm->compiler.emit_include_paths. Only

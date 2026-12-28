@@ -1257,6 +1257,30 @@ static TypeName *find_tag_name_for_provenance(SerializeContext *ctx, Type *ty) {
     return first_match;
 }
 
+// The header's typedef of the struct, union or enum `ty` is, as div_t for
+// `typedef div_t DT;`. Matched by origin: ldiv_t and lldiv_t look the same.
+static TypeName *header_body_typedef(SerializeContext *ctx, Type *ty) {
+    if (ctx->generated_only)
+        return NULL;
+    for (; ctx->header_bodies_scanned < ctx->typedefs_len;
+         ctx->header_bodies_scanned++) {
+        TypeName *t = &ctx->typedefs[ctx->header_bodies_scanned];
+        if (!t->from_include || t->always_emit || !t->ty ||
+            (t->ty->kind != TY_STRUCT && t->ty->kind != TY_UNION &&
+             t->ty->kind != TY_ENUM))
+            continue;
+        long long root = (long long)(intptr_t)type_origin_root(t->ty);
+        if (!hashmap_get_int(&ctx->header_bodies, root))
+            hashmap_put_int(&ctx->header_bodies, root,
+                            (void *)(intptr_t)(ctx->header_bodies_scanned + 1));
+    }
+    if (!ctx->header_bodies.used)
+        return NULL;
+    int i = (int)(intptr_t)hashmap_get_int(
+        &ctx->header_bodies, (long long)(intptr_t)type_origin_root(ty));
+    return i ? ctx->typedefs + i - 1 : NULL;
+}
+
 // two tagless typedefs of structurally-identical aggregates (e.g.
 // `typedef struct { long quot, rem; } ldiv_t;` / `... lldiv_t;`, byte-
 // identical on any 64-bit target CCCC's `long`/`long long` share a
@@ -1272,6 +1296,10 @@ TypeName *find_typedef_name(SerializeContext *ctx, Type *ty) {
     if (!ctx || !ty)
         return NULL;
 
+    // Declared before every typedef of the input.
+    TypeName *header = header_body_typedef(ctx, ty);
+    if (header && header->ty->align == ty->align)
+        return header;
     TypeName *exact = find_typedef_name_exact(ctx, ty);
     if (exact)
         return exact;
@@ -3551,6 +3579,8 @@ static void promote_local_type(FILE *f, VirtualMachine *vm,
     Obj *owner = type_decl_owner(ctx, ty);
     if (owner == NULL && type_has_file_scope_name(ctx, ty))
         return; // already an ordinary file-scope type -- nothing to hoist
+    if (header_body_typedef(ctx, ty))
+        return; // a local typedef of a header's type
 
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
         for (Member *m = type_agg(ty)->members; m; m = m->next)
@@ -3902,7 +3932,8 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
     bool from_include =
         provenance_source->from_include ||
         (is_tagless_aggregate && !ctx->generated_only &&
-         typedef_name_is_header_supplied(ctx, provenance_source));
+         (typedef_name_is_header_supplied(ctx, provenance_source) ||
+          header_body_typedef(ctx, ty)));
     return from_include &&
            (!ctx->generated_only ||
             path_is_captured(ctx, provenance_source->file_path));
@@ -4436,35 +4467,32 @@ static bool shares_origin(Type *a, Type *b) {
     return false;
 }
 
-// `typedef struct {...} A, B __attribute__((aligned(16)));`: the body has one
-// definition, printed under one of the names or supplied by a header. Prints
-// `alias` in terms of it when their alignments differ, since the uses of
-// `alias` then can't be spelled by the other name.
-static bool serialize_realigned_typedef(FILE *f, SerializeContext *ctx,
-                                        TypeName *alias) {
-    if (!alias->ty->align_set && !ctx->aligned_bodies)
-        return false;
+// Prints `alias` in terms of another typedef of the same tagless body: one a
+// header supplies, or one printed here with another alignment, as in
+// `typedef struct {...} A, B __attribute__((aligned(16)));`, where the uses of
+// `alias` can't be spelled by the other name.
+static bool serialize_shared_body_typedef(FILE *f, SerializeContext *ctx,
+                                          TypeName *alias) {
     TypeName *end  = ctx->typedefs + ctx->typedefs_len;
     TypeName *body = NULL;
     bool      raw  = false;
-    for (TypeName *t = ctx->typedefs; t < end && !body; t++)
-        if (t->body_ty && t != alias && name_visible(t, ctx->current_fn) &&
-            (t->body_ty->align_set || alias->ty->align_set) &&
-            shares_origin(t->body_ty, alias->ty)) {
-            body = t;
-            raw  = t->body_ty->align_set;
-        }
-    for (TypeName *t = ctx->typedefs;
-         t < end && !body && alias->ty->align_set; t++)
-        if (t->ty && t->ty->kind == alias->ty->kind &&
-            shares_origin(t->ty, alias->ty) &&
-            typedef_alias_header_suppressed(ctx, t))
-            body = t;
+    if (alias->ty->align_set || ctx->aligned_bodies)
+        for (TypeName *t = ctx->typedefs; t < end && !body; t++)
+            if (t->body_ty && t != alias && name_visible(t, ctx->current_fn) &&
+                (t->body_ty->align_set || alias->ty->align_set) &&
+                shares_origin(t->body_ty, alias->ty)) {
+                body = t;
+                raw  = t->body_ty->align_set;
+            }
+    if (!body)
+        body = header_body_typedef(ctx, alias->ty);
     if (!body || (body->name_len == alias->name_len &&
                   !strncmp(body->name, alias->name, alias->name_len)))
         return false;
-    fprintf(f, "typedef %s%.*s %.*s", raw ? "__cccc_unaligned_" : "",
-            body->name_len, body->name, alias->name_len, alias->name);
+    fprintf(f, "typedef %s%s%s%.*s %.*s", alias->ty->is_const ? "const " : "",
+            alias->ty->is_volatile ? "volatile " : "",
+            raw ? "__cccc_unaligned_" : "", body->name_len, body->name,
+            alias->name_len, alias->name);
     serialize_alias_flags(f, alias->ty, true);
     fprintf(f, ";\n\n");
     return true;
@@ -4673,7 +4701,7 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     // idempotent) and the same header-suppression rule
     // serialize_typedef_alias applies to the alias line itself.
     if (definition && !typedef_alias_header_suppressed(ctx, td) &&
-        !serialize_realigned_typedef(f, ctx, td) &&
+        !serialize_shared_body_typedef(f, ctx, td) &&
         !type_vec_contains_nominal(ctx, &ctx->emitted_defs, real_ty)) {
         type_vec_push_nominal(ctx, &ctx->emitted_defs, real_ty);
         if (real_ty->kind == TY_ENUM)

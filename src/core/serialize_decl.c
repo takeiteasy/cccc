@@ -483,6 +483,13 @@ Type *hoist_mutable_type(VirtualMachine *vm, Type *ty) {
     Type *cpy     = copy_type(vm, ty);
     cpy->is_const = false;
     cpy->origin   = NULL;
+    // Found by its shape alone, a struct could get another typedef's name.
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM) {
+        Type *plain = ty->origin;
+        while (plain && plain->is_const)
+            plain = plain->origin;
+        cpy->origin = plain;
+    }
     if (agg)
         cpy->base = hoist_mutable_type(vm, cpy->base);
     return cpy;
