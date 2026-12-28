@@ -654,11 +654,17 @@ static bool is_bitfield_member(Node *n) {
     return n->kind == ND_MEMBER && n->member->is_bitfield;
 }
 
+// A bit-field may be accessed in pieces smaller than its type.
+static int access_align(Node *n, const Type *ty) {
+    int align = lvalue_align(n);
+    return is_bitfield_member(n) && ty->size < align ? ty->size : align;
+}
+
 // emit_load_ex and emit_store_ex for the lvalue `n`, whose address is in a
 // register.
 void emit_lvalue_load(VirtualMachine *vm, Node *n, Type *ty, int rd,
                       int rs_addr, bool check) {
-    vm->compiler.access_align    = lvalue_align(n);
+    vm->compiler.access_align    = access_align(n, ty);
     vm->compiler.bitfield_access = is_bitfield_member(n);
     emit_load_ex(vm, ty, rd, rs_addr, check);
     vm->compiler.access_align    = 0;
@@ -667,7 +673,7 @@ void emit_lvalue_load(VirtualMachine *vm, Node *n, Type *ty, int rd,
 
 void emit_lvalue_store(VirtualMachine *vm, Node *n, Type *ty, int rd_val,
                        int rs_addr, bool check) {
-    vm->compiler.access_align    = lvalue_align(n);
+    vm->compiler.access_align    = access_align(n, ty);
     vm->compiler.bitfield_access = is_bitfield_member(n);
     emit_store_ex(vm, ty, rd_val, rs_addr, check);
     vm->compiler.access_align    = 0;

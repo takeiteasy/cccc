@@ -2808,7 +2808,7 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
             fprintf(f, " : %d", m->bit_width);
             if (m->is_packed)
                 fprintf(f, " __attribute__((packed))");
-            if (m->explicit_align > 1)
+            if (m->explicit_align)
                 fprintf(f, " __attribute__((aligned(%d)))", m->explicit_align);
         } else {
             // _Alignas cannot go below the type's own alignment.
@@ -2869,8 +2869,12 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
         return; // serialize_opaque_members carries the alignment
     int natural = 1;
     for (Member *m = type_agg(ty)->members; m; m = m->next) {
+        if (m->is_bitfield && !m->name)
+            continue; // counts on some platforms only
         int contributed = ty->is_packed || m->is_packed ? m->explicit_align
                                                         : m->align;
+        if (ty->pack_align && ty->pack_align < contributed)
+            contributed = ty->pack_align;
         if (contributed > natural)
             natural = contributed;
     }

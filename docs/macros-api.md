@@ -76,7 +76,7 @@ that receives it.
 | `StructMemberFind(ty, name)` | Find member by name |
 | `MemberName(m)` | Get member name |
 | `MemberType(m)` | Get member type |
-| `MemberOffset(m)` | Get member offset |
+| `MemberOffset(m)` | Get member offset; for a bit-field of a packed or `#pragma pack` struct, the byte that holds its first bit |
 | `MemberIsBitfield(m)` | Test bitfield member |
 | `MemberBitfieldWidth(m)` | Get bitfield width |
 

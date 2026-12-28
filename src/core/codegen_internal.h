@@ -184,6 +184,7 @@ bool is_wide_bitint(Type *ty);
 bool is_zero_size_aggregate(Type *ty);
 const char *obj_external_name(Obj *obj);
 int alloc_temp_reg(void);
+bool reserve_temp_reg(int reg);
 int assign_stack_offsets(VirtualMachine *vm, Obj *fn);
 int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);
 int ffi_index_for_obj(VirtualMachine *vm, Obj *obj);

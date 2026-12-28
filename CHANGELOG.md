@@ -22,9 +22,15 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A local whose address only comptime code takes, as in `Quote("&$1", v)`, stays valid in a call in a `return`. `cccc run` could give a wrong result, and `-3` a false `DANGLING STACK POINTER`.
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
 - `packed` on a single member packs it: `struct { char c; int x __attribute__((packed)); }` is 5 bytes, as in clang and gcc, not 8. An `aligned(N)` that comes from a member's typedef no longer survives `packed`. **Such structs change size.**
+- Bit-fields of `packed` and `#pragma pack` structs are laid out back to back, as in clang and gcc: packed `struct { int a : 3; int b : 30; int c : 5; }` is 5 bytes, not 9. **Such structs change size.**
+- Reading or writing a bit-field of such a struct touches only its own bytes. `-2` and `-3` stopped correct programs with an `ARRAY BOUNDS ERROR`, and a write also rewrote bytes after the struct.
+- Writing a `_BitInt` bit-field under `cccc run` keeps the bit-fields that share its bytes.
+- An unnamed bit-field counts towards the size of a union, as in clang and gcc, and a bit-field of a `_BitInt` wider than 128 bits counts with its own width, not its type's. **Such unions change size.**
 - A typedef that raises the alignment of a struct, union or enum, as in `typedef struct { char c; } T __attribute__((aligned(16)));`, works in native builds. They stopped with a layout error. So do several typedefs of one struct with different alignments.
 - An aligned enum definition keeps its alignment in native builds with clang.
 - Local structs without a tag that differ only in their bit-field widths or packing stay separate types in native builds. The second one silently got the layout of the first.
+- A static union whose bit-fields have different widths keeps its value in native builds.
+- `aligned(N)` on a struct with an unnamed bit-field, as in `struct __attribute__((aligned(2))) { char c; int : 0; }`, reaches the host compiler. The native build stopped with a layout error.
 
 - An emit block in a header reaches `--emit=lowered` output once. The block was printed below the `#include` of its header, which the host compiler reported as a redefinition.
 - An emit block or `#include` inside `#ifdef __CCCC__` in the main input reaches `--emit=lowered` output without the `#ifdef`, which hid it from the host compiler.

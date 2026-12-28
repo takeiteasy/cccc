@@ -53,83 +53,187 @@ static void gen_operands_to_arg_regs(VirtualMachine *vm, Node **ops, int n) {
     }
 }
 
-// `1ULL << 64` is UB (and, observed on this host, evaluates to 0), so a
-// `T f : 64` bit-field would read and write as if it were `f : 0`.
-static long long bitfield_mask(const Member *mem) {
-    return mem->bit_width >= 64 ? -1LL
-                                : (long long)((1ULL << mem->bit_width) - 1);
+// The low `width` bits. `1ULL << 64` is undefined.
+static long long low_bits(int width) {
+    return width >= 64 ? -1LL : (long long)((1ULL << width) - 1);
 }
 
-// Under -fthread-safety, checks the bytes `mem` shares with adjacent bit-fields
-// (one memory location) in place of its whole container, which can hold
-// ordinary members too. `covers` container accesses follow.
-static void emit_bitfield_race_check(VirtualMachine *vm, const Member *members,
-                                     const Member *mem, int r_addr, int kind,
+// Under -fthread-safety, checks the memory location holding bit-field `node`,
+// `at` bytes before r_addr: the bytes it shares with adjacent bit-fields, up to
+// the nearest ordinary members. `covers` accesses at r_addr follow.
+static void emit_bitfield_race_check(VirtualMachine *vm, const Node *node,
+                                     int at, int r_addr, int kind,
                                      int covers) {
     if (!(vm->flags & CCCC_THREAD_SAFETY))
         return;
-    int first = 0, last = mem->ty->size; // bytes of the container
-    int from  = mem->bit_offset / 8;
-    int to    = (mem->bit_offset + mem->bit_width + 7) / 8;
-    for (const Member *m = members; m; m = m->next) {
-        int start = m->offset - mem->offset;
-        if (m->is_bitfield)
+    const Type   *ty  = node->lhs->ty;
+    const Member *mem = node->member;
+    int from          = mem->bit_offset / 8, to = bitfield_span(mem);
+    int first = 0, last = mem->is_tight ? to : mem->ty->size;
+    if (mem->is_tight && ty->kind == TY_STRUCT) {
+        first = -mem->offset;
+        last  = ty->size - mem->offset;
+    }
+    for (const Member *m = type_agg(ty)->members; m; m = m->next) {
+        if (m->is_bitfield && m->bit_width)
             continue;
+        int start = m->offset - mem->offset;
+        int end   = start + (m->is_bitfield ? 0 : m->ty->size);
         if (start >= to && start < last)
             last = start;
-        if (start + m->ty->size <= from && start + m->ty->size > first)
-            first = start + m->ty->size;
+        if (end <= from && end > first)
+            first = end;
     }
     emit_rri(vm, RACECHK, r_addr, kind,
-             RACECHK_IMM(first, last - first, covers));
+             RACECHK_IMM(first - at, last - first, covers));
 }
 
-// Loads the bit-field `node` names, at the container address in r_addr into dest, sign- or
-// zero-extended per the declared type. Narrow (<= 64-bit) fields only.
+// Bit-field `node`, whose container is at r_addr, is accessed in pieces: the
+// container itself, or for a tight one the 8, 4, 2 and 1 byte runs its bytes
+// split into. Steps r_addr to the next piece, and back after the last.
+typedef struct {
+    Type *ty;       // unsigned, of the piece's size
+    int   at;       // its byte in the container
+    int   lo, hi;   // the field's bits in it
+} BitfieldPiece;
+
+static Type *piece_type(int size) {
+    return size >= 8   ? ty_ulong
+           : size >= 4 ? ty_uint
+           : size >= 2 ? ty_ushort
+                       : ty_uchar;
+}
+
+static bool next_bitfield_piece(VirtualMachine *vm, const Member *mem,
+                                int r_addr, BitfieldPiece *p) {
+    int at = p->ty ? p->at + p->ty->size : 0;
+    if (!mem->is_tight) {
+        // Storing a _BitInt would clear the container's bits above its width.
+        Type *ty = mem->ty->kind == TY_BITINT ? piece_type(mem->ty->size)
+                                              : mem->ty;
+        *p = (BitfieldPiece){ty, at, mem->bit_offset,
+                             mem->bit_offset + mem->bit_width};
+        return !at;
+    }
+    int step = at - p->at, left = bitfield_span(mem) - at;
+    if (left <= 0) {
+        if (p->at)
+            emit_rri(vm, ADDI3, r_addr, r_addr, -p->at);
+        return false;
+    }
+    if (step)
+        emit_rri(vm, ADDI3, r_addr, r_addr, step);
+    Type *ty = piece_type(left);
+    int   lo = mem->bit_offset - at * 8, hi = lo + mem->bit_width;
+    *p = (BitfieldPiece){ty, at, lo > 0 ? lo : 0,
+                         hi < ty->size * 8 ? hi : ty->size * 8};
+    return true;
+}
+
+// Loads the bit-field `node` names, whose container is at r_addr, into dest,
+// sign- or zero-extended per the declared type. Narrow (<= 64-bit) fields only.
 void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
                         bool dangling_check) {
-    Member *mem = node->member;
-    emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
-                             RACE_READ, 1);
-    emit_lvalue_load(vm, node, mem->ty, dest, r_addr, dangling_check);
+    Member       *mem   = node->member;
+    int           shift = mem->bit_offset;
+    BitfieldPiece p     = {0};
+    if (!mem->is_tight || !(bitfield_span(mem) & (bitfield_span(mem) - 1))) {
+        next_bitfield_piece(vm, mem, r_addr, &p);
+        emit_bitfield_race_check(vm, node, 0, r_addr, RACE_READ, 1);
+        emit_lvalue_load(vm, node, p.ty, dest, r_addr, dangling_check);
+    } else {
+        // r_addr may be dest, and neither need be an allocated register.
+        bool own_addr = reserve_temp_reg(r_addr);
+        bool own_dest = reserve_temp_reg(dest);
+        int  r_all    = dest == r_addr ? alloc_temp_reg() : dest;
+        int  r_piece  = alloc_temp_reg();
+        shift = 0;
+        while (next_bitfield_piece(vm, mem, r_addr, &p)) {
+            int rd = p.at ? r_piece : r_all;
+            emit_bitfield_race_check(vm, node, p.at, r_addr, RACE_READ, 1);
+            emit_lvalue_load(vm, node, p.ty, rd, r_addr, dangling_check);
+            if (!p.at && p.lo) {
+                emit_rri(vm, USHRI3, rd, rd, p.lo);
+            } else if (p.at) {
+                emit_rri(vm, SHLI3, rd, rd, p.at * 8 - mem->bit_offset);
+                emit_rrr(vm, OR3, r_all, r_all, rd);
+            }
+        }
+        free_temp_reg(r_piece);
+        if (r_all != dest) {
+            emit_mov3(vm, dest, r_all);
+            free_temp_reg(r_all);
+        }
+        if (own_addr)
+            free_temp_reg(r_addr);
+        if (own_dest)
+            free_temp_reg(dest);
+    }
 
     if (bitfield_is_unsigned(mem->ty)) {
-        if (mem->bit_offset > 0)
-            emit_rri(vm, SHRI3, dest, dest, mem->bit_offset);
-        emit_rri(vm, ANDI3, dest, dest, bitfield_mask(mem));
+        if (shift > 0)
+            emit_rri(vm, SHRI3, dest, dest, shift);
+        emit_rri(vm, ANDI3, dest, dest, low_bits(mem->bit_width));
     } else {
-        emit_rri(vm, SHLI3, dest, dest, 64 - mem->bit_width - mem->bit_offset);
+        emit_rri(vm, SHLI3, dest, dest, 64 - mem->bit_width - shift);
         emit_rri(vm, SHRI3, dest, dest, 64 - mem->bit_width); // keeps the sign
     }
 }
 
-// Read-modify-write of the bit-field `node` names, at the container address in r_addr with
-// the low bit_width bits of r_val. Narrow (<= 64-bit) fields only.
+// Replaces the `width` bits of r_into from bit `at` with those of r_val from
+// bit `from`.
+static void emit_insert_bits(VirtualMachine *vm, int r_into, int at, int r_val,
+                             int from, int width) {
+    bool opt = cg_opt_enabled(vm);
+    if (opt && !from) {
+        emit_bfi(vm, r_into, r_into, r_val, at, width);
+        return;
+    }
+    int r_new = alloc_temp_reg();
+    if (from)
+        emit_rri(vm, SHRI3, r_new, r_val, from);
+    else
+        emit_mov3(vm, r_new, r_val);
+    if (opt) {
+        emit_bfi(vm, r_into, r_into, r_new, at, width);
+        free_temp_reg(r_new);
+        return;
+    }
+    long long mask = low_bits(width);
+    emit_rri(vm, ANDI3, r_into, r_into,
+             (long long)~((unsigned long long)mask << at));
+    emit_rri(vm, ANDI3, r_new, r_new, mask);
+    if (at > 0)
+        emit_rri(vm, SHLI3, r_new, r_new, at);
+    emit_rrr(vm, OR3, r_into, r_into, r_new);
+    free_temp_reg(r_new);
+}
+
+// Stores the low bit_width bits of r_val in the bit-field `node` names, whose
+// container is at r_addr. Narrow (<= 64-bit) fields only.
 void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,
                          int r_addr, bool dangling_check) {
-    Member   *mem         = node->member;
-    int       r_container = alloc_temp_reg();
-    long long mask        = bitfield_mask(mem);
-
-    emit_bitfield_race_check(vm, type_agg(node->lhs->ty)->members, mem, r_addr,
-                             RACE_WRITE, 2);
-    emit_lvalue_load(vm, node, mem->ty, r_container, r_addr, dangling_check);
-    if (cg_opt_enabled(vm)) {
-        emit_bfi(vm, r_container, r_container, r_val, mem->bit_offset,
-                 mem->bit_width);
-    } else {
-        int r_new = alloc_temp_reg();
-        emit_rri(vm, ANDI3, r_container, r_container,
-                 (long long)~((unsigned long long)mask << mem->bit_offset));
-        emit_mov3(vm, r_new, r_val);
-        emit_rri(vm, ANDI3, r_new, r_new, mask);
-        if (mem->bit_offset > 0)
-            emit_rri(vm, SHLI3, r_new, r_new, mem->bit_offset);
-        emit_rrr(vm, OR3, r_container, r_container, r_new);
-        free_temp_reg(r_new);
+    Member       *mem         = node->member;
+    int           r_container = alloc_temp_reg();
+    BitfieldPiece p           = {0};
+    while (next_bitfield_piece(vm, mem, r_addr, &p)) {
+        int width = p.hi - p.lo, r_from = r_val;
+        int from  = p.at ? p.at * 8 - mem->bit_offset : 0;
+        // A piece the field fills is only written.
+        bool whole = mem->is_tight && width == p.ty->size * 8;
+        emit_bitfield_race_check(vm, node, p.at, r_addr, RACE_WRITE,
+                                 whole ? 1 : 2);
+        if (!whole) {
+            emit_lvalue_load(vm, node, p.ty, r_container, r_addr,
+                             dangling_check);
+            emit_insert_bits(vm, r_container, p.lo, r_val, from, width);
+            r_from = r_container;
+        } else if (from) {
+            emit_rri(vm, SHRI3, r_container, r_val, from);
+            r_from = r_container;
+        }
+        emit_lvalue_store(vm, node, p.ty, r_from, r_addr, dangling_check);
     }
-    emit_lvalue_store(vm, node, mem->ty, r_container, r_addr, dangling_check);
-
     free_temp_reg(r_container);
 }
 

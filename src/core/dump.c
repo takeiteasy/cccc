@@ -752,17 +752,6 @@ static double read_float_from_mem(const void *addr, int size) {
     return v;
 }
 
-static long long read_bitfield(const void *struct_addr, Member *m) {
-    const void *container = (const char *)struct_addr + m->offset;
-    long long   word      = read_int_from_mem(container, m->ty->size, true);
-    long long mask = (m->bit_width >= 64) ? ~0LL : ((1LL << m->bit_width) - 1);
-    long long v    = (word >> m->bit_offset) & mask;
-    if (!bitfield_is_unsigned(m->ty) && m->bit_width < 64 &&
-        (v & (1LL << (m->bit_width - 1))))
-        v -= (1LL << m->bit_width);
-    return v;
-}
-
 static void dump_value_at(FILE *f, VirtualMachine *vm, Type *ty,
                           const void *addr, int depth);
 

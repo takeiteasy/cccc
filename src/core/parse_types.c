@@ -2493,11 +2493,47 @@ static void set_member_align(VirtualMachine *vm, Member *mem, Token *tok,
     mem->explicit_align = align == basety->decl_align ? own : align;
 }
 
-// The alignment of an ordinary member of `ty`, before `#pragma pack`.
+// The alignment of an ordinary member of `ty`. `packed` drops the implicit one;
+// `#pragma pack(N)` caps every kind.
 static int packed_member_align(const Type *ty, const Member *mem) {
-    return !ty->is_packed && !mem->is_packed ? mem->align
-           : mem->explicit_align             ? mem->explicit_align
-                                             : 1;
+    int align = !ty->is_packed && !mem->is_packed ? mem->align
+                : mem->explicit_align             ? mem->explicit_align
+                                                  : 1;
+    return ty->pack_align && ty->pack_align < align ? ty->pack_align : align;
+}
+
+// The alignment bit-field `mem` of `ty` asks for. `#pragma pack(N)` caps it, and
+// overrides `packed` when both apply, as in clang and gcc.
+static int bitfield_align(const Type *ty, const Member *mem) {
+    bool packed = (ty->is_packed || mem->is_packed) && mem->bit_width;
+    int  cap    = mem->bit_width ? ty->pack_align : 0;
+    int  align  = packed && !cap ? 1 : mem->ty->align;
+    if (align < mem->explicit_align)
+        align = mem->explicit_align;
+    return cap && cap < align ? cap : align;
+}
+
+// Places a bit-field at the next free bit. One that would cross a boundary of
+// its type starts a new unit, unless `#pragma pack` applies.
+static void place_bitfield(Type *ty, Member *mem, int *bits) {
+    int unit  = mem->ty->size * 8;
+    int align = bitfield_align(ty, mem) * 8;
+    int cap   = ty->pack_align;
+    if ((ty->is_packed || mem->is_packed) && !mem->explicit_align)
+        align = 1;
+    if (!cap && *bits % align + mem->bit_width > unit)
+        *bits = align_to(*bits, align);
+    else if (mem->explicit_align && (!cap || mem->explicit_align <= cap))
+        *bits = align_to(*bits, mem->explicit_align * 8);
+
+    mem->is_tight = ty->is_packed || mem->is_packed || cap ||
+                    mem->ty->align < mem->ty->size ||
+                    *bits % unit + mem->bit_width > unit; // by its aligned(N)
+    if (mem->is_tight)
+        unit = 8;
+    mem->offset     = align_down(*bits, unit) / 8;
+    mem->bit_offset = *bits % unit;
+    *bits          += mem->bit_width;
 }
 
 // Gathers the custom attributes written on one member: the declspec's (shared
@@ -4428,30 +4464,12 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // `packed` and `#pragma pack(N)` wherever it applies at all
             // (`#pragma pack(1) struct{char c; int:0; char d;}` is 8/4 on
             // Linux/aarch64, not capped to 1/1 or 2/1).
-            bits = align_to(bits, mem->ty->size * 8);
+            bits        = align_to(bits, bitfield_align(ty, mem) * 8);
+            mem->offset = bits / 8; // no container: only where it splits
             if (CCCC_ALIGN_ANON_BITFIELDS && ty->align < mem->align)
                 ty->align = mem->align;
         } else if (mem->is_bitfield) {
-            int sz = mem->ty->size;
-
-            // an explicit aligned(N) (struct_members,
-            // parse_types.c) on a bit-field aligns its *storage unit* --
-            // verified against gcc-16/clang: `int b : 5
-            // __attribute__((aligned(16)))` starts b's unit at the next
-            // 16-byte boundary, same as an ordinary member's explicit
-            // alignment. mem->explicit_align is 0 for every
-            // ordinary bit-field (struct_members() rejects _Alignas on a
-            // bit-field outright, and only a suffix aligned(N) sets it), so
-            // this is a no-op for the common case.
-            if (mem->explicit_align)
-                bits = align_to(bits, mem->explicit_align * 8);
-
-            if (bits / (sz * 8) != (bits + mem->bit_width - 1) / (sz * 8))
-                bits = align_to(bits, sz * 8);
-
-            mem->offset      = align_down(bits / 8, sz);
-            mem->bit_offset  = bits % (sz * 8);
-            bits            += mem->bit_width;
+            place_bitfield(ty, mem, &bits);
 
             // clang/gcc round a bitfield struct's size/alignment up to
             // cover the declared member type's own storage unit -- an
@@ -4492,19 +4510,7 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // int c; }` is 32/16 only under real AAPCS64 (and macOS/arm64
             // gcc-16's WONT_FIX outlier), 24/4 everywhere else -- verified
             // directly, both compiler families, all three architectures.
-            int contributed = mem->explicit_align ? mem->explicit_align
-                              : ty->is_packed || mem->is_packed ? 0
-                                                                : mem->align;
-            // unlike `packed` (which an explicit aligned(N) always
-            // overrides, above), #pragma pack(N) caps EVERY
-            // contribution -- explicit or implicit -- at N. Verified
-            // directly against gcc-16/clang: `#pragma pack(2) struct { char
-            // a; int b : 5 __attribute__((aligned(16))); int c; }` has
-            // align 2, not 16; the same member under plain
-            // __attribute__((packed)) instead raises align to 16.
-            if (!ty->is_packed && ty->pack_align &&
-                ty->pack_align < contributed)
-                contributed = ty->pack_align;
+            int contributed = bitfield_align(ty, mem);
             if (ty->align < contributed &&
                 (mem->name || CCCC_ALIGN_ANON_BITFIELDS))
                 ty->align = contributed;
@@ -4519,17 +4525,6 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // identical to no request at all), so use mem->explicit_align
             // under packed instead.
             int mem_align = packed_member_align(ty, mem);
-            if (!ty->is_packed) {
-                // unlike `packed` just above (which an explicit
-                // aligned(N)/_Alignas(N) always overrides), #pragma
-                // pack(N) caps EVERY contribution at N, explicit included
-                // -- verified directly against gcc-16/clang: `#pragma
-                // pack(2) struct { char c; int a __attribute__((aligned(
-                // 16))); }` places `a` at offset 2 and has align 2, not
-                // 16/16 the way plain __attribute__((packed)) would.
-                if (ty->pack_align && ty->pack_align < mem_align)
-                    mem_align = ty->pack_align;
-            }
 
             // this align_to must run even for a flexible array
             // member. It used to be skipped for one ("FAMs don't get
@@ -4590,37 +4585,24 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     // are already initialized to zero. We need to compute the
     // alignment and the size though.
     //
-    // an *unnamed* bit-field member (width-0 or not) must
-    // not feed either ty->align or ty->size here except under the same
-    // CCCC_ALIGN_ANON_BITFIELDS arch split as struct_decl's bit-field arms
-    // above -- verified directly: `union{char c; int:0;}` and `union{char
-    // c; int:3;}` are both 1/1 on x86_64/Darwin-arm64-clang (neither
-    // contributes) and 4/4 under real AAPCS64 and macOS/arm64 gcc-16's
-    // WONT_FIX outlier (both do, same as an ordinary `int` member would).
-    // A *named* bit-field member, and every non-bit-field member, is
-    // unaffected on every target and keeps contributing unconditionally
-    // below.
-    //
-    // unlike struct_decl above, this loop previously had no
-    // is_packed check at all, so `packed` had no effect on a union's own
-    // alignment. Match struct_decl's rule: a member's *implicit* alignment
-    // is suppressed under packed, but an *explicit* aligned(N)/_Alignas(N)
-    // request still applies (verified against gcc-16/clang).
+    // An unnamed bit-field adds to the size everywhere, and to the alignment
+    // only where CCCC_ALIGN_ANON_BITFIELDS says so, as in struct_decl. Under
+    // packed only an explicit aligned(N)/_Alignas(N) request raises the
+    // alignment (as gcc-16/clang).
     for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
-        if (mem->is_bitfield && !mem->name && !CCCC_ALIGN_ANON_BITFIELDS)
-            continue;
-        int mem_align = packed_member_align(ty, mem);
-        if (!ty->is_packed) {
-            // unlike `packed` above, #pragma pack(N) caps every
-            // contribution -- explicit included -- at N (verified against
-            // gcc-16/clang; see the matching comment in struct_decl).
-            if (ty->pack_align && ty->pack_align < mem_align)
-                mem_align = ty->pack_align;
+        int mem_align = mem->is_bitfield ? bitfield_align(ty, mem)
+                                         : packed_member_align(ty, mem);
+        int size      = mem->ty->size;
+        if (mem->is_bitfield) {
+            int bits = 0;
+            place_bitfield(ty, mem, &bits);
+            size = bitfield_span(mem);
         }
-        if (ty->align < mem_align)
+        if (ty->align < mem_align &&
+            (!mem->is_bitfield || mem->name || CCCC_ALIGN_ANON_BITFIELDS))
             ty->align = mem_align;
-        if (ty->size < mem->ty->size)
-            ty->size = mem->ty->size;
+        if (ty->size < size)
+            ty->size = size;
     }
     ty->size = align_to(ty->size, ty->align);
     if (ty->is_transparent_union)

@@ -2061,16 +2061,6 @@ Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
 }
 
 // A packed member's bytes are at any address, and every target is little-endian.
-static uint64_t read_buf(char *buf, int sz) {
-    uint64_t val = 0;
-    if (sz == 1)
-        return *buf;
-    if (sz != 2 && sz != 4 && sz != 8)
-        unreachable();
-    memcpy(&val, buf, (size_t)sz);
-    return val;
-}
-
 static void write_buf(char *buf, uint64_t val, int sz) {
     if (sz != 1 && sz != 2 && sz != 4 && sz != 8)
         unreachable();
@@ -2119,6 +2109,28 @@ static bool eval_bool_init(VirtualMachine *vm, Node *expr) {
     char   **label = NULL;
     uint64_t val   = eval2(vm, expr, &label);
     return label || val;
+}
+
+// Writes a bit-field's constant initializer into the aggregate at `buf`, which
+// may be smaller than the field's type.
+static void write_bitfield_init(VirtualMachine *vm, Initializer *init,
+                                Member *mem, char *buf) {
+    Node *expr = init->expr;
+    if (!expr && !init->replaced)
+        return;
+    if (mem->ty->size <= 8) {
+        write_bitfield(buf, mem,
+                       !expr                      ? 0
+                       : mem->ty->kind == TY_BOOL ? eval_bool_init(vm, expr)
+                                                  : eval(vm, expr));
+        return;
+    }
+    uint64_t *value = arena_alloc(&vm->compiler.parser_arena, mem->ty->size);
+    memset(value, 0, mem->ty->size);
+    if (expr)
+        eval_wide(vm, expr, mem->ty, value);
+    __cccc_bitfield_insert((unsigned char *)buf + mem->offset, value,
+                           mem->bit_offset, mem->bit_width);
 }
 
 static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
@@ -2170,58 +2182,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     if (ty->kind == TY_STRUCT) {
         for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
             if (mem->is_bitfield) {
-                Node *expr = init->children[mem->idx]->expr;
-                if (!expr && !init->children[mem->idx]->replaced)
-                    continue;
-
-                char *loc = buf + offset + mem->offset;
-                if (mem->ty->size > 8) {
-                    // a bit-precise bitfield wider than 8 bytes (e.g.
-                    // `_BitInt(128) f : 100;`) used to RMW the whole
-                    // storage-unit container (mem->ty->size bytes) as a word
-                    // array -- but `buf` is only allocated var->ty->size
-                    // bytes (the *struct's* compact size, e.g. 25 for a
-                    // `_BitInt(256) f : 193;` whose container is 32 bytes),
-                    // so that write ran past the arena allocation. Use the
-                    // same byte-granular __cccc_bitfield_insert the runtime
-                    // RMW path uses (src/core/codegen_expr.c's ND_ASSIGN,
-                    // mirrored here since this runs at parse/compile time,
-                    // not inside the VM) -- it touches only the bytes the
-                    // field actually spans.
-                    //
-                    // eval_wide writes mem->ty->size bytes (the *container*
-                    // type's own width, e.g. 16 for `_BitInt(128) f : 60;`,
-                    // not the 8 bytes ceil(60/64) alone would need) -- newval
-                    // must be sized for that, even though only the low
-                    // ceil(bit_width/64) words end up meaningful once
-                    // truncated below.
-                    int       container_words = mem->ty->size / 8;
-                    int       value_words     = (mem->bit_width + 63) / 64;
-                    uint64_t *newval = arena_alloc(&vm->compiler.parser_arena,
-                                                   (size_t)container_words * 8);
-                    memset(newval, 0, (size_t)container_words * 8);
-                    if (expr)
-                        eval_wide(vm, expr, mem->ty, newval);
-                    __cccc_bitint_trunc(newval, value_words, mem->bit_width);
-                    __cccc_bitfield_insert((unsigned char *)loc, newval,
-                                           mem->bit_offset, mem->bit_width);
-                } else {
-                    uint64_t oldval = read_buf(loc, mem->ty->size);
-                    uint64_t newval = !expr ? 0
-                        : mem->ty->kind == TY_BOOL ? eval_bool_init(vm, expr)
-                                                   : eval(vm, expr);
-                    // (1L << 64) is UB (and, being `1L`, was already
-                    // wrong on an LP64 host for bit_width==63/64 -- the sign
-                    // bit of the shift result overlaps the arithmetic).
-                    // unsigned long long f : 64 in a global previously
-                    // serialized silently as 0.
-                    uint64_t mask = mem->bit_width >= 64
-                                        ? ~0ULL
-                                        : ((1ULL << mem->bit_width) - 1);
-                    uint64_t combined = (oldval & ~(mask << mem->bit_offset)) |
-                                        ((newval & mask) << mem->bit_offset);
-                    write_buf(loc, combined, mem->ty->size);
-                }
+                write_bitfield_init(vm, init->children[mem->idx], mem,
+                                    buf + offset);
             } else {
                 cur = write_gvar_data(vm, cur, init->children[mem->idx],
                                       mem->ty, buf, offset + mem->offset);
@@ -2233,6 +2195,11 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     if (ty->kind == TY_UNION) {
         if (!init->mem)
             return cur;
+        if (init->mem->is_bitfield) {
+            write_bitfield_init(vm, init->children[init->mem->idx], init->mem,
+                                buf + offset);
+            return cur;
+        }
         return write_gvar_data(vm, cur, init->children[init->mem->idx],
                                init->mem->ty, buf, offset);
     }

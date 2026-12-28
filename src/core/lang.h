@@ -440,6 +440,11 @@ extern Type *ty_comptime;
 bool is_integer(Type *ty);
 bool bitfield_is_unsigned(Type *ty);
 bool node_is_wide_bitfield(const Node *n);
+// The bytes a bit-field occupies, from its offset.
+int bitfield_span(const Member *mem);
+// The value of a bit-field of at most 64 bits, and storing one.
+long long read_bitfield(const void *aggregate, const Member *mem);
+void write_bitfield(void *aggregate, const Member *mem, uint64_t value);
 bool is_complex(Type *ty);
 bool is_numeric(Type *ty);
 bool is_float16(Type *ty);

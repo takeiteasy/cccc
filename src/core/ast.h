@@ -698,6 +698,10 @@ typedef struct Member {
     // (parse_types.c) and struct_decl()/union_decl()'s mem_align locals.
     int explicit_align;
     bool is_packed; // `packed` on the member itself: no implicit alignment
+    // A bit-field its container's alignment does not hold for (packed,
+    // `#pragma pack`, a type of lowered alignment). `offset` is then the byte of
+    // its first bit, and only the bytes it occupies are accessed.
+    bool is_tight;
 
     // Custom comptime attributes written on this member ([[cccc::name]]).
     // Read through the Member* query builtins; run by the attribute handlers.

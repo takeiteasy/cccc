@@ -21,10 +21,11 @@ typedef enum { RACE_LOAD, RACE_STORE, RACE_RMW } RaceAtomicOp;
 // double as a double.
 #define ATOMIC_HALF_VALUE (1LL << 16)
 
-// RACECHK's operand: the bytes to check, [offset:16][length:32], and how many
-// of the following accesses at the register's address it stands for.
+// RACECHK's operand: the bytes to check, [signed offset:16][length:32], and how
+// many of the following accesses at the register's address it stands for.
 #define RACECHK_IMM(offset, len, covers)                                       \
-    ((long long)(offset) | (long long)(len) << 16 | (long long)(covers) << 48)
+    ((long long)((offset) & 0xffff) | (long long)(len) << 16 |                 \
+     (long long)(covers) << 48)
 
 // RACEATOM's operand: [size:32][order bits:8], and how many of the following
 // accesses to the object it stands for.

@@ -46,7 +46,7 @@ struct __attribute__((packed)) {
 |---|---|
 | Only implicit alignment is removed | An explicit member `aligned(N)` or `_Alignas(N)` still applies and widens that member's offset and the aggregate's alignment. A member whose *type* is `aligned(N)` does not count as explicit |
 | On one member | `int i __attribute__((packed));` packs that member alone: it gets alignment 1, or the `aligned(N)` written with it |
-| Bit-fields | One that crosses a boundary of its declared type starts a new unit, where GCC and Clang pack it across. A native build of such a struct stops with a layout error <!-- TODO(#557) --> |
+| Bit-fields | Each starts at the next free bit, even across a boundary of its declared type: packed `struct { int a : 3; int b : 30; int c : 5; }` is 5 bytes. Reading or writing one touches only the bytes that hold it |
 | Unions | A packed union's alignment is lowered to 1 like a struct's |
 | Enums | A packed enum uses the smallest of 1, 2, 4 or 8 bytes that holds every enumerator, signed only if one is negative; `enum __attribute__((packed)) E { A, B }` is 1 byte. A `: type` base wins. Enumerators stay `int` |
 | `@packed` | Applies to the struct, union or enum being defined when written before the keyword, after it or after the closing `}`. So does `@aligned(N)`: `@aligned(16) struct S { ... } v;` aligns `S`. Without a body, `@aligned(32) struct S v;` aligns `v`, and `@packed` is ignored with a `-Wunknown-attributes` warning |
@@ -54,7 +54,7 @@ struct __attribute__((packed)) {
 | `_Atomic` members | Work where packing misaligns them. A native build with gcc on aarch64 can still fault on one that crosses 16 bytes, because gcc uses instructions that need alignment |
 | Native output | Kept in a native build, `--emit=expanded` and `--emit=lowered`, so layouts agree |
 
-`#pragma pack(N)` is different: it caps a following aggregate's alignment at `N` rather than forcing 1, and the cap applies even to an explicit member `aligned(N)` or `_Alignas(N)` request.
+`#pragma pack(N)` is different: it caps a following aggregate's alignment at `N` rather than forcing 1, and the cap applies even to an explicit member `aligned(N)` or `_Alignas(N)` request. Bit-fields under it are laid out back to back, as in a packed struct.
 
 ## `mode(m)`
 

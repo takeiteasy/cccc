@@ -21,6 +21,13 @@ struct lg1172_zero_width_bitfield {
 };
 struct lg1172_zero_width_bitfield g_zw;
 
+// Its own alignment is more than its members give it on macOS and x86_64.
+struct __attribute__((aligned(2))) aligned_zero_width_bitfield {
+    char c;
+    int : 0;
+    char d;
+} g_aligned;
+
 int main(void) { return 42; }
 EOS
 

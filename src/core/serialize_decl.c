@@ -1237,6 +1237,58 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
             (long long)rel->addend);
 }
 
+// The bits of `m` that an initializer for it can set.
+static int member_value_bits(const Member *m) {
+    return m->is_bitfield             ? m->bit_width
+           : m->ty->kind == TY_BOOL   ? 1
+           : m->ty->kind == TY_BITINT ? m->ty->bit_width
+                                      : m->ty->size * 8;
+}
+
+// The value of bit-field `m` in the aggregate at `offset` of var's image.
+static void serialize_bitfield_init(FILE *f, VirtualMachine *vm, Obj *var,
+                                    const Member *m, int offset) {
+    if (m->bit_width > 128)
+        serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                       "global '%s' in native mode: bitfield wider than "
+                       "128 bits", var->name);
+    int               start = m->offset * 8 + m->bit_offset;
+    unsigned __int128 bits  = 0;
+    for (int i = 0; i < m->bit_width; i++) {
+        int b = start + i;
+        if ((var->init_data[offset + b / 8] >> (b % 8)) & 1)
+            bits |= (unsigned __int128)1 << i;
+    }
+    bool     is_signed = !m->ty->is_unsigned && m->ty->kind != TY_BOOL;
+    __int128 sbits     = (__int128)bits;
+    if (is_signed && m->bit_width < 128 &&
+        (bits & ((unsigned __int128)1 << (m->bit_width - 1))))
+        sbits -= (__int128)1 << m->bit_width;
+    if (m->bit_width < 64) {
+        // Always in range for %lld/%lluu at this width -- no
+        // most-negative-literal hazard (that only bites at
+        // bit_width >= 64, handled by the hex arm below).
+        if (is_signed)
+            fprintf(f, "%lld", (long long)sbits);
+        else
+            fprintf(f, "%lluu", (unsigned long long)bits);
+    } else {
+        // bit_width >= 64: a sign-extended INT64_MIN printed as
+        // %lld would be "-9223372036854775808", not a valid `long
+        // long` constant in C -- and an unsigned value may not fit
+        // 64 bits either. Use the same 128-bit hex literal shape as
+        // the TY_BITINT scalar arm below.
+        unsigned __int128 uv =
+            is_signed ? (unsigned __int128)sbits : bits;
+        fprintf(f,
+                "((%s__int128)(((unsigned __int128)0x%llxULL "
+                "<< 64) | 0x%llxULL))",
+                is_signed ? "" : "unsigned ",
+                (unsigned long long)(uint64_t)(uv >> 64),
+                (unsigned long long)(uint64_t)uv);
+    }
+}
+
 // TY_STRUCT's member walk, factored out of serialize_init_bytes
 // so a TY_UNION's largest-member reconstruction (below) can share it -- a
 // union whose largest member is itself a struct/union recurses back into
@@ -1255,30 +1307,19 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         // ordinary case.
         if (ty->size == 0)
             return;
-        // Reconstruct via the largest member (first on a tie).: every
-        // union member sits at offset 0, so no member's bytes can extend
-        // past largest->ty->size -- gvar_initializer() (parse_init.c)
-        // allocates init_data at exactly ty->size and memsets it to 0
-        // before write_gvar_data() runs, so [largest->ty->size, ty->size)
-        // is always zero, relocation-free alignment padding, which a host
-        // compiler zero-fills for static storage the same way it already
-        // does for ordinary struct padding -- no member needs to span the
-        // whole object for this to be byte-exact. (The ticket's suggested
-        // fix -- a synthetic full-width byte view -- buys nothing over
-        // this: there is no non-zero byte a fuller view could recover that
-        // this doesn't already know is zero.) The assertion below is
-        // defensive, not a real refusal path -- it would only fire on an
-        // internal inconsistency (a Relocation or non-zero byte where
-        // write_gvar_data() should never have left one).
+        // Reconstruct via the member with the most value bits (first on a tie):
+        // they all start at bit 0, so none has bits past it, and
+        // gvar_initializer() (parse_init.c) zeroes the padding.
         Member *largest = NULL;
         for (Member *m = type_agg(ty)->members; m; m = m->next)
-            if (!largest || m->ty->size > largest->ty->size)
+            if ((m->name || !m->is_bitfield) &&
+                (!largest || member_value_bits(m) > member_value_bits(largest)))
                 largest = m;
         if (!largest)
-            serialize_fail(vm, var->tok, "cannot serialize initializer for "
-                           "global '%s' in native mode: union has no members",
-                           var->name);
-        for (int i = offset + largest->ty->size; i < offset + ty->size; i++)
+            return; // only unnamed bit-fields: nothing to initialize
+        for (int i = offset + (largest->is_bitfield ? bitfield_span(largest)
+                                                    : largest->ty->size);
+             i < offset + ty->size; i++)
             if (var->init_data[i] != 0 || serialize_find_reloc(var, i))
                 serialize_fail(vm, var->tok, "cannot serialize initializer for "
                                "global '%s' in native mode: union's padding "
@@ -1289,7 +1330,10 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
                 fprintf(f, ", ");
             *first = false;
             fprintf(f, ".%.*s = ", largest->name->len, largest->name->loc);
-            serialize_init_bytes(f, vm, ctx, var, largest->ty, offset);
+            if (largest->is_bitfield)
+                serialize_bitfield_init(f, vm, var, largest, offset);
+            else
+                serialize_init_bytes(f, vm, ctx, var, largest->ty, offset);
         } else {
             // the largest member is itself anonymous -- flatten
             // through its own fields (or, if it's a union too, its own
@@ -1321,55 +1365,7 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         if (m->name)
             fprintf(f, ".%.*s = ", m->name->len, m->name->loc);
         if (m->is_bitfield) {
-            // (RESOLVED): the old code read the storage unit with a
-            // memcpy clamped to 8 bytes regardless of m->ty->size (16 for a
-            // wide-_BitInt-typed bitfield, e.g. `_BitInt(128) f : 100;`),
-            // so any bit at or above bit 64 of the field's value was
-            // silently dropped. Extract byte-granularly instead over the
-            // field's exact [bit_offset, bit_offset+bit_width) span --
-            // mirrors __cccc_bitfield_extract (src/stdlib/wide_bitint.c,
-            // runtime counterpart) and never over-reads the
-            // object, so it's correct for any bit_offset/bit_width
-            // combination, not just the wide case.
-            if (m->bit_width > 128)
-                serialize_fail(vm, var->tok, "cannot serialize initializer for "
-                               "global '%s' in native mode: bitfield wider than "
-                               "128 bits", var->name);
-            int               start = m->offset * 8 + m->bit_offset;
-            unsigned __int128 bits  = 0;
-            for (int i = 0; i < m->bit_width; i++) {
-                int b = start + i;
-                if ((var->init_data[offset + b / 8] >> (b % 8)) & 1)
-                    bits |= (unsigned __int128)1 << i;
-            }
-            bool     is_signed = !m->ty->is_unsigned && m->ty->kind != TY_BOOL;
-            __int128 sbits     = (__int128)bits;
-            if (is_signed && m->bit_width < 128 &&
-                (bits & ((unsigned __int128)1 << (m->bit_width - 1))))
-                sbits -= (__int128)1 << m->bit_width;
-            if (m->bit_width < 64) {
-                // Always in range for %lld/%lluu at this width -- no
-                // most-negative-literal hazard (that only bites at
-                // bit_width >= 64, handled by the hex arm below).
-                if (is_signed)
-                    fprintf(f, "%lld", (long long)sbits);
-                else
-                    fprintf(f, "%lluu", (unsigned long long)bits);
-            } else {
-                // bit_width >= 64: a sign-extended INT64_MIN printed as
-                // %lld would be "-9223372036854775808", not a valid `long
-                // long` constant in C -- and an unsigned value may not fit
-                // 64 bits either. Use the same 128-bit hex literal shape as
-                // the TY_BITINT scalar arm below.
-                unsigned __int128 uv =
-                    is_signed ? (unsigned __int128)sbits : bits;
-                fprintf(f,
-                        "((%s__int128)(((unsigned __int128)0x%llxULL "
-                        "<< 64) | 0x%llxULL))",
-                        is_signed ? "" : "unsigned ",
-                        (unsigned long long)(uint64_t)(uv >> 64),
-                        (unsigned long long)(uint64_t)uv);
-            }
+            serialize_bitfield_init(f, vm, var, m, offset);
         } else {
             serialize_init_bytes(f, vm, ctx, var, m->ty, offset + m->offset);
         }

@@ -2427,7 +2427,8 @@ static bool bfx_form(const Peep *p, const Insn *a, const Insn *b, int *op,
     if (k < 0 || k > 63)
         return false;
     if (b->op == ANDI3 && (a->op == USHRI3 || a->op == SHRI3)) {
-        if (m <= 0 || (m & (m + 1)) != 0 || k + __builtin_popcountll(m) > 64)
+        if (m <= 0 || (m & (m + 1ULL)) != 0 ||
+            k + __builtin_popcountll(m) > 64)
             return false;
         *op  = UBFX;
         *off = (int)k;

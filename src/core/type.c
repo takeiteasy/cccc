@@ -198,6 +198,23 @@ bool bitfield_is_unsigned(Type *ty) {
     return ty->is_unsigned || ty->kind == TY_BOOL;
 }
 
+int bitfield_span(const Member *mem) {
+    return (mem->bit_offset + mem->bit_width + 7) / 8;
+}
+
+long long read_bitfield(const void *aggregate, const Member *mem) {
+    uint64_t value;
+    __cccc_bitfield_extract(&value, (const unsigned char *)aggregate + mem->offset,
+                            mem->bit_offset, mem->bit_width, 1,
+                            !bitfield_is_unsigned(mem->ty));
+    return (long long)value;
+}
+
+void write_bitfield(void *aggregate, const Member *mem, uint64_t value) {
+    __cccc_bitfield_insert((unsigned char *)aggregate + mem->offset, &value,
+                           mem->bit_offset, mem->bit_width);
+}
+
 bool is_flonum(Type *ty) {
     if (!ty)
         return false;

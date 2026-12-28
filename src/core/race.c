@@ -453,7 +453,7 @@ void cc_race_access(VirtualMachine *vm, const void *addr, size_t size,
 void cc_race_check_as(VirtualMachine *vm, const void *addr, long long imm,
                       int kind) {
     cover(running(vm), addr, 1, (int)(imm >> 48));
-    access_range(vm, (uintptr_t)addr + (imm & 0xffff),
+    access_range(vm, (uintptr_t)addr + (int16_t)(imm & 0xffff),
                  (size_t)(imm >> 16 & 0xffffffff), kind);
 }
 

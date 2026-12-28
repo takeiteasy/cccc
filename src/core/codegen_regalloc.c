@@ -501,6 +501,14 @@ int alloc_temp_reg(void) {
     return -1;
 }
 
+// Keeps alloc_temp_reg off `reg`. Whether that changed anything, in which case
+// the caller frees it.
+bool reserve_temp_reg(int reg) {
+    int before = temp_reg_in_use;
+    mark_temp_reg_used(reg);
+    return temp_reg_in_use != before;
+}
+
 void free_temp_reg(int reg) {
     for (int i = 0; i < NUM_TEMP_REGS; i++) {
         if (temp_reg_map[i] == reg) {

@@ -20,6 +20,13 @@ struct S {
     _Bool    flag : 1;
 };
 
+// `f` spans five bytes, and `q` ends in the last one.
+struct __attribute__((packed)) P {
+    unsigned p : 3;
+    int      f : 30;
+    unsigned q : 7;
+};
+
 static int calls;
 static struct S *next(struct S *p) {
     calls++;
@@ -67,6 +74,13 @@ int main(void) {
     __asm__(ADDI : "+r"(next(&s)->mid) : "i"(1));
     if (calls != 1 || s.mid != 0x16)
         return 7;
+
+    struct P t = {7, -100, 127};
+    __asm__(MOVW : "=r"(out) : "r"(t.f));
+    __asm__(ADDI : "+r"(t.f) : "i"(5));
+    __asm__(MOVW : "=r"(t.q) : "r"(one));
+    if (out != -100 || t.p != 7 || t.f != -95 || t.q != 1)
+        return 8;
 
     return 42;
 }

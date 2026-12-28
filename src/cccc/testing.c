@@ -1253,15 +1253,7 @@ static bool cmp_ret_scalar(const char *addr, Type *mty, const Member *bf,
     if (sz <= 0)
         sz = 1;
     if (bf && bf->is_bitfield && bf->bit_width > 0 && bf->bit_width <= 64) {
-        uint64_t uv = 0;
-        memcpy(&uv, addr, sz);
-        uv >>= bf->bit_offset;
-        if (bf->bit_width < 64) {
-            uv &= (UINT64_C(1) << bf->bit_width) - 1;
-            if (!mty->is_unsigned && (uv >> (bf->bit_width - 1)) & 1)
-                uv |= ~UINT64_C(0) << bf->bit_width;
-        }
-        actual = (int64_t)uv;
+        actual = read_bitfield(addr - bf->offset, bf);
     } else if (mty->is_unsigned) {
         uint64_t uv = 0;
         memcpy(&uv, addr, sz);
