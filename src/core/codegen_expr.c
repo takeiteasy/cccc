@@ -1668,7 +1668,6 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     // Narrow int/float → wide _BitInt
                     long long dst_offset =
                         alloc_wide_bitint_temp(vm, dst->size / 8);
-                    emit_lea3(vm, REG_A0, dst_offset);
                     if (is_flonum(src)) {
                         // float/double → wide: pass double bits as raw int64
                         // Float regs always store as double internally, so FR2R
@@ -1686,7 +1685,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_li3(vm, REG_A4, !dst->is_unsigned);
                         emit_wide_helper(vm, "__cccc_bitint_from_double", 5);
                     } else {
-                        gen_expr(vm, node->lhs, REG_A1);     // narrow int value
+                        gen_expr(vm, node->lhs, REG_A1); // narrow int value
+                        emit_lea3(vm, REG_A0, dst_offset); // a call resets it
                         emit_li3(vm, REG_A2, dst->size / 8); // words
                         emit_li3(vm, REG_A3, dst->bit_width);
                         bool        zero_extend = src->is_unsigned ||
