@@ -11,7 +11,7 @@
 # build-target writeup.
 
 PROJECT_NAME             = CCCC
-PROJECT_BRIEF            = "C bytecode compiler + VM interpreter"
+PROJECT_BRIEF            = "C23 toolchain: comptime, a bytecode VM and lowering to portable C"
 
 INPUT                   = include/cccc/building.h \
                            include/cccc/reflection.h \
@@ -21,6 +21,9 @@ INPUT                   = include/cccc/building.h \
                            include/cccc/borrow.h \
                            include/cccc/ownership.h \
                            include/cccc/safec.h \
+                           include/cccc/methods.h \
+                           include/cccc/arguments.h \
+                           include/cccc/constructors.h \
                            include/cccc/operators.h \
                            src/core/cccc.h \
                            include/cccc/comptime/handles.h \
@@ -51,6 +54,7 @@ MACRO_EXPANSION         = NO
 # API), and EXTRACT_ALL keeps them in the index without WARN_IF_UNDOCUMENTED
 # treating that as an error.
 EXTRACT_ALL              = YES
+EXCLUDE_SYMBOLS          = __cccc_*
 
 WARN_IF_UNDOCUMENTED     = YES
 WARN_NO_PARAMDOC         = YES

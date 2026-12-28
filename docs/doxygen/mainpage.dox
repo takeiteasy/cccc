@@ -23,6 +23,7 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref checked.h "cccc/checked.h" | Check pointers against declared bounds | [checked pointers](https://github.com/takeiteasy/cccc/blob/trunk/docs/checked-pointers.md) |
 | @ref borrow.h "cccc/borrow.h" | Find use after free, double free and leaks when compiling | [borrow checker](https://github.com/takeiteasy/cccc/blob/trunk/docs/borrow.md) |
 | @ref ownership.h "cccc/ownership.h" | Mark who frees a pointer | [borrow checker](https://github.com/takeiteasy/cccc/blob/trunk/docs/borrow.md#saying-who-frees-it) |
+| @ref safec.h "cccc/safec.h" | Check code marked for safe-c, with bounds and borrow checks together | [safe-c marks](https://github.com/takeiteasy/cccc/blob/trunk/docs/safec.md) |
 | @ref methods.h "cccc/methods.h" | Call functions on structs as `v.len()` and `T.make()` | [methods](https://github.com/takeiteasy/cccc/blob/trunk/docs/methods.md) |
 | @ref arguments.h "cccc/arguments.h" | Name arguments, `f(.b = 2)`, and give parameters defaults | [arguments](https://github.com/takeiteasy/cccc/blob/trunk/docs/arguments.md) |
 | @ref constructors.h "cccc/constructors.h" | Construct structs as `vec2(3, 4)`, with member defaults | [constructors](https://github.com/takeiteasy/cccc/blob/trunk/docs/constructors.md) |

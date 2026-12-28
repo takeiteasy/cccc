@@ -8,7 +8,7 @@ CI runs on GitHub Actions.
 
 | What | Manifest | Trigger |
 |---|---|---|
-| Doxygen build, link check, publish to GitHub Pages | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `v*` tag push, or run by hand (`workflow_dispatch`) |
+| Doxygen build, link and header check, publish to GitHub Pages | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `v*` tag push, or run by hand (`workflow_dispatch`) |
 | Linux amd64, Linux aarch64 and macOS arm64 build, test and package | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `v*` tag push only |
 
 `release.yml` runs `test_release` (the suites against the `-O2` binary) then `test_extra` (all area targets plus `test_smoke`) with `-j4`, since hosted runners have fewer cores and parallel-load timing is what surfaced the flaky signal tests. Area targets and smoke scripts therefore run only at release time: run the matching area target locally when touching that area. The release procedure is in [releasing.md](releasing.md).

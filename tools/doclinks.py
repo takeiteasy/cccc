@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Check the relative Markdown links in README.md and docs/*.md.
+"""Check the Markdown links in README.md and docs/*.md, and the API docs' headers.
 
 A link target must name an existing file or directory (exact case, so a link
 that works on macOS fails here as it would on GitHub) and, for a `.md` target
 with a `#fragment`, a heading whose GitHub slug is that fragment.
 
+Every public header must be in the Doxyfile's INPUT and linked from the main
+page of the API docs. The other folders in include/cccc/ hold internal parts.
+
 Usage: python3 tools/doclinks.py   (from the repo root)
-Exits 1 and lists each broken link, or 0 when every link resolves.
+Exits 1 and lists each problem, or 0 when there is none.
 """
 import os
 import posixpath
@@ -14,6 +17,7 @@ import re
 import sys
 
 LINK = re.compile(r"\]\(([^)\s]*)")
+MAINPAGE = "docs/doxygen/mainpage.dox"
 
 
 def exists_exact(path):
@@ -111,6 +115,28 @@ def check_file(file):
     return errors
 
 
+def public_headers():
+    headers = ["src/core/cccc.h"]
+    for folder in ("include/cccc", "include/cccc/comptime"):
+        headers += [f"{folder}/{n}" for n in sorted(os.listdir(folder)) if n.endswith(".h")]
+    return headers
+
+
+def check_api_docs():
+    with open("Doxyfile", encoding="utf-8") as f:
+        config = f.read().replace("\\\n", " ")
+    inputs = re.search(r"^INPUT\s*=(.*)", config, re.M).group(1).split()
+    with open(MAINPAGE, encoding="utf-8") as f:
+        linked = set(re.findall(r"@ref (\S+\.h)\b", f.read()))
+    headers = public_headers()
+    errors = [f"Doxyfile: INPUT lacks {h}" for h in headers if h not in inputs]
+    errors += [f"Doxyfile: missing file {i}" for i in inputs if not exists_exact(i)]
+    names = {posixpath.basename(h) for h in headers}
+    errors += [f"{MAINPAGE}: no link to {n}" for n in sorted(names - linked)]
+    errors += [f"{MAINPAGE}: link to unknown header {n}" for n in sorted(linked - names)]
+    return errors
+
+
 def main():
     if not os.path.isdir("docs"):
         print("doclinks: run from the repository root", file=sys.stderr)
@@ -118,7 +144,7 @@ def main():
     files = ["README.md"] + sorted(
         f"docs/{n}" for n in os.listdir("docs") if n.endswith(".md")
     )
-    errors = [e for f in files for e in check_file(f)]
+    errors = [e for f in files for e in check_file(f)] + check_api_docs()
     print("\n".join(errors))
     print(f"{len(errors)} broken")
     return 1 if errors else 0

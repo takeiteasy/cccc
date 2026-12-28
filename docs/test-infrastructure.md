@@ -244,6 +244,10 @@ compiler through a `CCCC_NATIVE_CC` wrapper, artifacts written or refused by
 clang and gcc. `find_family` skips a compiler that cannot build a program that
 includes `<stdio.h>`, such as a Homebrew llvm clang with no matching SDK.
 
+`doc_links.sh` runs `tools/doclinks.py`: the links in the guides resolve, and
+every public header is in the `Doxyfile`'s `INPUT` and linked from
+`docs/doxygen/mainpage.dox`. A new header needs both.
+
 ## Guide pages
 
 | Page | Covers |
