@@ -2759,6 +2759,7 @@ CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
     CcParseTransient saved = {
         .in_type_lookahead   = c->in_type_lookahead,
         .in_const_gvar_init  = c->in_const_gvar_init,
+        .in_constexpr_init   = c->in_constexpr_init,
         .in_bitfield_width   = c->in_bitfield_width,
         .in_generic_assoc    = c->in_generic_assoc,
         .draining_attrs     = c->draining_attrs,
@@ -2797,6 +2798,7 @@ void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
     Compiler *c              = &vm->compiler;
     c->in_type_lookahead     = t->in_type_lookahead;
     c->in_const_gvar_init    = t->in_const_gvar_init;
+    c->in_constexpr_init     = t->in_constexpr_init;
     c->in_bitfield_width     = t->in_bitfield_width;
     c->in_generic_assoc      = t->in_generic_assoc;
     c->draining_attrs = t->draining_attrs;

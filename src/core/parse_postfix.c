@@ -1063,12 +1063,15 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
         // in_const_gvar_init forces the anonymous-constant-global path here
         // instead of materializing a real (nonsensical) auto-storage local
         //.
+        bool is_constexpr = attr.is_constexpr ||
+                            (vm->compiler.in_constexpr_init &&
+                             !vm->compiler.unevaluated);
         if (vm->compiler.scope->next == NULL || attr.is_static ||
-            attr.is_constexpr || attr.is_tls ||
+            is_constexpr || attr.is_tls ||
             vm->compiler.in_const_gvar_init) {
             Obj *var                 = new_anon_gvar(vm, ty);
-            var->is_constexpr        = attr.is_constexpr;
-            var->is_static           = attr.is_static || attr.is_constexpr;
+            var->is_constexpr        = is_constexpr;
+            var->is_static           = attr.is_static || is_constexpr;
             var->is_tls              = attr.is_tls;
             var->is_local_symbol     = vm->compiler.scope->next != NULL;
             var->is_compound_literal = true;

@@ -2014,7 +2014,10 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     bool inferred_array = var->ty->kind == TY_ARRAY && var->ty->size < 0;
     Type        *declared_ty    = var->ty;
-    Initializer *init   = initializer(vm, rest, tok, var->ty, &var->ty);
+    bool outer_constexpr           = vm->compiler.in_constexpr_init;
+    vm->compiler.in_constexpr_init = var->is_constexpr;
+    Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty);
+    vm->compiler.in_constexpr_init = outer_constexpr;
 
     if (declared_ty != var->ty &&
         (declared_ty->kind == TY_STRUCT || declared_ty->kind == TY_UNION) &&
@@ -2133,6 +2136,8 @@ static void write_bitfield_init(VirtualMachine *vm, Initializer *init,
                            mem->bit_offset, mem->bit_width);
 }
 
+static void finalize_macro_gvar_init(VirtualMachine *vm, Obj *var);
+
 static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                                    Initializer *init, Type *ty, char *buf,
                                    int offset) {
@@ -2151,6 +2156,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
             cur = write_gvar_data(vm, cur, src_const, ty, buf, offset);
         } else if (src->kind == ND_VAR && src->var &&
                    src->var->is_compound_literal) {
+            if (src->var->has_pending_macro_init)
+                finalize_macro_gvar_init(vm, src->var);
             memcpy(buf + offset, src->var->init_data, ty->size);
             for (Relocation *r = obj_init(src->var)->rel; r; r = r->next) {
                 if (is_rewritten(init, ty, r->offset, true))
@@ -2335,8 +2342,15 @@ static void each_init_expr(Initializer *init, Type *ty,
     }
 }
 
+// Whether `expr` is a compound literal whose own data is not written yet.
+static bool is_pending_literal(const Node *expr) {
+    return expr && expr->kind == ND_VAR && expr->var &&
+           expr->var->is_compound_literal && expr->var->has_pending_macro_init;
+}
+
 static void note_macro_call(Initializer *init, Type *ty, void *ctx) {
-    if (cc_expr_contains_macro_call(init->expr))
+    if (cc_expr_contains_macro_call(init->expr) ||
+        is_pending_literal(init->expr))
         *(bool *)ctx = true;
 }
 
@@ -2451,7 +2465,10 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     // rather than an auto-storage local, regardless of lexical scope.
     bool prev_in_const_gvar_init    = vm->compiler.in_const_gvar_init;
     vm->compiler.in_const_gvar_init = true;
+    bool outer_constexpr            = vm->compiler.in_constexpr_init;
+    vm->compiler.in_constexpr_init  = var->is_constexpr;
     Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty);
+    vm->compiler.in_constexpr_init  = outer_constexpr;
     vm->compiler.in_const_gvar_init = prev_in_const_gvar_init;
 
     // For constexpr variables, save the initializer expression for compile-time
@@ -2496,27 +2513,29 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
 void cc_finalize_macro_gvar_inits(VirtualMachine *vm, Obj *prog) {
     if (!vm || !prog)
         return;
-    for (Obj *var = prog; var; var = var->next) {
-        if (!var->has_pending_macro_init)
-            continue;
-        Initializer *init = (Initializer *)obj_init(var)->constexpr_init;
-        InitExpansion ex = {.vm = vm};
-        each_init_expr(init, var->ty, expand_init_expr, &ex);
-        hashmap_deinit(&ex.expanded);
-        check_static_init(vm, init, var->ty);
-        keep_written_init(vm, var, init);
-        // Serialize the expanded expression to .data.
-        Relocation head = {};
-        char      *buf = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
-        memset(buf, 0, var->ty->size);
-        write_gvar_data(vm, &head, init, var->ty, buf, 0);
-        var->init_data = buf;
-        obj_set_rel(vm, var, head.next);
-        // Clear the temporary storage.
-        var->has_pending_macro_init = false;
-        if (obj_init(var)->constexpr_init)
-            obj_init_mut(vm, var)->constexpr_init = NULL;
-    }
+    for (Obj *var = prog; var; var = var->next)
+        if (var->has_pending_macro_init)
+            finalize_macro_gvar_init(vm, var);
+}
+
+static void finalize_macro_gvar_init(VirtualMachine *vm, Obj *var) {
+    Initializer *init = (Initializer *)obj_init(var)->constexpr_init;
+    InitExpansion ex  = {.vm = vm};
+    each_init_expr(init, var->ty, expand_init_expr, &ex);
+    hashmap_deinit(&ex.expanded);
+    check_static_init(vm, init, var->ty);
+    keep_written_init(vm, var, init);
+    // Serialize the expanded expression to .data.
+    Relocation head = {};
+    char      *buf  = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
+    memset(buf, 0, var->ty->size);
+    write_gvar_data(vm, &head, init, var->ty, buf, 0);
+    var->init_data = buf;
+    obj_set_rel(vm, var, head.next);
+    // Clear the temporary storage.
+    var->has_pending_macro_init = false;
+    if (obj_init(var)->constexpr_init)
+        obj_init_mut(vm, var)->constexpr_init = NULL;
 }
 
 HashMap        typename_map;

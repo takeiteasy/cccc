@@ -421,7 +421,7 @@ typedef struct {
 */
 typedef struct {
     bool                  in_type_lookahead, in_const_gvar_init,
-                          in_bitfield_width, in_generic_assoc;
+                          in_constexpr_init, in_bitfield_width, in_generic_assoc;
     int                   proto_params, dead_code_depth, fn_nesting_depth,
                           cleanup_scope_depth, brk_cleanup_depth,
                           cont_cleanup_depth, defer_attr_args, in_type_name;

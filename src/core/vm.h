@@ -535,6 +535,7 @@ typedef struct Compiler {
     Scope *scope;     // Current scope
     Obj   *initializing_var;   // Variable being initialized (for const
                                // initialization)
+    bool   in_constexpr_init;  // its compound literals are constexpr too
     bool   in_const_gvar_init; // True while parsing a global/static variable's
                                // initializer expression (see gvar_initializer);
                                // forces a nested compound literal to resolve to

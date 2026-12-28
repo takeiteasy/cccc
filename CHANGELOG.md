@@ -22,6 +22,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A name or a value inside a type name is an error, as in clang and gcc. `sizeof(T(x))` and `typeof(T(1, 2))` were read as the type `T`, and `int (a 5);` declared `a`.
 - A parameter written as a function without a name, as in `int apply(int (int), int x)`, keeps its function type.
 - A header that uses keyed arguments builds natively when only the file that includes it includes `<cccc/arguments.h>`.
+- A global whose value is a struct literal with a comptime call in it, as in `V g = (V){1, two()};`, no longer crashes the compiler.
+- A `constexpr` object takes a struct literal as its value: `constexpr V v = (V){1, 2};`.
 - Two files that include a header holding both comptime code and a `static` function or variable build natively in one command. The host compiler reported a redefinition.
 - A local whose address only comptime code takes, as in `Quote("&$1", v)`, stays valid in a call in a `return`. `cccc run` could give a wrong result, and `-3` a false `DANGLING STACK POINTER`.
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
