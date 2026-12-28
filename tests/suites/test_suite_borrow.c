@@ -402,7 +402,7 @@ void test_libc_that_keeps_a_pointer(void) {
 
 struct person {
     char *name @owned;
-    int  *ages @owned("count");
+    int  *ages @owned(count);
     int   count;
 };
 

@@ -7,8 +7,13 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the length in `@owned(n)` is checked: it is the name of an integer member of the same struct. `@owned("n")`, in quotes, was accepted and ignored, and is an error now, as is a length on a parameter, result or local.
+
 ### Added
 
+- **`@content` and `@content(n)`** mark a pointer member whose target, a string or `n` elements, is part of the struct's value without being owned. See [borrow.md](docs/borrow.md#saying-who-frees-it).
 - **Generated functions**: `AddAttribute` makes a function weak (`gnu::weak`) or an operator (`cccc::operator("==")`), and `TypeOperator(ty, "==")` and `TypeMethod(ty, "hash")` find the functions a type has. `TypeIsVector(ty)`, `TK_COMPLEX`, `TK_NULLPTR`, `TK_BITINT` and `TK_FLOAT16` tell more types apart. See [macros-api.md](docs/macros-api.md).
 
 ### Fixed

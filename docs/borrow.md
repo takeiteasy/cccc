@@ -63,6 +63,8 @@ struct person { char *name @owned; };            // the struct has to free it
 | | A parameter | The call takes it: the caller's pointer is not to be used again |
 | | The target of a pointer parameter | The call stores an owned pointer there |
 | | A member or local | What is stored there is owned by it |
+| `@owned(n)` | A member | The same for an array, whose length is the member `n` |
+| `@content`, `@content(n)` | A member | What it points to is part of the value, but not owned. The borrow checker ignores it |
 | `@nullable` | Any of these | May be null |
 | `@noescape` | A parameter | The call [does not keep it](borrow-lifetimes.md#what-a-function-may-keep) |
 | `@from(v)` | A result, or a function that returns a struct | It [points into the argument `v`](borrow-lifetimes.md), or something `v` owns |

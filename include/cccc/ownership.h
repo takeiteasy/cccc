@@ -24,12 +24,14 @@
  * | Mark | Meaning |
  * |---|---|
  * | `@owned` | this pointer has to be freed, or handed on |
+ * | `@owned(n)` | the same, for a member that points to `n` elements |
+ * | `@content`, `@content(n)` | what this member points to is part of the value |
  * | `@nullable` | this pointer may be null |
  * | `@noescape` | this parameter is not kept after the call |
  * | `@from(v)` | this result points into the argument `v`, or what it owns |
  * | `@unsafe` | a function or block whose rules cannot be proven |
  *
- * <cccc/checked.h> and <cccc/borrow.h> include it.
+ * <cccc/checked.h>, <cccc/borrow.h> and <cccc/derive.h> include it.
  */
 
 #ifndef __CCCC_OWNERSHIP_H
@@ -58,8 +60,47 @@
                      __cccc_target_name(target), attribute);
 }
 
+// The `n` of `@owned(n)` and `@content(n)`: an integer member of the same struct.
+[[cccc::comptime]] void __cccc_check_length(AttrTarget *target,
+                                            const char *attribute) {
+    if (!VarargCount())
+        return;
+    const char *name = __cccc_target_name(target);
+    Node       *arg  = VarargAt(0);
+    if (AttrTargetKind(target) != ATTR_TARGET_MEMBER)
+        MacroErrorAt(arg, "'%s': only a member takes a length, @%s(n)", name,
+                     attribute);
+    if (VarargCount() > 1)
+        MacroErrorAt(VarargAt(1), "'%s': @%s takes one length", name, attribute);
+    if (StringLiteralValue(arg))
+        MacroErrorAt(arg, "'%s': write the length without quotes, @%s(%s)",
+                     name, attribute, StringLiteralValue(arg));
+    const char *length = NodeSiblingName(arg);
+    if (!length)
+        MacroErrorAt(arg, "'%s': the length in @%s has to be a member of the "
+                          "same struct",
+                     name, attribute);
+    Member *member = StructMemberFind(AttrTargetOwner(target), length);
+    int     kind   = member ? TypeKind(MemberType(member)) : TK_INT;
+    if ((kind < TK_CHAR || kind > TK_LONG) && kind != TK_ENUM)
+        MacroErrorAt(arg, "'%s': the length '%s' is not an integer", name,
+                     length);
+}
+
 [[cccc::comptime(attribute("owned"))]] void __cccc_owned(AttrTarget *target, ...) {
     __cccc_need_pointer(target, "owned");
+    __cccc_check_length(target, "owned");
+}
+
+[[cccc::comptime(attribute("content"))]] void
+__cccc_content(AttrTarget *target, ...) {
+    const char *name = __cccc_target_name(target);
+    if (AttrTargetKind(target) != ATTR_TARGET_MEMBER)
+        MacroErrorAt(0, "'%s': @content is for members", name);
+    __cccc_need_pointer(target, "content");
+    if (MemberHasAttr(AttrTargetMember(target), "owned"))
+        MacroErrorAt(0, "'%s': @owned already implies @content", name);
+    __cccc_check_length(target, "content");
 }
 
 [[cccc::comptime(attribute("nullable"))]] void
