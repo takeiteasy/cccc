@@ -2420,8 +2420,9 @@ static void run_struct_functions(VirtualMachine *vm) {
             cc_region_inherit(vm, p->out[i], NULL, p->fns->name);
         }
     }
-    // Every function is declared before the first body, which may call it.
-    for (int i = 0; i < 2; i++)
+    // Every function is declared before the first body, which may call it. A
+    // struct parsed early, for GetType, leaves the bodies to its declaration.
+    for (int i = 0; i < (c->comptime.in_index_splice ? 1 : 2); i++)
         for (PendingStruct *p = all; p; p = p->next)
             if (p->out[i])
                 parse_file_scope_decls(vm, p->out[i], false);
@@ -2570,8 +2571,8 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     Obj     *saved_locals        = vm->compiler.locals;
     Obj     *saved_current_fn    = vm->compiler.current_fn;
     Scope   *saved_scope         = vm->compiler.scope;
-    bool     saved_lookahead     = vm->compiler.in_type_lookahead;
-    CcParseTransient saved_transient = cc_parse_transient_save(vm);
+    // What the interrupted parse has queued is not this declaration's.
+    CcParseTransient saved_transient = cc_parse_transient_reset(vm);
     bool     saved_splice_active = vm->compiler.comptime.comptime_splice_active;
     uint64_t saved_warnings      = vm->compiler.warnings;
     uint64_t saved_werror        = vm->compiler.warning_errors;
@@ -2598,11 +2599,6 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
     // to fire recursively. comptime_splice_active (not in_macro_mode itself
     // -- see its declaration, vm.h) is what those hooks check.
     vm->compiler.comptime.comptime_splice_active = true;
-    // Several is_typename() call sites probe in a lookahead-suppressed mode
-    // (sizeof, cast, _Alignof, _Generic); a splice triggered from inside one
-    // must not inherit that suppression, or the spliced declaration itself
-    // would silently skip real work.
-    vm->compiler.in_type_lookahead = false;
     // Suppress warnings for the duration -- a spliced header declaration
     // (e.g. -Wredundant-decls on a struct also visible via a shared block) is
     // not something the user can act on from here.
@@ -2617,14 +2613,13 @@ bool cc_parse_splice_range(VirtualMachine *vm, Token *tok) {
         ok = (vm->error_count == saved_error_count);
     } else {
         ok = false;
-        cc_parse_transient_restore(vm, &saved_transient);
     }
 
+    cc_parse_transient_restore(vm, &saved_transient);
     vm->error_jmp_buf                   = saved_jmp;
     vm->compiler.warnings               = saved_warnings;
     vm->compiler.warning_errors         = saved_werror;
     vm->compiler.comptime.quiet_splice  = saved_quiet;
-    vm->compiler.in_type_lookahead      = saved_lookahead;
     vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.scope                  = saved_scope;
     vm->compiler.current_fn             = saved_current_fn;

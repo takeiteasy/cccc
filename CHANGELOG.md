@@ -26,7 +26,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `-Wall` no longer warns about correct code: `printf` conversions with flags (`%+.3f`, `%-5d`), string literals and arrays for `%s`, signed values for `%x` and `%u`, `bool` and enum values for `%d`, `%*d` in `scanf`, an integer converted to `bool`, and `memset(&p, 0, sizeof(p))` for a pointer `p`.
 - A native build of several files can use `__builtin_memcpy`, `__builtin_strlen` and the like without `<string.h>`.
 - `--emit=lowered` includes the functions an attribute handler publishes.
-- The marks on a type that a file-scope generator names with `GetType` run once, not twice.
+- `GetType` in a file-scope generator works for a struct with methods or operators in its body, and the marks on the type and its members run once, not twice.
 - A comptime function that causes another one to run, as `GetType` does for a struct with methods, keeps its local variables.
 - A syntax error in a quoted template no longer makes the compiler read freed stack memory as it exits.
 - `MakeFunction` for a function the file has already declared no longer doubles its parameters.

@@ -1901,6 +1901,13 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
             : install_tag_definition(
                   vm, tag, spliced && !in_scope ? spliced : ty, kind_name);
     complete_type_copies(vm, result);
+    // What the body queued is about the type that was installed.
+    for (PendingStruct *p = vm->compiler.pending_structs; p; p = p->next)
+        if (p->owner == ty)
+            p->owner = result;
+    for (PendingAttrs *p = vm->compiler.pending_attrs; p; p = p->next)
+        if (p->owner == ty)
+            p->owner = result;
     if (body && body->origin && vm->compiler.comptime.in_index_splice)
         hashmap_put_int(&vm->compiler.spliced_aggs, (long long)body->origin,
                         result);
