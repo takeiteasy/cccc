@@ -616,11 +616,14 @@ void cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m) {
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
     Scope         *sc = vm->compiler.scope;
     CcExprSnapshot snap;
+    snap.scope        = sc;
     snap.transient    = cc_parse_transient_save(vm);
     snap.var_map_snap = repl_hashmap_snapshot_borrowed(&sc->var_map);
     snap.tag_map_snap = repl_hashmap_snapshot_borrowed(&sc->tag_map);
     snap.vars_head    = sc->vars;
     snap.tags_head    = sc->tags;
+    snap.operators    = sc->operators;
+    snap.overloads    = sc->overloads;
     snap.globals_head = vm->compiler.globals;
     snap.locals_head  = vm->compiler.locals;
     snap.bodiless     = NULL;
@@ -660,12 +663,15 @@ void cc_expr_snapshot_discard(CcExprSnapshot *snap) {
 // from the failed unit is arena-allocated and simply becomes unreachable
 // rather than being freed (documented known limitation).
 void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
-    Scope *sc = vm->compiler.scope;
+    // The failed unit may have stopped inside a function's scope.
+    Scope *sc = vm->compiler.scope = snap->scope;
     cc_parse_transient_restore(vm, &snap->transient);
     repl_hashmap_restore_borrowed(&sc->var_map, snap->var_map_snap);
     repl_hashmap_restore_borrowed(&sc->tag_map, snap->tag_map_snap);
     sc->vars             = snap->vars_head;
     sc->tags             = snap->tags_head;
+    sc->operators        = snap->operators;
+    sc->overloads        = snap->overloads;
     // Else a later declaration merges into the dropped, never-allocated Obj.
     for (Obj *o = vm->compiler.globals; o && o != snap->globals_head;
          o = o->next)

@@ -2633,6 +2633,8 @@ static bool is_no_type(Token *tok) {
 // The "(" of `operator+(`, an operator written as a function's name. `int
 // operator[3];` and `int operator = (1);` declare a member.
 Token *cc_operator_params(Token *tok) {
+    if (*tok->loc != 'o')
+        return NULL;
     Token *t = tok->next;
     if (!equal(tok, "operator") || t->kind != TK_PUNCT || equal(t, "(") ||
         equal(t, "=") || equal(t, ",") || equal(t, ":") || equal(t, ";") ||

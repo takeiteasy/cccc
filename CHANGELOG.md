@@ -28,6 +28,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A name or a value inside a type name is an error, as in clang and gcc. `sizeof(T(x))` and `typeof(T(1, 2))` were read as the type `T`, and `int (a 5);` declared `a`.
 - A parameter written as a function without a name, as in `int apply(int (int), int x)`, keeps its function type.
 - A header that uses keyed arguments builds natively when only the file that includes it includes `<cccc/arguments.h>`.
+- A function marked `@operator` works in a file with `<cccc/borrow.h>`, `<cccc/checked.h>` or `<cccc/safec.h>`. It was reported as undefined, or not declared in native builds.
+- After an error in a function's body, the REPL forgets that function and its locals.
 - The REPL and debugger expand an operator bound to a comptime function, also inside a function typed at the prompt.
 - Passing `$1` on to a comptime call inside `Quote` no longer crashes the compiler.
 - `constexpr int k = f();` accepts a comptime call that expands to a constant.

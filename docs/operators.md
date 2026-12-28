@@ -32,7 +32,8 @@ as `**.`, see [custom operators](macros-operators.md).
 |---|---|---|
 | `+` `-` | two, or one for the unary form | any |
 | `*` `/` `%` `&` `\|` `^` `<<` `>>` | two | any |
-| `==` `!=` `<` `<=` `>` `>=` `<=>` | two | an integer or `bool` |
+| `==` `!=` `<` `<=` `>` `>=` | two | an integer or `bool` |
+| `<=>` | two | a signed integer |
 | `~` | one | any |
 | `!` | one | a scalar |
 | `[]` | the struct, then the index | [a pointer](#subscripts) |

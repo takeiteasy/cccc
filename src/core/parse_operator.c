@@ -149,8 +149,8 @@ void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
                 strarray_push(&overloads, (char *)found);
             continue;
         }
-        if ((equal(tok, "operator") || cc_is_operator_bind(tok)) &&
-            equal(tok->next, "(") && tok->next->next->kind == TK_STR) {
+        if (tok->kind != TK_PUNCT && equal(tok->next, "(") &&
+            (equal(tok, "operator") || cc_is_operator_bind(tok)) && tok->next->next->kind == TK_STR) {
             char *s = tok_lit(tok->next->next)->str;
             if (equal(tok->next->next->next, ")") &&
                 cc_overloadable_operator(s)) {

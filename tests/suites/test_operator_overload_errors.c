@@ -58,3 +58,9 @@ void update_rvalue(void) { give() *= 2; }
 
 [[cccc::test(error = "cannot update an _Atomic struct")]]
 void update_atomic(void) { _Atomic Num b = {1}; b *= 2; }
+
+static int zero;
+
+[[cccc::test(error = "expression is not assignable")]] void assign_to_comma(void) {
+    (zero, a) += a;
+}

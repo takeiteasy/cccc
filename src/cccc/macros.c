@@ -1282,6 +1282,17 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
             o->is_input_splice = true;
     }
     if (!ok) {
+        // The parse of the input declares the function again and reports the
+        // error; it must not merge with the dropped one.
+        Scope *file = vm->compiler.runtime_file_scope;
+        for (Obj *o = vm->compiler.globals;
+             own && file && o != globals_before; o = o->next) {
+            if (hashmap_get(&vm->compiler.global_decl_map, o->name) == o)
+                hashmap_delete(&vm->compiler.global_decl_map, o->name);
+            VarScope *entry = hashmap_get(&file->var_map, o->name);
+            if (entry && entry->var == o)
+                hashmap_delete_borrowed(&file->var_map, o->name);
+        }
         vm->compiler.globals = globals_before;
         if (pre_err_tail)
             pre_err_tail->next = NULL;
@@ -5590,9 +5601,13 @@ static Token *operator_attr_function(Token *attr) {
 // scan reaches it.
 static void preregister_operator(VirtualMachine *vm, Token *attr) {
     Token *fn = operator_attr_function(attr);
-    if (fn)
-        comptime_index_splice(vm, &vm->compiler.comptime.comptime_decl_index, fn->loc,
-                              fn->len, 1u << CDK_PROTO);
+    if (!fn)
+        return;
+    Obj *before = vm->compiler.globals;
+    comptime_index_splice(vm, &vm->compiler.comptime.comptime_decl_index, fn->loc,
+                          fn->len, 1u << CDK_PROTO);
+    // The parse completes the function, so it has to find it in the list.
+    discard_generated(vm, before, attr);
 }
 
 static void scan_and_execute_global_calls(VirtualMachine *vm,

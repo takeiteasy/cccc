@@ -58,7 +58,11 @@ typedef struct Num {
     inline Num operator*(Num a, int k) { return (Num){a.n * k}; }
 } Num;
 EOF3
-printf '#include "num.h"\nNum two(void);\nint main(void) { return ((Num){20} * 2 + two()).n; }\n' >main.c
+cat >add.h <<'EOF3'
+#pragma once
+static inline Num add_one(Num a) { return a + (Num){1}; }
+EOF3
+printf '#include "num.h"\n#include "add.h"\nNum two(void);\nint main(void) { return (add_one((Num){19}) * 2 + two()).n; }\n' >main.c
 printf '#include "num.h"\nNum two(void) { return (Num){1} + (Num){1}; }\n' >two.c
 expect_exit 42 "$CCCC" run main.c two.c
 "$CCCC" main.c two.c -o app || fail "native build with operators in a struct"

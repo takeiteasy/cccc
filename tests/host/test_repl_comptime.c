@@ -104,6 +104,10 @@ static void test_operators(void) {
     CHECK(eval("1 <!> 2") == -1, "a spelling of its own");
     run("int above_three(int n) { return n <=> 3; }");
     CHECK(eval("above_three(9)") == 1, "an operator in a function");
+    run("typedef struct { int v; } Num;");
+    refused("[[cccc::operator(\"+\")]] int broken(Num a, int b) { return nope; }");
+    run("[[cccc::operator(\"+\")]] int add_num(Num a, int b) { return a.v + b; }");
+    CHECK(eval("(Num){1} + 2") == 3, "an overload after a refused one");
 }
 
 static void test_generators(void) {
@@ -116,6 +120,10 @@ static void test_generators(void) {
 
 static void test_refused(void) {
     refused("[[cccc::comptime]] Node *broken(void) { return nope; }");
+    refused("int half_done(void) { int inner = 2; { return nope; } }");
+    refused("inner");
+    run("int half_done(int a) { return a; }");
+    CHECK(eval("half_done(4)") == 4, "a refused function leaves its name free");
     refused("broken()");
     CHECK(eval("ct()") == 7, "the earlier program still expands");
     run("int no_body(int);");

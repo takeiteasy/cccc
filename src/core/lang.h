@@ -652,6 +652,7 @@ void hashmap_delete2(HashMap *map, const char *key, int keylen);
 void hashmap_put2_borrowed(HashMap *map, const char *key, int keylen,
                            void *val);
 void hashmap_put_borrowed(HashMap *map, const char *key, void *val);
+void hashmap_delete_borrowed(HashMap *map, const char *key);
 
 // Deinitialize a HashMap: free all owned string keys and the bucket array.
 // The HashMap struct itself is NOT freed.

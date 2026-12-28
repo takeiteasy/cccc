@@ -76,12 +76,19 @@ static OverloadDef *next_overload(VirtualMachine *vm, Scope **sc,
          d || (d = next_overload(vm, &sc_, NULL));                             \
          d = next_overload(vm, &sc_, d))
 
+static bool same_function(const OverloadDef *a, const OverloadDef *b) {
+    return !strcmp(a->fn->name, b->fn->name);
+}
+
 static void check_result(VirtualMachine *vm, const OverloadDef *def,
                          Token *tok) {
     Type *ret = def->fn->ty->return_ty;
     if (is_comparison(def->sym) && !is_integer(ret))
         error_tok(vm, tok, "operator \"%s\" must return an integer or bool",
                   def->sym);
+    // `a < b` is `(a <=> b) < 0`.
+    if (is_sym(def->sym, "<=>") && (ret->is_unsigned || ret->kind == TY_BOOL))
+        error_tok(vm, tok, "operator \"<=>\" must return a signed integer");
     if (is_sym(def->sym, "!") && !is_numeric(ret) && ret->kind != TY_PTR)
         error_tok(vm, tok, "operator \"!\" must return a scalar");
     if (is_sym(def->sym, "[]") &&
@@ -128,6 +135,8 @@ void cc_bind_overload(VirtualMachine *vm, Obj *fn, const char *sym,
             continue;
         if (d->fn == fn)
             return;
+        if (same_function(d, &def)) // redefined in the REPL or by `fix`
+            break;
         error_tok(vm, tok,
                   "operator \"%s\" is already defined for these operands, by "
                   "'%s'",
@@ -191,7 +200,8 @@ static OverloadDef *find(VirtualMachine *vm, const char *sym, Node *lhs,
     EACH_OVERLOAD(d) {
         if (!is_sym(d->sym, sym) || !d->rhs != !rhs ||
             !operand_fits(vm, lhs, d->lhs, convert) ||
-            (rhs && !operand_fits(vm, rhs, d->rhs, convert)))
+            (rhs && !operand_fits(vm, rhs, d->rhs, convert)) ||
+            (found && same_function(found, d)))
             continue;
         if (!convert)
             return d;

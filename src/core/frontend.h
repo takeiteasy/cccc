@@ -439,10 +439,13 @@ typedef struct {
 
 typedef struct {
     CcParseTransient transient;
+    Scope        *scope;
     HashMap       var_map_snap;
     HashMap       tag_map_snap;
     VarScopeNode *vars_head;
     TagScopeNode *tags_head;
+    struct OperatorDef *operators;
+    struct OverloadDef *overloads;
     Obj          *globals_head;
     Obj          *locals_head;
     Obj         **bodiless; // prototypes, which a definition completes in place
