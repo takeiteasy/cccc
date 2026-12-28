@@ -153,7 +153,8 @@ bool cc_is_construction_stmt(VirtualMachine *vm, Token *tok) {
     return !end || equal(end, ".");
 }
 
-static void mark_file(VirtualMachine *vm, const Token *tok) {
+// Has cccc print the header `tok` is in, which the host compiler cannot read.
+void cc_mark_unreadable_file(VirtualMachine *vm, const Token *tok) {
     const File *file = cc_token_used_in(tok);
     if (!file->is_system_header)
         cc_mark_cccc_only_file(vm, file->name);
@@ -189,7 +190,7 @@ void cc_mark_construction_files(VirtualMachine *vm, Token *tok) {
                 continue;
             for (t = t->next; t->kind != TK_EOF && !equal(t, "}");) {
                 if (equal(t, "="))
-                    mark_file(vm, t);
+                    cc_mark_unreadable_file(vm, t);
                 t = equal(t, "{") || equal(t, "(") || equal(t, "[")
                         ? skip_group(t)
                         : t->next;
@@ -199,7 +200,7 @@ void cc_mark_construction_files(VirtualMachine *vm, Token *tok) {
                    ((prev->kind != TK_IDENT && prev->kind != TK_KEYWORD) ||
                     equal(prev, "return")) &&
                    hashmap_get2(&names, tok->loc, tok->len)) {
-            mark_file(vm, tok);
+            cc_mark_unreadable_file(vm, tok);
         }
     }
     hashmap_deinit(&names);

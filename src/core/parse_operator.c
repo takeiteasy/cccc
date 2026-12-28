@@ -88,6 +88,33 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
     return best;
 }
 
+// Marks the files that define or use an operator, which the host compiler
+// cannot read. Before the parse, as mark_struct_function_files.
+void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
+    if (vm->compiler.comptime.in_macro_mode)
+        return;
+    StringArray spellings = {};
+    bool        first[256] = {};
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        if ((equal(tok, "operator") || cc_is_operator_bind(tok)) &&
+            equal(tok->next, "(") && tok->next->next->kind == TK_STR) {
+            char *s = tok_lit(tok->next->next)->str;
+            strarray_push(&spellings, s);
+            first[(unsigned char)*s] = true;
+            cc_mark_unreadable_file(vm, tok);
+            continue;
+        }
+        if (tok->kind != TK_PUNCT || !first[(unsigned char)*tok->loc])
+            continue;
+        for (int i = 0; i < spellings.len; i++)
+            if (*spellings.data[i] && match_spelling(tok, spellings.data[i])) {
+                cc_mark_unreadable_file(vm, tok);
+                break;
+            }
+    }
+    free(spellings.data);
+}
+
 // ---------------------------------------------------------------------------
 // Definitions
 // ---------------------------------------------------------------------------

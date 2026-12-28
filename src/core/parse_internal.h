@@ -371,6 +371,8 @@ void run_pending_attrs(VirtualMachine *vm);
 void mark_struct_function_files(VirtualMachine *vm, Token *tok);
 void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok);
 void cc_mark_construction_files(VirtualMachine *vm, Token *tok);
+void cc_mark_operator_files(VirtualMachine *vm, Token *tok);
+void cc_mark_unreadable_file(VirtualMachine *vm, const Token *tok);
 Token *skip_group(Token *tok);
 Token *skip_attribute(Token *tok);
 void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name);
