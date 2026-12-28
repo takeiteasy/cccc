@@ -578,6 +578,30 @@ void gen_wide_bitint_unary(VirtualMachine *vm, Node *node, int dest_reg,
     free_temp_reg(r_src);
 }
 
+// Evaluates the float `node` for an integer result in `dest`; returns the float
+// register it is in. A float argument already placed in the register numbered
+// like an integer argument's is not overwritten.
+int gen_float_for(VirtualMachine *vm, Node *node, int dest) {
+    if (dest < REG_A0 || dest > REG_A7) {
+        gen_expr(vm, node, dest);
+        return dest;
+    }
+    int r = alloc_temp_reg();
+    gen_expr(vm, node, r);
+    mark_temp_reg_used(r); // a call in `node` resets the temps
+    return r;
+}
+
+// The same for a complex value.
+void gen_complex_to_scratch(VirtualMachine *vm, Node *node, int *real,
+                            int *imag) {
+    *real = alloc_temp_reg();
+    *imag = alloc_temp_reg();
+    gen_complex_expr(vm, node, *real, *imag);
+    mark_temp_reg_used(*real);
+    mark_temp_reg_used(*imag);
+}
+
 // Generate `node` as a scalar 0/1 truth value in dest_reg for boolean contexts
 // (if/while/for/?: conditions, &&, ||, casts to _Bool). For ordinary scalars
 // the value the branch ops test is already correct; wide _BitInt operands are
@@ -586,20 +610,24 @@ void gen_wide_bitint_unary(VirtualMachine *vm, Node *node, int dest_reg,
 // is.
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg) {
     if (is_complex(node->ty)) {
-        int imag_reg = (dest_reg == FREG_A7) ? FREG_A6 : FREG_A7;
-        gen_complex_expr(vm, node, dest_reg, imag_reg);
-        mark_temp_reg_used(dest_reg); // a call in `node` resets the temps
-        int r_imag = alloc_temp_reg();
-        emit_rr(vm, fop_for_type(node->ty->base, FNZ3), r_imag, imag_reg);
-        emit_rr(vm, fop_for_type(node->ty->base, FNZ3), dest_reg, dest_reg);
+        int r_real, r_imag;
+        gen_complex_to_scratch(vm, node, &r_real, &r_imag);
+        emit_rr(vm, fop_for_type(node->ty->base, FNZ3), r_imag, r_imag);
+        emit_rr(vm, fop_for_type(node->ty->base, FNZ3), dest_reg, r_real);
         emit_rrr(vm, OR3, dest_reg, dest_reg, r_imag);
+        free_temp_reg(r_real);
         free_temp_reg(r_imag);
         return;
     }
-    gen_expr(vm, node, dest_reg);
     if (is_flonum(node->ty)) {
-        emit_rr(vm, fop_for_type(node->ty, FNZ3), dest_reg, dest_reg);
-    } else if (is_wide_bitint(node->ty)) {
+        int r = gen_float_for(vm, node, dest_reg);
+        emit_rr(vm, fop_for_type(node->ty, FNZ3), dest_reg, r);
+        if (r != dest_reg)
+            free_temp_reg(r);
+        return;
+    }
+    gen_expr(vm, node, dest_reg);
+    if (is_wide_bitint(node->ty)) {
         emit_mov3(vm, REG_A0, dest_reg); // address of the wide value
         emit_li3(vm, REG_A1, node->ty->size / 8);
         emit_wide_helper(vm, "__cccc_bitint_nonzero", 2);

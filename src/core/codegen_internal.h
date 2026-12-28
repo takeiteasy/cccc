@@ -369,6 +369,9 @@ void gen_addr(VirtualMachine *vm, Node *node, int dest_reg);
 void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
                       int imag_reg);
 void gen_cond_expr(VirtualMachine *vm, Node *node, int dest_reg);
+int  gen_float_for(VirtualMachine *vm, Node *node, int dest);
+void gen_complex_to_scratch(VirtualMachine *vm, Node *node, int *real,
+                            int *imag);
 void gen_expr(VirtualMachine *vm, Node *node, int dest_reg);
 void emit_race_atomic(VirtualMachine *vm, Type *ty, int r_addr,
                       RaceAtomicOp op, int order);
@@ -376,6 +379,8 @@ void gen_stmt(VirtualMachine *vm, Node *node);
 void epoch_scan_begin(VirtualMachine *vm, Node *body);
 void epoch_scan_end(VirtualMachine *vm);
 void gen_complex_arg_ptr(VirtualMachine *vm, Node *arg, int addr_reg);
+void emit_complex_load(VirtualMachine *vm, Type *ty, int real_reg, int imag_reg,
+                       int addr_reg);
 void emit_complex_store(VirtualMachine *vm, Type *ty, int real_reg,
                         int imag_reg, int addr_reg);
 void gen_wide_bitint_unary(VirtualMachine *vm, Node *node, int dest_reg,

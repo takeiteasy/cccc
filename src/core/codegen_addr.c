@@ -1109,7 +1109,7 @@ static void emit_float_zero(VirtualMachine *vm, int freg) {
     free_temp_reg(r_zero);
 }
 
-static void emit_complex_load(VirtualMachine *vm, Type *ty, int real_reg,
+void emit_complex_load(VirtualMachine *vm, Type *ty, int real_reg,
                               int imag_reg, int addr_reg) {
     int op = complex_load_op(ty);
     emit_rr(vm, op, real_reg, addr_reg);

@@ -710,28 +710,48 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         case ND_NE:
         case ND_LT:
         case ND_LE: {
+            if (dest_reg >= REG_A0 && dest_reg <= REG_A7 &&
+                !is_flonum(node->ty) && is_flonum(node->lhs->ty)) {
+                int r = gen_float_for(vm, node, dest_reg);
+                emit_mov3(vm, dest_reg, r);
+                free_temp_reg(r);
+                return;
+            }
             if (is_complex(node->lhs->ty) || is_complex(node->rhs->ty)) {
                 if (node->kind != ND_EQ && node->kind != ND_NE)
                     error_tok(vm, node->tok, "unsupported complex comparison");
 
-                int ar = FREG_A0;
-                int ai = FREG_A1;
-                int br = FREG_A2;
-                int bi = FREG_A3;
-                gen_complex_expr(vm, node->lhs, ar, ai);
-                gen_complex_expr(vm, node->rhs, br, bi);
+                int ar, ai, br, bi;
+                gen_complex_to_scratch(vm, node->lhs, &ar, &ai);
+                bool      call = contains_funcall(node->rhs);
+                long long kept = call ? alloc_wide_bitint_temp(vm, 4) : 0;
+                if (call) {
+                    int r_kept = alloc_temp_reg();
+                    emit_lea3(vm, r_kept, kept);
+                    emit_complex_store(vm, node->lhs->ty, ar, ai, r_kept);
+                    free_temp_reg(r_kept);
+                }
+                gen_complex_to_scratch(vm, node->rhs, &br, &bi);
+                if (call) {
+                    int r_kept = alloc_temp_reg();
+                    mark_temp_reg_used(ar);
+                    mark_temp_reg_used(ai);
+                    emit_lea3(vm, r_kept, kept);
+                    emit_complex_load(vm, node->lhs->ty, ar, ai, r_kept);
+                    free_temp_reg(r_kept);
+                }
 
-                int r_real = alloc_temp_reg();
-                int r_imag = alloc_temp_reg();
-                emit_frrr(vm, fop_for_type(node->lhs->ty->base, FEQ3), r_real,
-                          ar, br);
-                emit_frrr(vm, fop_for_type(node->lhs->ty->base, FEQ3), r_imag,
-                          ai, bi);
-                emit_rrr(vm, AND3, dest_reg, r_real, r_imag);
+                // The results go in the integer halves of the same numbers.
+                int feq = fop_for_type(node->lhs->ty->base, FEQ3);
+                emit_frrr(vm, feq, ar, ar, br);
+                emit_frrr(vm, feq, ai, ai, bi);
+                emit_rrr(vm, AND3, dest_reg, ar, ai);
                 if (node->kind == ND_NE)
                     emit_rr(vm, NOT3, dest_reg, dest_reg);
-                free_temp_reg(r_imag);
-                free_temp_reg(r_real);
+                free_temp_reg(ar);
+                free_temp_reg(ai);
+                free_temp_reg(br);
+                free_temp_reg(bi);
                 return;
             }
 
@@ -1591,6 +1611,15 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 gen_expr(vm, node->lhs, REG_ZERO);
                 return;
             }
+            // A half is rounded from a float register but lives in an integer
+            // one.
+            if (is_float16(node->ty) && dest_reg >= REG_A0 &&
+                dest_reg <= REG_A7) {
+                int r = gen_float_for(vm, node, dest_reg);
+                emit_mov3(vm, dest_reg, r);
+                free_temp_reg(r);
+                return;
+            }
             // (_Bool)h is C truthiness of the value, so -0.0 is false.
             if (is_float16(node->lhs->ty) && node->ty->kind == TY_BOOL) {
                 int r = alloc_temp_reg();
@@ -1610,16 +1639,23 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     gen_cond_expr(vm, node->lhs, dest_reg);
                 return;
             }
+            if (is_complex(node->lhs->ty) && !is_flonum(node->ty) &&
+                !is_float16(node->ty)) {
+                int r_real, r_imag;
+                gen_complex_to_scratch(vm, node->lhs, &r_real, &r_imag);
+                emit_rr(vm,
+                        fop_for_type(node->lhs->ty->base,
+                                     is_u64_int(node->ty) ? F2U3 : F2I3),
+                        dest_reg, r_real);
+                free_temp_reg(r_real);
+                free_temp_reg(r_imag);
+                return;
+            }
             if (is_complex(node->lhs->ty)) {
                 int imag_reg = (dest_reg == FREG_A7) ? FREG_A6 : FREG_A7;
                 gen_complex_expr(vm, node->lhs, dest_reg, imag_reg);
                 if (is_float16(node->ty))
                     emit_rr(vm, FR2H, dest_reg, dest_reg);
-                else if (!is_flonum(node->ty))
-                    emit_rr(vm,
-                            fop_for_type(node->lhs->ty->base,
-                                         is_u64_int(node->ty) ? F2U3 : F2I3),
-                            dest_reg, dest_reg);
                 else if (node->ty->kind == TY_FLOAT)
                     emit_fround_f32(vm, dest_reg, dest_reg);
                 return;
@@ -1728,13 +1764,19 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     return;
                 }
             }
-            gen_expr(vm, node->lhs, dest_reg);
+            bool to_int = !is_flonum(node->ty) && !is_float16(node->ty) &&
+                          (is_flonum(node->lhs->ty) || is_float16(node->lhs->ty));
+            int  r_src  = dest_reg;
+            if (to_int)
+                r_src = gen_float_for(vm, node->lhs, dest_reg);
+            else
+                gen_expr(vm, node->lhs, dest_reg);
             // A half widens to a double for the conversion and rounds back
             // once at the end (H2FR/FR2H).
             Type *src_ty = node->lhs->ty;
             Type *dst_ty = node->ty;
             if (is_float16(src_ty)) {
-                emit_rr(vm, H2FR, dest_reg, dest_reg);
+                emit_rr(vm, H2FR, r_src, r_src);
                 src_ty = ty_double;
             }
             if (is_float16(dst_ty))
@@ -1751,7 +1793,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_rr(
                     vm,
                     fop_for_type(src_ty, is_u64_int(node->ty) ? F2U3 : F2I3),
-                    dest_reg, dest_reg);
+                    dest_reg, r_src);
+                if (r_src != dest_reg)
+                    free_temp_reg(r_src);
             } else if (dst_ty->kind == TY_FLOAT && src_ty->kind != TY_FLOAT) {
                 emit_fround_f32(vm, dest_reg, dest_reg);
             } else if (src_ty->kind == TY_FLOAT && is_flonum(dst_ty) &&

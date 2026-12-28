@@ -27,6 +27,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Writing a `_BitInt` bit-field under `cccc run` keeps the bit-fields that share its bytes.
 - An assignment to a bit-field yields the field's new value, and `++` and `--` after one yield its old value, also where the value does not fit the field: `x = (s.f = 5)` on a 3-bit `int` gives -3, not 5. `cccc run` was wrong for every form, native builds for `s.f++` and `s.f--`.
 - Native builds keep a cast that changes how arithmetic reads a value. `(long long)s.f << 40` on a `long long f : 20`, and `~(unsigned)c >> 4` on an `unsigned char`, lost theirs and gave wrong results.
+- `cccc run` passes an argument computed from a floating value, as in `f(x, (long)d)` or `f(x, d > 1)`, without overwriting an earlier `double` argument. **Such calls silently got a wrong first argument.** `a() == b()` on `_Complex` results compares both values.
 - An unnamed bit-field counts towards the size of a union, as in clang and gcc, and a bit-field of a `_BitInt` wider than 128 bits counts with its own width, not its type's. **Such unions change size.**
 - A typedef that raises the alignment of a struct, union or enum, as in `typedef struct { char c; } T __attribute__((aligned(16)));`, works in native builds. They stopped with a layout error. So do several typedefs of one struct with different alignments.
 - A typedef of a struct, union or enum that a header defines without a tag, as in `typedef div_t DT;`, is the same type in native builds. The host compiler rejected assignments between the two.
