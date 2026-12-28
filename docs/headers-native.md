@@ -20,6 +20,7 @@ CCCC re-emits the source's top-level `#include` lines into the generated C and f
 | `extern inline __attribute__((gnu_inline))` function called from a user header | Also gets a weak out-of-line definition; private to its file when the C library has a function of that name |
 | Function an input declares before a replayed `#include`, called by that header's bodies | Prototyped ahead of the `#include` |
 | Header with code or macros it uses inside `#ifdef __CCCC__`, or another conditional that names `__CCCC__` | Not replayed: the host would take the other branch. Its types and functions come from the generated C.[^guard] |
+| Header that includes a `<cccc/...>` header only inside `#ifdef __CCCC__` or `#if __has_include(<cccc/...>)` | Replayed |
 | Header that includes a CCCC-only header or uses a comptime block | Not replayed; its types and functions come from the generated C |
 
 A comptime-generated declaration must use a type from a header that is captured into the output. An include in a `shared` block qualifies; one in a `comptime` block does not, and `--emit=lowered` reports an error rather than write C nothing declares the type in. See [macros-emit.md](macros-emit.md#what---emitlowered-captures).

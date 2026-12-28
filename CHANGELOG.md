@@ -26,6 +26,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - An emit block in a header reaches `--emit=lowered` output once. The block was printed below the `#include` of its header, which the host compiler reported as a redefinition.
 - An emit block or `#include` inside `#ifdef __CCCC__` in the main input reaches `--emit=lowered` output without the `#ifdef`, which hid it from the host compiler.
 - Header code inside `#ifdef __CCCC__` works in native builds. The host compiler reported it as undeclared, or silently used the header's `#else` version.
+- A header can include a `<cccc/...>` header without using anything from it. Native builds failed because the host compiler could not find the file.
 
 ### Changed
 

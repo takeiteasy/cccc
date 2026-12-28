@@ -8190,8 +8190,17 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                 }
                 tok = skip_line(vm, tok);
-                if (!cc_name_is_cccc_header(filename))
+                bool cccc_header = cc_name_is_cccc_header(filename);
+                // The host finds no <cccc/...>, so it cannot read a header
+                // that includes one, unless it skips that line.
+                bool host_skips =
+                    cccc_header && guarded_by_cccc(vm, start->file);
+                if (!cccc_header)
                     note_conditional_code(vm, start->file);
+                else if (!host_skips && !vm->compiler.comptime.in_macro_mode &&
+                         !cc_file_is_command_line_input(vm, start->file->name) &&
+                         !cc_file_is_own_header(vm, start->file->name))
+                    cc_mark_cccc_only_file(vm, start->file->name);
 
                 // Claimed names (URLs, with both <...> and "...")
                 if (include_claimed(vm, filename)) {
@@ -8419,8 +8428,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
 
                 if (brace_depth == 0)
                     record_included_from(vm, start, path ? path : filename);
-                record_include_edge(vm, start->file ? start->file->name : NULL,
-                                    path ? path : filename);
+                if (!host_skips)
+                    record_include_edge(vm,
+                                        start->file ? start->file->name : NULL,
+                                        path ? path : filename);
                 if (ac_include_line) {
                     hashmap_put(&vm->compiler.emit_include_paths,
                                 ac_include_line, path ? path : filename);
