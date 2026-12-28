@@ -5271,10 +5271,16 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
             }
             node->args = head_val.next;
         } else {
-            // No splice: existing scalar substitution (unchanged)
-            node->args = quote_substitute(s, node->args);
-            for (Node *a = node->args; a && a->next; a = a->next)
-                a->next = quote_substitute(s, a->next);
+            // A comptime call holds `$k` itself in its list, so the caller's
+            // node is copied: linking it would lose the arguments after it.
+            for (Node **a = &node->args; *a; a = &(*a)->next) {
+                Node *next = (*a)->next;
+                if (quote_placeholder_index(s, *a) >= 0)
+                    *a = node_clone(s->vm, quote_substitute(s, *a));
+                else
+                    *a = quote_substitute(s, *a);
+                (*a)->next = next;
+            }
         }
     }
 

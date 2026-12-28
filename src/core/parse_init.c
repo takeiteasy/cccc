@@ -1454,6 +1454,7 @@ static bool initializer_is_constexpr(VirtualMachine *vm, Initializer *init,
     if (!init)
         return true;
     if (init->expr) {
+        init->expr = cc_expand_const_macro_calls(vm, init->expr);
         if (!is_const_expr(vm, init->expr))
             return false;
         if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
