@@ -48,9 +48,20 @@ refuses "@equals_skip is for members" '@equals_skip struct F { int a; };'
 own='typedef struct { int v; } I; @operator("==") bool same(I a, I b);'
 refuses "@hash: 'a' is a 'I', which has its own '==' (same) but no method 'hash'" \
     "$own @hash struct F { I a; };"
+refuses "@compare: 'a' is a 'I', which has its own '==' (same) but no '<=>'" \
+    "$own @compare struct F { I a; };"
 headers='#include <cccc/derive.h>'
 refuses "'==' for 'struct I' has to be declared before line 3" \
     'typedef struct { int v; } I; @equals struct F { I a; }; @operator("==") bool same(I a, I b);'
+
+refuses "@compare: 'a' is a pointer, and addresses have no useful order" \
+    '@compare struct F { char *a; };'
+refuses "@compare: 'a' is _Complex, which has no order" \
+    '@compare struct F { double _Complex a; };'
+refuses "@compare_desc has no effect" \
+    '@compare struct F { int a @equals_skip @compare_desc; };'
+refuses "@compare_order needs an integer constant" \
+    'int x; @compare struct F { int a @compare_order(x); };'
 
 printf '#include <cccc/derive.h>\n@dump struct F { int a; };\nint main(void) { return 42; }\n' >refused.c
 expect_exit 1 "$CCCC" run refused.c

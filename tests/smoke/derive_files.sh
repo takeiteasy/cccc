@@ -10,6 +10,7 @@ cat >task.h <<'EOF2'
 #include <stdio.h>
 
 @hashable
+@compare
 @dump
 typedef struct {
     int             id;
@@ -26,13 +27,13 @@ int main(void) {
     char name[] = "a";
     Task a = {1, 0.5, "a", 2}, b = {1, 0.5, name, 2};
     a.dump(stdout);
-    return same(&a, &b) && a == b ? 42 : 1;
+    return same(&a, &b) && a == b && !(a < b) ? 42 : 1;
 }
 EOF2
 cat >same.c <<'EOF2'
 #include "task.h"
 int same(const Task *a, const Task *b) {
-    return *a == *b && a->hash() == b->hash();
+    return *a == *b && a->hash() == b->hash() && (*a <=> *b) == 0;
 }
 EOF2
 expect_exit 42 "$CCCC" run -Wall main.c same.c

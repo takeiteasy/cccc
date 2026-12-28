@@ -1,17 +1,19 @@
-// Removing duplicates from a list, with `==`, a hash and printing generated from
-// the struct.
+// Removing duplicates from a list and sorting it, with `==`, a hash, an order and
+// printing generated from the struct.
 //
 //     cccc run examples/derive/tasks.c
 #include <cccc/derive.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 typedef enum { TODO, DOING, DONE } State;
 
 @hashable
+@compare
 @dump
 typedef struct {
     const char *title @content;
-    State       state;
+    State       state @compare_order(1) @compare_desc; // finished tasks first
     int        *hours @content(days);
     int         days;
     int         line @equals_skip @dump_skip; // where it was read
@@ -27,6 +29,10 @@ static bool add(const Task *slots[SLOTS], const Task *task) {
             return false;
     slots[at] = task;
     return true;
+}
+
+static int by_task(const void *a, const void *b) {
+    return Task_compare(a, b);
 }
 
 int main(void) {
@@ -48,5 +54,12 @@ int main(void) {
         tasks[i].dump(stdout);
         printf("\n");
     }
-    return added == 3 ? 42 : 1;
+
+    qsort(tasks, 4, sizeof *tasks, by_task);
+    printf("\nsorted:\n");
+    for (int i = 0; i < 4; i++) {
+        tasks[i].dump(stdout);
+        printf("\n");
+    }
+    return added == 3 && tasks[0].state == DONE && tasks[3].state == TODO ? 42 : 1;
 }

@@ -27,6 +27,8 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@equals` | `a == b`, `a != b`, `T_equals(&a, &b)` | `<cccc/derive/equality.h>` | [derive-equality.md](derive-equality.md) |
 | `@hash` | `a.hash()`, `T_hash(&a)` | the same | [derive-equality.md](derive-equality.md) |
 | `@hashable` | `@equals` and `@hash` | the same | |
+| `@compare` | `a < b`, `a <=> b` and the rest, `T_compare(&a, &b)` | `<cccc/derive/compare.h>` | [derive-compare.md](derive-compare.md) |
+| `@ordered` | `@equals` and `@compare` | the same | |
 | `@dump` | `a.dump(file)`, `T_dump(&a, file)` | `<cccc/derive/dump.h>` | [below](#dump) |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles a little
@@ -36,8 +38,8 @@ longer example is `examples/derive/tasks.c`.
 - The struct is defined at file scope, and has a tag or a typedef that names it.
 - The functions are weak[^weak], so a marked struct can sit in a header that
   several files include.
-- The method calls need no other header. Pass `T_equals` or `T_hash` where a
-  function pointer is wanted.
+- The method calls need no other header. Pass `T_equals`, `T_hash` or
+  `T_compare` where a function pointer is wanted.
 
 ## Pointers
 
@@ -85,8 +87,8 @@ struct Owner {
 ## Struct members
 
 A member that is itself a struct uses its type's own function, written by hand
-or generated: `==` for `@equals`, a method `hash` for `@hash`, a method `dump`
-for `@dump`. Without one, its members are taken one by one, so an inner struct
+or generated: `==` for `@equals`, `<=>` for `@compare`, a method `hash` for
+`@hash`, a method `dump` for `@dump`. Without one, its members are taken one by one, so an inner struct
 needs no mark.
 
 ```c
@@ -109,8 +111,8 @@ comes too late is an error.
 
 ## Leaving members out
 
-`@equals_skip` leaves a member out of `==` and the hash, `@dump_skip` out of the
-output. These members have to be left out:
+`@equals_skip` leaves a member out of `==`, the hash and the order, `@dump_skip`
+out of the output. These members have to be left out:
 
 | Member | Why |
 |---|---|
@@ -118,6 +120,7 @@ output. These members have to be left out:
 | A flexible array, `int v[];` | It has no length |
 | `_Atomic` | Another thread may change it meanwhile |
 | A vector | |
+| A block, a `_Complex` or an unmarked pointer, for `@compare` | It has no order |
 
 An anonymous union is fine when each of its members is left out.
 

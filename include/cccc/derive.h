@@ -24,6 +24,7 @@
  * | Mark | Header |
  * |---|---|
  * | `@equals`, `@hash`, `@hashable`, `@equals_skip` | <cccc/derive/equality.h> |
+ * | `@compare`, `@ordered`, `@compare_order(n)`, `@compare_desc` | <cccc/derive/compare.h> |
  * | `@dump`, `@dump_skip` | <cccc/derive/dump.h> |
  *
  * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.
@@ -32,6 +33,7 @@
 #ifndef __CCCC_DERIVE_H
 #define __CCCC_DERIVE_H
 
+#include <cccc/derive/compare.h>
 #include <cccc/derive/dump.h>
 #include <cccc/derive/equality.h>
 

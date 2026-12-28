@@ -14,7 +14,7 @@ CCCC is a C23 toolchain that runs programs on a built-in bytecode VM or lowers t
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](methods.md)) |
 | **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](arguments.md)) |
 | **Constructors** | `<cccc/constructors.h>`: `Vec2(3, .y = 4)`, `int y = 0;` in a struct and `@ctor` ([constructors.md](constructors.md)) |
-| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash` and `@dump` write `==`, a hash and printing from a struct's members ([derive.md](derive.md)) |
+| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare` and `@dump` write `==`, a hash, `<` and printing from a struct's members ([derive.md](derive.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](borrow.md)) |
 | **safe-c marks** | `<cccc/safec.h>` checks code marked for safe-c: `__counted_by(n)`, `_Owned`, `_Nullable` and more ([safec.md](safec.md)) |
