@@ -203,6 +203,12 @@ void __cccc_walk_value(struct __cccc_derive *g, Type *type, const char *a,
     }
 }
 
+// `pointer` as a parameter that is not kept, for the borrow checker.
+[[cccc::comptime]]
+Type *__cccc_unkept(Type *pointer) {
+    return MakeMarked(pointer, "noescape");
+}
+
 // The name of the member that holds the length of what `m` points to, or NULL.
 [[cccc::comptime]]
 const char *__cccc_length_name(struct __cccc_derive *g, Member *m,
@@ -280,7 +286,7 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
         // Its own function comes with its definition.
         char *callee = __cccc_format("%s_%s", TypeCName(base), g->mark);
         Obj  *own    = FnPrototype(callee, TypeReturnType(ObjType(g->fn)));
-        Type *self   = MakePointer(MakeConst(base));
+        Type *self   = __cccc_unkept(MakePointer(MakeConst(base)));
         if (!TypeParamCount(ObjType(own))) {
             FnAddParam(own, "a", self);
             if (TypeParamCount(ObjType(g->fn)) > 1)
@@ -403,11 +409,11 @@ void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
                      "@%s: '%s' has no members here; mark its definition",
                      g->mark, AttrTargetName(target));
     g->type_name = AttrTargetName(target);
-    Type *self   = MakePointer(MakeConst(type));
+    Type *self   = __cccc_unkept(MakePointer(MakeConst(type)));
     g->fn = MakeFunction(__cccc_format("%s_%s", g->type_name, g->mark), result);
     FnAddParam(g->fn, "a", self);
     if (!alone)
-        FnAddParam(g->fn, "b", other ? other : self);
+        FnAddParam(g->fn, "b", other ? __cccc_unkept(other) : self);
     AddAttribute(g->fn, "gnu::weak");
     // Published and bound before the body, which may call it.
     PublishNode(g->fn);

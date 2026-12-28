@@ -36,6 +36,8 @@ bad 'MakePointer(NULL);' 'MakePointer: base type is NULL'
 bad 'MakeArray(NULL, 1);' 'MakeArray: element type is NULL'
 bad 'MakeArray(it, -1);' 'MakeArray: length is negative'
 bad 'MakeConst(NULL);' 'MakeConst: type is NULL'
+bad 'MakeMarked(NULL, "noescape");' 'MakeMarked: type is NULL'
+bad 'MakeMarked(GetType("int"), NULL);' 'MakeMarked: name is NULL'
 bad 'MakeVolatile(NULL);' 'MakeVolatile: type is NULL'
 bad 'MakeStringLiteral(NULL);' 'MakeStringLiteral: string is NULL'
 bad 'MakeParamRef(fn, "nope");' "MakeParamRef: 'f' has no parameter 'nope'"

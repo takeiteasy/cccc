@@ -199,6 +199,14 @@ Type *__builtin_ast_make_func_ptr_type(Type *return_ty, Type **param_types,
  * @details Convenience wrapper: MakeConst(ty).
  */
 Type *__builtin_ast_make_const(Type *ty);
+/*! @brief Return a copy of ty with an attribute, as if written on it.
+ * @param ty The type to mark.
+ * @param name The attribute's name, such as "noescape".
+ * @return A marked Type*, or NULL on error.
+ * @details The attribute's handler does not run. Convenience wrapper:
+ *          MakeMarked(ty, name).
+ */
+Type *__builtin_ast_make_marked(Type *ty, const char *name);
 /*! @brief Return a volatile-qualified copy of ty.
  * @param ty The type to qualify.
  * @return A volatile-qualified Type*, or NULL on error.
@@ -656,6 +664,13 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @brief Return a const-qualified copy of @a ty.
  * @param ty The type to qualify. */
 #define MakeConst(ty) __builtin_ast_make_const(ty)
+
+/*! @def MakeMarked
+ * @brief Return a copy of @a ty with the attribute @a name, for a parameter of
+ * a generated function: @c ParamHasAttr finds it. Its handler does not run.
+ * @param ty The type to mark.
+ * @param name The attribute's name, such as "noescape". */
+#define MakeMarked(ty, name) __builtin_ast_make_marked(ty, name)
 
 /*! @def MakeVolatile
  * @brief Return a volatile-qualified copy of @a ty.

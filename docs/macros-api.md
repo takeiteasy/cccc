@@ -154,6 +154,7 @@ that receives it.
 | `PublishNodeAt(obj_or_type, tok)` | Publish with an explicit diagnostic token |
 | `MakeFunction(name, ret_type)` | Create a function object |
 | `FnAddParam(fn, name, ty)` | Add function parameter |
+| `MakeMarked(ty, "noescape")` | A copy of a type with an attribute, for such a parameter. Its handler does not run |
 | `FnSetBody(fn, body)` | Set function body |
 | `FnSetStatic(fn, flag)` | Set static linkage |
 | `FnSetInline(fn, flag)` | Set inline flag |

@@ -3397,6 +3397,18 @@ Type *__builtin_ast_make_const(Type *ty) {
     return result;
 }
 
+// A copy of `ty` with the custom attribute `name`, without running its handler.
+CC_BUILTIN(__builtin_ast_make_marked, 2);
+Type *__builtin_ast_make_marked(Type *ty, const char *name) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    reflect_require(vm, ty, "MakeMarked: type");
+    reflect_require(vm, name, "MakeMarked: name");
+    CustomAttrUse use = {.name = arena_strdup(vm, name), .handled = true};
+    return with_custom_attrs(vm, ty, clone_custom_attr_list(vm, &use));
+}
+
 // MakeVolatile(ty) — return a volatile-qualified copy of ty
 CC_BUILTIN(__builtin_ast_make_volatile, 1);
 Type *__builtin_ast_make_volatile(Type *ty) {

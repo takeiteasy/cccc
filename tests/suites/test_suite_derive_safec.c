@@ -54,3 +54,29 @@ typedef struct {
     free(b.v);
     free(b.raw);
 }
+
+@equals
+@hash
+@compare
+@dump
+typedef struct {
+    int   id;
+    char *name @owned;
+} Named;
+
+// Generated functions keep none of their arguments.
+@borrowed int uses_each(const Named *a, const Named *b, FILE *f) {
+    Named_dump(a, f);
+    return Named_equals(a, b) && *a == *b && Named_hash(a) == Named_hash(b) &&
+           !Named_compare(a, b);
+}
+
+@test void in_borrowed_code(void) {
+    char  x[] = "ann", y[] = "ann";
+    Named a = {1, x}, b = {1, y};
+    FILE *f = tmpfile();
+    AssertTrue(uses_each(&a, &b, f));
+    fclose(f);
+    int (*order)(const Named *, const Named *) = Named_compare;
+    AssertEq(order(&a, &b), 0);
+}
