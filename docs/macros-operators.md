@@ -1,6 +1,6 @@
 # Custom operator spellings
 
-`[[cccc::operator(...)]]` on a function gives it a spelling of its own, such as `**.`. Each use is rewritten into a call. The spelling is a new one: C's own operators keep their meaning, so `+` or `==` on two structs is an error.
+`[[cccc::operator(...)]]` on a function gives it a spelling of its own, such as `**.`. Each use is rewritten into a call. For C's own operators on structs, such as `+`, see [operators.md](operators.md).
 
 ```c
 #include <cccc/operators.h>
@@ -81,7 +81,7 @@ A spelling uses the characters `!%&*+-./:<=>?^|~`, written without spaces. Longe
 
 | Rejected | Why |
 |---|---|
-| `+`, `->` | already a C operator |
+| `+`, `->` | already a C operator; `operator("+")` alone [overloads](operators.md) it |
 | `**`, `<-` (infix) | parses as `a * (*b)` |
 | `!!`, `^` (prefix) | parses as C |
 | `^^` (prefix) | [names a type or symbol](macros-reflection.md) |
@@ -99,7 +99,7 @@ The header defines one operator, as a [comptime function](#comptime-functions) y
 int order = x <=> y;   // -1, 0 or 1
 ```
 
-- The operands are numbers or pointers, and each is evaluated once.
+- The operands are numbers or pointers, and each is evaluated once. For structs, [bind a function](operators.md) with `@operator("<=>")`.
 - It binds between shift and relational, so `a <=> b < 0` compares the result. `a <=> b <=> c` is an error.
 - It is a constant expression when both operands are.
 - In the body of a comptime function, write `(a > b) - (a < b)` instead.

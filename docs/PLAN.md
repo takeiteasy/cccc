@@ -27,6 +27,7 @@ The core reaches comptime only through parse-site hooks and a "run this bytecode
 | SIMD vectors | `vector_size` operators are lowered to the host compiler's; the VM has only the layout. `ext_vector_type`, `neon_vector_type` and `neon_polyvector_type` are errors |
 | `__builtin_*`, `__atomic_*`, `__sync_*` | Only what the bundled headers and C23 need |
 | Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`, `weak`, `alias`, `mode`, `transparent_union`, `may_alias`); the rest are recognized, kept in lowered C and ignored by the VM |
+| C operators on structs | A core table filled by `[[cccc::operator("+")]]`, turned on by `<cccc/operators.h>`; exact operands first, then one conversion |
 | Methods, `T.f()` | A library, `<cccc/methods.h>`, on member hooks, `struct_functions` and token attribute arguments |
 | Keyed arguments, `@default` | A library, `<cccc/arguments.h>`, that turns on matching and filling in the call parser (`src/core/call_args.c`) |
 | `T(...)`, member defaults, `@ctor` | A library, `<cccc/constructors.h>`, that turns on recognising and filling in `T(...)` in the parser (`src/core/construct.c`); `RegisterConstructor` names the function it calls |

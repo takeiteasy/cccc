@@ -1442,7 +1442,7 @@ static bool differs_in_sign_only(Type *a, Type *b) {
 
 // C23 6.3.2.3p3: an integer constant expression equal to 0, or one cast to an
 // unqualified `void *`. (An address constant such as an offsetof chain is not.)
-static bool is_null_ptr_const(VirtualMachine *vm, Node *n) {
+bool is_null_ptr_const(VirtualMachine *vm, Node *n) {
     Type *ty = n->ty;
     if (ty && ty->kind == TY_PTR && ty->base && ty->base->kind == TY_VOID &&
         !ty->base->is_const && !ty->base->is_volatile &&

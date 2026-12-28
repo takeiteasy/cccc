@@ -84,7 +84,7 @@ cccc's own headers sit under `cccc/` and are included like any other header; a f
 | `<cccc/checked.h>` | [checked pointers](checked-pointers.md) | `#include <cccc/checked.h>` |
 | `<cccc/borrow.h>` | [the borrow checker](borrow.md) | `#include <cccc/borrow.h>` |
 | `<cccc/ownership.h>` | `@owned`, `@nullable` and `@unsafe`, which the two above include | `#include <cccc/ownership.h>` |
-| `<cccc/operators.h>` | [custom operators](macros-operators.md) and `<=>` | `#include <cccc/operators.h>` |
+| `<cccc/operators.h>` | [operators on structs](operators.md), [custom operators](macros-operators.md) and `<=>` | `#include <cccc/operators.h>` |
 
 A header is read from disk (`-I`, then `./include`) and otherwise from the binary itself, so a copied `cccc` works anywhere. Editing a header on disk takes effect without a rebuild. A plain `#include <cccc/reflection.h>` outside comptime is an error, because its builtins only run at compile time. Macros from a source file never expand inside these headers.
 

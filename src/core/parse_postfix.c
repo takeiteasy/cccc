@@ -35,6 +35,9 @@ static void check_unary_operand(VirtualMachine *vm, const char *sym,
 }
 
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
+    Node *made = cc_overloaded_unary(vm, "+", operand, tok);
+    if (made)
+        return made;
     add_type(vm, operand);
     if (operand->ty->is_vector)
         return vector_cast(vm, operand, operand->ty, tok);
@@ -48,7 +51,20 @@ Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok) {
     return new_cast(vm, promoted, unqualified(vm, promoted->ty));
 }
 
+Node *cc_unary_not(VirtualMachine *vm, Node *operand, Token *tok) {
+    Node *made = cc_overloaded_unary(vm, "!", operand, tok);
+    if (made)
+        return made;
+    Node *node = new_unary(vm, ND_NOT, operand, tok);
+    if (cc_overload_pending(vm, operand, NULL))
+        node->ty = ty_comptime;
+    return node;
+}
+
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok) {
+    Node *made = cc_overloaded_unary(vm, "-", operand, tok);
+    if (made)
+        return made;
     Node *lanes = vector_unary(vm, ND_NEG, "-", operand, tok);
     if (lanes)
         return lanes;
@@ -66,6 +82,9 @@ Node *cc_unary_deref(VirtualMachine *vm, Node *operand, Token *tok) {
 }
 
 Node *cc_unary_bitnot(VirtualMachine *vm, Node *operand, Token *tok) {
+    Node *made = cc_overloaded_unary(vm, "~", operand, tok);
+    if (made)
+        return made;
     add_type(vm, operand);
     if (is_complex(operand->ty)) {
         Node *conj = new_unary(vm, ND_COMPLEX, operand, tok);
@@ -367,7 +386,7 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "!")) {
         Node *operand = cast(vm, rest, tok->next);
-        return new_unary(vm, ND_NOT, operand, tok);
+        return cc_unary_not(vm, operand, tok);
     }
 
     if (equal(tok, "~"))
@@ -1174,6 +1193,11 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                 tok = tok->next;
             }
 
+            Node *made = cc_overloaded_subscript(vm, node, idx, start);
+            if (made) {
+                node = made;
+                continue;
+            }
             reject_vector(vm, idx, start);
             bool rvalue = false;
             Node *vec   = vector_subscript(vm, node, &rvalue, start);

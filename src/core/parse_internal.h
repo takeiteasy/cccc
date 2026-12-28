@@ -606,6 +606,7 @@ typedef struct OperatorDef {
     Token              *tok; // for diagnostics
     struct OperatorDef *attr_next, *pending;
     bool                bound;
+    const char         *overloads; // the C operator, when it is one
 } OperatorDef;
 
 // The `(spec)` of a [[cccc::operator]]; cc_bind_operators() takes it from `attr`.
@@ -620,6 +621,21 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
                                   OperatorFixity fixity, Token **rest);
 Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
                       Node *rhs, Token *tok);
+Node *cc_new_operator_call(VirtualMachine *vm, Obj *fn, Node *args, Token *tok);
+
+// parse_overload.c: C operators on structs and unions. The builders return NULL
+// when no function applies.
+const char *cc_overloadable_operator(const char *s);
+void cc_bind_overload(VirtualMachine *vm, Obj *fn, const char *sym, Token *tok);
+Node *cc_overloaded_binary(VirtualMachine *vm, const char *sym, Node *lhs,
+                           Node *rhs, Token *tok);
+Node *cc_overloaded_unary(VirtualMachine *vm, const char *sym, Node *operand,
+                          Token *tok);
+Node *cc_overloaded_subscript(VirtualMachine *vm, Node *base, Node *index,
+                              Token *tok);
+bool cc_overload_pending(VirtualMachine *vm, Node *lhs, Node *rhs);
+Node *cc_unary_not(VirtualMachine *vm, Node *operand, Token *tok);
+
 Node *cc_new_macro_call(VirtualMachine *vm, MacroFn *pm, Token *tok, Node *args,
                         int arg_count);
 Node *cc_reflect_name(VirtualMachine *vm, Token *name);

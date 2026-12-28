@@ -311,6 +311,8 @@ Node *cc_find_dependent_call(Node *node);
 enum { CC_OPEN_PROMOTE = 1, CC_OPEN_FLOATING };
 // `val` of an ND_ADD to ty_comptime that a subscript made.
 enum { CC_OPEN_ELEMENT = 1 };
+// `val` of an ND_LT or ND_LE to ty_comptime that `>` or `>=` made.
+enum { CC_OPEN_SWAPPED = 1 };
 Node *cc_retype(VirtualMachine *vm, Node *node);
 bool cc_call_is_noreturn(VirtualMachine *vm, Node *call);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
@@ -449,6 +451,7 @@ void write_bitfield(void *aggregate, const Member *mem, uint64_t value);
 bool is_complex(Type *ty);
 bool is_numeric(Type *ty);
 bool is_float16(Type *ty);
+bool is_null_ptr_const(VirtualMachine *vm, Node *n);
 // Hard error for any _Float16 value use (see TY_FLOAT16).
 bool is_decimal(Type *ty);
 bool type_native_only(Type *ty); // decimal or _BitInt(N>128): lowered, not run

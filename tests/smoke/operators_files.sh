@@ -24,4 +24,26 @@ for f in main two; do
 done
 "$CC" main.o two.o -o apart || fail "link"
 expect_exit 42 ./apart
+
+# An overloaded C operator, in a header of its own and in one that only uses it.
+cat >vec.h <<'EOF3'
+#pragma once
+#include <cccc/operators.h>
+typedef struct { int x; } Vec;
+@operator("+")
+static inline Vec vec_add(Vec a, Vec b) { return (Vec){a.x + b.x}; }
+EOF3
+cat >sum.h <<'EOF3'
+#pragma once
+static inline Vec twice(Vec a) { Vec r = a; r += a; return r; }
+EOF3
+printf '#include "vec.h"\n#include "sum.h"\nint two(void);\nint main(void) { return twice((Vec){20}).x + two(); }\n' >main.c
+printf '#include "vec.h"\n#include "sum.h"\nint two(void) { return ((Vec){1} + (Vec){1}).x; }\n' >two.c
+expect_exit 42 "$CCCC" run main.c two.c
+"$CCCC" main.c two.c -o app || fail "native build with an overload"
+expect_exit 42 ./app
+# Another file's overloads are not visible.
+printf 'typedef struct { int x; } Vec;\nint main(void) { return ((Vec){1} + (Vec){1}).x; }\n' >other.c
+"$CCCC" run two.c other.c 2>err && fail "overload seen in another file"
+grep -q 'invalid operands to +' err || fail "message: $(cat err)"
 exit 0

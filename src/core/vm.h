@@ -429,6 +429,7 @@ typedef struct Compiler {
                                 // ComptimeDecl* chain
     bool    operator_first[256]; // first characters of user operator spellings
     StringArray comptime_operators; // spellings bound to comptime functions
+    bool    has_overloads;       // some C operator is bound to a function
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
                         // the final program before codegen)
     EmitEvent *emit_events_head;  // Ordered generated-output events

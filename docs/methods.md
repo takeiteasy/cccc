@@ -103,6 +103,5 @@ which is a separate program.
 ## Limitations
 
 - One name per type: methods are not overloaded.
-- C's operators cannot be methods; see [custom operators](macros-operators.md).
 - Parameters have default values only with
   [`<cccc/arguments.h>`](arguments.md).

@@ -24,6 +24,7 @@
  * | Written | Meaning |
  * |---|---|
  * | `a <=> b` | -1, 0 or 1 as `a` is below, equal to or above `b` |
+ * | `@operator("+")` | the function is `a + b` for the struct or union it takes |
  * | `@operator("**.", infix, above("*"))` | the function is called as `a **. b` |
  */
 
@@ -35,6 +36,12 @@
 #endif
 #include <cccc/reflection.h>
 
+[[cccc::comptime]]
+static int __cccc_is_struct(Node *n) {
+    Type *t = NodeType(n);
+    return t && (TypeKind(t) == TK_STRUCT || TypeKind(t) == TK_UNION);
+}
+
 // The compiler reads the definitions; this name tells it the header is included.
 [[cccc::comptime(operator("<=>", infix, 100, none))]] Node *
 __cccc_threeway(Node *a, Node *b) {
@@ -42,6 +49,9 @@ __cccc_threeway(Node *a, Node *b) {
     b = MacroExpand(b);
     if (NodeIsConstant(a) && NodeIsConstant(b))
         return Quote("($1 > $2) - ($1 < $2)", a, b);
+    // What a comptime call expanded to: a function of yours compares it.
+    if (__cccc_is_struct(a) || __cccc_is_struct(b))
+        return Quote("$1 <=> $2", a, b);
     return Quote("({ __auto_type __a = $1; __auto_type __b = $2;"
                  "   (__a > __b) - (__a < __b); })",
                  a, b);

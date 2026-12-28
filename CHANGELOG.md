@@ -14,6 +14,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **Constructing structs**: with `<cccc/constructors.h>`, `Vec2(3, 4)` and `Vec2(.y = 1, .x = 2)` build any struct or union typedef, also at file scope. `int y = 0;` or `int y @default(0);` in a struct gives a member a default for such calls, and `@ctor` makes `T(...)` call a function of your own. See [constructors.md](docs/constructors.md).
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
+- **Operators on structs**: with `<cccc/operators.h>`, `@operator("+")` makes a function `a + b` for a struct or union. All of C's arithmetic, comparison and unary operators and `[]` can be overloaded; `+=`, `++`, `!=` and `<` follow from them. See [operators.md](docs/operators.md).
 - `NodeIsConstant(node)` tells comptime code whether an expression is constant.
 - `RegisterConstructor(fn)` does what `@ctor` does from comptime code.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
@@ -25,6 +26,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A name or a value inside a type name is an error, as in clang and gcc. `sizeof(T(x))` and `typeof(T(1, 2))` were read as the type `T`, and `int (a 5);` declared `a`.
 - A parameter written as a function without a name, as in `int apply(int (int), int x)`, keeps its function type.
 - A header that uses keyed arguments builds natively when only the file that includes it includes `<cccc/arguments.h>`.
+- The REPL and debugger expand an operator bound to a comptime function, also inside a function typed at the prompt.
 - Passing `$1` on to a comptime call inside `Quote` no longer crashes the compiler.
 - `constexpr int k = f();` accepts a comptime call that expands to a constant.
 - A header with a function that uses a custom operator, as in `a **. 2`, builds natively. The host compiler was given the header as written.

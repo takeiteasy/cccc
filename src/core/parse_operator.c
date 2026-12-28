@@ -97,19 +97,57 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
     return best;
 }
 
+// Whether `tok` may call the function of the C operator `sym`: `+=` and `++`
+// call that of `+`.
+static bool may_use_overload(Token *tok, const char *sym) {
+    char c = *tok->loc;
+    if (!strcmp(sym, "=="))
+        return equal(tok, "==") || equal(tok, "!=");
+    if (!strcmp(sym, "<=>"))
+        return (c == '<' || c == '>') && (tok->len == 1 || tok->loc[1] == '=');
+    if (!strcmp(sym, "[]"))
+        return c == '[';
+    size_t len = strlen(sym);
+    if (tok->len < (int)len || strncmp(tok->loc, sym, len))
+        return false;
+    return tok->len == (int)len || tok->loc[len] == '=' ||
+           ((c == '+' || c == '-') && tok->loc[1] == c);
+}
+
 // Marks the files that define or use an operator, which the host compiler
-// cannot read. Before the parse, as mark_struct_function_files.
+// cannot read. Before the parse, as mark_struct_function_files. The types are
+// not known yet, so a C operator counts in every function body after its first
+// overload.
 void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
     if (vm->compiler.comptime.in_macro_mode)
         return;
-    StringArray spellings = {};
+    StringArray spellings = {}, overloads = {};
+    int         depth = 0; // of braces, from a function body's
+    Token      *prev  = NULL;
     bool        first[256] = {};
-    for (; tok->kind != TK_EOF; tok = tok->next) {
+    for (; tok->kind != TK_EOF; prev = tok, tok = tok->next) {
+        if (overloads.len) {
+            if (equal(tok, "{") && (depth || (prev && equal(prev, ")"))))
+                depth++;
+            else if (depth && equal(tok, "}"))
+                depth--;
+            for (int i = 0; depth && tok->kind == TK_PUNCT && i < overloads.len;
+                 i++)
+                if (may_use_overload(tok, overloads.data[i])) {
+                    cc_mark_unreadable_file(vm, tok);
+                    break;
+                }
+        }
         if ((equal(tok, "operator") || cc_is_operator_bind(tok)) &&
             equal(tok->next, "(") && tok->next->next->kind == TK_STR) {
             char *s = tok_lit(tok->next->next)->str;
-            strarray_push(&spellings, s);
-            first[(unsigned char)*s] = true;
+            if (equal(tok->next->next->next, ")") &&
+                cc_overloadable_operator(s)) {
+                strarray_push(&overloads, s);
+            } else {
+                strarray_push(&spellings, s);
+                first[(unsigned char)*s] = true;
+            }
             cc_mark_unreadable_file(vm, tok);
             continue;
         }
@@ -122,6 +160,7 @@ void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
             }
     }
     free(spellings.data);
+    free(overloads.data);
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +335,25 @@ static bool operators_included(VirtualMachine *vm) {
     return false;
 }
 
-// spelling "," fixity ["," precedence ["," associativity]], up to the ")"
+static bool is_threeway(const char *s) { return !strcmp(s, "<=>"); }
+
+static bool is_compound_assign(const char *s) {
+    size_t len = strlen(s);
+    return len > 1 && s[len - 1] == '=' && c_punct_len(s) == len;
+}
+
+// Whether `s` is an operator of C that has no function of its own.
+static bool is_c_operator(const char *s) {
+    static const char *const others[] = {"&&", "||", ",", "->", ".",  "=",
+                                         "?:", "()", "++", "--"};
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++)
+        if (!strcmp(s, others[i]))
+            return true;
+    return false;
+}
+
+// c-operator | spelling "," fixity ["," precedence ["," associativity]], up to
+// the ")"
 static OperatorDef *parse_spec(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *str = tok;
     if (str->kind != TK_STR)
@@ -310,7 +367,28 @@ static OperatorDef *parse_spec(VirtualMachine *vm, Token **rest, Token *tok) {
     def->spelling = arena_strdup(vm, tok_lit(str)->str);
     def->tok      = str;
 
-    Token *t = skip(vm, str->next, ",");
+    def->overloads = cc_overloadable_operator(def->spelling);
+    if (!equal(str->next, ",")) {
+        if (!def->overloads)
+            error_tok(vm, str, "operator \"%s\" %s", def->spelling,
+                      is_compound_assign(def->spelling)
+                          ? "cannot be overloaded; it uses the function of the "
+                            "operator before its ="
+                      : is_c_operator(def->spelling)
+                          ? "cannot be overloaded"
+                          : "is not one of C's; a new spelling takes infix, "
+                            "prefix or postfix after it");
+        *rest = str->next;
+        return def;
+    }
+
+    Token *t = str->next->next;
+    if (def->overloads && !is_threeway(def->spelling))
+        error_tok(vm, str,
+                  "operator \"%s\" already has a meaning in C; to define it "
+                  "for a struct, write operator(\"%s\")",
+                  def->spelling, def->spelling);
+    def->overloads = NULL;
     if (equal(t, "infix"))
         def->fixity = OP_INFIX;
     else if (equal(t, "prefix"))
@@ -385,6 +463,11 @@ void cc_bind_operators(VirtualMachine *vm, Obj *fn, VarAttr *attr) {
         if (vm->compiler.current_fn)
             error_tok(vm, def->tok,
                       "[[cccc::operator]] is only allowed at file scope");
+        def->bound = true;
+        if (def->overloads) {
+            cc_bind_overload(vm, fn, def->overloads, def->tok);
+            continue;
+        }
         int params = 0;
         for (Type *p = fn->ty->params; p; p = p->next)
             params++;
@@ -395,7 +478,6 @@ void cc_bind_operators(VirtualMachine *vm, Obj *fn, VarAttr *attr) {
         *bound             = *def;
         bound->callee      = OP_CALL_FUNCTION;
         bound->fn          = fn;
-        def->bound         = true;
         add_definition(vm, bound);
     }
 }
@@ -429,6 +511,11 @@ Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
     if (!pm)
         error_tok(vm, name, "operator function '%.*s' is not declared",
                   name->len, name->loc);
+    if (def->overloads)
+        error_tok(vm, def->tok,
+                  "operator \"%s\" is overloaded by ordinary functions, not "
+                  "comptime ones",
+                  def->overloads);
     check_arity(vm, def, pm->fixed_param_count, pm->is_variadic);
     def->callee = OP_CALL_MACRO;
     def->macro  = pm;
@@ -442,8 +529,8 @@ Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
 // Uses
 // ---------------------------------------------------------------------------
 
-static Node *new_operator_call(VirtualMachine *vm, Obj *fn, Node *args,
-                               Token *tok) {
+Node *cc_new_operator_call(VirtualMachine *vm, Obj *fn, Node *args,
+                           Token *tok) {
     mark_function_referenced(vm, fn);
     fn->is_used  = true;
     Node *callee = new_var_node(vm, fn, tok);
@@ -477,14 +564,21 @@ Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
 
     switch (def->callee) {
         case OP_CALL_FUNCTION:
-            return new_operator_call(vm, def->fn, lhs, tok);
+            return cc_new_operator_call(vm, def->fn, lhs, tok);
         case OP_CALL_MACRO:
             add_type(vm, lhs);
             if (rhs)
                 add_type(vm, rhs);
-            if (!strcmp(def->macro->name, THREEWAY_FUNCTION) &&
-                (is_struct_or_union(lhs->ty) || is_struct_or_union(rhs->ty)))
-                error_tok(vm, tok, "invalid operands to <=>");
+            if (is_threeway(def->spelling)) {
+                Node *made = cc_overloaded_binary(vm, "<=>", lhs, rhs, tok);
+                if (made)
+                    return made;
+                if (!is_dependent(lhs->ty) && !is_dependent(rhs->ty) &&
+                    (is_struct_or_union(lhs->ty) ||
+                     is_struct_or_union(rhs->ty)))
+                    error_tok(vm, tok, "invalid operands to <=>");
+                lhs->next = rhs;
+            }
             cc_check_macro_arity(vm, def->macro, tok, argc);
             return cc_new_macro_call(vm, def->macro, tok, lhs, argc);
     }

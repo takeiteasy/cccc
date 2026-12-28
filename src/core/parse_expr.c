@@ -233,6 +233,12 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im) {
 // `A op= C` is converted to ``tmp = &A, *tmp = *tmp op B`, and a member
 // `A.x op= C` to `tmp = &A, (*tmp).x = (*tmp).x op C` to handle assignments
 // to bitfields.
+static void reject_atomic_update(VirtualMachine *vm, Token *tok) {
+    error_tok(vm, tok,
+              "an overloaded operator cannot update an _Atomic struct "
+              "atomically; load it, change the copy and store that");
+}
+
 // `A op= B` where op is an overloaded operator (binary is the call): A = op(A,
 // B), with A evaluated once.
 static Node *overloaded_assign(VirtualMachine *vm, Node *call, bool yield_old) {
@@ -241,9 +247,14 @@ static Node *overloaded_assign(VirtualMachine *vm, Node *call, bool yield_old) {
     Node *addr  = first;
     while (addr->kind == ND_CAST)
         addr = addr->lhs;
+    if (addr->kind == ND_COMMA && addr->lhs->rhs->kind == ND_CAST &&
+        addr->lhs->rhs->lhs->ty->is_atomic)
+        reject_atomic_update(vm, tok);
     bool  by_addr = addr->kind == ND_ADDR;
     Node *lv      = by_addr ? addr->lhs : addr;
     add_type(vm, lv);
+    if (lv->ty->is_atomic)
+        reject_atomic_update(vm, tok);
     if (addr->kind == ND_COMMA) // addr_of_operand's copy of an rvalue
         error_tok(vm, tok, "expression is not assignable");
     reject_rvalue(vm, lv, "expression is not assignable");
@@ -904,7 +915,10 @@ static Node *bitand(VirtualMachine *vm, Token **rest, Token *tok) {
 // A constant operand (`sizeof(T) == 8`, `E == E`, `(long)8`) has folded to a
 // bare number, so two distinct constants can compare equal without being a
 // self-comparison.
-static bool is_self_comparison(Node *a, Node *b) {
+static bool is_self_comparison(VirtualMachine *vm, Node *a, Node *b) {
+    add_type(vm, a);
+    if (is_struct_or_union(a->ty))
+        return false;
     Node *operand = a;
     while (operand->kind == ND_CAST)
         operand = operand->lhs;
@@ -943,10 +957,20 @@ void reject_vector(VirtualMachine *vm, Node *node, Token *tok) {
 
 Node *new_comparison(VirtualMachine *vm, const char *sym, NodeKind kind,
                             bool swap, Node *lhs, Node *rhs, Token *tok) {
+    Node *made = cc_overloaded_binary(vm, sym, lhs, rhs, tok);
+    if (made)
+        return made;
     Node *lanes = vector_binary(vm, kind, sym, swap ? rhs : lhs,
                                 swap ? lhs : rhs, tok);
     if (lanes)
         return lanes;
+    if (cc_overload_pending(vm, lhs, rhs)) {
+        Node *open = new_binary(vm, kind, swap ? rhs : lhs, swap ? lhs : rhs,
+                                tok);
+        open->ty   = ty_comptime;
+        open->val  = swap ? CC_OPEN_SWAPPED : 0;
+        return open;
+    }
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty))
         error_tok(vm, tok, "invalid operands to %s", sym);
     if (kind == ND_EQ || kind == ND_NE)
@@ -966,7 +990,7 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
         if (equal(tok, "==")) {
             Node *rhs = relational_gap(vm, &tok, tok->next);
             if ((vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) &&
-                is_self_comparison(node, rhs))
+                is_self_comparison(vm, node, rhs))
                 warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                          "self-comparison always evaluates to true");
             node = new_comparison(vm, "==", ND_EQ, false, node, rhs, start);
@@ -976,7 +1000,7 @@ static Node *equality(VirtualMachine *vm, Token **rest, Token *tok) {
         if (equal(tok, "!=")) {
             Node *rhs = relational_gap(vm, &tok, tok->next);
             if ((vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) &&
-                is_self_comparison(node, rhs))
+                is_self_comparison(vm, node, rhs))
                 warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                          "self-comparison always evaluates to false");
             node = new_comparison(vm, "!=", ND_NE, false, node, rhs, start);
@@ -1010,7 +1034,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
-                if (is_self_comparison(node, rhs))
+                if (is_self_comparison(vm, node, rhs))
                     warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                              "self-comparison always evaluates to false");
                 else if (is_integer(node->ty) && node->ty->is_unsigned &&
@@ -1042,7 +1066,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
-                if (is_self_comparison(node, rhs))
+                if (is_self_comparison(vm, node, rhs))
                     warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                              "self-comparison always evaluates to true");
             }
@@ -1069,7 +1093,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
-                if (is_self_comparison(node, rhs))
+                if (is_self_comparison(vm, node, rhs))
                     warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                              "self-comparison always evaluates to false");
                 else if (is_integer(rhs->ty) && rhs->ty->is_unsigned &&
@@ -1102,7 +1126,7 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {
                 add_type(vm, node);
                 add_type(vm, rhs);
-                if (is_self_comparison(node, rhs))
+                if (is_self_comparison(vm, node, rhs))
                     warn_tok(vm, start, CCCC_WARN_TAUTOLOGICAL_COMPARE,
                              "self-comparison always evaluates to true");
                 else if (is_integer(node->ty) && node->ty->is_unsigned &&
@@ -1281,9 +1305,17 @@ bool arith_operand_ok(Type *ty, bool integer_only) {
 // an error.
 static Node *binary_op(VirtualMachine *vm, NodeKind kind, const char *sym,
                        Node *lhs, Node *rhs, Token *tok) {
+    Node *made = cc_overloaded_binary(vm, sym, lhs, rhs, tok);
+    if (made)
+        return made;
     Node *lanes = vector_binary(vm, kind, sym, lhs, rhs, tok);
     if (lanes)
         return lanes;
+    if (cc_overload_pending(vm, lhs, rhs)) {
+        Node *open = new_binary(vm, kind, lhs, rhs, tok);
+        open->ty   = ty_comptime;
+        return open;
+    }
     if (is_aggregate(lhs->ty) || is_aggregate(rhs->ty) ||
         !arith_operand_ok(lhs->ty, kind != ND_MUL && kind != ND_DIV) ||
         !arith_operand_ok(rhs->ty, kind != ND_MUL && kind != ND_DIV))
@@ -1310,6 +1342,9 @@ static void check_stride(VirtualMachine *vm, Token *tok, Type *base) {
 }
 
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
+    Node *made = cc_overloaded_binary(vm, "+", lhs, rhs, tok);
+    if (made)
+        return made;
     Node *lanes = vector_binary(vm, ND_ADD, "+", lhs, rhs, tok);
     if (lanes)
         return lanes;
@@ -1392,6 +1427,9 @@ Node *new_element_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
 
 // Like `+`, `-` is overloaded for the pointer type.
 Node *new_sub(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok) {
+    Node *made = cc_overloaded_binary(vm, "-", lhs, rhs, tok);
+    if (made)
+        return made;
     Node *lanes = vector_binary(vm, ND_SUB, "-", lhs, rhs, tok);
     if (lanes)
         return lanes;
@@ -1774,7 +1812,8 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
         node->validate_after_expansion = false;
         call_validate(vm, node->lhs, node->func_ty, node->args, node->tok);
     }
-    check_condition_operands(vm, node);
+    if (node->kind != ND_NOT || !is_dependent(node->ty))
+        check_condition_operands(vm, node);
     if (!is_dependent(node->ty))
         return node;
     Node  *l = node->lhs, *r = node->rhs, *out;
@@ -1782,6 +1821,11 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
     switch (node->kind) {
         case ND_ADD:
             if (node->val == CC_OPEN_ELEMENT) {
+                out = cc_overloaded_subscript(vm, l, r, tok);
+                if (out) { // node is what the subscript's ND_DEREF reads
+                    out = out->lhs;
+                    break;
+                }
                 bool rvalue;
                 l   = vector_subscript(vm, l, &rvalue, tok);
                 out = new_element_add(vm, l, r, tok);
@@ -1819,7 +1863,6 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
         case ND_SHR:
             out = binary_op(vm, ND_SHR, ">>", l, r, tok);
             break;
-        // `>` and `>=` are already stored swapped.
         case ND_EQ:
             out = new_comparison(vm, "==", ND_EQ, false, l, r, tok);
             break;
@@ -1827,13 +1870,21 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
             out = new_comparison(vm, "!=", ND_NE, false, l, r, tok);
             break;
         case ND_LT:
-            out = new_comparison(vm, "<", ND_LT, false, l, r, tok);
+            out = node->val == CC_OPEN_SWAPPED
+                      ? new_comparison(vm, ">", ND_LT, true, r, l, tok)
+                      : new_comparison(vm, "<", ND_LT, false, l, r, tok);
             break;
         case ND_LE:
-            out = new_comparison(vm, "<=", ND_LE, false, l, r, tok);
+            out = node->val == CC_OPEN_SWAPPED
+                      ? new_comparison(vm, ">=", ND_LE, true, r, l, tok)
+                      : new_comparison(vm, "<=", ND_LE, false, l, r, tok);
             break;
         case ND_NEG:
             out = cc_unary_negate(vm, l, tok);
+            break;
+        case ND_NOT:
+            out = cc_unary_not(vm, l, tok);
+            check_condition_operands(vm, out);
             break;
         case ND_BITNOT:
             out = cc_unary_bitnot(vm, l, tok);
