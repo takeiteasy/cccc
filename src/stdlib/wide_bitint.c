@@ -13,17 +13,15 @@
 typedef unsigned __int128 u128;
 typedef __int128          i128;
 
-static u128 load(const uint64_t *p, int words) {
-    u128 v = p[0];
-    if (words > 1)
-        v |= (u128)p[1] << 64;
+// Not through uint64_t *: a packed member is at any address.
+static u128 load(const void *p, int words) {
+    u128 v = 0;
+    memcpy(&v, p, words > 1 ? 16 : 8);
     return v;
 }
 
-static void store(uint64_t *p, int words, u128 v) {
-    p[0] = (uint64_t)v;
-    if (words > 1)
-        p[1] = (uint64_t)(v >> 64);
+static void store(void *p, int words, u128 v) {
+    memcpy(p, &v, words > 1 ? 16 : 8);
 }
 
 static u128 mask(int width) {
@@ -149,7 +147,7 @@ long long __cccc_bitint_to_i64(const uint64_t *a, int words, int width,
     (void)words;
     (void)width;
     (void)is_signed;
-    return (long long)a[0];
+    return (long long)load(a, 1);
 }
 
 // The double comes back as its raw IEEE-754 bit pattern: the VM keeps float

@@ -695,6 +695,7 @@ typedef struct Member {
     // identical to no request at all). See explicit_decl_align()
     // (parse_types.c) and struct_decl()/union_decl()'s mem_align locals.
     int explicit_align;
+    bool is_packed; // `packed` on the member itself: no implicit alignment
 
     // Custom comptime attributes written on this member ([[cccc::name]]).
     // Read through the Member* query builtins; run by the attribute handlers.

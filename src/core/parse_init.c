@@ -2059,30 +2059,29 @@ Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     return new_binary(vm, ND_COMMA, new_memzero(vm, var, tok), rhs, tok);
 }
 
+// A packed member's bytes are at any address, and every target is little-endian.
 static uint64_t read_buf(char *buf, int sz) {
+    uint64_t val = 0;
     if (sz == 1)
         return *buf;
-    if (sz == 2)
-        return *(uint16_t *)buf;
-    if (sz == 4)
-        return *(uint32_t *)buf;
-    if (sz == 8)
-        return *(uint64_t *)buf;
-    unreachable();
-    return 0;
+    if (sz != 2 && sz != 4 && sz != 8)
+        unreachable();
+    memcpy(&val, buf, (size_t)sz);
+    return val;
 }
 
 static void write_buf(char *buf, uint64_t val, int sz) {
-    if (sz == 1)
-        *buf = val;
-    else if (sz == 2)
-        *(uint16_t *)buf = val;
-    else if (sz == 4)
-        *(uint32_t *)buf = val;
-    else if (sz == 8)
-        *(uint64_t *)buf = val;
-    else
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8)
         unreachable();
+    memcpy(buf, &val, (size_t)sz);
+}
+
+static void write_float(char *buf, float val) {
+    memcpy(buf, &val, sizeof val);
+}
+
+static void write_double(char *buf, double val) {
+    memcpy(buf, &val, sizeof val);
 }
 
 // True when a designator into a whole value rewrites the byte at `off`, so a
@@ -2258,7 +2257,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
             uint32_t bits = 0x7FA00000u;
             memcpy(buf + offset, &bits, sizeof bits);
         } else {
-            *(float *)(buf + offset) = eval_double(vm, init->expr);
+            write_float(buf + offset, eval_double(vm, init->expr));
         }
         return cur;
     }
@@ -2275,7 +2274,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
             uint64_t bits = 0x7FF4000000000000ull;
             memcpy(buf + offset, &bits, sizeof bits);
         } else {
-            *(double *)(buf + offset) = eval_double(vm, init->expr);
+            write_double(buf + offset, eval_double(vm, init->expr));
         }
         return cur;
     }
@@ -2296,11 +2295,11 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         eval_complex(vm, init->expr, &real, &imag);
         int part = ty->base ? ty->base->size : 8;
         if (ty->base && ty->base->kind == TY_FLOAT) {
-            *(float *)(buf + offset)        = (float)real;
-            *(float *)(buf + offset + part) = (float)imag;
+            write_float(buf + offset, real);
+            write_float(buf + offset + part, imag);
         } else {
-            *(double *)(buf + offset)        = real;
-            *(double *)(buf + offset + part) = imag;
+            write_double(buf + offset, real);
+            write_double(buf + offset + part, imag);
         }
         return cur;
     }
@@ -2317,7 +2316,10 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         // attempt to initialize a wide integer that way falls through to
         // its default case and reports "not a compile-time constant"
         // cleanly instead of silently mis-evaluating.
-        eval_wide(vm, init->expr, ty, (uint64_t *)(buf + offset));
+        uint64_t *wide = arena_alloc(&vm->compiler.parser_arena, ty->size);
+        memset(wide, 0, ty->size);
+        eval_wide(vm, init->expr, ty, wide);
+        memcpy(buf + offset, wide, ty->size);
         return cur;
     }
 

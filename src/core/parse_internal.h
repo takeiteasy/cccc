@@ -122,6 +122,7 @@ typedef struct VarAttr {
     int            align;            // _Alignas(N): an assignment, can lower
     int gnu_align; // __attribute__((aligned(N))) / [[gnu::aligned(N)]]
                    // seen in declspec position: a floor, never lowers
+    bool is_packed; // the `packed` attribute, for a member
 
 
     // Format string validation
@@ -433,6 +434,7 @@ typedef struct {
     Token *tok;
     Token *pos;
     int    align; // the largest aligned(N) after the declarator, 0 if none
+    bool   is_packed; // `packed` after the declarator
 } DeclName;
 
 // `dn` (optional) receives the declared name; it is never stored on `ty`.

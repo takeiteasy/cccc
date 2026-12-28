@@ -1302,7 +1302,8 @@ Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list) {
 
 // Applies attributes that belong to the declared entity.
 static Type *apply_declared_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
-                                  int *requested) {
+                                  DeclName *dn) {
+    dn->is_packed |= attr->is_packed;
     ty = with_custom_attrs(vm, ty, attr->custom_attrs);
     ty = apply_var_attrs_to_type(vm, ty, attr);
     forward_fn_attrs_to_pointee(vm, ty, attr);
@@ -1313,8 +1314,8 @@ static Type *apply_declared_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
         ty = copy_type(vm, ty);
         if (attr->gnu_align > ty->decl_align)
             ty->decl_align = attr->gnu_align;
-        if (attr->gnu_align > *requested)
-            *requested = attr->gnu_align;
+        if (attr->gnu_align > dn->align)
+            dn->align = attr->gnu_align;
     }
     return ty;
 }
@@ -1324,13 +1325,13 @@ static Type *apply_declared_attrs(VirtualMachine *vm, Type *ty, VarAttr *attr,
 // until a pass consumes nothing.
 static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
                                Type *ty, bool after_fn_declarator,
-                               int *requested) {
+                               DeclName *dn) {
     for (;;) {
         Token  *before      = tok;
         VarAttr suffix_attr = {.after_fn_declarator = after_fn_declarator};
         tok                 = attribute_list(vm, tok, NULL, &suffix_attr);
         tok                 = c23_attribute_list(vm, tok, NULL, &suffix_attr);
-        ty = apply_declared_attrs(vm, ty, &suffix_attr, requested);
+        ty = apply_declared_attrs(vm, ty, &suffix_attr, dn);
 
         char *label = NULL;
         tok         = asm_label(vm, tok, &label);
@@ -1467,10 +1468,8 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
         ty                = declarator_memo(vm, &tok, start->next, ty, dn, memo);
-        int requested     = dn ? dn->align : 0;
-        ty = declarator_suffix(vm, rest, after, ty, false, &requested);
-        if (dn)
-            dn->align = requested;
+        DeclName ignored  = {};
+        ty = declarator_suffix(vm, rest, after, ty, false, dn ? dn : &ignored);
         return with_cleanup(vm, ty, cleanup_fn);
     }
 
@@ -1503,13 +1502,13 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
             type_attrs_mut(vm, ty)->nodiscard_msg = prefix_attr.nodiscard_msg;
     }
 
-    int requested = 0;
-    ty            = apply_declared_attrs(vm, ty, &name_attr, &requested);
-    ty            = declarator_suffix(vm, &tok, *rest, ty, fn_suffix, &requested);
-    ty            = with_cleanup(vm, ty, cleanup_fn);
+    DeclName declared = {name, name_pos};
+    ty = apply_declared_attrs(vm, ty, &name_attr, &declared);
+    ty = declarator_suffix(vm, &tok, *rest, ty, fn_suffix, &declared);
+    ty = with_cleanup(vm, ty, cleanup_fn);
 
     if (dn)
-        *dn = (DeclName){name, name_pos, requested};
+        *dn = declared;
     *rest = tok;
     return ty;
 }
@@ -2468,6 +2467,33 @@ int effective_decl_align(VirtualMachine *vm, Token *tok, Type *ty,
     return explicit_align > ty->align ? explicit_align : ty->align;
 }
 
+// clang packs a member for `packed struct {...};` and `int *packed p`; gcc does
+// not. The layout is the system compiler's.
+#ifdef __APPLE__
+#define PACKS_LIKE_CLANG true
+#else
+#define PACKS_LIKE_CLANG false
+#endif
+
+// The alignment written on the member itself, and the one it gets unless it or
+// its struct is packed. An alignment its typedef carries is not the member's.
+static void set_member_align(VirtualMachine *vm, Member *mem, Token *tok,
+                             Type *basety, VarAttr *attr, int suffix) {
+    int align = explicit_decl_align(vm, tok, mem->ty, attr);
+    int own   = suffix > attr->gnu_align ? suffix : attr->gnu_align;
+    if (attr->align > own)
+        own = attr->align;
+    mem->align = align > mem->ty->align ? align : mem->ty->align;
+    mem->explicit_align = align == basety->decl_align ? own : align;
+}
+
+// The alignment of an ordinary member of `ty`, before `#pragma pack`.
+static int packed_member_align(const Type *ty, const Member *mem) {
+    return !ty->is_packed && !mem->is_packed ? mem->align
+           : mem->explicit_align             ? mem->explicit_align
+                                             : 1;
+}
+
 // Gathers the custom attributes written on one member: the declspec's (shared
 // by every declarator of the declaration, so cloned), the declarator's and a
 // trailing bit-field suffix's. They then belong to the member, not its type.
@@ -2715,11 +2741,8 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             mem->idx = idx++;
             mem->tok = anon_tok;
             collect_member_attrs(vm, mem, &attr, NULL, ty, true);
-            mem->explicit_align =
-                explicit_decl_align(vm, anon_tok, mem->ty, &attr);
-            mem->align = mem->explicit_align > mem->ty->align
-                             ? mem->explicit_align
-                             : mem->ty->align;
+            set_member_align(vm, mem, anon_tok, basety, &attr, 0);
+            mem->is_packed = PACKS_LIKE_CLANG && attr.is_packed;
             cur = cur->next = mem;
             continue;
         }
@@ -2746,11 +2769,11 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             check_member_type(vm, mem->name, tok, mem->ty);
             CustomAttrUse *mem_extra_attrs = NULL;
 
-            mem->explicit_align = explicit_decl_align(
-                vm, mem->name ? mem->name : tok, mem->ty, &attr);
-            mem->align = mem->explicit_align > mem->ty->align
-                             ? mem->explicit_align
-                             : mem->ty->align;
+            mem->is_packed = attr.is_packed || dn.is_packed ||
+                             (PACKS_LIKE_CLANG && mem->ty->kind == TY_PTR &&
+                              mem->ty->is_packed);
+            set_member_align(vm, mem, mem->name ? mem->name : tok, basety,
+                             &attr, dn.align);
 
             if (consume(vm, &tok, tok, ":")) {
                 mem->is_bitfield = true;
@@ -2800,12 +2823,10 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                     mem->ty = copy_type(vm, mem->ty);
                     if (bf_attr.gnu_align > mem->ty->decl_align)
                         mem->ty->decl_align = bf_attr.gnu_align;
-                    mem->explicit_align = explicit_decl_align(
-                        vm, mem->name ? mem->name : bf_tok, mem->ty, &attr);
-                    mem->align = mem->explicit_align > mem->ty->align
-                                     ? mem->explicit_align
-                                     : mem->ty->align;
+                    set_member_align(vm, mem, mem->name ? mem->name : bf_tok,
+                                     basety, &attr, bf_attr.gnu_align);
                 }
+                mem->is_packed |= bf_attr.is_packed;
 
                 mem->ty = apply_var_attrs_to_type(vm, mem->ty, &bf_attr);
             }
@@ -3509,10 +3530,11 @@ static void warn_ignored_after_brace(VirtualMachine *vm, const AttrSite *site,
 
 Token *attr_packed(VirtualMachine *vm, Token *tok, const AttrSite *site,
                    Type *ty, VarAttr *attr) {
-    (void)attr;
     warn_ignored_after_brace(vm, site, ty);
     if (ty && site->allow_ty_align)
         ty->is_packed = true;
+    if (attr)
+        attr->is_packed = true;
     return tok;
 }
 
@@ -4427,8 +4449,8 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // gcc-16's WONT_FIX outlier), 24/4 everywhere else -- verified
             // directly, both compiler families, all three architectures.
             int contributed = mem->explicit_align ? mem->explicit_align
-                              : !ty->is_packed    ? mem->align
-                                                  : 0;
+                              : ty->is_packed || mem->is_packed ? 0
+                                                                : mem->align;
             // unlike `packed` (which an explicit aligned(N) always
             // overrides, above), #pragma pack(N) caps EVERY
             // contribution -- explicit or implicit -- at N. Verified
@@ -4452,11 +4474,8 @@ static Type *struct_decl(VirtualMachine *vm, Token **rest, Token *tok,
             // request equal to the member's natural alignment looks
             // identical to no request at all), so use mem->explicit_align
             // under packed instead.
-            int mem_align;
-            if (ty->is_packed) {
-                mem_align = mem->explicit_align ? mem->explicit_align : 1;
-            } else {
-                mem_align = mem->align;
+            int mem_align = packed_member_align(ty, mem);
+            if (!ty->is_packed) {
                 // unlike `packed` just above (which an explicit
                 // aligned(N)/_Alignas(N) always overrides), #pragma
                 // pack(N) caps EVERY contribution at N, explicit included
@@ -4546,11 +4565,8 @@ static Type *union_decl(VirtualMachine *vm, Token **rest, Token *tok,
     for (Member *mem = type_agg(ty)->members; mem; mem = mem->next) {
         if (mem->is_bitfield && !mem->name && !CCCC_ALIGN_ANON_BITFIELDS)
             continue;
-        int mem_align;
-        if (ty->is_packed) {
-            mem_align = mem->explicit_align ? mem->explicit_align : 1;
-        } else {
-            mem_align = mem->align;
+        int mem_align = packed_member_align(ty, mem);
+        if (!ty->is_packed) {
             // unlike `packed` above, #pragma pack(N) caps every
             // contribution -- explicit included -- at N (verified against
             // gcc-16/clang; see the matching comment in struct_decl).

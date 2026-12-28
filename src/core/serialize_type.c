@@ -2768,7 +2768,8 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
             memcpy(name, m->name->loc, len);
             name[len] = '\0';
         }
-        int emit_align = ty->is_packed
+        bool packed    = ty->is_packed || m->is_packed;
+        int emit_align = packed
                              ? (m->explicit_align > 1 ? m->explicit_align : 0)
                              : (m->align > m->ty->align ? m->align
                                                          : atomic_array_align(m->ty));
@@ -2786,11 +2787,17 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
         if (m->is_bitfield) {
             serialize_type_decl(f, ctx, mty, name);
             fprintf(f, " : %d", m->bit_width);
+            if (m->is_packed)
+                fprintf(f, " __attribute__((packed))");
             if (m->explicit_align > 1)
                 fprintf(f, " __attribute__((aligned(%d)))", m->explicit_align);
         } else {
-            if (emit_align)
+            // _Alignas cannot go below the type's own alignment.
+            bool lowers = emit_align && emit_align < m->ty->align;
+            if (emit_align && !lowers)
                 fprintf(f, "_Alignas(%d) ", emit_align);
+            if (m->is_packed && !m->name)
+                fprintf(f, "__attribute__((packed)) ");
             // A C11 anonymous member has no declarator: naming its type
             // would turn it into a member-less declaration.
             if (!m->name &&
@@ -2805,6 +2812,10 @@ static void serialize_aggregate_members(FILE *f, SerializeContext *ctx,
             } else {
                 serialize_type_decl(f, ctx, mty, name);
             }
+            if (m->is_packed && m->name)
+                fprintf(f, " __attribute__((packed))");
+            if (lowers)
+                fprintf(f, " __attribute__((aligned(%d)))", emit_align);
         }
         fprintf(f, ";\n");
     }
@@ -2839,7 +2850,8 @@ static void serialize_aggregate_attrs(FILE *f, Type *ty) {
         return; // serialize_opaque_members carries the alignment
     int natural = 1;
     for (Member *m = type_agg(ty)->members; m; m = m->next) {
-        int contributed = ty->is_packed ? m->explicit_align : m->align;
+        int contributed = ty->is_packed || m->is_packed ? m->explicit_align
+                                                        : m->align;
         if (contributed > natural)
             natural = contributed;
     }

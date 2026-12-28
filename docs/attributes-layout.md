@@ -43,6 +43,8 @@ struct __attribute__((packed)) {
 | Rule | Detail |
 |---|---|
 | Only implicit alignment is removed | An explicit member `aligned(N)` or `_Alignas(N)` still applies and widens that member's offset and the aggregate's alignment. A member whose *type* is `aligned(N)` does not count as explicit |
+| On one member | `int i __attribute__((packed));` packs that member alone: it gets alignment 1, or the `aligned(N)` written with it |
+| Bit-fields | One that crosses a boundary of its declared type starts a new unit, where GCC and Clang pack it across. A native build of such a struct stops with a layout error <!-- TODO(#557) --> |
 | Unions | A packed union's alignment is lowered to 1 like a struct's |
 | Enums | A packed enum uses the smallest of 1, 2, 4 or 8 bytes that holds every enumerator, signed only if one is negative; `enum __attribute__((packed)) E { A, B }` is 1 byte. A `: type` base wins. Enumerators stay `int` |
 | `[[gnu::packed]]` | Same, but not after a definition's closing `}`, where GCC ignores it with a warning |
