@@ -119,6 +119,18 @@ char *__cccc_complex_part(Type *type, const char *a, int part) {
                          a, part);
 }
 
+// The value of constant `i` of enum `type`.
+[[cccc::comptime]]
+char *__cccc_enum_value(Type *type, int i) {
+    long long value = EnumValue(type, i);
+    if (TypeIsUnsigned(type))
+        return __cccc_format("%lluull", (unsigned long long)value);
+    // The smallest one has no literal of its own.
+    return value < -9223372036854775807ll
+               ? __cccc_format("(-9223372036854775807ll - 1)")
+               : __cccc_format("%lldll", value);
+}
+
 [[cccc::comptime]]
 bool __cccc_is_real(Type *type) {
     int kind = TypeKind(type);

@@ -83,3 +83,9 @@ or another comptime function or input file, does nothing.
 The function name suffix is derived from the element type's canonical C name
 (`int`, `ulong`, `double`, etc.) or its user-defined type name for struct/enum
 types.
+
+## `EnumToString` and `EnumFromString`
+
+From `<cccc/derive/enum.h>`. They build the body of a function that names an
+enum constant, or finds one by name. See
+[derive-enum.md](derive-enum.md#in-your-own-generators).

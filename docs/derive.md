@@ -32,10 +32,12 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@dump` | `a.dump(file)`, `T_dump(&a, file)` | `<cccc/derive/dump.h>` | [below](#dump) |
 | `@clone`, `@destroy` | `a.clone(&b)`, `a.destroy()` | `<cccc/derive/lifecycle.h>` | [derive-lifecycle.md](derive-lifecycle.md) |
 | `@lifecycle` | `@clone` and `@destroy` | the same | |
+| `@to_string`, `@from_string` | On an enum: `E_to_string(e)`, `E_from_string(s, &e)` | `<cccc/derive/enum.h>` | [derive-enum.md](derive-enum.md) |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles a little
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
-longer example is `examples/derive/tasks.c`.
+longer example is `examples/derive/tasks.c`; `examples/derive/notes.c` copies and
+frees a list.
 
 - The struct is defined at file scope, and has a tag or a typedef that names it.
 - The functions are weak[^weak], so a marked struct can sit in a header that

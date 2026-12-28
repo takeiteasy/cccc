@@ -32,6 +32,7 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref compare.h "cccc/derive/compare.h" | `<` and `<=>`: `@compare` | [derive-compare](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-compare.md) |
 | @ref dump.h "cccc/derive/dump.h" | Printing: `@dump` | [derive](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive.md) |
 | @ref lifecycle.h "cccc/derive/lifecycle.h" | Copying and freeing: `@clone`, `@destroy` | [derive-lifecycle](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-lifecycle.md) |
+| @ref enum.h "cccc/derive/enum.h" | Enum names: `@to_string`, `@from_string` | [derive-enum](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-enum.md) |
 | @ref operators.h "cccc/operators.h" | Use `+`, `==` and `[]` on structs, new operators and `<=>` | [operators](https://github.com/takeiteasy/cccc/blob/trunk/docs/operators.md) |
 
 ### Parts of reflection.h

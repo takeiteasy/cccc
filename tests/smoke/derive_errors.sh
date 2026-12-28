@@ -127,3 +127,12 @@ refuses "'destroy' for 'struct I' has to be declared before" \
 headers='#include <cccc/derive.h>'
 refuses "@destroy needs #include <stdlib.h>" '@destroy struct F { char *a @owned; };'
 refuses "@clone needs #include <stdlib.h>" '@clone struct F { char *a @owned; };'
+refuses "@to_string needs an enum with a name" '@to_string struct F { int a; };'
+refuses "@from_string needs an enum with a name" '@from_string int x;'
+refuses "@to_string needs an enum with a name" '@to_string enum { A } x;'
+refuses "@to_string needs an enum with a name" '@to_string enum { A };'
+refuses "only supported on file-scope declarations" \
+    'void f(void) { @to_string enum E { A }; }'
+refuses "existing definition 'E_to_string'" '@to_string @to_string enum E { A };'
+refuses "EnumToString: the type is not an enum" \
+    '@comptime void f(void) { EnumToString(GetType("int"), MakeIntLiteral(1)); } f();'

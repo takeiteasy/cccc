@@ -71,6 +71,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-equality.md](derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
+| [derive-enum.md](derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
 | [operators.md](operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |

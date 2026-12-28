@@ -68,11 +68,13 @@ void __cccc_dump_text(struct __cccc_derive *g, const char *text) {
 
 [[cccc::comptime]]
 void __cccc_dump_enum(struct __cccc_derive *g, Type *type, const char *a) {
-    __CCCC_PUT(g, "{ long long v = (long long)%s;", a);
+    const char *as = TypeIsUnsigned(type) ? "unsigned long long" : "long long";
+    __CCCC_PUT(g, "{ %s v = (%s)%s;", as, as, a);
     for (int i = 0; i < EnumValueCount(type); i++)
-        __CCCC_PUT(g, "if (v == %lldll) fputs(\"%s\", $2); else ",
-                   (long long)EnumValue(type, i), EnumValueName(type, i));
-    __cccc_put(g, "fprintf($2, \"%lld\", v); }");
+        __CCCC_PUT(g, "if (v == %s) fputs(\"%s\", $2); else ",
+                   __cccc_enum_value(type, i), EnumValueName(type, i));
+    __CCCC_PUT(g, "fprintf($2, \"%s\", v); }",
+               TypeIsUnsigned(type) ? "%llu" : "%lld");
 }
 
 [[cccc::comptime]]

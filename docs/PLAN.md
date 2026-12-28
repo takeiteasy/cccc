@@ -31,7 +31,7 @@ The core reaches comptime only through parse-site hooks and a "run this bytecode
 | Methods, `T.f()` | A library, `<cccc/methods.h>`, on member hooks, `struct_functions` and token attribute arguments |
 | Keyed arguments, `@default` | A library, `<cccc/arguments.h>`, that turns on matching and filling in the call parser (`src/core/call_args.c`) |
 | `T(...)`, member defaults, `@ctor` | A library, `<cccc/constructors.h>`, that turns on recognising and filling in `T(...)` in the parser (`src/core/construct.c`); `RegisterConstructor` names the function it calls |
-| `@equals`, `@hash`, `@compare`, `@dump`, `@clone`, `@destroy` | A library, `<cccc/derive.h>`: attribute handlers that walk the members (`derive/common.h`) and publish weak functions |
+| `@equals`, `@hash`, `@compare`, `@dump`, `@clone`, `@destroy`, `@to_string` on enums | A library, `<cccc/derive.h>`: attribute handlers that walk the members (`derive/common.h`) and publish weak functions |
 | Templates, function overloading, `_Array_ptr<T>` spellings, kernels, OpenCL, OpenMP | Not supported |
 
 ## Numeric types

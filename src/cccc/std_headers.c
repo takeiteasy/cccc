@@ -37,6 +37,7 @@ EMBED_DECL(std_derive_common_h, "include/cccc/derive/common.h");
 EMBED_DECL(std_derive_equality_h, "include/cccc/derive/equality.h");
 EMBED_DECL(std_derive_compare_h, "include/cccc/derive/compare.h");
 EMBED_DECL(std_derive_dump_h, "include/cccc/derive/dump.h");
+EMBED_DECL(std_derive_enum_h, "include/cccc/derive/enum.h");
 EMBED_DECL(std_derive_lifecycle_h, "include/cccc/derive/lifecycle.h");
 EMBED_DECL(std_reflection_h, "include/cccc/reflection.h");
 EMBED_DECL(std_testing_h, "include/cccc/testing.h");
@@ -97,6 +98,7 @@ void cccc_register_private_headers(void) {
     cc_register_library_header("cccc/derive/compare.h",
                                std_derive_compare_h);
     cc_register_library_header("cccc/derive/dump.h", std_derive_dump_h);
+    cc_register_library_header("cccc/derive/enum.h", std_derive_enum_h);
     cc_register_library_header("cccc/derive/lifecycle.h",
                                std_derive_lifecycle_h);
     cc_register_private_header("cccc/reflection.h", std_reflection_h);
