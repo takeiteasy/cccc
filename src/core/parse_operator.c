@@ -56,6 +56,15 @@ static Token *match_spelling(Token *tok, const char *s) {
     return t;
 }
 
+// Whether `tok` spells an operator bound to a comptime function, in any file.
+bool cc_is_comptime_operator(VirtualMachine *vm, Token *tok) {
+    const StringArray *ops = &vm->compiler.comptime_operators;
+    for (int i = 0; tok->kind == TK_PUNCT && i < ops->len; i++)
+        if (match_spelling(tok, ops->data[i]))
+            return true;
+    return false;
+}
+
 // The longest operator of `fixity` spelled at `tok`.
 const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
                                   OperatorFixity fixity, Token **rest) {
@@ -170,12 +179,13 @@ static void check_spelling(VirtualMachine *vm, Token *tok, const char *s,
 
     bool is_c;
     if (fixity == OP_PREFIX)
-        is_c = strcmp(s, "^") == 0 ||
+        is_c = strcmp(s, "^") == 0 || strcmp(s, "^^") == 0 ||
                (in_list(s, first, prefix_ops) && rest_pre);
     else
         is_c = in_list(s, first, after_operand) && rest_pre;
     if (is_c)
-        error_tok(vm, tok, "operator \"%s\" already has a meaning in C", s);
+        error_tok(vm, tok, "operator \"%s\" already has a meaning%s", s,
+                  strcmp(s, "^^") ? " in C" : "");
 }
 
 static int c_level_of(VirtualMachine *vm, Token *tok) {
@@ -276,11 +286,24 @@ static bool check_conflicts(VirtualMachine *vm, Token *tok,
 
 const char cc_operator_bind_text[] = "__cccc_operator_bind";
 
+// The function <cccc/operators.h> defines for `<=>`.
+#define THREEWAY_FUNCTION "__cccc_threeway"
+
+static bool operators_included(VirtualMachine *vm) {
+    for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next)
+        if (!strcmp(m->name, THREEWAY_FUNCTION))
+            return true;
+    return false;
+}
+
 // spelling "," fixity ["," precedence ["," associativity]], up to the ")"
 static OperatorDef *parse_spec(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *str = tok;
     if (str->kind != TK_STR)
         error_tok(vm, str, "expected the operator's spelling in quotes");
+    if (!operators_included(vm))
+        error_tok(vm, str,
+                  "defining an operator needs #include <cccc/operators.h>");
 
     OperatorDef *def = arena_alloc(&vm->compiler.parser_arena, sizeof *def);
     memset(def, 0, sizeof *def);
@@ -410,96 +433,14 @@ Token *cc_parse_operator_bind(VirtualMachine *vm, Token *tok) {
     def->callee = OP_CALL_MACRO;
     def->macro  = pm;
     add_definition(vm, def);
+    arena_strarray_push(vm, &vm->compiler.comptime_operators,
+                        (char *)def->spelling);
     return tok;
-}
-
-// The builtin named at the end of `[[...]] <builtin> ;`, or NULL.
-static Token *bound_builtin(Token *tok) {
-    if (!equal(tok, "[") || !equal(tok->next, "["))
-        return NULL;
-    Token *t = tok->next->next;
-    while (t->kind != TK_EOF && !(equal(t, "]") && equal(t->next, "]")))
-        t = t->next;
-    if (t->kind == TK_EOF)
-        return NULL;
-    t = t->next->next;
-    return (equal(t, "__cccc_compare") || equal(t, "__cccc_reflect")) &&
-                   equal(t->next, ";")
-               ? t
-               : NULL;
-}
-
-bool cc_is_builtin_operator_bind(Token *tok) {
-    return bound_builtin(tok) != NULL;
-}
-
-// "[[" "cccc" "::" "operator" "(" spec ")" "]]" builtin ";"
-Token *cc_parse_builtin_operator_bind(VirtualMachine *vm, Token *tok) {
-    Token *name = bound_builtin(tok);
-    Token *t    = tok->next->next;
-    bool   ours = equal(t, "cccc");
-    for (t = t->next; equal(t, ":"); t = t->next)
-        ;
-    if (!ours || !equal(t, "operator"))
-        error_tok(vm, tok->next->next,
-                  "'%.*s' takes only [[cccc::operator(...)]]", name->len,
-                  name->loc);
-    OperatorDef *def = parse_spec(vm, &t, skip(vm, t->next, "("));
-    t                = skip(vm, skip(vm, skip(vm, t, ")"), "]"), "]");
-    if (t != name)
-        error_tok(vm, t, "expected '%.*s'", name->len, name->loc);
-
-    bool compare = equal(name, "__cccc_compare");
-    if (def->fixity != (compare ? OP_INFIX : OP_PREFIX))
-        error_tok(vm, def->tok, "operator \"%s\": %.*s can only be %s",
-                  def->spelling, name->len, name->loc,
-                  compare ? "infix" : "a prefix operator");
-    def->callee = compare ? OP_CALL_COMPARE : OP_CALL_REFLECT;
-    add_definition(vm, def);
-    return name->next->next;
 }
 
 // ---------------------------------------------------------------------------
 // Uses
 // ---------------------------------------------------------------------------
-
-// -1, 0 or 1 as `lhs` is below, equal to or above `rhs`.
-static Node *new_threeway(VirtualMachine *vm, const char *op, Node *lhs,
-                          Node *rhs, Token *tok) {
-    add_type(vm, lhs);
-    add_type(vm, rhs);
-    cc_reject_dependent(vm, lhs);
-    cc_reject_dependent(vm, rhs);
-    Type *lt_ty = lhs->ty->kind == TY_ARRAY ? pointer_to(vm, lhs->ty->base)
-                                            : lhs->ty;
-    Type *rt_ty = rhs->ty->kind == TY_ARRAY ? pointer_to(vm, rhs->ty->base)
-                                            : rhs->ty;
-    if (!(is_numeric(lt_ty) || lt_ty->kind == TY_PTR) ||
-        !(is_numeric(rt_ty) || rt_ty->kind == TY_PTR))
-        error_tok(vm, tok, "invalid operands to %s", op);
-
-    // Constant operands have no side effects, so each may be written twice and
-    // the result stays a constant expression.
-    Node *set = NULL;
-    if (!is_const_expr(vm, lhs) || !is_const_expr(vm, rhs)) {
-        if (!vm->compiler.current_fn)
-            error_tok(vm, tok,
-                      "operands of %s at file scope must be constant", op);
-        Obj *a = new_lvar(vm, "", 0, unqualified(vm, lt_ty));
-        Obj *b = new_lvar(vm, "", 0, unqualified(vm, rt_ty));
-        set    = new_binary(
-            vm, ND_COMMA,
-            new_binary(vm, ND_ASSIGN, new_var_node(vm, a, tok), lhs, tok),
-            new_binary(vm, ND_ASSIGN, new_var_node(vm, b, tok), rhs, tok), tok);
-        lhs = new_var_node(vm, a, tok);
-        rhs = new_var_node(vm, b, tok);
-    }
-
-    Node *gt   = new_comparison(vm, op, ND_LT, true, lhs, rhs, tok);
-    Node *lt   = new_comparison(vm, op, ND_LT, false, lhs, rhs, tok);
-    Node *sign = new_binary(vm, ND_SUB, gt, lt, tok);
-    return set ? new_binary(vm, ND_COMMA, set, sign, tok) : sign;
-}
 
 static Node *new_operator_call(VirtualMachine *vm, Obj *fn, Node *args,
                                Token *tok) {
@@ -526,7 +467,7 @@ static Node *new_operator_call(VirtualMachine *vm, Obj *fn, Node *args,
 }
 
 // The expression a use of `def` stands for. `rhs` is NULL for a prefix or
-// postfix operator; a __cccc_reflect use is built by the parser.
+// postfix operator.
 Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
                       Node *rhs, Token *tok) {
     lhs->next = rhs;
@@ -535,16 +476,17 @@ Node *cc_operator_use(VirtualMachine *vm, const OperatorDef *def, Node *lhs,
     int argc = rhs ? 2 : 1;
 
     switch (def->callee) {
-        case OP_CALL_COMPARE:
-            lhs->next = NULL;
-            return new_threeway(vm, def->spelling, lhs, rhs, tok);
         case OP_CALL_FUNCTION:
             return new_operator_call(vm, def->fn, lhs, tok);
         case OP_CALL_MACRO:
+            add_type(vm, lhs);
+            if (rhs)
+                add_type(vm, rhs);
+            if (!strcmp(def->macro->name, THREEWAY_FUNCTION) &&
+                (is_struct_or_union(lhs->ty) || is_struct_or_union(rhs->ty)))
+                error_tok(vm, tok, "invalid operands to <=>");
             cc_check_macro_arity(vm, def->macro, tok, argc);
             return cc_new_macro_call(vm, def->macro, tok, lhs, argc);
-        case OP_CALL_REFLECT:
-            break;
     }
     error_tok(vm, tok, "invalid use of operator \"%s\"", def->spelling);
     return NULL;

@@ -14,6 +14,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **Constructing structs**: with `<cccc/constructors.h>`, `Vec2(3, 4)` and `Vec2(.y = 1, .x = 2)` build any struct or union typedef, also at file scope. `int y = 0;` or `int y @default(0);` in a struct gives a member a default for such calls, and `@ctor` makes `T(...)` call a function of your own. See [constructors.md](docs/constructors.md).
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
+- `NodeIsConstant(node)` tells comptime code whether an expression is constant.
 - `RegisterConstructor(fn)` does what `@ctor` does from comptime code.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
 - Every attribute cccc knows is spelled `@name` or `[[cccc::name]]` too, as in `@packed struct S { ... };` or `@format(printf, 1, 2)`, and reaches the host compiler in its own spelling. `@packed` and `@aligned(N)` apply to a definition from before `struct`, after it or after the closing brace.
@@ -55,6 +56,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- **Breaking**: defining an operator with `[[cccc::operator(...)]]` needs `#include <cccc/operators.h>`, or `--plugin=operators`.
+- **Breaking**: `__cccc_compare` and putting `[[cccc::operator(...)]]` on a builtin's name are removed. `<=>` is a comptime function in `<cccc/operators.h>`, so comptime code writes `(a > b) - (a < b)`.
+- `^^name` is built in and needs no include.
 - **An unknown `@name` or `[[cccc::name]]` is an error**, not a warning, so a misspelled mark, or one whose library is not included, is no longer ignored.
 - **An assignment, `++`, `--` or comma that yields a bit-field has the bit-field's type in arithmetic**, as in gcc and mostly clang: `int` when the field is narrower than 32 bits, whatever its declared type. `(s.f = 3) << 40` needs a cast to `long long`.
 

@@ -8,16 +8,16 @@ cat >one.c <<'EOF2'
 struct A { int x, y; };
 int other(void);
 @comptime Node *size_a(void) {
-    return MakeIntLiteral(TypeSize(^^A) + (2 <=> 1));
+    return MakeIntLiteral(TypeSize(^^A) + 1);
 }
-int main(void) { return size_a() * 4 + other() == 42 ? 42 : 1; }
+int main(void) { return size_a() * 4 + (7 <=> 5) + other() == 43 ? 42 : 1; }
 EOF2
 cat >two.c <<'EOF2'
 #include <cccc/operators.h>
 #include <cccc/reflection.h>
 struct B { char c[4]; };
 @comptime Node *size_b(void) {
-    return MakeIntLiteral(TypeSize(^^B) + (2 <=> 1));
+    return MakeIntLiteral(TypeSize(^^B) + 1);
 }
 int other(void) { return size_b() + (9 <=> 3); }
 EOF2
@@ -32,4 +32,4 @@ cat >plain.c <<'EOF2'
 int main(void) { int a = 5, b = 4; return (a <=> b) == 1 ? 42 : 1; }
 EOF2
 "$CCCC" --emit=preprocessed plain.c >again.c
-expect_exit 42 "$CCCC" run again.c
+expect_exit 42 "$CCCC" run --plugin=operators again.c

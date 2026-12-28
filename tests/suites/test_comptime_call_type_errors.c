@@ -4,7 +4,6 @@
 // Places that need an expression's type while parsing refuse one that holds a
 // comptime call.
 
-#include <cccc/operators.h>
 #include <cccc/testing.h>
 #pragma cccc comptime include <cccc/reflection.h>
 double ct_array[3];
@@ -94,12 +93,6 @@ void reject_alignof(void) {
              error = "type of comptime call 'half' is not known")]]
 void reject_classify_type(void) {
     (void)__builtin_classify_type(half());
-}
-
-[[cccc::test(expect_compile_error = true,
-             error = "type of comptime call 'two' is not known")]]
-void reject_threeway(void) {
-    (void)(two() <=> 1);
 }
 
 [[cccc::test(expect_compile_error = true,

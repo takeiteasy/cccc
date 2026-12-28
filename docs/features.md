@@ -8,7 +8,7 @@ CCCC is a C23 toolchain that runs programs on a built-in bytecode VM or lowers t
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](macros.md)) |
 | **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](macros-syntax.md), [macros-readers.md](macros-readers.md)) |
-| **Custom operator spellings** | New spellings such as `**.` for your functions. `<=>` and `^^` come from `<cccc/operators.h>`. C's own operators cannot be overloaded ([macros-operators.md](macros-operators.md)) |
+| **Custom operator spellings** | New spellings such as `**.` for your functions. `<cccc/operators.h>` turns them on and defines `<=>`. C's own operators cannot be overloaded ([macros-operators.md](macros-operators.md)) |
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](attributes.md)) |
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](methods.md)) |

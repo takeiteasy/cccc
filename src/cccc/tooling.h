@@ -262,10 +262,11 @@ void cc_session_add_input(VirtualMachine *vm, Token *tok);
 void cc_comptime_reload_rollback(VirtualMachine *vm, CcComptimeReload *st);
 
 /*!
- @brief Find a call to a comptime function in a token range.
+ @brief Find a call to a comptime function in a token range, written by name
+ or as an operator.
  @param from First token to look at.
  @param to Last token to look at, or NULL to stop at the end of the stream.
- @return The call's name token, or NULL.
+ @return The call's name or operator token, or NULL.
 */
 Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to);
 

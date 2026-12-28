@@ -1205,6 +1205,13 @@ int __builtin_ast_obj_region(Obj *obj, const char *region);
  * @brief 1 when the object is declared inside the region, else 0. */
 #define ObjRegion(obj, region) __builtin_ast_obj_region(obj, region)
 
+/*! @brief Whether a node is a constant expression, of any type. */
+int __builtin_ast_node_is_constant(Node *node);
+/*! @def NodeIsConstant
+ * @brief 1 for a constant expression such as `2.5 * N`, which has no side
+ * effects. */
+#define NodeIsConstant(node) __builtin_ast_node_is_constant(node)
+
 /*! @brief Whether a node is a cast written as `(T)expr`. */
 int __builtin_ast_node_is_explicit_cast(Node *node);
 /*! @def NodeIsExplicitCast

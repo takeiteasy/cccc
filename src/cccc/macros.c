@@ -5515,7 +5515,7 @@ static bool is_comptime_entry_call(VirtualMachine *vm, const Token *tok) {
 
 Token *cc_find_comptime_call(VirtualMachine *vm, Token *from, Token *to) {
     for (Token *t = from; t && t->kind != TK_EOF; t = t->next) {
-        if (is_comptime_entry_call(vm, t))
+        if (is_comptime_entry_call(vm, t) || cc_is_comptime_operator(vm, t))
             return t;
         if (t == to)
             break;
@@ -5640,9 +5640,6 @@ static void scan_and_execute_global_calls(VirtualMachine *vm,
         if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
             paren_depth == 0 && cc_is_operator_bind(tok))
             cc_parse_operator_bind(vm, tok);
-        if (vm->compiler.comptime.in_preparse_calls && brace_depth == 0 &&
-            paren_depth == 0 && cc_is_builtin_operator_bind(tok))
-            cc_parse_builtin_operator_bind(vm, tok);
 
         // Only match standalone file-scope calls (outside braces/parens, not in
         // initializers)

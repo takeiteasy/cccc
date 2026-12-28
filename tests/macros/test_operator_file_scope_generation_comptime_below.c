@@ -3,6 +3,7 @@
 // A definition applies from where it is written: a file-scope generation
 // above it does not see it.
 
+#include <cccc/operators.h>
 #pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
 void generate(void) {

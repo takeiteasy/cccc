@@ -121,16 +121,6 @@ static Node *reflect_call(VirtualMachine *vm, Token **rest, Token *tok) {
     return node;
 }
 
-static Node *compare_call(VirtualMachine *vm, Token **rest, Token *tok) {
-    Token *t   = skip(vm, tok->next, "(");
-    Node  *lhs = assign(vm, &t, t);
-    Node  *rhs = assign(vm, &t, skip(vm, t, ","));
-    *rest      = skip(vm, t, ")");
-    static const OperatorDef compare = {.spelling = "__cccc_compare",
-                                        .callee   = OP_CALL_COMPARE};
-    return cc_operator_use(vm, &compare, lhs, rhs, tok);
-}
-
 // A struct or union load as a value of its own: codegen gives an aggregate's
 // address, which would read the object again.
 static Node *atomic_result(VirtualMachine *vm, Node *load) {
@@ -327,7 +317,7 @@ static bool starts_block_literal(VirtualMachine *vm, Token *tok) {
 //       | ("++" | "--") unary
 //       | "&&" ident
 //       | "__cccc_reflect" "(" ident ")"
-//       | "__cccc_compare" "(" assign "," assign ")"
+//       | "^" "^" ident
 //       | user-prefix-operator cast
 //       | "^" block-literal  (Apple blocks extension)
 //       | postfix
@@ -335,18 +325,16 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     cc_stack_check(vm, tok);
     if (equal(tok, "__cccc_reflect"))
         return reflect_call(vm, rest, tok);
-    if (equal(tok, "__cccc_compare"))
-        return compare_call(vm, rest, tok);
-
-    // Before the block check: `^^` is not a block.
     Token             *after;
     const OperatorDef *op = cc_operator_at(vm, tok, OP_PREFIX, &after);
-    if (op && op->callee == OP_CALL_REFLECT) {
-        *rest = after->next;
-        return cc_reflect_name(vm, after);
-    }
     if (op)
         return cc_operator_use(vm, op, cast(vm, rest, after), NULL, tok);
+
+    // `^^Name`. No expression of C starts with `^^`.
+    if (equal(tok, "^") && equal(tok->next, "^") && !tok->next->has_space) {
+        *rest = tok->next->next->next;
+        return cc_reflect_name(vm, tok->next->next);
+    }
 
     // Apple blocks: ^{ ... } or ^(params){ ... } or ^returntype(params){ ... }
     if (starts_block_literal(vm, tok))

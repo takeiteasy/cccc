@@ -93,16 +93,17 @@ static void test_variables(void) {
 
 static void test_operators(void) {
     refused("3 <=> 2");
-    // On a line of its own, the header leaves a comptime block without a
-    // function.
     run("#include <cccc/operators.h>");
     CHECK(eval("3 <=> 2") == 1, "an operator of the header");
     run("struct Pt { int x, y; };");
     run("[[cccc::comptime]] Node *pt(void) {"
-        " return MakeIntLiteral(TypeSize(^^Pt) + (4 <=> 1)); }");
-    CHECK(eval("pt()") == 9, "the header's operators in comptime code");
-    run("[[cccc::operator(\"<!>\", infix, 100, none)]] __cccc_compare;");
+        " return MakeIntLiteral(TypeSize(^^Pt)); }");
+    CHECK(eval("pt()") == 8, "^^ in comptime code");
+    run("[[cccc::operator(\"<!>\", infix, 105)]] int minus(int a, int b) {"
+        " return a - b; }");
     CHECK(eval("1 <!> 2") == -1, "a spelling of its own");
+    run("int above_three(int n) { return n <=> 3; }");
+    CHECK(eval("above_three(9)") == 1, "an operator in a function");
 }
 
 static void test_generators(void) {

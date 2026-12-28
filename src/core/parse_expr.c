@@ -998,6 +998,13 @@ static Node *relational(VirtualMachine *vm, Token **rest, Token *tok) {
         USER_OP_STEP(90, shift_gap);
         Token *start = tok;
 
+        if (equal(tok, "<=") && equal(tok->next, ">") && !tok->next->has_space)
+            error_tok(vm, tok,
+                      vm->compiler.comptime.in_macro_mode
+                          ? "<=> is not available in comptime code; write "
+                            "(a > b) - (a < b)"
+                          : "<=> needs #include <cccc/operators.h>");
+
         if (equal(tok, "<")) {
             Node *rhs = shift_gap(vm, &tok, tok->next);
             if (vm->compiler.warnings & CCCC_WARN_TAUTOLOGICAL_COMPARE) {

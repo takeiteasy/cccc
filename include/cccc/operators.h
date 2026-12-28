@@ -1,30 +1,50 @@
+/*
+ CCCC: Comprehensive C Compiler Companion
+
+ Copyright (C) 2025 George Watson
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
 /*!
  * @file operators.h
- * @brief The operators `<=>` and `^^`, for ordinary and comptime code.
+ * @brief Turns on `[[cccc::operator(...)]]` and defines `<=>`.
  *
- * | Operator | Same as | Meaning |
- * |---|---|---|
- * | `a <=> b` | `__cccc_compare(a, b)` | -1, 0 or 1 as `a` is below, equal to or above `b` |
- * | `^^Name` | `__cccc_reflect(Name)` | the `Type *` or `Obj *` that `Name` stands for |
- *
- * The two builtins work without this header. An operator attribute on the
- * builtin's name alone gives it another spelling.
+ * | Written | Meaning |
+ * |---|---|
+ * | `a <=> b` | -1, 0 or 1 as `a` is below, equal to or above `b` |
+ * | `@operator("**.", infix, above("*"))` | the function is called as `a **. b` |
  */
 
 #ifndef __CCCC_OPERATORS_H
 #define __CCCC_OPERATORS_H
 
 #ifdef __CCCC__
-
-[[cccc::operator("<=>", infix, 100, none)]] __cccc_compare;
-[[cccc::operator("^^", prefix)]] __cccc_reflect;
-
-// Comptime code sees only the operators defined in comptime code.
-#pragma cccc comptime begin
-[[cccc::operator("<=>", infix, 100, none)]] __cccc_compare;
-[[cccc::operator("^^", prefix)]] __cccc_reflect;
-#pragma cccc comptime end
-
+#pragma cccc comptime
 #endif
+#include <cccc/reflection.h>
+
+// The compiler reads the definitions; this name tells it the header is included.
+[[cccc::comptime(operator("<=>", infix, 100, none))]] Node *
+__cccc_threeway(Node *a, Node *b) {
+    a = MacroExpand(a);
+    b = MacroExpand(b);
+    if (NodeIsConstant(a) && NodeIsConstant(b))
+        return Quote("($1 > $2) - ($1 < $2)", a, b);
+    return Quote("({ __auto_type __a = $1; __auto_type __b = $2;"
+                 "   (__a > __b) - (__a < __b); })",
+                 a, b);
+}
 
 #endif

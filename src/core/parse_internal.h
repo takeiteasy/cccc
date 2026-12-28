@@ -592,8 +592,6 @@ typedef enum { OP_LEFT, OP_RIGHT, OP_NONASSOC } OperatorAssoc;
 typedef enum {
     OP_CALL_FUNCTION,
     OP_CALL_MACRO,
-    OP_CALL_REFLECT,
-    OP_CALL_COMPARE,
 } OperatorCallee;
 
 typedef struct OperatorDef {

@@ -1647,6 +1647,15 @@ int __builtin_ast_obj_is_compound_literal(Obj *obj) {
     return obj && obj->is_compound_literal;
 }
 
+CC_BUILTIN(__builtin_ast_node_is_constant, 1);
+int __builtin_ast_node_is_constant(Node *node) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !node)
+        return 0;
+    add_type(vm, node);
+    return !is_dependent(node->ty) && cc_is_const_expr(vm, node);
+}
+
 CC_BUILTIN(__builtin_ast_node_is_explicit_cast, 1);
 int __builtin_ast_node_is_explicit_cast(Node *node) {
     return node && node->kind == ND_CAST && node->is_explicit_cast;

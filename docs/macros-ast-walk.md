@@ -54,6 +54,7 @@ block; parameters and compiler temporaries are left out.
 | Drop implicit conversions | `StripImplicit(n)` |
 | Every child, whatever the kind | `NodeChildren(n, out, capacity)`, or `NodeChildCount(n)` and `NodeChildAt(n, i)` |
 | The hidden `&a` of `a op= b`, `++`, `--` | `NodeIsRmwAddress(n)` |
+| A constant expression of any type, which has no side effects | `NodeIsConstant(n)` |
 | A cast the source writes as `(T)e`, not an implicit conversion | `NodeIsExplicitCast(n)` |
 | Something a `<...>` header's macro expands to | `TokFromSystemMacro(TokenFromNode(n))` |
 | A type a `<...>` header's typedef names, such as `jmp_buf` | `TypeInSystemHeader(ty)` |

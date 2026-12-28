@@ -6,6 +6,9 @@
 #pragma cccc comptime include <cccc/reflection.h>
 #include <math.h>
 
+[[cccc::comptime]]
+Node *two(void) { return Quote("2"); }
+
 // Higher than `*`, right associative.
 [[cccc::operator("**.", infix, above("*"), right)]]
 static int ipow(int a, int b) {
@@ -91,8 +94,7 @@ Node *in_quote(Node *a) {
 Node *reflected(void) {
     Type *t = ^^Vec;
     Obj  *f = ^^ipow;
-    int   s = (TypeSize(t) == 2 * sizeof(int)) + (f != 0) * 2 +
-            ((1 <=> 2) == -1) * 4;
+    int   s = (TypeSize(t) == 2 * sizeof(int)) + (f != 0) * 2;
     return MakeIntLiteral(s);
 }
 
@@ -177,20 +179,36 @@ void threeway(void) {
     AssertEq(++i <=> 0, 1);
     AssertEq(i, 1);
     AssertEq(1 << 2 <=> 4, 0);
+    int __a = 3, __b = 2;
+    AssertEq(__b <=> __a, -1);
 }
 
 static constexpr int folded = 3 <=> 4;
+static int threeway_global = 2.5 <=> 1.0;
+enum { THREE = 3, FOUR = 4, ABOVE = FOUR <=> THREE };
 
 [[cccc::test]]
 void threeway_is_constant_for_constants(void) {
     static_assert((2 <=> 1) == 1);
     AssertEq(folded, -1);
-    AssertEq(__cccc_compare(4, 4), 0);
+    AssertEq(threeway_global, 1);
+    AssertEq(two() <=> 1, 1);
+    static_assert(ABOVE == 1);
+    static_assert((sizeof(int) <=> 4) == 0);
+    static_assert(((char)3 <=> -1) == 1);
+    int two[(2 <=> 1) + 1];
+    AssertEq(sizeof(two), 2 * sizeof(int));
+    switch (1) {
+        case 2 <=> 1:
+            break;
+        default:
+            AssertFail();
+    }
 }
 
 [[cccc::test]]
 void reflect_operator(void) {
-    AssertEq(reflected(), 7);
+    AssertEq(reflected(), 3);
 }
 
 [[cccc::test]]

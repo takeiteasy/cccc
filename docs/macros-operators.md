@@ -3,6 +3,8 @@
 `[[cccc::operator(...)]]` on a function gives it a spelling of its own, such as `**.`. Each use is rewritten into a call. The spelling is a new one: C's own operators keep their meaning, so `+` or `==` on two structs is an error.
 
 ```c
+#include <cccc/operators.h>
+
 [[cccc::operator("**.", infix, above("*"), right)]]
 static int power(int a, int b) {
     int r = 1;
@@ -21,6 +23,8 @@ int x = 2 **. 3 **. 2;   // power(2, power(3, 2))
 | [Comptime](#comptime-functions) | `[[cccc::comptime(operator(...))]]` with the same arguments |
 
 `associativity` is `left` (the default, may be omitted), `right` or `none`.
+
+Defining an operator needs `<cccc/operators.h>`. `--plugin=operators` includes it in every input instead. With `-fno-comptime` there are no custom operators.
 
 ## Functions
 
@@ -80,37 +84,25 @@ A spelling uses the characters `!%&*+-./:<=>?^|~`, written without spaces. Longe
 | `+`, `->` | already a C operator |
 | `**`, `<-` (infix) | parses as `a * (*b)` |
 | `!!`, `^` (prefix) | parses as C |
+| `^^` (prefix) | [names a type or symbol](macros-reflection.md) |
 | `@`, brackets, `,`, `;` | not allowed |
 
 A spelling is not both infix and postfix. It can be both prefix and infix.
 
-## `<=>` and `^^`
+## `<=>`
 
-`#include <cccc/operators.h>` defines two operators, for ordinary and comptime code:
+The header defines one operator, as a [comptime function](#comptime-functions) you can read and copy:
 
 ```c
 #include <cccc/operators.h>
 
-int order = x <=> y;
-Type *t = ^^Point;      // in comptime code
+int order = x <=> y;   // -1, 0 or 1
 ```
 
-| Operator | Same as | Meaning |
-|---|---|---|
-| `a <=> b` | `__cccc_compare(a, b)` | -1, 0 or 1 for arithmetic and pointer operands. Between shift and relational, so `a <=> b < 0` compares the result. Does not associate |
-| `^^name` | `__cccc_reflect(name)` | The `Type *` or `Obj *` of a name ([macros-reflection.md](macros-reflection.md)) |
-
-`<=>` evaluates each operand once. It is a constant expression when both operands are. A struct or union operand is an error.
-
-The two builtins work without the header. To give one a spelling of your own, put the attribute on its name alone:
-
-```c
-[[cccc::operator("<~>", infix, 100, none)]] __cccc_compare;
-
-int order = x <~> y;
-```
-
-`__cccc_compare` can only be infix and `__cccc_reflect` only a prefix operator.
+- The operands are numbers or pointers, and each is evaluated once.
+- It binds between shift and relational, so `a <=> b < 0` compares the result. `a <=> b <=> c` is an error.
+- It is a constant expression when both operands are.
+- In the body of a comptime function, write `(a > b) - (a < b)` instead.
 
 ## Scope
 

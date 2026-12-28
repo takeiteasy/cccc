@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: operands of <=> at file scope must be constant
+// CCCC_EXPECT_STDERR: not a compile-time constant
 
 #include <cccc/operators.h>
 

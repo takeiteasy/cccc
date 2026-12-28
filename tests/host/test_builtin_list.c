@@ -42,7 +42,7 @@ static char *slurp(const char *path) {
 }
 
 static const char *const prefixes[] = {"__builtin_", "__atomic_", "__sync_",
-                                       "__c11_atomic_", "__cccc_compare",
+                                       "__c11_atomic_",
                                        "__cccc_reflect"};
 
 // Spelled in the parser but not callable builtins.

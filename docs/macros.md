@@ -70,7 +70,7 @@ earlier, so a call there is a compile error:
 | `_Generic` and macros built on it, `__builtin_classify_type` | `_Generic(half(), double: 1)` |
 | Brace elision into a struct or union, unless the value is a bare call | `{two() + 1, 2}` |
 | `switch` condition | `switch (two())` |
-| Left operand of `?:` with no middle operand, either side of `<=>` | `two() ?: 1` |
+| Left operand of `?:` with no middle operand; either side of `<=>`, unless it is only the call | `two() ?: 1` |
 | Target of `op=`, `++`, `--`; value stored into an `_Atomic` with them | `table()[0]++` |
 | Calling the result, or passing it to a `transparent_union` parameter | `pick()(1)` |
 | Returned from a block with no return type | `^{ return two(); }` |
@@ -146,7 +146,7 @@ A template cannot hold `_Pragma`: it is parsed without preprocessing.
 | [macros-syntax.md](macros-syntax.md) | Syntax macros: pattern and cursor forms over tokens |
 | [macros-syntax-repeat.md](macros-syntax-repeat.md) | Repeated and optional groups in syntax macros and token quotes |
 | [macros-readers.md](macros-readers.md) | Readers: raw backtick text to C |
-| [macros-operators.md](macros-operators.md) | Custom operator spellings, `<=>` and `^^` |
+| [macros-operators.md](macros-operators.md) | Custom operator spellings and `<=>` |
 | [macros-templates.md](macros-templates.md) | Templates in generated bodies, loops, labels |
 | [macros-reflection.md](macros-reflection.md) | Type and symbol reflection, `__cccc_reflect(identifier)` |
 | [macros-ast-walk.md](macros-ast-walk.md) | Walking function bodies: node kinds, operands, calls, switch cases |

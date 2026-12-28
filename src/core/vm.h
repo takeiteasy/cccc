@@ -428,6 +428,7 @@ typedef struct Compiler {
     bool    has_cli_macro_snapshot; // True once cli_macro_snapshot has been
                                 // ComptimeDecl* chain
     bool    operator_first[256]; // first characters of user operator spellings
+    StringArray comptime_operators; // spellings bound to comptime functions
     struct OperatorDef *operator_attrs; // parsed, not yet bound to a function
                         // the final program before codegen)
     EmitEvent *emit_events_head;  // Ordered generated-output events

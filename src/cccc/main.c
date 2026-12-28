@@ -816,6 +816,7 @@ static const char *bundled_plugin(const char *name) {
            : !strcmp(name, "safec")  ? "cccc/safec.h"
            : !strcmp(name, "methods") ? "cccc/methods.h"
            : !strcmp(name, "arguments") ? "cccc/arguments.h"
+           : !strcmp(name, "operators") ? "cccc/operators.h"
            : !strcmp(name, "constructors") ? "cccc/constructors.h"
                                         : NULL;
 }
