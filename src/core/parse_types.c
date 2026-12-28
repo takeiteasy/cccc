@@ -1487,6 +1487,7 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         ty = apply_var_attrs_to_type(vm, ty, &type_attr);
 
         ty                = declarator_memo(vm, &tok, start->next, ty, dn, memo);
+        skip(vm, tok, ")");
         DeclName ignored  = {};
         ty = declarator_suffix(vm, rest, after, ty, false, dn ? dn : &ignored);
         return with_cleanup(vm, ty, cleanup_fn);
@@ -1583,7 +1584,11 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         Token *start = tok;
         tok          = skip_to_close_paren(vm, start->next, memo);
         ty           = type_suffix(vm, rest, tok, ty);
-        return abstract_declarator_memo(vm, &tok, start->next, ty, memo);
+        ty           = abstract_declarator_memo(vm, &tok, start->next, ty, memo);
+        if (tok->kind == TK_IDENT)
+            error_tok(vm, tok, "a type name cannot contain a name");
+        skip(vm, tok, ")");
+        return ty;
     }
 
     return type_suffix(vm, rest, tok, ty);
