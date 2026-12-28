@@ -369,6 +369,7 @@ CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
 void mark_struct_function_files(VirtualMachine *vm, Token *tok);
+void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok);
 void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name);
 void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
 void queue_type_name_attrs(VirtualMachine *vm, Type *ty);

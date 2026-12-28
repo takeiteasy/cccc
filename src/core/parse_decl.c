@@ -2681,6 +2681,7 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
 
     reject_raw_text(vm, tok);
     mark_struct_function_files(vm, tok);
+    cc_mark_keyed_arg_files(vm, tok);
     declare_builtin_functions(vm);
     vm->compiler.globals = NULL;
     // reset the per-TU global-declaration canonicalization map. Must

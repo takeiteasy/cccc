@@ -27,6 +27,13 @@ expect_exit 42 ./apart
 "$CCCC" -c plain.c -o plain.o >out 2>&1 && fail "a key without the header"
 grep -q 'need #include <cccc/arguments.h>' out || fail "no hint"
 
+# A header with a key that leaves the library to the file including it.
+printf 'static inline int k(int a, int b) { return a - b; }\n' >k.h
+printf 'static inline int use(void) { return k(.b = 1, .a = 43); }\n' >>k.h
+printf '#include <cccc/arguments.h>\n#include "k.h"\nint main(void) { return use(); }\n' >k.c
+"$CCCC" k.c -o k || fail "a key in a header"
+expect_exit 42 ./k
+
 # A default that failed once is parsed afresh at the next prompt.
 printf '%s\n' '#include "f.h"' 'int h(int a, int b @default(late)) { return a + b; }' 'h(1)' \
     'int late = 41;' 'h(1)' | "$CCCC" repl >out 2>&1

@@ -47,6 +47,30 @@ static bool is_keyed_arg(Token *tok) {
            equal(tok->next->next, "=");
 }
 
+// Marks the files with a keyed argument, which the host compiler cannot read.
+// Before the parse, as mark_struct_function_files.
+void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok) {
+    if (vm->compiler.comptime.in_macro_mode || !arguments_included(vm))
+        return;
+    // The open brackets; `.name =` in braces is a designator.
+    char *open  = NULL;
+    int   depth = 0, cap = 0;
+    for (; tok->kind != TK_EOF; tok = tok->next) {
+        if (equal(tok, "(") || equal(tok, "[") || equal(tok, "{")) {
+            if (depth == cap)
+                open = realloc(open, (size_t)(cap = cap * 2 + 64));
+            open[depth++] = *tok->loc;
+        } else if (equal(tok, ")") || equal(tok, "]") || equal(tok, "}")) {
+            depth -= depth > 0;
+        } else if (!equal(tok, ",")) {
+            continue;
+        }
+        if (depth && open[depth - 1] == '(' && is_keyed_arg(tok->next))
+            cc_mark_cccc_only_file(vm, cc_token_used_in(tok->next)->name);
+    }
+    free(open);
+}
+
 // Parses `.name = value` at `tok` into the list `keyed`, or returns false.
 bool cc_keyed_arg(VirtualMachine *vm, Token **rest, Token *tok,
                   KeyedArg **keyed) {
