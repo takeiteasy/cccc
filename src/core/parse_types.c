@@ -487,7 +487,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                     error_tok(vm, tok,
                               "_Alignas is not allowed in this context");
                 tok = skip(vm, tok->next, "(");
-                if (is_typename(vm, tok))
+                if (is_typename(vm, tok) && !cc_is_construction(vm, tok))
                     attr->align = type_alignof(typename(vm, &tok, tok));
                 else
                     attr->align = const_expr(vm, &tok, tok);
@@ -2263,7 +2263,7 @@ static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
     tok = skip(vm, tok, "(");
 
     Type *ty;
-    if (is_typename(vm, tok)) {
+    if (is_typename(vm, tok) && !cc_is_construction(vm, tok)) {
         ty = typename(vm, &tok, tok);
     } else {
         vm->compiler.unevaluated++;
@@ -2595,7 +2595,7 @@ static void check_member_type(VirtualMachine *vm, Token *name, Token *tok,
     error_tok(vm, name, "field '%.*s' %s", name->len, name->loc, problem);
 }
 
-static Token *skip_group(Token *tok) {
+Token *skip_group(Token *tok) {
     int depth = 0;
     for (; tok->kind != TK_EOF; tok = tok->next) {
         if (equal(tok, "(") || equal(tok, "[") || equal(tok, "{"))
@@ -2608,7 +2608,7 @@ static Token *skip_group(Token *tok) {
 }
 
 // The token after the attribute at tok; tok when there is none.
-static Token *skip_attribute(Token *tok) {
+Token *skip_attribute(Token *tok) {
     if (equal(tok, "[") && equal(tok->next, "["))
         return skip_group(tok);
     if ((equal(tok, "__attribute__") || equal(tok, "__attribute")) &&
@@ -2894,6 +2894,8 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                 mem->ty = apply_var_attrs_to_type(vm, mem->ty, &bf_attr);
             }
             collect_member_attrs(vm, mem, &attr, mem_extra_attrs, ty, false);
+            if (equal(tok, "="))
+                tok = cc_member_default(vm, tok, mem);
             drop_cleanup_attr(vm, mem->ty, &attr, mem->name);
 
             cur = cur->next = mem;
@@ -2922,6 +2924,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
 
     *rest       = tok->next;
     type_agg_mut(vm, ty)->members = head.next;
+    cc_check_member_defaults(vm, head.next);
 }
 
 static void apply_semantic_attr(VirtualMachine *vm, Type *ty, VarAttr *attr,
@@ -3235,16 +3238,10 @@ static CustomAttrUse *record_custom_attr(VirtualMachine *vm, Type *ty,
 // A copy of the tokens between the "(" at `open` and its ")", or NULL when
 // there are none.
 static Token *copy_attr_tokens(VirtualMachine *vm, Token *open) {
-    Token head = {}, *cur = &head, *end = skip_attr_args(open, NULL);
-    for (Token *t = open->next; t != end; t = t->next) {
-        Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
-        token_assign(vm, copy, t);
-        cur = cur->next = copy;
-    }
-    // The ")" becomes the end, so an error there has a position.
-    cur->kind = TK_EOF;
-    cur->next = NULL;
-    return head.next->kind == TK_EOF ? NULL : head.next;
+    Token *last = open, *end = skip_attr_args(open, NULL);
+    while (last->next != end)
+        last = last->next;
+    return cc_copy_tokens(vm, open->next, last);
 }
 
 static bool is_func_type(Type *ty) {

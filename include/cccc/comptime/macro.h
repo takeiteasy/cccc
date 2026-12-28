@@ -145,6 +145,7 @@ Node *__builtin_node_list(Node **nodes, int count);
  * ...)`. `recv` is the receiver as an lvalue; the call's arguments follow as
  *          variadic nodes. The result replaces the call and is typed in place.
  */
+void __builtin_register_constructor(Obj *fn);
 void __builtin_register_member_hook(Type *ty, const char *member, Obj *hook);
 
 /*! @brief Make a function a method of a struct or union.
@@ -288,6 +289,11 @@ void __builtin_emit_directive(const char *line);
  * @param name The name the call uses. */
 #define RegisterStaticMethod(fn, ty, name)                                     \
     __builtin_register_method(fn, ty, name, 1)
+
+/*! @def RegisterConstructor
+ * @brief Make `T(...)` call a function that returns the struct or union `T`.
+ * @param fn The function. */
+#define RegisterConstructor(fn) __builtin_register_constructor(fn)
 
 /*! @def EmitDirective
  * @brief Emit one raw preprocessor directive line into generated output.

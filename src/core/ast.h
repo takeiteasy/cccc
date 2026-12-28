@@ -493,6 +493,7 @@ typedef struct TypeAgg {
                               // typedef a non-aggregate alias copy belongs to
     bool   block_scope;  // declared inside a function
     struct Obj *scope_fn; // block_scope: the named function it is declared in
+    bool        constructed; // `T(...)` built a literal, so no @ctor may follow
 } TypeAgg;
 
 // An attribute cccc does not act on, as the source text a native build prints.

@@ -179,6 +179,18 @@ MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
     return NULL;
 }
 
+// The function T(...) calls, or NULL. No member can have the hook's name.
+MemberHook *cc_find_constructor(VirtualMachine *vm, Type *ty) {
+    Token name = {.loc = CONSTRUCTOR_HOOK, .len = sizeof CONSTRUCTOR_HOOK - 1};
+    return vm->compiler.num_member_hooks ? cc_find_member_hook(vm, ty, &name)
+                                         : NULL;
+}
+
+// Whether T(...) built a literal, noted on the type all its copies share.
+bool *cc_constructed(VirtualMachine *vm, Type *ty) {
+    return &type_agg_mut(vm, hook_key(ty))->constructed;
+}
+
 // Runs `hook` on the receiver lvalue and the call's parsed arguments; the
 // result is typed in place like parsed code.
 Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,

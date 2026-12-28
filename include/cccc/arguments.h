@@ -41,10 +41,9 @@
 [[cccc::comptime(attribute("default"), tokens)]] void
 __cccc_default_argument(AttrTarget *target) {
     TokCursor *at = TokOpen(AttrTargetToken(target));
-    if (AttrTargetKind(target) == ATTR_TARGET_MEMBER)
-        TokError(at, "@default on a struct member is not supported yet");
-    if (AttrTargetKind(target) != ATTR_TARGET_PARAM)
-        TokError(at, "@default needs a parameter");
+    if (AttrTargetKind(target) != ATTR_TARGET_PARAM &&
+        AttrTargetKind(target) != ATTR_TARGET_MEMBER)
+        TokError(at, "@default needs a parameter or a struct member");
 }
 
 #endif

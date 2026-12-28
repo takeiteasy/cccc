@@ -561,7 +561,7 @@ bool is_decl_start(VirtualMachine *vm, Token *tok) {
         }
         if (tok && tok->kind == TK_IDENT && tok->next && equal(tok->next, ":"))
             return false;
-        return is_typename(vm, tok);
+        return is_typename(vm, tok) && !cc_is_construction_stmt(vm, tok);
     }
 }
 
@@ -575,7 +575,7 @@ bool is_type_name_start(VirtualMachine *vm, Token *tok) {
         if (!tok)
             return false;
     }
-    return is_typename(vm, tok);
+    return is_typename(vm, tok) && !cc_is_construction(vm, tok);
 }
 
 Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,

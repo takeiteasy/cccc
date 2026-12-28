@@ -370,6 +370,9 @@ void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
 void mark_struct_function_files(VirtualMachine *vm, Token *tok);
 void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok);
+void cc_mark_construction_files(VirtualMachine *vm, Token *tok);
+Token *skip_group(Token *tok);
+Token *skip_attribute(Token *tok);
 void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name);
 void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
 void queue_type_name_attrs(VirtualMachine *vm, Type *ty);
@@ -645,6 +648,32 @@ void  cc_reject_keyed_arg(VirtualMachine *vm, Token *tok, const char *why);
 void  cc_check_param_defaults(VirtualMachine *vm, Type *params);
 Node *cc_fill_arguments(VirtualMachine *vm, CallCheck *cc, Node *head,
                         Node **tail, KeyedArg *keyed, bool direct, Token *tok);
+// `x` in `@default(x)` or `T m = x;`, parsed by `parse` at file scope.
+typedef void (*DefaultParser)(VirtualMachine *vm, Token **rest, Token *tok,
+                              void *into);
+void cc_parse_default(VirtualMachine *vm, CustomAttrUse *use, Obj **temps,
+                      int pos, Token *tok, DefaultParser parse, void *into);
+bool cc_same_name(const Token *a, const Token *b);
+bool cc_is_keyed_arg(Token *tok);
+Token         *cc_copy_tokens(VirtualMachine *vm, Token *first, Token *last);
+CustomAttrUse *cc_default_of(CustomAttrUse *uses);
+
+// T(...) (construct.c).
+bool   cc_constructors_included(VirtualMachine *vm);
+bool   cc_is_construction(VirtualMachine *vm, Token *tok);
+bool   cc_is_construction_stmt(VirtualMachine *vm, Token *tok);
+Obj   *cc_begin_construction(VirtualMachine *vm, Token *tok, Type *ty);
+void   cc_construct_members(VirtualMachine *vm, Token **rest, Token *tok,
+                            Initializer *init);
+Token *cc_member_default(VirtualMachine *vm, Token *tok, Member *mem);
+void   cc_check_member_defaults(VirtualMachine *vm, const Member *members);
+
+bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
+                  Initializer *init);
+void whole_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+                       Initializer *init);
+bool string_inits(VirtualMachine *vm, Type *ty, Token *tok);
+bool is_init_splice_expr(Node *expr);
 Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
                               Node **args, int *arg_count);
 void merge_param_names(Obj *fn, Type *decl_ty);

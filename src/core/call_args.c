@@ -37,12 +37,12 @@ static bool arguments_included(VirtualMachine *vm) {
     return false;
 }
 
-static bool same_name(const Token *a, const Token *b) {
+bool cc_same_name(const Token *a, const Token *b) {
     return a && b && a->len == b->len &&
            !memcmp(a->loc, b->loc, (size_t)a->len);
 }
 
-static bool is_keyed_arg(Token *tok) {
+bool cc_is_keyed_arg(Token *tok) {
     return equal(tok, ".") && tok->next->kind == TK_IDENT &&
            equal(tok->next->next, "=");
 }
@@ -65,7 +65,7 @@ void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok) {
         } else if (!equal(tok, ",")) {
             continue;
         }
-        if (depth && open[depth - 1] == '(' && is_keyed_arg(tok->next))
+        if (depth && open[depth - 1] == '(' && cc_is_keyed_arg(tok->next))
             cc_mark_cccc_only_file(vm, cc_token_used_in(tok->next)->name);
     }
     free(open);
@@ -74,7 +74,7 @@ void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok) {
 // Parses `.name = value` at `tok` into the list `keyed`, or returns false.
 bool cc_keyed_arg(VirtualMachine *vm, Token **rest, Token *tok,
                   KeyedArg **keyed) {
-    if (!is_keyed_arg(tok)) {
+    if (!cc_is_keyed_arg(tok)) {
         if (*keyed && !equal(tok, ")"))
             error_tok(vm, tok, "positional argument after a keyed argument");
         return false;
@@ -93,7 +93,7 @@ bool cc_keyed_arg(VirtualMachine *vm, Token **rest, Token *tok,
 // Reports a key at `tok` in a call that takes none: `why`, or that the header
 // is missing.
 void cc_reject_keyed_arg(VirtualMachine *vm, Token *tok, const char *why) {
-    if (!is_keyed_arg(tok))
+    if (!cc_is_keyed_arg(tok))
         return;
     if (vm->compiler.comptime.in_macro_mode)
         why = "keyed arguments do not apply to a call in comptime code";
@@ -103,12 +103,30 @@ void cc_reject_keyed_arg(VirtualMachine *vm, Token *tok, const char *why) {
         error_tok(vm, tok, "%s", why);
 }
 
+// The tokens from `first` to `last`, which ends the copy and gives an error there
+// its position. NULL when there are none before it.
+Token *cc_copy_tokens(VirtualMachine *vm, Token *first, Token *last) {
+    Token head = {}, *cur = &head;
+    for (Token *t = first;; t = t->next) {
+        Token *copy = arena_alloc(&vm->compiler.parser_arena, sizeof(Token));
+        token_assign(vm, copy, t);
+        cur = cur->next = copy;
+        if (t == last)
+            break;
+    }
+    cur->kind = TK_EOF;
+    cur->next = NULL;
+    return head.next->kind == TK_EOF ? NULL : head.next;
+}
+
+CustomAttrUse *cc_default_of(CustomAttrUse *uses) {
+    while (uses && !uses->is_default)
+        uses = uses->next;
+    return uses;
+}
+
 static CustomAttrUse *default_of(const Type *param) {
-    for (CustomAttrUse *use = type_attrs(param)->custom_attrs; use;
-         use                = use->next)
-        if (use->is_default)
-            return use;
-    return NULL;
+    return cc_default_of(type_attrs(param)->custom_attrs);
 }
 
 // The highest 1-based position of a parameter in `params` whose name the
@@ -128,7 +146,7 @@ static int highest_named(const CustomAttrUse *use, const Type *params, int from,
             continue;
         int pos = 1;
         for (const Type *p = params; p; p = p->next, pos++) {
-            if (!same_name(tok, p->param_name))
+            if (!cc_same_name(tok, p->param_name))
                 continue;
             if (pos > highest)
                 highest = pos;
@@ -159,7 +177,7 @@ static void check_names_can_move(VirtualMachine *vm, const CustomAttrUse *use,
         for (Token *tok = use->raw; stays_in_call(p, params) &&
                                     tok->kind != TK_EOF;
              tok = tok->next)
-            if (tok->kind == TK_IDENT && same_name(tok, p->param_name))
+            if (tok->kind == TK_IDENT && cc_same_name(tok, p->param_name))
                 error_tok(vm, tok,
                           cc_has_const_member(p)
                               ? "a @default cannot name '%.*s', which has a "
@@ -201,7 +219,7 @@ void cc_check_param_defaults(VirtualMachine *vm, Type *params) {
 
 static Node *value_for(const KeyedArg *keyed, const Type *param) {
     for (; keyed; keyed = keyed->next)
-        if (same_name(keyed->key, param->param_name))
+        if (cc_same_name(keyed->key, param->param_name))
             return keyed->value;
     return NULL;
 }
@@ -212,14 +230,14 @@ static void check_keys(VirtualMachine *vm, const CallCheck *cc,
         const char *problem = NULL;
         int         pos     = 1;
         const Type *p       = cc->fn_ty->params;
-        while (p && !same_name(k->key, p->param_name))
+        while (p && !cc_same_name(k->key, p->param_name))
             p = p->next, pos++;
         if (!p)
             problem = "no parameter named '%.*s'";
         else if (pos < cc->index)
             problem = "parameter '%.*s' already has a positional argument";
         for (const KeyedArg *e = keyed; !problem && e != k; e = e->next)
-            if (same_name(k->key, e->key))
+            if (cc_same_name(k->key, e->key))
                 problem = "parameter '%.*s' is given twice";
         if (problem)
             error_tok(vm, k->key, (char *)problem, k->key->len, k->key->loc);
@@ -245,8 +263,8 @@ static Obj *argument_temp(VirtualMachine *vm, Type *param, Token *tok) {
 
 // Parses a default for one call. Its names are those of the file scope and the
 // earlier parameters, held in `temps`; a local of the caller is not visible.
-static Node *parse_default(VirtualMachine *vm, CustomAttrUse *use, Obj **temps,
-                           int pos, Token *tok) {
+void cc_parse_default(VirtualMachine *vm, CustomAttrUse *use, Obj **temps,
+                      int pos, Token *tok, DefaultParser parse, void *into) {
     if (use->expanding)
         error_tok(vm, tok, "a @default cannot leave out its own argument");
     Scope *saved = vm->compiler.scope, *file = saved;
@@ -278,17 +296,22 @@ static Node *parse_default(VirtualMachine *vm, CustomAttrUse *use, Obj **temps,
         }
     }
     Token *end;
-    Node  *arg = assign(vm, &end, use->raw);
+    parse(vm, &end, use->raw, into);
     if (end->kind != TK_EOF)
         error_tok(vm, end, "@default takes one value");
-    add_type(vm, arg);
     use->expanding    = false;
     vm->error_jmp_buf = outer;
 
     if (inner)
         leave_scope(vm);
     vm->compiler.scope = saved;
-    return arg;
+}
+
+static void parse_argument(VirtualMachine *vm, Token **rest, Token *tok,
+                           void *into) {
+    Node *arg = assign(vm, rest, tok);
+    add_type(vm, arg);
+    *(Node **)into = arg;
 }
 
 // Puts `arg` in a temporary: the store joins `*prelude` and the read replaces
@@ -358,7 +381,7 @@ Node *cc_fill_arguments(VirtualMachine *vm, CallCheck *cc, Node *head,
         Node *arg = value_for(keyed, param);
         CustomAttrUse *use = default_of(param);
         if (!arg && use)
-            arg = parse_default(vm, use, temps, pos, tok);
+            cc_parse_default(vm, use, temps, pos, tok, parse_argument, &arg);
         if (!arg)
             break;
         arg = call_check_arg(vm, cc, arg, tok);

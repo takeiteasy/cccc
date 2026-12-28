@@ -83,6 +83,8 @@ functions in its body.
 
 ## Static methods
 
+To write `Vec2(1, 2)` instead, see [constructing structs](constructors.md).
+
 A static method has no receiver and is called through the type: `Vec2.make(1, 2)`,
 or `struct S.make()` for a tag. `v.make()` is an error.
 
@@ -102,4 +104,5 @@ which is a separate program.
 
 - One name per type: methods are not overloaded.
 - C's operators cannot be methods; see [custom operators](macros-operators.md).
-- Parameters have no default values.
+- Parameters have default values only with
+  [`<cccc/arguments.h>`](arguments.md).

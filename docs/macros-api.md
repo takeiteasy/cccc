@@ -234,6 +234,7 @@ A `TokenSeq *` is a list of token lists: what a [repeated capture](macros-syntax
 | `RegisterMemberHook(ty, member, hook)` | Answer `x.member(...)` with a comptime function, on a type that has no such member |
 | `RegisterMethod(fn, ty, name)` | Make `x.name(...)` and `T.name(...)` call `fn` ([methods](methods.md)) |
 | `RegisterStaticMethod(fn, ty, name)` | Make `T.name(...)` call `fn` |
+| `RegisterConstructor(fn)` | Make `T(...)` call `fn`, which returns `T` ([constructors](constructors.md)) |
 
 ### Node Setters
 

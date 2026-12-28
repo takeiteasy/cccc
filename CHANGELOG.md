@@ -11,8 +11,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - **Methods**: with `<cccc/methods.h>`, functions written in the body of a struct or union, or marked `@method`, are called as `v.len()` and `p->len()`. `static` ones and `@static_method` functions are called as `Vec2.make(1, 2)`, and `T.f(...)` reaches every method. See [methods.md](docs/methods.md).
 - **Keyed arguments and defaults**: with `<cccc/arguments.h>`, `f(1, .c = 3)` names the parameter an argument is for, and `int f(int a, int b @default(a + 1))` lets a call leave `b` out. Both work for functions, methods and `T.f()`, in `cccc run` and native builds.
+- **Constructing structs**: with `<cccc/constructors.h>`, `Vec2(3, 4)` and `Vec2(.y = 1, .x = 2)` build any struct or union typedef, also at file scope. `int y = 0;` or `int y @default(0);` in a struct gives a member a default for such calls, and `@ctor` makes `T(...)` call a function of your own. See [constructors.md](docs/constructors.md).
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
+- `RegisterConstructor(fn)` does what `@ctor` does from comptime code.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.
 - Every attribute cccc knows is spelled `@name` or `[[cccc::name]]` too, as in `@packed struct S { ... };` or `@format(printf, 1, 2)`, and reaches the host compiler in its own spelling. `@packed` and `@aligned(N)` apply to a definition from before `struct`, after it or after the closing brace.
 - `TokExpectType(c)` takes a type name from a token cursor, and `TokRename(t, name)` makes an identifier at another token's position.

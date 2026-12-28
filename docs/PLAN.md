@@ -29,6 +29,7 @@ The core reaches comptime only through parse-site hooks and a "run this bytecode
 | Attributes | C23 standard, layout, and the GNU ones cccc implements (`cleanup`, `constructor`/`destructor`, `format`, `nonnull`, `returns_nonnull`, `sentinel`, `warn_unused_result`, `alloc_size`, `malloc`, `error`/`warning`, `unavailable`, `designated_init`, `weak`, `alias`, `mode`, `transparent_union`, `may_alias`); the rest are recognized, kept in lowered C and ignored by the VM |
 | Methods, `T.f()` | A library, `<cccc/methods.h>`, on member hooks, `struct_functions` and token attribute arguments |
 | Keyed arguments, `@default` | A library, `<cccc/arguments.h>`, that turns on matching and filling in the call parser (`src/core/call_args.c`) |
+| `T(...)`, member defaults, `@ctor` | A library, `<cccc/constructors.h>`, that turns on recognising and filling in `T(...)` in the parser (`src/core/construct.c`); `RegisterConstructor` names the function it calls |
 | Templates, overloading, derive, `_Array_ptr<T>` spellings, kernels, OpenCL, OpenMP | Not supported |
 
 ## Numeric types

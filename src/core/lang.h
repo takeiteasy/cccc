@@ -382,6 +382,9 @@ void cc_execute_attribute_macro(VirtualMachine *vm, MacroFn *pm, Token *tok,
 MemberHook *cc_add_member_hook(VirtualMachine *vm, MemberHook hook);
 MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
                                 const Token *name);
+#define CONSTRUCTOR_HOOK "()"
+MemberHook *cc_find_constructor(VirtualMachine *vm, Type *ty);
+bool       *cc_constructed(VirtualMachine *vm, Type *ty);
 Node *cc_member_hook_call(VirtualMachine *vm, Obj *hook, Node *recv, Node *args,
                           int argc, Token *name);
 void cc_apply_attr_to_fn(VirtualMachine *vm, Obj *fn, const char *attr_text,

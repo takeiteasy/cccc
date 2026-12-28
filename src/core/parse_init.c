@@ -102,7 +102,7 @@ static Node *new_alloca(VirtualMachine *vm, Node *sz) {
 static Node *create_vla_init(VirtualMachine *vm, Initializer *init, Type *ty,
                              Obj *var, Token *tok);
 static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
-                                Type *ty, Type **new_ty);
+                                Type *ty, Type **new_ty, bool construct);
 
 // declaration = declspec (declarator ("=" expr)? ("," declarator ("="
 // expr)?)*)? ";"
@@ -357,7 +357,8 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             if (equal(tok, "=")) {
                 tok = tok->next;
                 Type        *new_ty;
-                Initializer *init = initializer(vm, &tok, tok, ty, &new_ty);
+                Initializer *init =
+                    initializer(vm, &tok, tok, ty, &new_ty, false);
                 Node *init_node = create_vla_init(vm, init, ty, var, tok_local);
                 // Elements without an initializer are zero. ->rhs holds the
                 // byte count, which ty->size does not know.
@@ -605,7 +606,7 @@ static Token *skip_excess_element(VirtualMachine *vm, Token *tok) {
 
 // Whether the literal at `tok` initializes `ty` as a whole. Any other array
 // element type takes it as an ordinary element.
-static bool string_inits(VirtualMachine *vm, Type *ty, Token *tok) {
+bool string_inits(VirtualMachine *vm, Type *ty, Token *tok) {
     if (ty->kind != TY_ARRAY || tok->kind != TK_STR || !is_integer(ty->base))
         return false;
     if (ty->base->kind == TY_BOOL ||
@@ -824,8 +825,6 @@ static void warn_member_assign(VirtualMachine *vm, Token *tok, Type *ty) {
 
 static void array_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                Initializer *init, int i);
-static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
-                         Initializer *init);
 static void struct_initializer2(VirtualMachine *vm, Token **rest, Token *tok,
                                 Initializer *init, Member *mem,
                                 bool continuing);
@@ -1151,8 +1150,8 @@ static void union_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 //             | assign
 // True when the value replaces an earlier one as a whole, rather than going on
 // to initialize the members of this slot.
-static bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
-                         Initializer *init) {
+bool initializer2(VirtualMachine *vm, Token **rest, Token *tok,
+                  Initializer *init) {
     cc_stack_check(vm, tok);
     bool string  = string_inits(vm, init->ty, tok);
     bool touched = init->touched;
@@ -1373,23 +1372,29 @@ static Type *copy_struct_type(VirtualMachine *vm, Type *ty) {
     return ty;
 }
 
+// The value of a struct, union or vector outside braces, where there is no
+// elision: an expression of its own type.
+void whole_initializer(VirtualMachine *vm, Token **rest, Token *tok,
+                       Initializer *init) {
+    Node *value = assign(vm, rest, tok);
+    add_type(vm, value);
+    if (check_aggregate_conversion(vm, value, init->ty, tok, AGGR_INIT))
+        init->expr = cc_defer_conversion(vm, value, init->ty, AGGR_INIT, 0);
+}
+
+// With `construct`, `tok` is the "(" of `T(...)`.
 static Initializer *initializer(VirtualMachine *vm, Token **rest, Token *tok,
-                                Type *ty, Type **new_ty) {
+                                Type *ty, Type **new_ty, bool construct) {
     Initializer *init = new_initializer(vm, ty, true);
     // A compound literal in a range's value starts its own scope.
     RangeScope *outer_range = vm->compiler.range;
     vm->compiler.range      = NULL;
-    // Outside braces there is no elision: a struct, union or vector takes only
-    // an expression of its own type.
-    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->is_vector) &&
-        !equal(tok, "{")) {
-        Node *value = assign(vm, rest, tok);
-        init->expr  = value;
-        add_type(vm, value);
-        if (!check_aggregate_conversion(vm, value, ty, tok, AGGR_INIT))
-            init->expr = NULL;
-        else
-            init->expr = cc_defer_conversion(vm, value, ty, AGGR_INIT, 0);
+    if (construct) {
+        cc_construct_members(vm, rest, tok, init);
+    } else if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
+                ty->is_vector) &&
+               !equal(tok, "{")) {
+        whole_initializer(vm, rest, tok, init);
     } else {
         initializer2(vm, rest, tok, init);
     }
@@ -1750,7 +1755,7 @@ static Node *create_lvar_init_value(VirtualMachine *vm, Initializer *init,
                : new_binary(vm, ND_COMMA, assign, rest, tok);
 }
 
-static bool is_init_splice_expr(Node *expr) {
+bool is_init_splice_expr(Node *expr) {
     return expr && expr->kind == ND_VAR && expr->var &&
            expr->var->is_splice_placeholder;
 }
@@ -2011,12 +2016,18 @@ static bool build_deferred_init_splice(VirtualMachine *vm, Initializer *init,
     return true;
 }
 
+// Whether the literal `var` is written `T(...)`, not `(T){...}`.
+static bool is_construction(const Obj *var, Token *tok) {
+    return var->is_compound_literal && equal(tok, "(");
+}
+
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     bool inferred_array = var->ty->kind == TY_ARRAY && var->ty->size < 0;
     Type        *declared_ty    = var->ty;
     bool outer_constexpr           = vm->compiler.in_constexpr_init;
     vm->compiler.in_constexpr_init = var->is_constexpr;
-    Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty);
+    Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty,
+                                    is_construction(var, tok));
     vm->compiler.in_constexpr_init = outer_constexpr;
 
     if (declared_ty != var->ty &&
@@ -2467,7 +2478,8 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     vm->compiler.in_const_gvar_init = true;
     bool outer_constexpr            = vm->compiler.in_constexpr_init;
     vm->compiler.in_constexpr_init  = var->is_constexpr;
-    Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty);
+    Initializer *init = initializer(vm, rest, tok, var->ty, &var->ty,
+                                    is_construction(var, tok));
     vm->compiler.in_constexpr_init  = outer_constexpr;
     vm->compiler.in_const_gvar_init = prev_in_const_gvar_init;
 

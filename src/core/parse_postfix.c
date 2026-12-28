@@ -1037,6 +1037,49 @@ static Node *object_ref(VirtualMachine *vm, Obj *obj, Token *tok) {
     return new_var_node(vm, obj, tok);
 }
 
+// The object of the literal `(T){...}` or `T(...)`, whose "{" or "(" is `tok`.
+static Node *literal_object(VirtualMachine *vm, Token **rest, Token *tok,
+                            Type *ty, const VarAttr *attr, Token *start) {
+    // A compound literal used inside a global/static initializer must
+    // itself resolve to a constant, even when it has no explicit
+    // storage-class specifier and lexical scope isn't file scope (e.g.
+    // `static struct P b = (struct P){5,6};` inside a function) --
+    // in_const_gvar_init forces the anonymous-constant-global path here
+    // instead of materializing a real (nonsensical) auto-storage local
+    //.
+    bool is_constexpr = attr->is_constexpr ||
+                        (vm->compiler.in_constexpr_init &&
+                         !vm->compiler.unevaluated);
+    if (vm->compiler.scope->next == NULL || attr->is_static || is_constexpr ||
+        attr->is_tls ||
+        vm->compiler.in_const_gvar_init) {
+        Obj *var                 = new_anon_gvar(vm, ty);
+        var->is_constexpr        = is_constexpr;
+        var->is_static           = attr->is_static || is_constexpr;
+        var->is_tls              = attr->is_tls;
+        var->is_local_symbol     = vm->compiler.scope->next != NULL;
+        var->is_compound_literal = true;
+        var->tok                 = start;
+        gvar_initializer(vm, rest, tok, var);
+        return new_var_node(vm, var, start);
+    } else {
+        Obj *var = new_lvar(vm, "", 0, ty);
+        var->is_compound_literal = true;
+        // Typed as an initialization, so a const literal accepts its own
+        // initializer.
+        Obj *outer                    = vm->compiler.initializing_var;
+        vm->compiler.initializing_var = var;
+        Node *lhs = lvar_initializer(vm, rest, tok, var);
+        add_type(vm, lhs);
+        vm->compiler.initializing_var = outer;
+        if (type_contains_vla(ty))
+            lhs = new_binary(vm, ND_COMMA, compute_vla_size(vm, ty, start),
+                             lhs, start);
+        return new_binary(vm, ND_COMMA, lhs, new_var_node(vm, var, start),
+                          start);
+    }
+}
+
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node;
 
@@ -1056,44 +1099,7 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
             error_tok(vm, start,
                       "a compound literal array must have a constant length");
 
-        // A compound literal used inside a global/static initializer must
-        // itself resolve to a constant, even when it has no explicit
-        // storage-class specifier and lexical scope isn't file scope (e.g.
-        // `static struct P b = (struct P){5,6};` inside a function) --
-        // in_const_gvar_init forces the anonymous-constant-global path here
-        // instead of materializing a real (nonsensical) auto-storage local
-        //.
-        bool is_constexpr = attr.is_constexpr ||
-                            (vm->compiler.in_constexpr_init &&
-                             !vm->compiler.unevaluated);
-        if (vm->compiler.scope->next == NULL || attr.is_static ||
-            is_constexpr || attr.is_tls ||
-            vm->compiler.in_const_gvar_init) {
-            Obj *var                 = new_anon_gvar(vm, ty);
-            var->is_constexpr        = is_constexpr;
-            var->is_static           = attr.is_static || is_constexpr;
-            var->is_tls              = attr.is_tls;
-            var->is_local_symbol     = vm->compiler.scope->next != NULL;
-            var->is_compound_literal = true;
-            var->tok                 = start;
-            gvar_initializer(vm, rest, tok, var);
-            node = new_var_node(vm, var, start);
-        } else {
-            Obj *var = new_lvar(vm, "", 0, ty);
-            var->is_compound_literal = true;
-            // Typed as an initialization, so a const literal accepts its own
-            // initializer.
-            Obj *outer                    = vm->compiler.initializing_var;
-            vm->compiler.initializing_var = var;
-            Node *lhs = lvar_initializer(vm, rest, tok, var);
-            add_type(vm, lhs);
-            vm->compiler.initializing_var = outer;
-            if (type_contains_vla(ty))
-                lhs = new_binary(vm, ND_COMMA, compute_vla_size(vm, ty, start),
-                                 lhs, start);
-            node = new_binary(vm, ND_COMMA, lhs, new_var_node(vm, var, start),
-                              start);
-        }
+        node = literal_object(vm, rest, tok, ty, &attr, start);
         // a compound literal is a postfix-expression like any other
         // -- `.member` / `[index]` / `->member` bind tighter than any unary
         // operator above it (C99 6.5.2p5), so it must run through the same
@@ -2465,6 +2471,18 @@ static Node *type_method_call(VirtualMachine *vm, Token **rest, Token *tok) {
                    NULL);
 }
 
+// `T(...)`, where `tok` names the type: a call of T's @ctor function, or the
+// literal `(T){...}`.
+static Node *construction(VirtualMachine *vm, Token **rest, Token *tok,
+                          Type *ty) {
+    Obj *ctor = cc_begin_construction(vm, tok, ty);
+    if (ctor)
+        return funcall(vm, rest, tok->next->next, object_ref(vm, ctor, tok),
+                       NULL);
+    VarAttr attr = {};
+    return literal_object(vm, rest, tok->next, ty, &attr, tok);
+}
+
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
 
@@ -3774,6 +3792,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
              vm->compiler.comptime.comptime_splice_active) &&
             cc_comptime_resolve_var(vm, tok))
             sc = find_var(vm, tok);
+
+        if (sc && sc->type_def && equal(tok->next, "(") &&
+            (sc->type_def->kind == TY_STRUCT ||
+             sc->type_def->kind == TY_UNION || cc_constructors_included(vm)))
+            return construction(vm, rest, tok, sc->type_def);
 
         if (sc) {
             if (sc->var) {

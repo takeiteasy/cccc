@@ -7001,6 +7001,40 @@ void __builtin_register_method(Obj *fn, Type *ty, const char *name,
     old->fn = fn;
 }
 
+// Makes `T(...)`, where T is the type `fn` returns, a call of `fn`.
+CC_BUILTIN(__builtin_register_constructor, 1);
+void __builtin_register_constructor(Obj *fn) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return;
+    Token *tok = cc_comptime_site_tok(vm);
+    if (!fn || !fn->is_function)
+        error_tok(vm, tok, "a constructor needs a function");
+    if (fn->tok)
+        tok = fn->tok;
+    if (fn->is_nested)
+        error_tok(vm, tok, "a nested function cannot be a constructor");
+    Type *ty = fn->ty->return_ty;
+    if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        error_tok(vm, tok, "a constructor returns a struct or union");
+    MemberHook *old = cc_find_constructor(vm, ty);
+    if (!old && *cc_constructed(vm, ty))
+        error_tok(vm, tok,
+                  "the constructor '%s' is declared after its type was "
+                  "constructed without one",
+                  fn->name);
+    if (!old) {
+        cc_add_member_hook(
+            vm, (MemberHook){.ty = ty, .name = CONSTRUCTOR_HOOK, .fn = fn});
+        return;
+    }
+    // As for a method: a later declaration, or a live session's definition.
+    if (strcmp(old->fn->name, fn->name))
+        error_tok(vm, with_object_note(vm, tok, old->fn),
+                  "this type already has the constructor '%s'", old->fn->name);
+    old->fn = fn;
+}
+
 // The parser's comptime entry (see src/core/parse_site.c).
 static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
     switch (site->kind) {

@@ -19,7 +19,7 @@ example is `examples/arguments/window.c`. One include
 covers all the files of a command, but a file compiled on its own needs its own.
 
 Both work for functions and [methods](methods.md), as in `v.scale(.k = 2)` and
-`Vec2.make(.y = 1, .x = 2)`. Every call becomes an ordinary C call with all its
+`Vec2.make(.y = 1, .x = 2)`, and for [constructing structs](constructors.md). Every call becomes an ordinary C call with all its
 arguments, so the function itself does not change.
 
 ## Keyed arguments
@@ -65,7 +65,6 @@ area(next());                      // next() runs once; h is the same value
   or to a call with a `$@` list. The extra arguments of a variadic function have no name.
 - A default cannot use a pointer whose own mark names a parameter, such as
   `int *@count(n) p`, or a struct with a `const` member.
-- `@default` on a struct member is an error (#330).
 
 [^temporaries]: The arguments up to the last parameter a default uses are stored
     in temporaries, in order: `area(x)` becomes `(t = x, area(t, t))`. The kinds
