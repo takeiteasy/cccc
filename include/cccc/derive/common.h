@@ -143,6 +143,18 @@ void __cccc_walk_value(struct __cccc_derive *g, Type *type, const char *a,
                        const char *b, const char *name);
 
 [[cccc::comptime]]
+void __cccc_walk_target(struct __cccc_derive *g, Type *base, const char *a,
+                        const char *b, const char *name, const char *na,
+                        const char *nb);
+
+// Whether `type` is marked itself, as the elements of `char *@owned *names`.
+[[cccc::comptime]]
+bool __cccc_is_followed(Type *type) {
+    return TypeKind(type) == TK_PTR &&
+           (ParamHasAttr(type, "owned") || ParamHasAttr(type, "content"));
+}
+
+[[cccc::comptime]]
 void __cccc_unsupported(struct __cccc_derive *g, const char *name,
                         const char *what) {
     MacroErrorAt(g->site, "@%s: '%s' %s; mark it @%s", g->mark, name, what,
@@ -195,6 +207,8 @@ void __cccc_walk_value(struct __cccc_derive *g, Type *type, const char *a,
             g->string(g, a, b, count, false);
         else
             __cccc_walk_list(g, TypeBase(type), a, b, name, count);
+    } else if (__cccc_is_followed(type)) {
+        __cccc_walk_target(g, TypeBase(type), a, b, name, 0, 0);
     } else if ((kind >= TK_BOOL && kind <= TK_PTR) || kind == TK_BLOCK ||
                kind == TK_COMPLEX || kind == TK_BITINT || kind == TK_FLOAT16) {
         g->scalar(g, type, a, b, name);
@@ -241,31 +255,21 @@ const char *__cccc_length_name(struct __cccc_derive *g, Member *m,
     return length;
 }
 
-// What `m`, marked @owned or @content, points to. `in_a` and `in_b` lead to the
-// struct it is in.
+// What the pointer `a` leads to: `na` elements, or a string or one element when
+// that is NULL.
 [[cccc::comptime]]
-void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
-                         const char *in_b, const char *name) {
-    const char *a    = __cccc_format("%s%s", in_a, MemberName(m));
-    const char *b    = __cccc_format("%s%s", in_b, MemberName(m));
-    Type       *base = TypeBase(MemberType(m));
-    int         kind = TypeKind(base);
-    if (TypeIsAtomic(MemberType(m)))
-        __cccc_unsupported(g, name, "is _Atomic");
+void __cccc_walk_target(struct __cccc_derive *g, Type *base, const char *a,
+                        const char *b, const char *name, const char *na,
+                        const char *nb) {
+    int kind = TypeKind(base);
     if (kind == TK_VOID || kind == TK_FUNC)
         MacroErrorAt(g->site,
                      "@%s: '%s' points to %s, which has no value; mark it @%s",
                      g->mark, name, kind == TK_VOID ? "void" : "a function",
                      g->skip);
 
-    const char *length = __cccc_length_name(g, m, name);
-    char       *na     = 0, *nb = 0;
-    if (length) {
-        na = __cccc_format("(long long)%s%s", in_a, length);
-        nb = __cccc_format("(long long)%s%s", in_b, length);
-    }
     bool incomplete = __cccc_is_record(base) && TypeSize(base) < 0;
-    if (incomplete && length)
+    if (incomplete && na)
         MacroErrorAt(g->site,
                      "@%s: '%s' is an array of '%s', which has to be defined "
                      "before",
@@ -274,11 +278,11 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
     g->enter(g, a, b, na, nb);
     // Only @compare goes on with different lengths.
     const char *count =
-        g->sort && length ? __cccc_format("(%s < %s ? %s : %s)", na, nb, na, nb)
+        g->sort && na ? __cccc_format("(%s < %s ? %s : %s)", na, nb, na, nb)
                           : na;
-    if (length && __cccc_is_text(base)) {
+    if (na && __cccc_is_text(base)) {
         g->string(g, a, b, count, true);
-    } else if (length) {
+    } else if (na) {
         __cccc_walk_list(g, base, a, b, name, count);
     } else if (__cccc_is_text(base)) {
         g->string(g, a, b, 0, false);
@@ -303,6 +307,24 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
                           __cccc_format("(*%s)", b), name);
     }
     g->leave(g, na, nb);
+}
+
+// What `m`, marked @owned or @content, points to. `in_a` and `in_b` lead to the
+// struct it is in.
+[[cccc::comptime]]
+void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
+                         const char *in_b, const char *name) {
+    if (TypeIsAtomic(MemberType(m)))
+        __cccc_unsupported(g, name, "is _Atomic");
+    const char *length = __cccc_length_name(g, m, name);
+    char       *na     = 0, *nb = 0;
+    if (length) {
+        na = __cccc_format("(long long)%s%s", in_a, length);
+        nb = __cccc_format("(long long)%s%s", in_b, length);
+    }
+    __cccc_walk_target(g, TypeBase(MemberType(m)),
+                       __cccc_format("%s%s", in_a, MemberName(m)),
+                       __cccc_format("%s%s", in_b, MemberName(m)), name, na, nb);
 }
 
 // Whether every member of the anonymous union `type` is left out.

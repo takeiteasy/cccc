@@ -58,6 +58,14 @@ strings are equal but separate are then different. Say what it points to:
 `@count(n)` on a [checked pointer](checked-pointers-arrays.md) gives the length
 too: `int *v @owned @array @count(n);`.
 
+The elements of an array, or what a pointer leads to, can be marked as well:
+
+| Member | Its value |
+|---|---|
+| `char *@owned *names @owned(n);` | `n` strings |
+| `const char *@content rows[4];` | 4 strings |
+| `char **names @owned(n);` | `n` addresses |
+
 `NULL` is a value of its own, equal only to `NULL`. Two members that hold the
 same pointer are equal without a look at what it points to. A negative length is no
 elements.
