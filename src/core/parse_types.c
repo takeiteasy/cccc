@@ -296,6 +296,9 @@ static bool names_inferred_object(Token *tok) {
     return equal(tok, "=");
 }
 
+static Type *any_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                            Type *ty, DeclName *dn, bool param);
+
 // `auto` as a storage class, beside a type.
 static void check_auto_storage_class(VirtualMachine *vm, const VarAttr *attr,
                                      Token *tok) {
@@ -878,7 +881,7 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
                 vm->compiler.c_std >= CCCC_STD_C23)
                 error_tok(vm, attr.auto_tok,
                           "invalid storage class for a parameter");
-            ty2 = declarator(vm, &tok, tok, ty2, &dn);
+            ty2 = any_declarator(vm, &tok, tok, ty2, &dn, true);
             warn_unused_packed(vm, dn.own_packed);
         }
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
@@ -1357,7 +1360,15 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
 // nested level finds its own in O(1).
 typedef struct {
     HashMap closes; // Token after a `(` -> token after its `)`
+    bool    param;  // The declarator is a parameter's
 } ParenMemo;
+
+// Whether a parameter list, not a nested declarator, follows the `(` before
+// `tok` where a declarator may be nameless: `int(void)`, `int(T)`.
+static bool starts_param_list(VirtualMachine *vm, Token *tok) {
+    return equal(tok, ")") || equal(tok, "...") ||
+           is_typename_ex(vm, tok, false);
+}
 
 // The token after the `)` closing a `(` that `tok` follows. Every inner pair
 // seen on the way goes into `memo`.
@@ -1457,7 +1468,8 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
         return result;
     }
 
-    if (equal(tok, "(")) {
+    if (equal(tok, "(") &&
+        !(memo->param && starts_param_list(vm, tok->next))) {
         Token *start = tok;
         tok          = skip_to_close_paren(vm, start->next, memo);
         bool fn_suffix = equal(tok, "(");
@@ -1520,14 +1532,19 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
     return ty;
 }
 
-Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
-                 DeclName *dn) {
-    ParenMemo memo = {};
+static Type *any_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                            Type *ty, DeclName *dn, bool param) {
+    ParenMemo memo   = {.param = param};
     Type     *result = declarator_memo(vm, rest, tok, ty, dn, &memo);
     if (!vm->compiler.defer_attr_args)
         resolve_type_attr_args(vm, result);
     hashmap_deinit(&memo.closes);
     return result;
+}
+
+Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
+                 DeclName *dn) {
+    return any_declarator(vm, rest, tok, ty, dn, false);
 }
 
 // abstract-declarator = attribute? pointers ("(" abstract-declarator ")")?
@@ -1562,10 +1579,7 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         return block_ty;
     }
 
-    // `(` opens a nested declarator unless a parameter list follows:
-    // `int(void)`
-    if (equal(tok, "(") && !equal(tok->next, ")") && !equal(tok->next, "...") &&
-        !is_typename_ex(vm, tok->next, false)) {
+    if (equal(tok, "(") && !starts_param_list(vm, tok->next)) {
         Token *start = tok;
         tok          = skip_to_close_paren(vm, start->next, memo);
         ty           = type_suffix(vm, rest, tok, ty);

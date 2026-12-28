@@ -19,6 +19,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- A parameter written as a function without a name, as in `int apply(int (int), int x)`, keeps its function type.
 - Two files that include a header holding both comptime code and a `static` function or variable build natively in one command. The host compiler reported a redefinition.
 - A local whose address only comptime code takes, as in `Quote("&$1", v)`, stays valid in a call in a `return`. `cccc run` could give a wrong result, and `-3` a false `DANGLING STACK POINTER`.
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
