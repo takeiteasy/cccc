@@ -1065,6 +1065,7 @@ struct Node {
     bool is_atomic_rmw     : 1; // ND_STMT_EXPR of an `_Atomic` RMW: a discard
                                 // context drops the trailing read
     bool atomic_fetch_old : 1, atomic_fetch_scaled : 1;
+    bool call_prelude    : 1; // ND_COMMA `(argument temporaries, call)`
     bool is_user_comma   : 1; // ND_COMMA written as `a, b` in source: an rvalue
     bool is_operator_seq : 1; // ND_COMMA `(t = lhs, f(t, rhs))` that fixes a
                               // bound operator's operand order

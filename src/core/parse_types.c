@@ -975,8 +975,10 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
     for (Type *p = head.next; p; p = p->next)
         resolve_type_attr_args(vm, p);
     resolve_type_attr_args(vm, ty);
-    if (!vm->compiler.in_type_lookahead)
+    if (!vm->compiler.in_type_lookahead) {
         check_bound_names(vm, head.next);
+        cc_check_param_defaults(vm, head.next);
+    }
     vm->compiler.defer_attr_args = saved_defer;
     vm->compiler.in_type_name    = saved_type_name;
     vm->compiler.proto_params--;
@@ -4125,6 +4127,8 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
             record_custom_attr(vm, ty, attr, site->ns, name_tok, NULL, 0, NULL);
         if (use && equal(tok, "("))
             use->raw = copy_attr_tokens(vm, tok);
+        if (use)
+            use->is_default = cc_is_default_handler(handler);
         return skip_optional_args(tok);
     }
     if (handler) {
@@ -4194,7 +4198,8 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
 
     tok = skip_optional_args(tok);
 
-    if (name_tok->kind == TK_IDENT && !vm->compiler.in_type_lookahead) {
+    if ((name_tok->kind == TK_IDENT || site_is_cccc(site)) &&
+        !vm->compiler.in_type_lookahead) {
         // An unmodelled vendor attribute may change layout or representation.
         if (!def && attr_is_vendor_spelling(
                         site->c23, site->ns ? site->ns->loc : NULL,
@@ -4204,6 +4209,9 @@ static Token *apply_attr(VirtualMachine *vm, Token *tok, const AttrSite *site,
                 (vm->compiler.comptime.quiet_splice ||
                  declared_attribute_macro(vm, site->ns, name_tok)))
                 return tok;
+            if (site_is_cccc(site) && equal(name_tok, "default"))
+                error_tok(vm, name_tok,
+                          "@default needs #include <cccc/arguments.h>");
             if (site_is_cccc(site))
                 error_tok(vm, name_tok,
                           "unknown attribute '%.*s': cccc has none of that "

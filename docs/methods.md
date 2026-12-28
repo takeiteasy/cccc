@@ -53,6 +53,8 @@ The receiver is the function's first parameter:
   points to a copy, so what the method writes is lost unless it returns it.
 - A member of that name wins: with `struct { int (*len)(int); }`, `h.len(1)`
   calls the member. The method is still reached as `T.len(&h)`.
+- With [`<cccc/arguments.h>`](arguments.md), `v.scale(.k = 2)` names an argument
+  and a parameter can have a default.
 - Without a call, `v.len` is an error. Write the function's name to get a pointer.
 
 ## Functions in the body

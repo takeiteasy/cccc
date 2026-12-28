@@ -1133,6 +1133,9 @@ static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok) {
                     if (parsed_arg)
                         tok = skip(vm, tok, ",");
                     parsed_arg = true;
+                    cc_reject_keyed_arg(
+                        vm, tok,
+                        "keyed arguments need a direct call to a function");
                     Node *arg  = assign(vm, &tok, tok);
                     add_type(vm, arg);
                     arg = call_check_arg(vm, &cc, arg, tok);
@@ -2026,9 +2029,10 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
     CallCheck cc;
     call_check_begin(&cc, ty);
 
-    Node  head       = {};
-    Node *cur        = &head;
-    bool  parsed_arg = false;
+    Node      head       = {};
+    Node     *cur        = &head;
+    KeyedArg *keyed      = NULL;
+    bool      parsed_arg = false;
 
     if (recv) {
         add_type(vm, recv);
@@ -2039,6 +2043,8 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
             tok = skip(vm, tok, ",");
         parsed_arg = true;
 
+        if (cc_keyed_arg(vm, &tok, tok, &keyed))
+            continue;
         Node *arg  = assign(vm, &tok, tok);
         add_type(vm, arg);
 
@@ -2048,9 +2054,20 @@ static Node *funcall(VirtualMachine *vm, Token **rest, Token *tok, Node *fn,
         cur = cur->next = arg;
     }
 
+    Node *prelude = NULL;
+    if (keyed || cc.param_ty)
+        prelude = cc_fill_arguments(vm, &cc, &head, &cur, keyed,
+                                    fn->kind == ND_VAR && fn->var &&
+                                        fn->var->is_function,
+                                    tok);
     call_check_end(vm, &cc, tok, cur);
     Node *node = call_finish(vm, fn, ty, head.next, tok, cc.deferred, true);
-    *rest      = skip(vm, tok, ")");
+    if (prelude) {
+        node               = new_binary(vm, ND_COMMA, prelude, node, tok);
+        node->call_prelude = true;
+        add_type(vm, node);
+    }
+    *rest = skip(vm, tok, ")");
     return node;
 }
 
@@ -3846,6 +3863,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 while (!equal(tok, ")")) {
                     if (cur != &head)
                         tok = skip(vm, tok, ",");
+                    cc_reject_keyed_arg(vm, tok,
+                                        "keyed arguments do not apply to a "
+                                        "comptime function");
                     Node *arg = assign(vm, &tok, tok);
                     cur = cur->next = arg;
                     arg_count++;

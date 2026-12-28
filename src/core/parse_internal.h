@@ -631,6 +631,19 @@ bool objsize_peel_offset_chain(VirtualMachine *vm, Node *node, Obj **out_base,
 bool objsize_resolve_ptr(VirtualMachine *vm, Node *node, ObjSizeInfo *r);
 bool objsize_resolve_subobject(VirtualMachine *vm, Node *node, Member **mem,
                                Node **base, Node **offset);
+typedef struct KeyedArg {
+    Token           *key;
+    Node            *value;
+    struct KeyedArg *next;
+} KeyedArg;
+
+bool  cc_is_default_handler(const MacroFn *handler);
+bool  cc_keyed_arg(VirtualMachine *vm, Token **rest, Token *tok,
+                   KeyedArg **keyed);
+void  cc_reject_keyed_arg(VirtualMachine *vm, Token *tok, const char *why);
+void  cc_check_param_defaults(VirtualMachine *vm, Type *params);
+Node *cc_fill_arguments(VirtualMachine *vm, CallCheck *cc, Node *head,
+                        Node **tail, KeyedArg *keyed, bool direct, Token *tok);
 Token *parse_custom_attr_args(VirtualMachine *vm, Token *name_tok, Token *tok,
                               Node **args, int *arg_count);
 void merge_param_names(Obj *fn, Type *decl_ty);

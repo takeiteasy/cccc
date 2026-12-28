@@ -1784,7 +1784,7 @@ static void check_sign_compare(VirtualMachine *vm, Node *lhs, Node *rhs,
 
 // A struct or union with a const member at any depth is not a modifiable
 // lvalue (C23 6.3.3.1).
-static bool has_const_member(Type *ty) {
+bool cc_has_const_member(Type *ty) {
     while (ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA))
         ty = ty->base;
     if (!ty || (ty->kind != TY_STRUCT && ty->kind != TY_UNION))
@@ -1796,7 +1796,7 @@ static bool has_const_member(Type *ty) {
                 return true;
             mt = mt->base;
         }
-        if (mt && (mt->is_const || has_const_member(mt)))
+        if (mt && (mt->is_const || cc_has_const_member(mt)))
             return true;
     }
     return false;
@@ -2308,7 +2308,7 @@ void add_type(VirtualMachine *vm, Node *node) {
             bool is_initialization = lhs_targets_initializing_var(
                 node->lhs, vm->compiler.initializing_var);
 
-            if ((node->lhs->ty->is_const || has_const_member(node->lhs->ty)) &&
+            if ((node->lhs->ty->is_const || cc_has_const_member(node->lhs->ty)) &&
                 !is_initialization) {
                 const char *msg =
                     node->lhs->ty->is_const

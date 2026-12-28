@@ -10,6 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Added
 
 - **Methods**: with `<cccc/methods.h>`, functions written in the body of a struct or union, or marked `@method`, are called as `v.len()` and `p->len()`. `static` ones and `@static_method` functions are called as `Vec2.make(1, 2)`, and `T.f(...)` reaches every method. See [methods.md](docs/methods.md).
+- **Keyed arguments and defaults**: with `<cccc/arguments.h>`, `f(1, .c = 3)` names the parameter an argument is for, and `int f(int a, int b @default(a + 1))` lets a call leave `b` out. Both work for functions, methods and `T.f()`, in `cccc run` and native builds.
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.

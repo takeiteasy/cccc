@@ -815,7 +815,8 @@ static const char *bundled_plugin(const char *name) {
            : !strcmp(name, "borrow") ? "cccc/borrow.h"
            : !strcmp(name, "safec")  ? "cccc/safec.h"
            : !strcmp(name, "methods") ? "cccc/methods.h"
-                                      : NULL;
+           : !strcmp(name, "arguments") ? "cccc/arguments.h"
+                                        : NULL;
 }
 
 // A path as given, else <name>.c in the -I directories.

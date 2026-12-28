@@ -14,7 +14,7 @@ int main(void) {
 EOF
 body='typedef struct V { int x; } V;'
 
-for lib in ownership checked borrow methods operators reflection; do
+for lib in ownership checked borrow methods arguments operators reflection; do
     printf '#pragma once\n#include <cccc/%s.h>\n%s\n' $lib "$body" >part.h
     for path in "" "-I$include"; do
         expect_exit 42 "$CCCC" run ${path:+"$path"} main.c

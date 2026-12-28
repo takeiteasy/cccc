@@ -33,6 +33,9 @@ struct CustomAttrUse {
     Token         *args_tok; // argument list not parsed yet, else NULL
     Token         *raw; // the argument tokens, for a handler that takes tokens
     bool           handled;  // the handler already ran, on a typedef
+    bool           is_default; // the @default of <cccc/arguments.h>
+    bool           expanding;  // its value is being parsed for a call
+    Type          *params;     // is_default: the list whose names it may use
 };
 
 typedef enum {

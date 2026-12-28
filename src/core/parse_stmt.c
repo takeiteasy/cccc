@@ -1629,8 +1629,9 @@ static Node *expr_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                        node->lhs->ty->kind == TY_VOID)) {
         bool        nodiscard = false;
         const char *what      = NULL;
-        if (node->lhs->kind == ND_FUNCALL && node->lhs->func_ty &&
-            node->lhs->func_ty->is_nodiscard) {
+        Node *call = node->lhs->call_prelude ? node->lhs->rhs : node->lhs;
+        if (call->kind == ND_FUNCALL && call->func_ty &&
+            call->func_ty->is_nodiscard) {
             nodiscard = true;
             what      = "function";
         } else if (node->lhs->ty && node->lhs->ty->is_nodiscard) {
@@ -1638,12 +1639,11 @@ static Node *expr_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             what      = "type";
         }
         if (nodiscard) {
-            if (node->lhs->func_ty &&
-                type_attrs(node->lhs->func_ty)->nodiscard_msg)
+            if (call->func_ty && type_attrs(call->func_ty)->nodiscard_msg)
                 warn_tok(
                     vm, node->tok, CCCC_WARN_NODISCARD,
                     "ignoring return value of %s declared with 'nodiscard': %s",
-                    what, type_attrs(node->lhs->func_ty)->nodiscard_msg);
+                    what, type_attrs(call->func_ty)->nodiscard_msg);
             else if (node->lhs->ty && type_attrs(node->lhs->ty)->nodiscard_msg)
                 warn_tok(
                     vm, node->tok, CCCC_WARN_NODISCARD,

@@ -886,6 +886,7 @@ void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var);
 Type *complex_type_for(VirtualMachine *vm, Type *base);
 void  complete_type_copies(VirtualMachine *vm, Type *ty);
 Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned);
+bool cc_has_const_member(Type *ty);
 void add_type(VirtualMachine *vm, Node *node);
 
 typedef enum {

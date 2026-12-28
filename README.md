@@ -80,6 +80,7 @@ int main(void) {
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](docs/methods.md)) |
+| **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](docs/arguments.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](docs/borrow.md)) |
 | **safe-c marks** | `<cccc/safec.h>` checks code marked for safe-c: `__counted_by(n)`, `_Owned`, `_Nullable` and more ([safec.md](docs/safec.md)) |
@@ -241,6 +242,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [borrow-lifetimes.md](docs/borrow-lifetimes.md) | Pointers that calls return or keep, and pointers to locals |
 | [borrow-strict.md](docs/borrow-strict.md) | `@borrowed` code, and what it does not prove |
 | [methods.md](docs/methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
+| [arguments.md](docs/arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](docs/checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |
