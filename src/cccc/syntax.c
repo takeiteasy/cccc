@@ -1908,15 +1908,16 @@ Token *cc_struct_type_tokens(VirtualMachine *vm, PendingStruct *p,
     return finish_list(vm, &head, cur);
 }
 
-// One list per function: what comes before the name, the name, the parameters
-// with what follows them, and the body, NULL for a prototype.
+// One list per function: what comes before the name, the name (`operator` and
+// the symbol for an operator), the parameters with what follows them, and the
+// body, NULL for a prototype.
 TokenSeq *cc_struct_function_seq(VirtualMachine *vm, PendingStruct *p) {
     TokenSeq *all = new_seq(vm);
     for (StructFn *fn = p->fns; fn; fn = fn->next) {
         TokenSeq *one = new_seq(vm);
         seq_add(vm, one, copy_range(vm, fn->start, fn->name), false);
-        seq_add(vm, one, copy_range(vm, fn->name, fn->name->next), false);
-        seq_add(vm, one, copy_range(vm, fn->name->next, fn->body), false);
+        seq_add(vm, one, copy_range(vm, fn->name, fn->params), false);
+        seq_add(vm, one, copy_range(vm, fn->params, fn->body), false);
         seq_add(vm, one,
                 equal(fn->body, "{") ? copy_range(vm, fn->body, fn->end) : NULL,
                 false);

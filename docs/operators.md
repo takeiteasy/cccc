@@ -89,6 +89,38 @@ l[2]++;
 
 The index can have any type, such as `const char *` for a map.
 
+## In the struct
+
+With [`<cccc/methods.h>`](methods.md) included as well, an operator can be
+written in the struct's body:
+
+```c
+#include <cccc/methods.h>
+#include <cccc/operators.h>
+
+typedef struct Num {
+    int n;
+    Num operator+(Num a, Num b) { return (Num){a.n + b.n}; }
+    bool operator==(const Num *a, const Num *b) { return a->n == b->n; }
+    int *operator[](Num *a, int i);       // defined elsewhere as Num_operator_index
+} Num;
+```
+
+- It becomes the function `Num_operator_add`, which
+  [links like a method](methods.md#functions-in-the-body): weak with a body,
+  `static inline` when marked `inline`.
+- One parameter is the struct or a pointer to it. `static` is an error.
+- Each symbol has one function per number of parameters. Write others outside
+  the struct with `@operator`.
+
+| Symbols | Names end in |
+|---|---|
+| `+` `-` `*` `/` `%` | `add` `sub` `mul` `div` `mod` |
+| unary `+` `-` `~` `!` | `pos` `neg` `compl` `not` |
+| `&` `\|` `^` `<<` `>>` | `and` `or` `xor` `shl` `shr` |
+| `==` `!=` `<` `<=` `>` `>=` `<=>` | `eq` `ne` `lt` `le` `gt` `ge` `cmp` |
+| `[]` | `index` |
+
 ## Scope
 
 - An operator applies from its declaration onward, in the input file it is

@@ -15,6 +15,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `RegisterMethod` and `RegisterStaticMethod` do the same from comptime code.
 - Attribute handlers take two new options: `tokens` leaves the arguments unparsed, for `AttrTargetTokens`, and `before_body` runs the handler before a function's body is parsed.
 - **Operators on structs**: with `<cccc/operators.h>`, `@operator("+")` makes a function `a + b` for a struct or union. All of C's arithmetic, comparison and unary operators and `[]` can be overloaded; `+=`, `++`, `!=` and `<` follow from them. See [operators.md](docs/operators.md).
+- Operators can be written in a struct's body, `Num operator+(Num a, Num b) { ... }`, with `<cccc/methods.h>` and `<cccc/operators.h>`.
+- `TypeSame(a, b)` compares two types in compile-time code, ignoring qualifiers.
 - `NodeIsConstant(node)` tells comptime code whether an expression is constant.
 - `RegisterConstructor(fn)` does what `@ctor` does from comptime code.
 - `[[cccc::comptime(struct_functions)]]` handles functions written in struct bodies.

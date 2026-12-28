@@ -614,6 +614,12 @@ Type *__builtin_ast_type_unqualified(Type *ty) {
     return vm ? unqualified(vm, ty) : NULL;
 }
 
+CC_BUILTIN(__builtin_ast_type_same, 2);
+bool __builtin_ast_type_same(Type *a, Type *b) {
+    VirtualMachine *vm = __builtin_current_vm;
+    return vm && a && b && is_compatible(unqualified(vm, a), unqualified(vm, b));
+}
+
 CC_BUILTIN(__builtin_ast_type_base, 1);
 Type *__builtin_ast_type_base(Type *ty) {
     if (!ty)

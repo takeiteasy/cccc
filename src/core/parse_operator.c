@@ -138,6 +138,17 @@ void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
                     break;
                 }
         }
+        Token *params = cc_operator_params(tok);
+        if (params) { // `operator+(` in a struct body
+            Token      *sym = tok->next;
+            char        s[8];
+            const char *found;
+            snprintf(s, sizeof s, "%.*s%.*s", sym->len, sym->loc,
+                     sym->next == params ? 0 : sym->next->len, sym->next->loc);
+            if ((found = cc_overloadable_operator(s)))
+                strarray_push(&overloads, (char *)found);
+            continue;
+        }
         if ((equal(tok, "operator") || cc_is_operator_bind(tok)) &&
             equal(tok->next, "(") && tok->next->next->kind == TK_STR) {
             char *s = tok_lit(tok->next->next)->str;
@@ -328,7 +339,7 @@ const char cc_operator_bind_text[] = "__cccc_operator_bind";
 // The function <cccc/operators.h> defines for `<=>`.
 #define THREEWAY_FUNCTION "__cccc_threeway"
 
-static bool operators_included(VirtualMachine *vm) {
+bool cc_operators_included(VirtualMachine *vm) {
     for (MacroFn *m = vm->compiler.comptime.macro_fns; m; m = m->next)
         if (!strcmp(m->name, THREEWAY_FUNCTION))
             return true;
@@ -358,7 +369,7 @@ static OperatorDef *parse_spec(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *str = tok;
     if (str->kind != TK_STR)
         error_tok(vm, str, "expected the operator's spelling in quotes");
-    if (!operators_included(vm))
+    if (!cc_operators_included(vm))
         error_tok(vm, str,
                   "defining an operator needs #include <cccc/operators.h>");
 
@@ -465,7 +476,7 @@ void cc_bind_operators(VirtualMachine *vm, Obj *fn, VarAttr *attr) {
                       "[[cccc::operator]] is only allowed at file scope");
         def->bound = true;
         if (def->overloads) {
-            cc_bind_overload(vm, fn, def->overloads, def->tok);
+            cc_bind_overload(vm, fn, def->overloads, fn->tok ? fn->tok : def->tok);
             continue;
         }
         int params = 0;

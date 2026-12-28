@@ -76,7 +76,7 @@ int main(void) {
 |---|---|
 | **Compile-time macros** | `[[cccc::comptime]]` functions run during compilation: rewrite call sites, generate functions, globals and types ([macros.md](docs/macros.md)) |
 | **Syntax macros and readers** | Comptime functions that rewrite tokens, or turn backtick text into C, before the parse ([macros-syntax.md](docs/macros-syntax.md), [macros-readers.md](docs/macros-readers.md)) |
-| **Custom operator spellings** | New spellings such as `**.` for your functions. `<=>` and `^^` come from `<cccc/operators.h>`. C's own operators cannot be overloaded ([macros-operators.md](docs/macros-operators.md)) |
+| **Custom operators** | `<cccc/operators.h>`: `+`, `==`, `[]` and the rest on structs ([operators.md](docs/operators.md)), new spellings such as `**.`, and `<=>` ([macros-operators.md](docs/macros-operators.md)) |
 | **Pragma handlers** | Comptime functions that handle your own `#pragma` lines and `begin`/`end` blocks ([macros-pragmas.md](docs/macros-pragmas.md)) |
 | **Attributes** | GNU `__attribute__`, C23 `[[...]]` and the `@name` shorthand ([attributes.md](docs/attributes.md)) |
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](docs/methods.md)) |
@@ -202,7 +202,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [macros-readers.md](docs/macros-readers.md) | Readers: raw text or files to C |
 | [macros-pragmas.md](docs/macros-pragmas.md) | Pragma handlers and the built-in pragmas |
 | [macros-regions.md](docs/macros-regions.md) | Named regions of source |
-| [macros-operators.md](docs/macros-operators.md) | Custom operator spellings, `<=>` and `^^` |
+| [macros-operators.md](docs/macros-operators.md) | Custom operator spellings and `<=>` |
 | [driver.md](docs/driver.md) | Compiling and running other programs from comptime code |
 | [comptime-policy.md](docs/comptime-policy.md) | What comptime code may call, and `--comptime-allow` |
 | [comptime-limits.md](docs/comptime-limits.md) | Memory confinement and node-list checks for comptime code |
@@ -245,6 +245,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [methods.md](docs/methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [arguments.md](docs/arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [constructors.md](docs/constructors.md) | `Vec2(3, 4)`, `int y = 0;` in a struct and `@ctor`: constructing structs and unions |
+| [operators.md](docs/operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](docs/checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
 | [checked-pointers-interfaces.md](docs/checked-pointers-interfaces.md) | Checks at calls, returns and stores; bounds casts and `dynamic_check` |

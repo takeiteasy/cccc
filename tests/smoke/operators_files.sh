@@ -46,4 +46,21 @@ expect_exit 42 ./app
 printf 'typedef struct { int x; } Vec;\nint main(void) { return ((Vec){1} + (Vec){1}).x; }\n' >other.c
 "$CCCC" run two.c other.c 2>err && fail "overload seen in another file"
 grep -q 'invalid operands to +' err || fail "message: $(cat err)"
+
+# Operators in a struct's body, in a header two files share.
+cat >num.h <<'EOF3'
+#pragma once
+#include <cccc/methods.h>
+#include <cccc/operators.h>
+typedef struct Num {
+    int n;
+    Num operator+(Num a, Num b) { return (Num){a.n + b.n}; }
+    inline Num operator*(Num a, int k) { return (Num){a.n * k}; }
+} Num;
+EOF3
+printf '#include "num.h"\nNum two(void);\nint main(void) { return ((Num){20} * 2 + two()).n; }\n' >main.c
+printf '#include "num.h"\nNum two(void) { return (Num){1} + (Num){1}; }\n' >two.c
+expect_exit 42 "$CCCC" run main.c two.c
+"$CCCC" main.c two.c -o app || fail "native build with operators in a struct"
+expect_exit 42 ./app
 exit 0

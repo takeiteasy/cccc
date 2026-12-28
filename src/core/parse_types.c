@@ -2630,6 +2630,21 @@ static bool is_no_type(Token *tok) {
     return false;
 }
 
+// The "(" of `operator+(`, an operator written as a function's name. `int
+// operator[3];` and `int operator = (1);` declare a member.
+Token *cc_operator_params(Token *tok) {
+    Token *t = tok->next;
+    if (!equal(tok, "operator") || t->kind != TK_PUNCT || equal(t, "(") ||
+        equal(t, "=") || equal(t, ",") || equal(t, ":") || equal(t, ";") ||
+        equal(t, ")"))
+        return NULL;
+    t = equal(t, "<=") && equal(t->next, ">") && !t->next->has_space
+            ? t->next->next
+        : equal(t, "[") ? (equal(t->next, "]") ? t->next->next : t)
+                        : t->next;
+    return equal(t, "(") ? t : NULL;
+}
+
 // Whether tok starts `type name(...);` or `type name(...) { ... }`, which no
 // member does; `T (x);` declares a member x.
 static bool is_struct_function(Token *tok, StructFn *fn) {
@@ -2644,6 +2659,12 @@ static bool is_struct_function(Token *tok, StructFn *fn) {
             prev = NULL;
             continue;
         }
+        Token *op = cc_operator_params(t);
+        if (op && (typed || (prev && !is_no_type(prev)))) {
+            typed = true;
+            prev  = t;
+            t     = op;
+        }
         if (equal(t, ";") || equal(t, "{") || equal(t, "}") || equal(t, "=") ||
             equal(t, ",") || equal(t, "[") || equal(t, ":"))
             return false;
@@ -2653,7 +2674,7 @@ static bool is_struct_function(Token *tok, StructFn *fn) {
             t    = t->next;
             continue;
         }
-        if (!prev || equal(t->next, "*") || equal(t->next, "^"))
+        if (!prev || (!op && (equal(t->next, "*") || equal(t->next, "^"))))
             return false;
         Token *after = skip_group(t);
         if (prev->kind != TK_IDENT) { // typeof(...), _BitInt(...)
@@ -2666,8 +2687,9 @@ static bool is_struct_function(Token *tok, StructFn *fn) {
             t = after;
         if (!typed || (!equal(after, ";") && !equal(after, "{")))
             return false;
-        fn->name = prev;
-        fn->body = after;
+        fn->name   = prev;
+        fn->params = t;
+        fn->body   = after;
         fn->end  = equal(after, "{") ? skip_group(after) : after->next;
         return true;
     }
@@ -2747,6 +2769,13 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
 
     while (!equal(tok, "}")) {
         StructFn fn;
+        if (!vm->compiler.comptime.in_macro_mode &&
+            is_struct_function(tok, &fn) && fn.params != fn.name->next &&
+            (!takes_functions || !cc_operators_included(vm)))
+            error_tok(vm, fn.name,
+                      "an operator in a struct or union needs "
+                      "#include <cccc/%s.h>",
+                      takes_functions ? "operators" : "methods");
         if (takes_functions && is_struct_function(tok, &fn)) {
             queue_struct_function(vm, ty, fn);
             tok = fn.end;

@@ -30,7 +30,8 @@
  *
  * A function written in the body of a struct or union `T` is the method of that
  * name and becomes the function `T_name`; `static` there makes it a static
- * method.
+ * method. With <cccc/operators.h>, `T operator+(T a, T b)` there overloads an
+ * operator.
  */
 
 #ifndef __CCCC_METHODS_H
@@ -100,6 +101,49 @@ __cccc_struct_method(AttrTarget *target) {
     RegisterMethod(AttrTargetObj(target), type, TokText(TokExpectIdent(args)));
 }
 
+// The struct an operator is written in, which one operand has to be.
+[[cccc::comptime(attribute("__struct_operator"), tokens, before_body)]] void
+__cccc_struct_operator(AttrTarget *target) {
+    Type *type = TokExpectType(TokOpen(AttrTargetTokens(target)));
+    Type *fn   = AttrTargetType(target);
+    for (int i = 0; i < TypeParamCount(fn); i++) {
+        Type *param = TypeParamAt(fn, i);
+        if (TypeSame(TypeKind(param) == TK_PTR ? TypeBase(param) : param, type))
+            return;
+    }
+    __cccc_method_error(target,
+                        "an operator in a struct or union needs a parameter of "
+                        "that type or a pointer to it");
+}
+
+// What `T_operator_...` ends in, or 0 for a symbol that cannot be overloaded.
+[[cccc::comptime]] const char *__cccc_operator_name(const char *symbol,
+                                                    bool        is_unary) {
+    const char *names[][2] = {
+        {"+", "add"}, {"-", "sub"}, {"*", "mul"},  {"/", "div"},
+        {"%", "mod"}, {"&", "and"}, {"|", "or"},   {"^", "xor"},
+        {"<<", "shl"}, {">>", "shr"}, {"==", "eq"}, {"!=", "ne"},
+        {"<", "lt"},  {"<=", "le"}, {">", "gt"},   {">=", "ge"},
+        {"<=>", "cmp"}, {"[]", "index"}, {"~", "compl"}, {"!", "not"}};
+    if (is_unary && !strcmp(symbol, "-"))
+        return "neg";
+    if (is_unary && !strcmp(symbol, "+"))
+        return "pos";
+    for (int i = 0; i < sizeof(names) / sizeof(*names); i++)
+        if (!strcmp(names[i][0], symbol))
+            return names[i][1];
+    return 0;
+}
+
+[[cccc::comptime]] bool __cccc_one_parameter(Token *params) {
+    TokCursor *c = TokOpen(params);
+    TokExpectPunct(c, "(");
+    while (!TokAtEnd(c))
+        if (TokIs(TokNext(c), ","))
+            return false;
+    return true;
+}
+
 // clang-format off
 [[cccc::comptime(struct_functions)]] TokenSeq *
 __cccc_struct_methods(Type *owner, Token *type, TokenSeq *functions) {
@@ -124,14 +168,36 @@ __cccc_struct_methods(Type *owner, Token *type, TokenSeq *functions) {
                          TokIs(word, "__inline__");
             before = `${before} ${word}`;
         }
+        const char *own    = TokText(name);
+        char        made[32];
+        Token      *symbol = 0;
+        TokCursor  *op     = TokOpen(name);
+        TokNext(op); // `operator`
+        if (!TokAtEnd(op)) {
+            char text[16];
+            strcpy(text, "\"");
+            while (!TokAtEnd(op)) {
+                Token *part = TokNext(op);
+                strcat(text, TokIs(part, "[") ? "[]" : TokText(part));
+            }
+            const char *known = __cccc_operator_name(text + 1, __cccc_one_parameter(params));
+            if (is_static)
+                TokError(TokOpen(name), "an operator cannot be static");
+            if (!known)
+                TokError(TokOpen(name), "this operator cannot be overloaded");
+            symbol = Tokenize(strcat(text, "\""));
+            own = strcat(strcpy(made, "operator_"), known);
+        }
         // A header with the struct links from several files.
         Token *linkage = is_inline ? `[[maybe_unused]] static`
                          : body    ? `[[gnu::weak]]`
                                    : 0;
         Token *kind    = is_static ? `static_method` : `__struct_method`;
-        Token *mark    = `[[cccc::${kind}(${type}, ${name})]]`;
-        char      full[strlen(prefix) + strlen(TokText(name)) + 2];
-        strcat(strcat(strcpy(full, prefix), "_"), TokText(name));
+        Token *mark    = symbol
+                             ? `[[cccc::operator(${symbol}), cccc::__struct_operator(${type})]]`
+                             : `[[cccc::${kind}(${type}, ${name})]]`;
+        char      full[strlen(prefix) + strlen(own) + 2];
+        strcat(strcat(strcpy(full, prefix), "_"), own);
         name  = TokRename(name, full);
         Token *head = `${mark} ${linkage} ${before} ${name} ${params}`;
         decls = `${decls} ${head};`;

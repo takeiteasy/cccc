@@ -5013,6 +5013,10 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
         }
 
         if (!pm->is_compiled) {
+            if (cc_tooling(vm)->no_comptime)
+                error_tok(vm, node->tok,
+                          "this runs a comptime function and -fno-comptime is "
+                          "set");
             error_tok(vm, node->tok, "macro '%s' failed to compile",
                       node_misc(node)->macro_name);
             return node;

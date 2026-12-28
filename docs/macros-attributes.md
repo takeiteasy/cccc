@@ -152,7 +152,7 @@ TokenSeq *functions(Type *owner, Token *type, TokenSeq *functions) { ... }
 |---|---|
 | `owner` | The struct or union, complete |
 | `type` | Its name as written in C: `Vec2`, `struct S` |
-| `functions` | One `TokenSeq *` per function: what comes before the name, the name, the parameters and what follows them, and the body, `NULL` for a prototype |
+| `functions` | One `TokenSeq *` per function: what comes before the name, the name (`operator` and the symbol for `operator+(...)`), the parameters and what follows them, and the body, `NULL` for a prototype |
 
 It runs after the declaration that holds the struct and returns a `TokenSeq *` of
 two entries: declarations and definitions. Both are parsed there at file scope.

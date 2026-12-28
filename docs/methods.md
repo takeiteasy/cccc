@@ -28,6 +28,7 @@ is `examples/methods/vec.c`.
 | Write | To get |
 |---|---|
 | A function in the struct's body | the method of that name, a function `Vec2_len` |
+| `T operator+(T a, T b)` in the body | an [operator](operators.md#in-the-struct), with `<cccc/operators.h>` |
 | `@method` on a function | a method of its first parameter's type, under the function's own name |
 | `@method(len)` | the same, called `len` |
 | `static` in the body | a [static method](#static-methods), without a receiver |

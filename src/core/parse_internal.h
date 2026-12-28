@@ -369,6 +369,8 @@ CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
 void mark_struct_function_files(VirtualMachine *vm, Token *tok);
+Token *cc_operator_params(Token *tok);
+bool cc_operators_included(VirtualMachine *vm);
 void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok);
 void cc_mark_construction_files(VirtualMachine *vm, Token *tok);
 void cc_mark_operator_files(VirtualMachine *vm, Token *tok);

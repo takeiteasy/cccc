@@ -89,6 +89,7 @@ bool __builtin_ast_type_is_atomic(Type *ty);
 /*! @brief The type without const, volatile, restrict or _Atomic.
  * @param ty Type, or NULL. */
 Type *__builtin_ast_type_unqualified(Type *ty);
+bool __builtin_ast_type_same(Type *a, Type *b);
 
 /*! @brief Return the element type of a pointer or array.
  * @param ty The pointer/array type to inspect.
@@ -537,6 +538,11 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 /*! @def TypeUnqualified
  * @brief The type without const, volatile, restrict or _Atomic. */
 #define TypeUnqualified(ty) __builtin_ast_type_unqualified(ty)
+/*! @def TypeSame
+ * @brief Test whether two types are the same, apart from their qualifiers.
+ * @param a The first type.
+ * @param b The second type. */
+#define TypeSame(a, b) __builtin_ast_type_same(a, b)
 /*! @def TypeIsConst
  * @brief Test whether a type is const-qualified.
  * @param ty The type to inspect. */

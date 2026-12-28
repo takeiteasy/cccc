@@ -227,18 +227,18 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im) {
     }
 }
 
-// Convert op= operators to expressions containing an assignment.
-//
-// A plain variable `A op= B` is converted to `A = A op B`. Otherwise
-// `A op= C` is converted to ``tmp = &A, *tmp = *tmp op B`, and a member
-// `A.x op= C` to `tmp = &A, (*tmp).x = (*tmp).x op C` to handle assignments
-// to bitfields.
 static void reject_atomic_update(VirtualMachine *vm, Token *tok) {
     error_tok(vm, tok,
               "an overloaded operator cannot update an _Atomic struct "
               "atomically; load it, change the copy and store that");
 }
 
+// Convert op= operators to expressions containing an assignment.
+//
+// A plain variable `A op= B` is converted to `A = A op B`. Otherwise
+// `A op= C` is converted to ``tmp = &A, *tmp = *tmp op B`, and a member
+// `A.x op= C` to `tmp = &A, (*tmp).x = (*tmp).x op C` to handle assignments
+// to bitfields.
 // `A op= B` where op is an overloaded operator (binary is the call): A = op(A,
 // B), with A evaluated once.
 static Node *overloaded_assign(VirtualMachine *vm, Node *call, bool yield_old) {

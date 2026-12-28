@@ -97,7 +97,8 @@ typedef struct PendingAttrs {
 typedef struct StructFn {
     struct StructFn *next;
     Token           *start;  // up to `name`: what comes before the name
-    Token           *name;
+    Token           *name;   // `operator` for an operator
+    Token           *params; // the "("
     Token           *body;   // its "{", or the ";" of a prototype
     Token           *end;    // the token after the declaration
 } StructFn;
