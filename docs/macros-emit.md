@@ -15,6 +15,7 @@ Preprocessor directives in the primary file's runtime code (outside comptime blo
 
 | Case | Behaviour |
 |---|---|
+| `#if` that names `__CCCC__`, or a macro defined under one | Left out, since cccc has already decided it; the lines of the branch it took stay |
 | Extra input files | Contribute no directives: they are comptime-support modules. Put a directive in an [emit block](#emit-blocks), or a needed header in a `shared` block. |
 | Repeated emitted `#include` | Deduplicated; other emitted directives keep source order |
 | Plain unconditional directive | Always ahead of every generated declaration |
@@ -72,6 +73,19 @@ gen_windows_helpers();
 #endif
 #pragma cccc emit end
 ```
+
+A block in a header reaches the output once. If the host compiler reads that header through an `#include` in the output, the block's own text is not printed again. A block it cannot see there, because the header puts it inside `#ifdef __CCCC__`, is printed:
+
+```c
+// part.h
+#ifdef __CCCC__
+#pragma cccc emit begin
+int helper(int a) { return a + 1; }   // printed below #include "part.h"
+#pragma cccc emit end
+#endif
+```
+
+A header that also defines `helper` for other compilers, in an `#else`, conflicts with the printed one: the host compiler reports a redefinition.
 
 Macros such as `AssertEq` or `Executable` are **not** expanded inside, so use the `__builtin_*` functions directly.
 

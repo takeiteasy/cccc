@@ -6908,10 +6908,6 @@ static void settle_pending_directives(VirtualMachine *vm) {
             hashmap_put(&vm->compiler.emit_include_paths, p->line,
                         (void *)p->path);
 
-        // The text of its emit blocks is replayed already.
-        // TODO(#537): an #include in the input itself is replayed as well
-        if (hashmap_get(&vm->compiler.emit_block_files, p->path))
-            continue;
         EmitEvent *ev = arena_alloc(&vm->compiler.parser_arena, sizeof(*ev));
         memset(ev, 0, sizeof(*ev));
         ev->kind   = CCCC_EMIT_SOURCE;
@@ -6926,9 +6922,33 @@ static void settle_pending_directives(VirtualMachine *vm) {
     vm->compiler.emit_directives_settled_len = lines->len;
 }
 
+// Drops the emit block lines that the host reads in a header itself.
+static void drop_host_read_lines(VirtualMachine *vm) {
+    EmitEvent **at = &vm->compiler.emit_events_head, *last = NULL;
+    const char *file  = NULL;
+    bool        reads = false;
+    while (*at) {
+        EmitEvent *ev = *at;
+        if (ev->file && ev->file != file) {
+            file  = ev->file;
+            reads = !cc_file_is_command_line_input(vm, file) &&
+                    cc_host_reads_file(vm, file);
+        }
+        if (ev->file && !ev->guarded && reads) {
+            *at = ev->next;
+            continue;
+        }
+        last = ev;
+        at   = &ev->next;
+    }
+    vm->compiler.emit_events_tail = last;
+}
+
 void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           bool generated_only, bool emit_test_harness) {
     settle_pending_directives(vm);
+    if (generated_only)
+        drop_host_read_lines(vm);
     // [[cccc::test]] bodies are emitted only for the harness that runs them.
     SerializeArgs args = {f,
                           vm,

@@ -2027,7 +2027,7 @@ void cc_destroy(VirtualMachine *vm) {
     hashmap_deinit(&c->cccc_only_files);
     hashmap_deinit(&c->include_children);
     hashmap_deinit(&c->cccc_only_cache);
-    hashmap_deinit(&c->emit_block_files);
+    hashmap_deinit(&c->included_from);
     hashmap_deinit(&c->cccc_bundled_files);
     hashmap_deinit(&c->cccc_bundled_include_dirs);
     hashmap_deinit(&c->captured_include_targets);

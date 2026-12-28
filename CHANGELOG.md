@@ -23,6 +23,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `++`, `--` and `op=` on a member of an anonymous struct or union change that member in native builds. They wrote over the start of the enclosing struct.
 - `packed` on a single member packs it: `struct { char c; int x __attribute__((packed)); }` is 5 bytes, as in clang and gcc, not 8. An `aligned(N)` that comes from a member's typedef no longer survives `packed`. **Such structs change size.**
 
+- An emit block in a header reaches `--emit=lowered` output once. The block was printed below the `#include` of its header, which the host compiler reported as a redefinition.
+- An emit block or `#include` inside `#ifdef __CCCC__` in the main input reaches `--emit=lowered` output without the `#ifdef`, which hid it from the host compiler.
+
 ### Changed
 
 - **An unknown `@name` or `[[cccc::name]]` is an error**, not a warning, so a misspelled mark, or one whose library is not included, is no longer ignored.

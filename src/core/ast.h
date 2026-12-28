@@ -453,6 +453,8 @@ typedef struct EmitEvent {
     struct EmitEvent *next;
     EmitEventKind     kind;
     bool              in_body; // a line inside braces: nothing goes before it
+    bool              guarded; // its file hides it from the host
+    const char       *file;    // where an emit block's line is written
     char             *source;
     Obj              *obj;
 } EmitEvent;

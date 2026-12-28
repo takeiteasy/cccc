@@ -654,7 +654,7 @@ typedef struct Compiler {
     PendingDirective *pending_directives; // the last one read
     bool *emit_directives_settled; // per line: it was a pending one
     int   emit_directives_settled_len;
-    HashMap emit_block_files; // files with an emit block -> (void*)1
+    HashMap included_from; // file -> IncludedFrom list, for --emit=lowered
     int *emit_directives_tu_starts; // per-command-line-input
                                     // starting index into emit_directives
                                     // (one entry per TU, set once in main.c's

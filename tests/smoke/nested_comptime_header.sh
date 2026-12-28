@@ -83,6 +83,6 @@ done
 
 # Generated C holds each definition once.
 expect_exit 0 "$CCCC" --emit=lowered -Ilib direct.c -o direct.gen.c
-[ "$(grep -c 'int helper' direct.gen.c)" = 1 ] || fail "helper is not there once"
-if grep -q 'emit\.h"' direct.gen.c; then fail "emit.h is included too"; fi
+grep -q '#include "inc/emit.h"' direct.gen.c || fail "emit.h is not included"
+if grep -q 'int helper' direct.gen.c; then fail "helper is there twice"; fi
 grep -q '#include "inc/plain.h"' direct.gen.c || fail "plain.h is not included"

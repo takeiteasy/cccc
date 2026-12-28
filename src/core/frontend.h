@@ -148,6 +148,9 @@ void cc_execute_inline_macros(VirtualMachine *vm, Token **input_tokens,
 bool cc_is_dropped_comptime_global(VirtualMachine *vm, const char *name,
                                    int len);
 bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename);
+// Whether the host compiler reads a header through the #include lines that
+// --emit=lowered prints.
+bool cc_host_reads_file(VirtualMachine *vm, const char *name);
 bool cc_file_is_cccc_bundled(VirtualMachine *vm,
                              const char     *filename);
 bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm,

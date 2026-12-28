@@ -11,7 +11,16 @@ typedef struct CondIncl {
     enum { IN_THEN, IN_ELIF, IN_ELSE } ctx;
     Token *tok;
     bool   included;
+    bool   by_cccc; // the host may decide it differently: it names __CCCC__
+    bool   settled; // left out of --emit=lowered: cccc has decided it
 } CondIncl;
+
+// One #include of a file.
+typedef struct IncludedFrom {
+    struct IncludedFrom *next;
+    const char          *file;    // the file with the #include
+    bool                 guarded; // that file hides it from the host
+} IncludedFrom;
 
 typedef struct CustomAttrUse CustomAttrUse;
 struct CustomAttrUse {

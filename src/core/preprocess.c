@@ -104,6 +104,7 @@ struct Macro {
     int               use_count; // number of times this macro has been expanded
     Token *define_tok; // token at the #define site (the macro name token)
     bool   is_guard;   // an include guard of its file
+    bool   by_cccc;    // defined where a conditional names __CCCC__
 };
 
 static Token *preprocess2(VirtualMachine *vm, Token *tok);
@@ -118,6 +119,7 @@ static char *include_resolve(VirtualMachine *vm, const char *name, char *why,
     return vm->include_resolver->resolve(vm, name, why, why_len);
 }
 static Macro *find_macro(VirtualMachine *vm, Token *tok);
+static bool guarded_by_cccc(VirtualMachine *vm, const File *file);
 static bool probe_function_definition(Token *tok);
 static void queue_file_undef(VirtualMachine *vm, Token *name);
 static void queue_comptime_entry(VirtualMachine *vm, ComptimeKind kind,
@@ -594,6 +596,46 @@ static void record_include_edge(VirtualMachine *vm, const char *parent,
     // A new edge only changes an answer if it leads to a cccc-only closure.
     if (cc_file_is_cccc_only(vm, child_path))
         hashmap_deinit(&vm->compiler.cccc_only_cache);
+}
+
+// Notes an #include for cc_host_reads_file.
+static void record_included_from(VirtualMachine *vm, Token *start,
+                                 const char *path) {
+    if (!vm->compiler.emit_generated_only || !start->file)
+        return;
+    IncludedFrom *in = arena_alloc(&vm->compiler.parser_arena, sizeof *in);
+    const char   *key = cc_canonical_path_key(vm, path);
+    *in = (IncludedFrom){hashmap_get(&vm->compiler.included_from, key),
+                         start->file->name, guarded_by_cccc(vm, start->file)};
+    hashmap_put(&vm->compiler.included_from, key, in);
+}
+
+static bool host_reads(VirtualMachine *vm, const char *name, HashMap *visited) {
+    const char *key = cc_canonical_path_key(vm, name);
+    if (cc_file_is_cccc_only(vm, name) || hashmap_get(visited, key))
+        return false;
+    hashmap_put(visited, key, (void *)1);
+    for (IncludedFrom *in = hashmap_get(&vm->compiler.included_from, key); in;
+         in = in->next) {
+        if (cc_file_is_command_line_input(vm, in->file)) {
+            if (!strcmp(in->file, vm->compiler.primary_file->name) ||
+                cc_file_is_cccc_only(vm, in->file))
+                return true;
+        } else if (!strcmp(in->file, CCCC_PRELUDE_FILE) ||
+                   // its #includes are printed without its conditionals
+                   cc_file_is_cccc_only(vm, in->file) ||
+                   (!in->guarded && host_reads(vm, in->file, visited))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool cc_host_reads_file(VirtualMachine *vm, const char *name) {
+    HashMap visited = {0};
+    bool    reads   = host_reads(vm, name, &visited);
+    hashmap_deinit(&visited);
+    return reads;
 }
 
 // true if `filename` itself uses cccc-only routing, or plain-
@@ -2352,6 +2394,50 @@ static long pp_const_expr(VirtualMachine *vm, Token **rest, Token *expr) {
     return val;
 }
 
+// Whether a conditional's line, before expansion, asks for something only cccc
+// has, or for a macro that such a conditional defined.
+static bool line_names_cccc(VirtualMachine *vm, Token *tok) {
+    for (; tok->kind != TK_EOF && !tok->at_bol; tok = tok->next) {
+        if (tok->kind != TK_IDENT)
+            continue;
+        if (equal(tok, "__CCCC__"))
+            return true;
+        if (equal(tok, "__has_include") || equal(tok, "__has_c_attribute")) {
+            Token *arg = tok->next;
+            if (equal(arg, "("))
+                arg = arg->next;
+            if (arg->kind == TK_STR ? !strncmp(arg->loc, "\"cccc/", 6)
+                                    : equal(equal(arg, "<") ? arg->next : arg,
+                                            "cccc"))
+                return true;
+        }
+        Macro *m = find_macro(vm, tok);
+        if (m && m->by_cccc)
+            return true;
+    }
+    return false;
+}
+
+// Whether the host may decide the conditional directive `tok` differently. In
+// an input it does not: the output has the branch cccc took.
+static bool cccc_decides(VirtualMachine *vm, Token *tok) {
+    return line_names_cccc(vm, tok->next) &&
+           !cc_file_is_command_line_input(vm, tok->file->name) &&
+           !cc_file_is_own_header(vm, tok->file->name);
+}
+
+static void note_cccc_decides(CondIncl *ci, bool decides) {
+    ci->by_cccc |= decides;
+}
+
+// Whether a conditional open in `file` itself depends on cccc.
+static bool guarded_by_cccc(VirtualMachine *vm, const File *file) {
+    for (CondIncl *ci = vm->compiler.cond_incl; ci; ci = ci->next)
+        if (ci->by_cccc && ci->tok->file == file)
+            return true;
+    return false;
+}
+
 static CondIncl *push_cond_incl(VirtualMachine *vm, Token *tok, bool included) {
     CondIncl *ci = arena_alloc(&vm->compiler.parser_arena, sizeof(CondIncl));
     memset(ci, 0, sizeof(CondIncl));
@@ -2705,6 +2791,7 @@ static void read_macro_definition(VirtualMachine *vm, Token **rest,
                       name_tok);
         note_member_alias_macro(vm, name_tok, m->body);
     }
+    m->by_cccc = guarded_by_cccc(vm, name_tok->file);
     // The macro keeps name_tok (define_tok) and copies of its body; the rest
     // of the line is dead.
     release_skipped(vm, name_tok, name_tok->next, *rest);
@@ -4310,6 +4397,60 @@ static PPDir pp_directive(Token *tok) {
             break;
     }
     return PP_NONE;
+}
+
+// Whether a line of the group that the conditional directive `tok` opens names
+// cccc.
+static bool group_names_cccc(VirtualMachine *vm, Token *tok) {
+    if (line_names_cccc(vm, tok->next))
+        return true;
+    int depth = 0;
+    for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
+        if (!is_hash(t))
+            continue;
+        switch (pp_directive(t->next)) {
+            case PP_IF:
+            case PP_IFDEF:
+            case PP_IFNDEF:
+                depth++;
+                break;
+            case PP_ENDIF:
+                if (depth-- == 0)
+                    return false;
+                break;
+            case PP_ELIF:
+            case PP_ELIFDEF:
+            case PP_ELIFNDEF:
+                if (depth == 0 && line_names_cccc(vm, t->next->next))
+                    return true;
+                break;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+// Whether --emit=lowered leaves out the conditional directive `tok`. The
+// branch not taken is not recorded, so the lines of the other one stand alone.
+static bool settles_conditional(VirtualMachine *vm, Token *tok) {
+    if (!vm->compiler.emit_generated_only ||
+        !cc_file_is_command_line_input(vm, tok->file->name))
+        return false;
+    switch (pp_directive(tok)) {
+        case PP_IF:
+        case PP_IFDEF:
+        case PP_IFNDEF:
+            return group_names_cccc(vm, tok);
+        case PP_ELIF:
+        case PP_ELIFDEF:
+        case PP_ELIFNDEF:
+        case PP_ELSE:
+        case PP_ENDIF:
+            return vm->compiler.cond_incl && vm->compiler.cond_incl->settled;
+        default:
+            return false;
+    }
 }
 
 // The attribute `__name` / `__name__` is a keyword spelling of, or NULL.
@@ -7050,7 +7191,6 @@ static Token *pragma_emit(VirtualMachine *vm, Token *tok, Token *name) {
     ComptimeCtxEntry *top = ctx_top(vm);
     if (top && top->type == CTX_EMIT)
         error_tok(vm, tok, "#pragma cccc emit: blocks cannot be nested");
-    hashmap_put(&vm->compiler.emit_block_files, tok->file->name, (void *)1);
     ctx_push(vm, CTX_EMIT, true, tok->file, tok);
     return skip_line(vm, after->next);
 }
@@ -7403,8 +7543,12 @@ static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
         b->before = before;
     }
     cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
-    if (vm->compiler.emit_events_tail != before)
-        vm->compiler.emit_events_tail->in_body = in_body;
+    EmitEvent *ev = vm->compiler.emit_events_tail;
+    if (ev == before)
+        return;
+    ev->in_body = in_body;
+    ev->file    = start->file->name;
+    ev->guarded = guarded_by_cccc(vm, start->file);
 }
 
 // The block ended after `cur`. One that ends inside a body or an unfinished
@@ -7875,7 +8019,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 // the host; only its #includes are replayed there.
                 if (!(vm->compiler.emit_generated_only &&
                       !cc_file_is_command_line_input(vm, start->file->name) &&
-                      pp_directive(tok) != PP_INCLUDE))
+                      pp_directive(tok) != PP_INCLUDE) &&
+                    !settles_conditional(vm, tok))
                     cc_record_emit_source(vm, _ac_line);
                 if (pp_directive(tok) == PP_INCLUDE)
                     ac_include_line = _ac_line;
@@ -7941,6 +8086,7 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
             }
         }
 
+        bool settled = settles_conditional(vm, tok);
         switch (pp_directive(tok)) {
             case PP_INCLUDE: {
                 bool         is_dquote;
@@ -8024,6 +8170,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                         include_resolve(vm, filename, why, sizeof why);
                     if (!cache_path)
                         error_tok(vm, start->next, "%s", why);
+                    if (brace_depth == 0)
+                        record_included_from(vm, start, cache_path);
                     // Track URL -> cache path mapping for error reporting
                     hashmap_put(&vm->compiler.url_to_path, cache_path,
                                 (void *)filename);
@@ -8050,6 +8198,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     char *path =
                         format_relative_path(vm, start->file->name, filename);
                     if (file_exists(path)) {
+                        if (brace_depth == 0)
+                            record_included_from(vm, start, path);
                         record_include_edge(
                             vm, start->file ? start->file->name : NULL,
                             path);
@@ -8237,6 +8387,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                     }
                 }
 
+                if (brace_depth == 0)
+                    record_included_from(vm, start, path ? path : filename);
                 record_include_edge(vm, start->file ? start->file->name : NULL,
                                     path ? path : filename);
                 if (ac_include_line) {
@@ -8321,8 +8473,11 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 tok = skip_line(vm, tok->next);
                 break;
             case PP_IF: {
-                long val = eval_const_expr(vm, &tok, tok);
-                push_cond_incl(vm, start->next, val);
+                bool by_cccc = cccc_decides(vm, tok);
+                long val     = eval_const_expr(vm, &tok, tok);
+                CondIncl *ci = push_cond_incl(vm, start->next, val);
+                note_cccc_decides(ci, by_cccc);
+                ci->settled  = settled;
                 if (!val)
                     tok = skip_cond_incl(vm, start, tok);
                 break;
@@ -8331,7 +8486,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 Macro *ifdef_m = find_macro(vm, tok->next);
                 if (ifdef_m)
                     ifdef_m->use_count++;
-                push_cond_incl(vm, tok, ifdef_m != NULL);
+                CondIncl *ci = push_cond_incl(vm, tok, ifdef_m != NULL);
+                note_cccc_decides(ci, cccc_decides(vm, tok));
+                ci->settled  = settled;
                 tok = skip_line(vm, tok->next->next);
                 if (!ifdef_m)
                     tok = skip_cond_incl(vm, start, tok);
@@ -8341,7 +8498,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 Macro *ifndef_m = find_macro(vm, tok->next);
                 if (ifndef_m)
                     ifndef_m->use_count++;
-                push_cond_incl(vm, tok, ifndef_m == NULL);
+                CondIncl *ci = push_cond_incl(vm, tok, ifndef_m == NULL);
+                note_cccc_decides(ci, cccc_decides(vm, tok));
+                ci->settled  = settled;
                 tok = skip_line(vm, tok->next->next);
                 if (ifndef_m)
                     tok = skip_cond_incl(vm, start, tok);
@@ -8353,6 +8512,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (vm->compiler.cond_incl->ctx == IN_ELSE)
                     error_tok(vm, start, "stray #elif after #else");
                 vm->compiler.cond_incl->ctx = IN_ELIF;
+                note_cccc_decides(vm->compiler.cond_incl,
+                                  cccc_decides(vm, tok));
                 if (!vm->compiler.cond_incl->included &&
                     eval_const_expr(vm, &tok, tok))
                     vm->compiler.cond_incl->included = true;
@@ -8365,6 +8526,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (vm->compiler.cond_incl->ctx == IN_ELSE)
                     error_tok(vm, start, "stray #elifdef after #else");
                 vm->compiler.cond_incl->ctx = IN_ELIF;
+                note_cccc_decides(vm->compiler.cond_incl,
+                                  cccc_decides(vm, tok));
                 Macro *elifdef_m            = find_macro(vm, tok->next);
                 if (elifdef_m)
                     elifdef_m->use_count++;
@@ -8382,6 +8545,8 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 if (vm->compiler.cond_incl->ctx == IN_ELSE)
                     error_tok(vm, start, "stray #elifndef after #else");
                 vm->compiler.cond_incl->ctx = IN_ELIF;
+                note_cccc_decides(vm->compiler.cond_incl,
+                                  cccc_decides(vm, tok));
                 Macro *elifndef_m           = find_macro(vm, tok->next);
                 if (elifndef_m)
                     elifndef_m->use_count++;
