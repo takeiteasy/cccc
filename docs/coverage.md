@@ -35,6 +35,7 @@ See [threading.md](threading.md). Per-feature rows are below and in [stdlib.md](
 | Unions | ✓ | |
 | Enums — explicit values, use in expressions and switch | ✓ | |
 | Bitfields — signed/unsigned, read-modify-write | ✓ | Bit packing within a struct is always compact (a member starts at the next free bit, crossing into a new storage unit only when it wouldn't fit in the current one, and never in a `packed` or `#pragma pack` struct), and a member directly following a bit-field run — bit-field or not, including a flexible array member — always starts on the next whole byte, never mid-byte. [^n2] |
+| Bit-fields in arithmetic | ✓ | One narrower than 32 bits promotes to `int`, also as the value of an assignment, `++`, `--`, comma or statement expression. One wider than 32 bits keeps its declared type, as in clang; gcc types it by its width. |
 | `typedef` — including function pointer typedefs | ✓ | |
 | All arithmetic, bitwise, comparison, logical operators | ✓ | |
 | Assignment operators (`+=`, `<<=`, etc.) | ✓ | |

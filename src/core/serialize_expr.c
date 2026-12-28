@@ -86,19 +86,18 @@ static bool is_ranked_int_kind(TypeKind k) {
            k == TY_LONG;
 }
 
-// Would serialize_expr()'s ND_CAST arm drop this dst<-src integer cast as an
-// always-implicit widening conversion? (Same-signedness, dst rank >= src rank.)
-// A cast that widens past `int` is never dropped: it is significant wherever
-// the operand's own type is what the context reads -- a variadic argument, a
-// shift operand (`(long long)x << 32`).
-static bool cast_is_implicit_int_widening(Type *dst, Type *src) {
+// Whether this cast to an integer type is left out of the output: it keeps the
+// value, and arithmetic reads the operand as the same type without it. So
+// `(long long)x << 32` and `~(unsigned)a_char` keep theirs.
+static bool int_cast_is_redundant(const Node *cast) {
+    Type *dst = cast->ty, *src = cast->lhs ? cast->lhs->ty : NULL;
     if (!dst || !src || !is_ranked_int_kind(dst->kind) ||
         !is_ranked_int_kind(src->kind))
         return false;
     int dst_rank = cccc_int_conv_rank[dst->kind];
     int src_rank = cccc_int_conv_rank[src->kind];
     return dst->is_unsigned == src->is_unsigned && dst_rank >= src_rank &&
-           (dst_rank <= cccc_int_conv_rank[TY_INT] || dst_rank == src_rank);
+           promotes_like(cast->lhs, dst);
 }
 
 static bool is_comparison_kind(NodeKind k) {
@@ -137,8 +136,7 @@ static bool clarity_parens_wanted(NodeKind parent, NodeKind child) {
 // forwards it to the cast's operand.
 static int operand_prec(NodeKind parent, Node *child, int prec) {
     Node *n = child;
-    while (n && n->kind == ND_CAST && n->lhs &&
-           cast_is_implicit_int_widening(n->ty, n->lhs->ty))
+    while (n && n->kind == ND_CAST && int_cast_is_redundant(n))
         n = n->lhs;
     return n && clarity_parens_wanted(parent, n->kind) ? get_precedence(ND_CAST)
                                                        : prec;
@@ -2780,8 +2778,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ")");
                 break;
             }
-            bool widening = cast_is_implicit_int_widening(dst, src) &&
-                            !node_is_wide_bitfield(node->lhs);
+            bool redundant = int_cast_is_redundant(node);
             // (item 3): a cast whose destination is a pointer to an
             // *anonymous* struct/union (no tag, no typedef name) cannot be
             // spelled in C -- serialize_type() below re-synthesizes a fresh
@@ -2810,7 +2807,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                       type_needs_anon_aggregate(ctx, dst);
             if (anon_agg_null_cast) {
                 fprintf(f, "((void *)0)");
-            } else if (widening || anon_agg_ptr_cast) {
+            } else if (redundant || anon_agg_ptr_cast) {
                 serialize_expr(f, vm, ctx, node->lhs, parent_prec);
             } else {
                 fprintf(f, "(");
@@ -3931,7 +3928,7 @@ static bool seq_may_write(Node *n, Obj *v, int *budget) {
     return false;
 }
 
-// `__auto_type` rejects a bit-field; unary `+` gives its promoted value.
+// `__auto_type` rejects a bit-field; a cast to its declared type gives a value.
 static bool seq_is_bitfield(Node *n) {
     while (n->kind == ND_ASSIGN || n->kind == ND_COMMA)
         n = n->kind == ND_ASSIGN ? n->lhs : n->rhs;
@@ -4086,9 +4083,15 @@ static bool serialize_sequenced(FILE *f, VirtualMachine *vm,
         }
         snprintf(op->name, sizeof op->name, "__cccc_s%d", ctx->seq_seq++);
         bool bitfield = seq_is_bitfield(core);
-        fprintf(f, "__auto_type %s = %s", op->name, bitfield ? "+(" : "");
-        serialize_value_expr(f, vm, ctx, core, get_precedence(ND_ASSIGN));
-        fprintf(f, "%s; ", bitfield ? ")" : "");
+        fprintf(f, "__auto_type %s = ", op->name);
+        if (bitfield) {
+            fprintf(f, "(");
+            serialize_type(f, ctx, unqualified(vm, core->ty));
+            fprintf(f, ")");
+        }
+        serialize_value_expr(f, vm, ctx, core,
+                             get_precedence(bitfield ? ND_CAST : ND_ASSIGN));
+        fprintf(f, "; ");
 
         Type *ty = core->ty;
         if (ty && !ty->is_vector &&

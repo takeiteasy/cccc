@@ -910,28 +910,69 @@ static Type *integer_promotion(Type *ty) {
     return ty;
 }
 
+// The bit-field whose value `n` is, also through assignments, commas and
+// statement expressions, or NULL.
+static const Member *bitfield_of(const Node *n) {
+    while (n) {
+        switch (n->kind) {
+            case ND_MEMBER:
+                return n->member && n->member->is_bitfield ? n->member : NULL;
+            case ND_ASSIGN:
+                n = n->lhs;
+                break;
+            case ND_COMMA:
+                n = n->rhs;
+                break;
+            case ND_CAST: // s.f++: ((p = &s, p->f = ...), old)
+                if (!n->is_inc_dec_result || n->lhs->kind != ND_COMMA)
+                    return NULL;
+                n = n->lhs->lhs;
+                break;
+            case ND_STMT_EXPR:
+                n = n->body;
+                while (n && n->next)
+                    n = n->next;
+                if (!n || n->kind != ND_EXPR_STMT)
+                    return NULL;
+                n = n->lhs;
+                break;
+            default:
+                return NULL;
+        }
+    }
+    return NULL;
+}
+
+// A bit-field wider than int. gcc types it by its width, clang by its declared
+// type, which cccc follows; a cast to that type keeps a gcc host compiler to it.
+static bool node_is_wide_bitfield(const Node *n) {
+    if (!n->ty || !is_integer(n->ty) || n->ty->kind == TY_BITINT)
+        return false;
+    const Member *field = bitfield_of(n);
+    return field && field->bit_width > 32;
+}
+
 // The type an arithmetic operand promotes to. A bit-field narrower than 32 bits
 // promotes to int whatever its declared type, and a 32-bit one to int or
 // unsigned int. Wider ones keep their declared type (gcc alone types them by
 // width).
-// A bit-field wider than int. gcc types it by its width, clang by its declared
-// type, which cccc follows; a cast to that type keeps a gcc host compiler to it.
-bool node_is_wide_bitfield(const Node *n) {
-    return n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
-           n->member->bit_width > 32 && n->ty && is_integer(n->ty) &&
-           n->ty->kind != TY_BITINT;
-}
-
-static Type *promoted_type(Node *n) {
+static Type *promoted_type(const Node *n) {
     Type *ty = n->ty;
-    if (n->kind == ND_MEMBER && n->member && n->member->is_bitfield &&
-        n->member->bit_width <= 32 && ty && is_integer(ty) &&
-        ty->kind != TY_BITINT) {
-        if (n->member->bit_width < 32)
+    if (ty && is_integer(ty) && ty->kind != TY_BITINT) {
+        const Member *field = bitfield_of(n);
+        if (field && field->bit_width < 32)
             return ty_int;
-        return bitfield_is_unsigned(ty) ? ty_uint : ty_int;
+        if (field && field->bit_width == 32)
+            return bitfield_is_unsigned(ty) ? ty_uint : ty_int;
     }
     return integer_promotion(ty);
+}
+
+// Whether arithmetic treats `n` as it would treat a `ty`.
+bool promotes_like(const Node *n, Type *ty) {
+    Type *a = promoted_type(n), *b = integer_promotion(ty);
+    return a->kind == b->kind && a->is_unsigned == b->is_unsigned &&
+           !node_is_wide_bitfield(n);
 }
 
 static Type *enum_promoted(VirtualMachine *vm, Type *ty);
