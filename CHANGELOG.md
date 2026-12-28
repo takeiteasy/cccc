@@ -42,6 +42,7 @@ Some code that compiled before is now an error, or changes meaning:
 - After an error in a function's body, the REPL forgets that function and its locals.
 - The REPL and debugger expand an operator bound to a comptime function, also inside a function typed at the prompt.
 - Passing `$1` on to a comptime call inside `Quote` no longer crashes the compiler.
+- A comptime call or operator in a `{ ... }` block of a `Quote` template no longer crashes the compiler.
 - `constexpr int k = f();` accepts a comptime call that expands to a constant.
 - A header with a function that uses a custom operator, as in `a **. 2`, builds natively. The host compiler was given the header as written.
 - A global whose value is a struct literal with a comptime call in it, as in `V g = (V){1, two()};`, no longer crashes the compiler.

@@ -5487,7 +5487,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     }
 
     // 4. Build placeholder scope on the stack
-    Scope quote_scope;
+    Scope  quote_scope;
+    Scope *older_scopes = vm->compiler.all_scopes;
     memset(&quote_scope, 0, sizeof(Scope));
     quote_scope.next   = vm->compiler.scope;
     vm->compiler.scope = &quote_scope;
@@ -5618,7 +5619,13 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
                   "template's %s; wrap a multi-statement template in braces",
                   parsed_as_stmt ? "first statement" : "expression");
 
+    // Comptime calls keep their scope until they expand, after quote_scope is
+    // gone: its own calls, and those in the template's blocks.
     quote_rebind_macro_scope(vm, result, &quote_scope, quote_scope.next);
+    for (Scope *sc = vm->compiler.all_scopes; sc != older_scopes;
+         sc = sc->owned_next)
+        if (sc->next == &quote_scope)
+            sc->next = quote_scope.next;
 
     // 6. Restore outer scope, freeing any hashmap buckets accumulated in the
     //    quote scope (var_map from push_scope, tag_map from struct/enum tags).
