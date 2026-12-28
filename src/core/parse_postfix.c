@@ -1940,6 +1940,13 @@ void cc_validate_call(VirtualMachine *vm, Node *call) {
     call_validate(vm, call->lhs, call->func_ty, call->args, call->tok);
 }
 
+// Whether `arg`, before any cast, is the address of a pointer.
+static bool leads_to_pointer(Node *arg) {
+    while (arg->kind == ND_CAST)
+        arg = arg->lhs;
+    return arg->ty && arg->ty->base && arg->ty->base->kind == TY_PTR;
+}
+
 // Validates a call whose arguments are final: -Wformat, nonnull, sentinel,
 // sizeof-pointer memaccess and `_Float16` through `...`.
 void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
@@ -1970,7 +1977,8 @@ void call_validate(VirtualMachine *vm, Node *fn, Type *ty, Node *args,
             Node *inner = a;
             while (inner && inner->kind == ND_CAST)
                 inner = inner->lhs;
-            if (inner && inner->is_sizeof_ptr_expr)
+            if (inner && inner->is_sizeof_ptr_expr &&
+                !leads_to_pointer(args) && !leads_to_pointer(args->next))
                 warn_tok(vm, fn->tok, CCCC_WARN_SIZEOF_POINTER_MEMACCESS,
                          "argument to '%s' is the size of a pointer; "
                          "use sizeof(*ptr) or sizeof(pointed-to type) instead",

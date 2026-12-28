@@ -21,7 +21,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - Converting the `int` a function returns to `__int128` or a `_BitInt` wider than 64 bits no longer crashes under `cccc run`.
-- `-Wall` no longer warns about correct code: `printf` conversions with flags (`%+.3f`, `%-5d`), string literals and arrays for `%s`, signed values for `%x` and `%u`, `bool` and enum values for `%d`, `%*d` in `scanf`, and an integer converted to `bool`.
+- `-Wall` no longer warns about correct code: `printf` conversions with flags (`%+.3f`, `%-5d`), string literals and arrays for `%s`, signed values for `%x` and `%u`, `bool` and enum values for `%d`, `%*d` in `scanf`, an integer converted to `bool`, and `memset(&p, 0, sizeof(p))` for a pointer `p`.
 - `--emit=lowered` includes the functions an attribute handler publishes.
 - A syntax error in a quoted template no longer makes the compiler read freed stack memory as it exits.
 - `MakeFunction` for a function the file has already declared no longer doubles its parameters.
