@@ -987,7 +987,7 @@ BuildTarget *test_smoke(Builder *ctx) {
 // The loose tests (tests/test_*.c, tests/macros/test_*.c) are secondary to the
 // suites: grouped by filename prefix, and run when work touches that area.
 // Each file's leading comment block says how it is checked; see
-// tools/testcheck.c. `test_extra` runs every group.
+// tools/testcheck.py. `test_extra` runs every group.
 
 typedef struct {
     const char *target;
@@ -1018,12 +1018,7 @@ static int area_of(const char *path) {
     return NAREAS - 1;
 }
 
-static BuildTarget *make_testcheck(Builder *ctx) {
-    BuildTarget *t = Executable(ctx, "testcheck");
-    SetOutput(t, "testcheck");
-    AddSource(t, "tools/testcheck.c");
-    return t;
-}
+#define TESTCHECK "python3 tools/testcheck.py"
 
 // Which pass `testcheck` makes: the default, --native, --leaks or --asan.
 enum { LOOSE_VM, LOOSE_NATIVE, LOOSE_LEAKS, LOOSE_ASAN };
@@ -1042,7 +1037,7 @@ static int leak_step_timeout(Builder *ctx) {
 }
 
 static BuildTarget *area_tests_with(Builder *ctx, BuildTarget *cccc,
-                                    BuildTarget *check, int area, int mode) {
+                                    int area, int mode) {
     char agg_name[64];
     snprintf(agg_name, sizeof(agg_name), "%s%s",
              mode == LOOSE_NATIVE  ? "native-loose-"
@@ -1067,15 +1062,14 @@ static BuildTarget *area_tests_with(Builder *ctx, BuildTarget *cccc,
                          leak_timeout(ctx));
             else if (mode == LOOSE_ASAN)
                 snprintf(modeflag, sizeof(modeflag), " --asan");
-            snprintf(cmd, sizeof(cmd), "\"%s\"%s \"%s\" %s",
-                     TargetOutput(check), modeflag, TargetOutput(cccc),
-                     files[i]);
+            snprintf(cmd, sizeof(cmd), "%s%s \"%s\" %s", TESTCHECK,
+                     modeflag, TargetOutput(cccc), files[i]);
             snprintf(name, sizeof(name), "%s-%s", agg_name, base);
             BuildTarget *step = RunCustom(ctx, name, cmd);
+            AddInput(step, "tools/testcheck.py");
             if (mode == LOOSE_LEAKS)
                 StepTimeout(step, leak_step_timeout(ctx));
             DependsOn(step, cccc);
-            DependsOn(step, check);
             DependsOn(agg, step);
         }
     }
@@ -1085,15 +1079,14 @@ static BuildTarget *area_tests_with(Builder *ctx, BuildTarget *cccc,
 static BuildTarget *area_tests(Builder *ctx, int area) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
-    return area_tests_with(ctx, cccc, make_testcheck(ctx), area, LOOSE_VM);
+    return area_tests_with(ctx, cccc, area, LOOSE_VM);
 }
 
 // Every area's loose tests built and run with native build.
-static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc,
-                                       BuildTarget *check) {
+static BuildTarget *native_loose_tests(Builder *ctx, BuildTarget *cccc) {
     BuildTarget *all = RunCustom(ctx, "test-native-loose", "true");
     for (int i = 0; i < NAREAS; i++)
-        DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_NATIVE));
+        DependsOn(all, area_tests_with(ctx, cccc, i, LOOSE_NATIVE));
     return all;
 }
 
@@ -1124,13 +1117,12 @@ BuildTarget *test_misc(Builder *ctx) {
 
 @build
 BuildTarget *test_extra(Builder *ctx) {
-    BuildTarget *bt    = make_libbacktrace(ctx);
-    BuildTarget *cccc  = make_cccc_exe_named(ctx, bt, "cccc");
-    BuildTarget *check = make_testcheck(ctx);
-    BuildTarget *all   = RunCustom(ctx, "test-extra", "true");
+    BuildTarget *bt   = make_libbacktrace(ctx);
+    BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
+    BuildTarget *all  = RunCustom(ctx, "test-extra", "true");
     for (int i = 0; i < NAREAS; i++)
-        DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_VM));
-    DependsOn(all, native_loose_tests(ctx, cccc, check));
+        DependsOn(all, area_tests_with(ctx, cccc, i, LOOSE_VM));
+    DependsOn(all, native_loose_tests(ctx, cccc));
     DependsOn(all, make_smoke(ctx, cccc));
     DependsOn(all, make_test_safety(ctx, cccc));
     return all;
@@ -1139,11 +1131,10 @@ BuildTarget *test_extra(Builder *ctx) {
 // ---- test_leaks ------------------------------------------------------------
 // Every suite and loose test under `leaks -atExit` (macOS) or valgrind. Only
 // cccc's own process is checked, not the children a --testing run forks; see
-// tools/testcheck.c. On macOS the binary is `cccc_leaks`; every file in the
+// tools/testcheck.py. On macOS the binary is `cccc_leaks`; every file in the
 // pass runs against it.
 
-static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
-                                     BuildTarget *check) {
+static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc) {
     BuildTarget *agg   = RunCustom(ctx, "leaks-suites", "true");
     const char **files = GlobFiles(ctx, "tests/suites/test_*.c");
     for (int i = 0; files[i]; i++) {
@@ -1151,14 +1142,13 @@ static BuildTarget *leak_suite_tests(Builder *ctx, BuildTarget *cccc,
         base             = base ? base + 1 : files[i];
         char cmd[1024], name[160];
         snprintf(cmd, sizeof(cmd),
-                 "\"%s\" --leaks --suite --timeout %d \"%s\" %s",
-                 TargetOutput(check), leak_timeout(ctx), TargetOutput(cccc),
-                 files[i]);
+                 "%s --leaks --suite --timeout %d \"%s\" %s", TESTCHECK,
+                 leak_timeout(ctx), TargetOutput(cccc), files[i]);
         snprintf(name, sizeof(name), "leaks-suites-%s", base);
         BuildTarget *step = RunCustom(ctx, name, cmd);
+        AddInput(step, "tools/testcheck.py");
         StepTimeout(step, leak_step_timeout(ctx));
         DependsOn(step, cccc);
-        DependsOn(step, check);
         DependsOn(agg, step);
     }
     return agg;
@@ -1176,24 +1166,22 @@ BuildTarget *test_leaks(Builder *ctx) {
     BuildTarget *bt     = make_libbacktrace(ctx);
     BuildTarget *cccc =
         make_cccc_exe_named(ctx, bt, darwin ? "cccc_leaks" : "cccc");
-    BuildTarget *check = make_testcheck(ctx);
-    BuildTarget *all   = RunCustom(ctx, "test-leaks", "true");
-    DependsOn(all, leak_suite_tests(ctx, cccc, check));
+    BuildTarget *all = RunCustom(ctx, "test-leaks", "true");
+    DependsOn(all, leak_suite_tests(ctx, cccc));
     for (int i = 0; i < NAREAS; i++)
-        DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_LEAKS));
+        DependsOn(all, area_tests_with(ctx, cccc, i, LOOSE_LEAKS));
     return all;
 }
 
 // The loose tests against the binary test_asan runs the suites with.
 @build
 BuildTarget *test_asan_loose(Builder *ctx) {
-    BuildTarget *bt    = make_libbacktrace(ctx);
-    BuildTarget *cccc  = make_sanitizer_variant(ctx, bt, "cccc-asan",
-                                                "-fsanitize=address,undefined");
-    BuildTarget *check = make_testcheck(ctx);
-    BuildTarget *all   = RunCustom(ctx, "test-asan-loose", "true");
+    BuildTarget *bt   = make_libbacktrace(ctx);
+    BuildTarget *cccc = make_sanitizer_variant(ctx, bt, "cccc-asan",
+                                               "-fsanitize=address,undefined");
+    BuildTarget *all  = RunCustom(ctx, "test-asan-loose", "true");
     for (int i = 0; i < NAREAS; i++)
-        DependsOn(all, area_tests_with(ctx, cccc, check, i, LOOSE_ASAN));
+        DependsOn(all, area_tests_with(ctx, cccc, i, LOOSE_ASAN));
     return all;
 }
 
@@ -1201,7 +1189,7 @@ BuildTarget *test_asan_loose(Builder *ctx) {
 BuildTarget *test_native_loose(Builder *ctx) {
     BuildTarget *bt   = make_libbacktrace(ctx);
     BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
-    return native_loose_tests(ctx, cccc, make_testcheck(ctx));
+    return native_loose_tests(ctx, cccc);
 }
 
 // Doxygen HTML API docs for the public headers.

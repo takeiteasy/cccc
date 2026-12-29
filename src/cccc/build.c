@@ -32,10 +32,10 @@
 #include "exec.h"
 #include "tooling.h"
 #include "tooling.h"
-#include "kill_tree.h"
 #include "wait_stop.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -525,6 +525,74 @@ static void fwd_pool_reap(pid_t pid) {
     sigprocmask(SIG_SETMASK, &saved, NULL);
 }
 
+// Kills `root` and every descendant. A process group is not enough: every
+// build step runs in a group of its own, so a step that runs another build
+// leaves that build's steps outside the group of the step being killed. Each
+// pass stops the processes found so far, so nothing can fork or exit and
+// reparent while the tree is read again; the kill comes once the set stops
+// growing. The caller reaps `root`.
+static void cc_kill_tree(pid_t root) {
+    pid_t self = getpid();
+    kill(root, SIGSTOP);
+    pid_t *seen  = malloc(sizeof *seen);
+    size_t nseen = 0, cap = 1;
+    for (int pass = 0; pass < 8; pass++) {
+        FILE *ps = popen("ps -A -o pid= -o ppid=", "r");
+        if (!ps)
+            break;
+        size_t nrows = 0, rcap = 256;
+        pid_t *pids  = malloc(rcap * sizeof *pids);
+        pid_t *ppids = malloc(rcap * sizeof *ppids);
+        long   p, pp;
+        while (pids && ppids && fscanf(ps, "%ld %ld", &p, &pp) == 2) {
+            if (nrows == rcap) {
+                rcap  *= 2;
+                pids   = realloc(pids, rcap * sizeof *pids);
+                ppids  = realloc(ppids, rcap * sizeof *ppids);
+                if (!pids || !ppids)
+                    break;
+            }
+            pids[nrows]    = (pid_t)p;
+            ppids[nrows++] = (pid_t)pp;
+        }
+        pclose(ps);
+        size_t before = nseen;
+        for (int grew = 1; grew && pids && ppids;) {
+            grew = 0;
+            for (size_t i = 0; i < nrows; i++) {
+                int known = pids[i] == root || pids[i] == self;
+                int child = ppids[i] == root;
+                for (size_t k = 0; k < nseen; k++) {
+                    known |= seen[k] == pids[i];
+                    child |= seen[k] == ppids[i];
+                }
+                if (known || !child)
+                    continue;
+                if (nseen == cap) {
+                    cap  *= 2;
+                    seen  = realloc(seen, cap * sizeof *seen);
+                    if (!seen)
+                        break;
+                }
+                seen[nseen++] = pids[i];
+                kill(pids[i], SIGSTOP);
+                grew = 1;
+            }
+            if (!seen)
+                break;
+        }
+        free(pids);
+        free(ppids);
+        if (!seen || nseen == before)
+            break;
+    }
+    for (size_t i = 0; seen && i < nseen; i++)
+        kill(seen[i], SIGKILL);
+    free(seen);
+    kill(-root, SIGKILL);
+    kill(root, SIGKILL);
+}
+
 // Polls until the step finishes, killing it and everything it started once the
 // StepTimeout deadline passes.
 static int wait_step_deadline(const BuildTarget *t, pid_t pid) {
@@ -537,7 +605,7 @@ static int wait_step_deadline(const BuildTarget *t, pid_t pid) {
         if (r < 0)
             return 1;
         if (time(NULL) >= deadline) {
-            cc_kill_tree(pid, 0);
+            cc_kill_tree(pid);
             cc_wait_resume(pid, &status, 0);
             fprintf(stderr,
                     "build: custom step '%s' timed out after %d second(s)\n",

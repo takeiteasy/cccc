@@ -11,7 +11,6 @@ cleanup() {
 trap cleanup EXIT
 
 cc=$(real_cc)
-"$cc" -w -o testcheck "$SRC/tools/testcheck.c" || fail "cannot build testcheck"
 
 cat >launch.c <<'EOS'
 #include <unistd.h>
@@ -32,7 +31,7 @@ EOS
 chmod +x fakecccc
 echo 'int main(void) { return 42; }' >t.c
 
-expect_fail ./testcheck --timeout 2 "$TMP/fakecccc" t.c
+expect_fail python3 "$SRC/tools/testcheck.py" --timeout 2 "$TMP/fakecccc" t.c
 grep -q -i "timeout\|timed out" out.txt err.txt || fail "no timeout was reported"
 PID=$(cat desc.pid 2>/dev/null)
 [ -n "$PID" ] || fail "the test never started"

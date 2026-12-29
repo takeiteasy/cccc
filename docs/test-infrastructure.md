@@ -13,7 +13,7 @@ The `[[cccc::test]]` suites in `tests/suites/` are the main framework.
 `./cccc build build.c --target=test` runs each suite once in VM mode
 and once in native mode, one build target per suite. Loose single-file
 tests run by area target and are secondary. Everything is driven by
-`build.c`; there is no Python test runner.
+`build.c`; there is no separate suite runner in Python.
 
 ```bash
 ./cccc build build.c --target=test -j8 -k
@@ -88,13 +88,12 @@ CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --target=test_nativ
 
 ## Loose tests (area targets)
 
-Loose tests are checked by `tools/testcheck.c`, which `build.c` builds as
-`build/testcheck`:
+Loose tests are checked by `python3 tools/testcheck.py`:
 
 ```bash
-build/testcheck <cccc> <test.c>      # run one test
-build/testcheck --native <cccc> <test.c>  # build it natively, run the binary
-build/testcheck --lint <files>       # check every directive pattern compiles
+python3 tools/testcheck.py <cccc> <test.c>      # run one test
+python3 tools/testcheck.py --native <cccc> <test.c>  # build it natively, run the binary
+python3 tools/testcheck.py --lint <files>       # check every directive pattern compiles
 ```
 
 Directives (`EXPECT_COMPILE_ERROR`, `EXPECT_RUNTIME_ERROR`, `CCCC_FLAGS`,

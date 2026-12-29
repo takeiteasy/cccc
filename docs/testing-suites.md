@@ -169,9 +169,9 @@ Two rules keep a `cccc --testing` file from passing on the wrong line:
 [^regex]: Patterns are POSIX extended regular expressions. `\s \S \d \w \n \t`
     work inside and outside brackets, `(?:...)` is accepted, and `[\s\S]`
     means any character. Stdout patterns match with `.` crossing newlines and
-    `^`/`$` at line boundaries; stderr patterns use `REG_NEWLINE`. Lookahead,
+    `^`/`$` at line boundaries; stderr patterns are multiline. Lookahead,
     `\b` and `(?s)` are rejected, so write one directive line per condition.
     A directive sits on one physical line (`.clang-format` keeps it from
-    wrapping), and the header ends at the first code line. `tools/testcheck.c`
-    implements all of this; `build/testcheck --lint <files>` checks that every
-    pattern compiles.
+    wrapping), and the header ends at the first code line. `tools/testcheck.py`
+    implements all of this; `python3 tools/testcheck.py --lint <files>` checks
+    that every pattern compiles.
