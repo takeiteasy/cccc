@@ -39,6 +39,8 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@json` | `@to_json` and `@from_json` | the same | |
 | `@serialize`, `@deserialize` | `a.serialize(buf, size)`, `T.deserialize(buf, size, &a)` | `<cccc/derive/binary.h>` | [derive-binary.md](derive-binary.md) |
 | `@binary` | `@serialize` and `@deserialize` | the same | |
+| `@getters`, `@setters` | `a.get_x()`, `a.set_x(b)` | `<cccc/derive/accessors.h>` | [derive-accessors.md](derive-accessors.md) |
+| `@accessors` | `@getters` and `@setters` | the same | |
 | `@validate`, `@clamp` | `a.validate()`, `a.clamp()`, for members with `@range` | `<cccc/derive/validate.h>` | [derive-validate.md](derive-validate.md) |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles
@@ -152,6 +154,7 @@ typedef struct Node {
 | `"dump"` | `@dump`, and the [text](derive-text.md) |
 | `"json"` | [`@to_json` and `@from_json`](derive-json.md) |
 | `"serialize"` | [`@serialize` and `@deserialize`](derive-binary.md) |
+| `"accessors"` | [`@getters` and `@setters`](derive-accessors.md) |
 | `"validate"` | [`@validate` and `@clamp`](derive-validate.md) |
 | `"clone"` | [A copy](derive-lifecycle.md#members-that-need-more-than-free), where it is zero |
 

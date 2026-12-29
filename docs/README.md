@@ -73,6 +73,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-equality.md](derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
+| [derive-accessors.md](derive-accessors.md) | `@getters` and `@setters`: a function to read and to write each member |
 | [derive-validate.md](derive-validate.md) | `@range`, `@validate` and `@clamp`: keeping numbers in range |
 | [derive-json.md](derive-json.md) | `@to_json` and `@from_json`: a struct as JSON, and back |
 | [derive-binary.md](derive-binary.md) | `@serialize` and `@deserialize`: a struct as bytes, and back |

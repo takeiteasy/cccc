@@ -29,6 +29,7 @@
  * | `@skip("json")` | so do `@to_json` and `@from_json` |
  * | `@skip("serialize")` | so do `@serialize` and `@deserialize` |
  * | `@skip("clone")` | the member is zero in the copy |
+ * | `@skip("accessors")` | the member has no getter and no setter |
  * | `@skip("validate")` | `@validate` and `@clamp` leave the member out |
  * | `@skip` | all of these; `@skip("json", "dump")` names several |
  */
@@ -70,6 +71,8 @@ struct __cccc_derive {
     bool        json;
     Member     *member; // the one being handled
     const char *called; // and what messages call it
+    const char *refuse; // what @setters does with a value out of range
+    bool        unions; // the mark is for unions too
 
     void (*scalar)(struct __cccc_derive *g, Type *type, const char *a,
                    const char *b, const char *name);
@@ -389,6 +392,19 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
                        __cccc_format("%s%s", in_b, MemberName(m)), name, na, nb);
 }
 
+// Member `name` of `type`, or of an anonymous struct in it.
+[[cccc::comptime]]
+Member *__cccc_find(Type *type, const char *name) {
+    for (int i = 0; i < StructMemberCount(type); i++) {
+        Member *m = StructMemberAt(type, i);
+        if (!MemberName(m) && __cccc_is_record(MemberType(m)))
+            m = __cccc_find(MemberType(m), name);
+        if (m && MemberName(m) && !strcmp(MemberName(m), name))
+            return m;
+    }
+    return 0;
+}
+
 [[cccc::comptime]]
 bool __cccc_left_out(struct __cccc_derive *g, Member *m) {
     return __cccc_skips(m, g->skip) || (g->wants && !g->wants(g, m));
@@ -503,8 +519,10 @@ Type *__cccc_derive_target(struct __cccc_derive *g, AttrTarget *target) {
     Type *type = AttrTargetType(target);
     if ((AttrTargetKind(target) != ATTR_TARGET_TYPE &&
          AttrTargetKind(target) != ATTR_TARGET_TYPEDEF) ||
-        !type || TypeKind(type) != TK_STRUCT)
-        MacroErrorAt(g->site, "@%s needs a struct", g->mark);
+        !type || (TypeKind(type) != TK_STRUCT &&
+                  !(g->unions && TypeKind(type) == TK_UNION)))
+        MacroErrorAt(g->site, "@%s needs a struct%s", g->mark,
+                     g->unions ? " or a union" : "");
     if (!AttrTargetName(target))
         MacroErrorAt(g->site, "@%s needs a struct with a name", g->mark);
     if (TypeSize(type) < 0)
@@ -575,7 +593,7 @@ void __cccc_skip_mark(AttrTarget *target, const char *mark) {
 [[cccc::comptime(attribute("skip"))]] void
 __cccc_skip(AttrTarget *target, ...) {
     static const char *const known[] = {"equals", "dump", "clone", "json",
-                                        "serialize", "validate"};
+                                        "serialize", "validate", "accessors"};
     __cccc_skip_mark(target, "skip");
     Member *m    = AttrTargetMember(target);
     int     last = MemberAttrCount(m) - 1;
@@ -589,8 +607,9 @@ __cccc_skip(AttrTarget *target, ...) {
             found |= !strcmp(what, known[k]);
         if (!found)
             MacroErrorAt(arg, "@skip takes \"equals\", \"dump\", \"clone\", "
-                              "\"json\", \"serialize\" or \"validate\", or nothing "
-                              "to leave the member out of all of them");
+                              "\"json\", \"serialize\", \"validate\" or "
+                              "\"accessors\", or nothing to leave the member out "
+                              "of all of them");
     }
 }
 

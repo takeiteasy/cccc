@@ -41,6 +41,7 @@ EMBED_DECL(std_derive_write_h, "include/cccc/derive/write.h");
 EMBED_DECL(std_derive_fill_h, "include/cccc/derive/fill.h");
 EMBED_DECL(std_derive_binary_h, "include/cccc/derive/binary.h");
 EMBED_DECL(std_derive_read_h, "include/cccc/derive/read.h");
+EMBED_DECL(std_derive_accessors_h, "include/cccc/derive/accessors.h");
 EMBED_DECL(std_derive_range_h, "include/cccc/derive/range.h");
 EMBED_DECL(std_derive_validate_h, "include/cccc/derive/validate.h");
 EMBED_DECL(std_derive_text_h, "include/cccc/derive/text.h");
@@ -111,6 +112,8 @@ void cccc_register_private_headers(void) {
     cc_register_library_header("cccc/derive/fill.h", std_derive_fill_h);
     cc_register_library_header("cccc/derive/binary.h", std_derive_binary_h);
     cc_register_library_header("cccc/derive/read.h", std_derive_read_h);
+    cc_register_library_header("cccc/derive/accessors.h",
+                               std_derive_accessors_h);
     cc_register_library_header("cccc/derive/range.h", std_derive_range_h);
     cc_register_library_header("cccc/derive/validate.h",
                                std_derive_validate_h);

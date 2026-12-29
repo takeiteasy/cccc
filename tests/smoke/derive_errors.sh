@@ -164,3 +164,24 @@ refuses "@validate needs a struct" '@validate union F { int a @range(0, 1); };'
 refuses "whose own 'validate' (ok) has to return a const char *" \
     'typedef struct { int v; } I; @method(validate) bool ok(const I *i);
      @validate struct F { I a; };'
+
+headers='#include <cccc/derive/accessors.h>'
+refuses "@accessors needs a struct or a union" '@accessors enum E { A };'
+refuses "'F' has a member 'get_x' already; mark 'x' @skip(\"accessors\")" \
+    '@getters struct F { int x, get_x; };'
+refuses "'a' is freed, which needs #include <stdlib.h>" \
+    '@setters struct F { char *a @owned; };'
+refuses "'n' is the length of 'a' and another array; mark one of them" \
+    '@setters struct F { int n; int *a @content(n); int *b @content(n); };'
+refuses "@accessors: 'a' is a vector; mark it @skip(\"accessors\")" \
+    'typedef float v4 __attribute__((vector_size(16))); @accessors struct F { v4 a; };'
+headers='#include <cccc/derive/accessors.h>
+#include <stdlib.h>'
+refuses "'a' is a FILE *, which 'free' does not close; mark it @free_with(fclose)" \
+    '@setters struct F { FILE *a @owned; };'
+for member in 'const int x' 'int n @skip("accessors"); int *y @content(x); int x' \
+    'union { char *x @owned; int y; }' 'struct { char *s @owned; } x' \
+    'char *@owned x[2]'; do
+    refuses "no such member 'set_x'" \
+        "@accessors typedef struct { $member; } F; void f(F *a) { a->set_x(0); }"
+done

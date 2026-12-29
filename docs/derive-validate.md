@@ -40,6 +40,7 @@ The marks are in `<cccc/derive/validate.h>`, part of [`<cccc/derive.h>`](derive.
 |---|---|
 | `s.validate()` | The name of the member |
 | Reading [JSON](derive-json.md), [text](derive-text.md) or [bytes](derive-binary.md) | An error at the position of the number, and the struct is left alone |
+| A [setter](derive-accessors.md), `s.set_port(70000)` | `false`, and the member is left alone |
 | `s.port = 70000`, `Settings(70000)` | Not checked |
 | A [default](constructors.md#default-values) that fills a gap in what is read | Not checked |
 

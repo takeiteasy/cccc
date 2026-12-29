@@ -78,6 +78,16 @@ bool __cccc_validate_wants(struct __cccc_derive *g, Member *m) {
     return wants;
 }
 
+// `name` is out of range when `condition` holds.
+[[cccc::comptime]]
+void __cccc_validate_bad(struct __cccc_derive *g, const char *condition,
+                         const char *name) {
+    if (g->refuse)
+        __CCCC_PUT(g, "if (%s) { %s }", condition, g->refuse);
+    else
+        __CCCC_PUT(g, "if (%s) return \"%s\";", condition, name);
+}
+
 [[cccc::comptime]]
 bool __cccc_validate_own(struct __cccc_derive *g, Type *type, const char *a,
                          const char *b, const char *name) {
@@ -86,8 +96,11 @@ bool __cccc_validate_own(struct __cccc_derive *g, Type *type, const char *a,
                      g->called);
     if (TypeSize(type) < 0) {
         // `name` is its function, which comes with its definition.
-        __CCCC_PUT(g, g->changes ? "%s(%s);" : "if (%s(%s)) return \"%s\";", name,
-                   a, g->called);
+        char *call = __cccc_format("%s(%s)", name, a);
+        if (g->changes)
+            __CCCC_PUT(g, "%s;", call);
+        else
+            __cccc_validate_bad(g, call, g->called);
         return true;
     }
     Obj *own = __cccc_validate_method(g, type);
@@ -111,7 +124,7 @@ bool __cccc_validate_own(struct __cccc_derive *g, Type *type, const char *a,
         around |= TypeSame(type, g->walked[i]);
     if (!around && TypeStaticMethod(type, "__cccc_validate"))
         return false;
-    __CCCC_PUT(g, "if (%s.validate()) return \"%s\";", a, name);
+    __cccc_validate_bad(g, __cccc_format("%s.validate()", a), name);
     return true;
 }
 
@@ -125,8 +138,7 @@ void __cccc_validate_scalar(struct __cccc_derive *g, Type *type, const char *a,
                      g->mark, name);
     bool bits = MemberIsBitfield(g->member);
     if (!g->changes) {
-        __CCCC_PUT(g, "if (%s) return \"%s\";",
-                   __cccc_out_of_range(g, type, a, bits, 0), name);
+        __cccc_validate_bad(g, __cccc_out_of_range(g, type, a, bits, 0), name);
         return;
     }
     if (TypeIsConst(type))

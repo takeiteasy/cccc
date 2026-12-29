@@ -37,6 +37,7 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref binary.h "cccc/derive/binary.h" | Bytes: `@serialize`, `@deserialize` | [derive-binary](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-binary.md) |
 | @ref text.h "cccc/derive/text.h" | Text: `@to_string`, `@from_string` | [derive-text](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-text.md) |
 | @ref enum.h "cccc/derive/enum.h" | Enum names: `EnumToString`, `EnumFromString` | [derive-enum](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-enum.md) |
+| @ref accessors.h "cccc/derive/accessors.h" | Reading and writing members: `@getters`, `@setters` | [derive-accessors](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-accessors.md) |
 | @ref validate.h "cccc/derive/validate.h" | Ranges: `@range`, `@validate`, `@clamp` | [derive-validate](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-validate.md) |
 | @ref operators.h "cccc/operators.h" | Use `+`, `==` and `[]` on structs, new operators and `<=>` | [operators](https://github.com/takeiteasy/cccc/blob/trunk/docs/operators.md) |
 

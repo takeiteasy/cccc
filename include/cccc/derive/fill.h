@@ -100,19 +100,6 @@ const char *__cccc_length_target(struct __cccc_derive *g, Member *m,
     return __cccc_plain(to);
 }
 
-// Member `name` of `type`, or of an anonymous struct in it.
-[[cccc::comptime]]
-Member *__cccc_find(Type *type, const char *name) {
-    for (int i = 0; i < StructMemberCount(type); i++) {
-        Member *m = StructMemberAt(type, i);
-        if (!MemberName(m) && __cccc_is_record(MemberType(m)))
-            m = __cccc_find(MemberType(m), name);
-        if (m && MemberName(m) && !strcmp(MemberName(m), name))
-            return m;
-    }
-    return 0;
-}
-
 // For each length i in `members`, array_of[i] is the array it belongs to, or -1.
 // Array j has unlisted[j] when its length is left out.
 [[cccc::comptime]]

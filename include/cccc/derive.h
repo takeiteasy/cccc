@@ -30,6 +30,7 @@
  * | `@clone`, `@destroy`, `@lifecycle`, `@skip("clone")`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
  * | `@to_json`, `@from_json`, `@json`, `@skip("json")`, `@json_name("key")` | <cccc/derive/json.h> |
  * | `@serialize`, `@deserialize`, `@binary`, `@skip("serialize")` | <cccc/derive/binary.h> |
+ * | `@getters`, `@setters`, `@accessors`, `@skip("accessors")` | <cccc/derive/accessors.h> |
  * | `@validate`, `@clamp`, `@range(min, max)`, `@skip("validate")` | <cccc/derive/validate.h> |
  * | `@to_string`, `@from_string`, `@text`, on a struct or an enum | <cccc/derive/text.h> |
  *
@@ -39,6 +40,7 @@
 #ifndef __CCCC_DERIVE_H
 #define __CCCC_DERIVE_H
 
+#include <cccc/derive/accessors.h>
 #include <cccc/derive/compare.h>
 #include <cccc/derive/dump.h>
 #include <cccc/derive/enum.h>
