@@ -102,9 +102,15 @@ in native builds, whichever compiler builds them.
 - In examples, use `@name` for a cccc attribute, and put each attribute on its own line
   when there is more than one.
 - Add a new page to `docs/README.md`. `python3 tools/doclinks.py` checks the links.
-- `README.md` is generated from `docs/features.md`, `docs/getting-started.md`,
-  `docs/README.md` and `examples/readme_*.c`. Edit those, and mention in the pull request
-  that it has to be regenerated.
+- `README.md` is generated: edit `tools/README.imd` or the files it includes
+  (`docs/features.md`, `docs/getting-started.md`, `docs/README.md`,
+  `examples/readme_comptime.c`), then run this from the root. Without libcurl the URL
+  options are missing from the usage text.
+
+  ```sh
+  CCCC_HAS_CURL=1 make -B
+  python3 tools/imdb.py -o README.md tools/README.imd
+  ```
 
 ### CI workflows
 

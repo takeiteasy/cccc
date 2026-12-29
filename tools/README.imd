@@ -1,0 +1,82 @@
+# cccc
+
+> [!WARNING]
+> **WARNING!** Work in progress. It relatively stable and able to fully compile itself but expect api/syntax/features changes.
+
+> [!NOTE]
+> This project was made largely or entirely with AI.
+
+`CCCC` (**C**omprehensive **C** **C**ompiler **C**ompanion) is a C23 toolchain that works as a drop-in frontend for your native compiler (`cc` / `clang` / `gcc`). It runs C directly on a built-in bytecode VM, or lowers it to portable C for the native compiler to build. It works alongside those compilers and is not designed to replace them.
+
+CCCC adds compile-time macro expansion and AST building to C: functions marked `[[cccc::comptime]]` run inside the VM during compilation, and the result can be lowered to C and forwarded to your native compiler. A test framework and a build system are built in, so a project needs no external test runner or build tool.
+
+Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases). Issues: [github.com/takeiteasy/cccc/issues](https://github.com/takeiteasy/cccc/issues). Generated API docs for the public headers: [takeiteasy.github.io/cccc](https://takeiteasy.github.io/cccc/).
+
+- **Use it like `cc`**: `cccc file.c` builds a native program with your own compiler, and `cccc run file.c` runs it at once on the VM.
+- **Compile-time code in C**: functions that run during compilation, inspect your types and generate code. No second language to learn.
+- **Newer language features, as libraries**: methods, operators on structs, constructors, default and named arguments, `new` and `delete`. Include the ones you want; the rest of your file stays C.
+- **Generated functions**: `==`, hashing, sorting, printing, copying, JSON and more, each from a mark on a struct.
+- **Memory safety when you ask for it**: a borrow checker at compile time, bounds-checked pointers in native builds, and a VM that reports overflows, leaks and use after free.
+- **Little or no overhead**: inline methods, operators, arguments and constructors compile to the same machine code as the C you would write by hand, and the borrow checker adds none. [What each library costs](docs/library-cost.md).
+- **No lock-in**: the output is portable C that `clang` or `gcc` builds, and you can keep it.
+- **Tools included**: tests, a build system, a debugger, a REPL and reload on save, in one binary.
+
+## Examples
+
+### Compile-time macros, tests and build recipes
+
+A `[[cccc::comptime]]` function is ordinary C that CCCC runs *during* compilation. It can fold constants, build AST fragments with `Quote(...)` templates (`$1` splices an argument in), emit whole declarations into the program. Tests and build recipes live in the same file.
+
+```#!!/bin/sh
+printf '```c\n'; cat examples/readme_comptime.c; printf '```\n'
+```
+
+`cccc run readme_comptime.c` runs `main()` on the VM, `cccc -o demo readme_comptime.c` builds a native binary, `cccc --testing readme_comptime.c` runs the `[[cccc::test]]`, and `cccc build readme_comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+
+More programs are in [`examples/`](examples). The bundled libraries in [`include/cccc/`](include/cccc) are worked examples of comptime code too.
+
+## Features
+
+```#!!/bin/sh
+cat docs/features.md | tail -n +5 | sed -E 's/^(#+) /\1# /; s#\]\(([a-z0-9-]+\.md)#](docs/\1#g'
+```
+
+```#!!/bin/sh
+cat docs/getting-started.md | sed -E 's/^(#+) /\1# /; s#\]\(([a-z0-9-]+\.md)#](docs/\1#g'
+```
+
+## Documentation
+
+```#!!/bin/sh
+tail -n +3 docs/README.md | sed -E 's/^(#+) /\1# /; s#\]\(([a-z0-9-]+\.md)#](docs/\1#g; s#\]\(\.\./#](#g'
+```
+
+## Usage
+
+```#!/bin/sh
+./cccc -h
+```
+
+## Credits
+
+Third-party license notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This project builds on [chibicc](https://github.com/rui314/chibicc) for the C frontend and on ideas from [c4](https://github.com/rswier/c4) / [write-a-C-interpreter](https://github.com/lotabout/write-a-C-interpreter) for the VM-oriented execution model (You can run [test_c4](tests/test_c4.c) inside cccc by running `./cccc tests/test_c4.c -- tests/test_fortytwo.c`).
+
+[stb_sprintf.h](https://github.com/nothings/stb_sprintf) is used as a base for C23 compliant `*printf` functions.
+
+`--watch` uses [dmon](https://github.com/septag/dmon) by Sepehr Taghdisian (BSD 2-clause), vendored as `vendor/dmon.h`.
+
+Config files are parsed with [tomlc17](https://github.com/cktan/tomlc17) by CK Tan (MIT), vendored as `vendor/tomlc17.c`.
+
+Pinning a trusted config by hash uses the SHA-256 from [libscrypt](https://github.com/technion/libscrypt) by Colin Percival (BSD 2-clause), reduced to the digest in `src/cccc/sha256.c`.
+
+Host C crash backtraces use [libbacktrace](https://github.com/ianlancetaylor/libbacktrace) by Ian Lance Taylor (BSD 3-clause), a git submodule in `vendor/libbacktrace`.
+
+Native FFI calls use [libffi](https://github.com/libffi/libffi) by Anthony Green and others (MIT), vendored in `vendor/libffi`. The REPL line editor is [linenoise](https://github.com/antirez/linenoise) by Salvatore Sanfilippo and Pieter Noordhuis (BSD 2-clause), vendored as `vendor/linenoise.c`. URL includes optionally link [libcurl](https://curl.se/libcurl/) by Daniel Stenberg.
+
+## License
+
+```#!/bin/sh
+cat LICENSE | tail -42 | head -16 | awk '{$1=$1};1'
+```
