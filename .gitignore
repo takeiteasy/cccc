@@ -25,3 +25,8 @@ profile/bench-results/
 profile/bench-results/*.json
 tools/*.tar.gz
 tools/*.zip
+
+# Tracked here, whatever a global gitignore says
+!/CLAUDE.md
+!/AGENTS.md
+!/tools/README.imd
