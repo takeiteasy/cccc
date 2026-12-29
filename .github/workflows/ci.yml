@@ -1,7 +1,6 @@
 name: Docs
 
-# The Doxygen docs build is not run on ordinary pushes (see CLAUDE.md's
-# Branching notes): it builds the HTML for the public headers
+# The Doxygen docs build is not run on ordinary pushes: it builds the HTML for the public headers
 # (Doxyfile's INPUT), checks the doc links and publishes to GitHub Pages
 # (https://takeiteasy.github.io/cccc/) on a `v*` tag push (a release) or by
 # hand (Actions > Docs > Run workflow).

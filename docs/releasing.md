@@ -31,6 +31,12 @@ GitHub's Releases page on the previous version and never triggers the
 release workflow below, so don't commit the bump and stop there — finish
 by tagging and pushing the tag (see Tagging, below) in the same sitting.
 
+## Branches
+
+`trunk` is the only long-lived branch, and a `v*` tag marks what shipped. A hotfix
+branches off the release tag, merges into `trunk`, and gets a tag of its own when it is
+worth a release.
+
 ## Release build mode
 
 ```
@@ -76,7 +82,8 @@ sh tools/release.sh 0.1.0
 ```
 
 Verifies: clean working tree, `CCCC_RELEASE_VERSION` matches the requested
-version, `CHANGELOG.md` has a matching `## [0.1.0]` section, then runs the
+version, `CHANGELOG.md` has a matching `## [0.1.0]` section (the `[Unreleased]` entries,
+renamed), then runs the
 full `test` and `test_extra` build targets. On success it creates an annotated `v0.1.0` tag
 locally (message = the matching `CHANGELOG.md` section) and prints the push
 commands — it does **not** push anything itself.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the Markdown links in README.md and docs/*.md, and the API docs' headers.
+"""Check the Markdown links in README.md, CONTRIBUTING.md and docs/*.md, and the API docs' headers.
 
 A link target must name an existing file or directory (exact case, so a link
 that works on macOS fails here as it would on GitHub) and, for a `.md` target
@@ -143,7 +143,7 @@ def main():
     if not os.path.isdir("docs"):
         print("doclinks: run from the repository root", file=sys.stderr)
         return 2
-    files = ["README.md"] + sorted(
+    files = ["README.md", "CONTRIBUTING.md"] + sorted(
         f"docs/{n}" for n in os.listdir("docs") if n.endswith(".md")
     )
     errors = [e for f in files for e in check_file(f)] + check_api_docs()

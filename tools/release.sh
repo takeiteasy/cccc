@@ -3,7 +3,7 @@
 #
 # Does NOT push anything. Verification, tagging, and publishing are kept as
 # separate deliberate steps: a bad tag is easy to fix locally, a bad push
-# to a shared remote is not (see CLAUDE.md's Git Safety Protocol).
+# to a shared remote is not (docs/releasing.md).
 #
 # Usage: sh tools/release.sh <version>   e.g. sh tools/release.sh 0.1.0
 set -e

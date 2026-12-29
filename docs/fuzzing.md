@@ -28,6 +28,9 @@ directly. All of them must print the same checksum.
 [Csmith](https://github.com/csmith-project/csmith) is optional (`brew install
 csmith`); without it only `own` runs.
 
+A mismatch that has an open ticket is listed in `KNOWN` or `KNOWN_PROGRAMS` in
+`tools/difftest.py`. Remove its row with the fix.
+
 A mismatch is kept in `build/difftest/` as `<mode>-<seed>.c`, with every result
 in the `.txt` beside it.
 

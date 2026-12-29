@@ -12,6 +12,15 @@ CCCC adds compile-time macro expansion and AST building to C: functions marked `
 
 Targets **macOS** (aarch64) and **Linux** (aarch64/x86_64). Release builds: [github.com/takeiteasy/cccc/releases](https://github.com/takeiteasy/cccc/releases). Issues: [github.com/takeiteasy/cccc/issues](https://github.com/takeiteasy/cccc/issues). Generated API docs for the public headers: [takeiteasy.github.io/cccc](https://takeiteasy.github.io/cccc/).
 
+- **Use it like `cc`**: `cccc file.c` builds a native program with your own compiler, and `cccc run file.c` runs it at once on the VM.
+- **Compile-time code in C**: functions that run during compilation, inspect your types and generate code. No second language to learn.
+- **Newer language features, as libraries**: methods, operators on structs, constructors, default and named arguments, `new` and `delete`. Include the ones you want; the rest of your file stays C.
+- **Generated functions**: `==`, hashing, sorting, printing, copying, JSON and more, each from a mark on a struct.
+- **Memory safety when you ask for it**: a borrow checker at compile time, bounds-checked pointers in native builds, and a VM that reports overflows, leaks and use after free.
+- **Little or no overhead**: inline methods, operators, arguments and constructors compile to the same machine code as the C you would write by hand, and the borrow checker adds none. [What each library costs](docs/library-cost.md).
+- **No lock-in**: the output is portable C that `clang` or `gcc` builds, and you can keep it.
+- **Tools included**: tests, a build system, a debugger, a REPL and reload on save, in one binary.
+
 ## Examples
 
 ### Compile-time macros, tests and build recipes
@@ -262,6 +271,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-binary.md](docs/derive-binary.md) | `@serialize` and `@deserialize`: a struct as bytes, and back |
 | [derive-text.md](docs/derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |
 | [derive-enum.md](docs/derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
+| [library-cost.md](docs/library-cost.md) | What the bundled libraries add to a program and to its compile time |
 | [operators.md](docs/operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](docs/checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
@@ -285,6 +295,9 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | **Start here**: picking a ticket, building, testing, style, pull requests |
+| [architecture.md](docs/architecture.md) | Where the code is, and which part may use which |
+| [extending.md](docs/extending.md) | What a new attribute, builtin, header, option or libc function needs |
 | [test-infrastructure.md](docs/test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](docs/ci.md) | Per-architecture workflows and continuous integration |
 | [releasing.md](docs/releasing.md) | Cutting a release: version stamping, tags, release automation |

@@ -80,6 +80,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-binary.md](derive-binary.md) | `@serialize` and `@deserialize`: a struct as bytes, and back |
 | [derive-text.md](derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |
 | [derive-enum.md](derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
+| [library-cost.md](library-cost.md) | What the bundled libraries add to a program and to its compile time |
 | [operators.md](operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](checked-pointers.md) | Bounds attributes and the runtime checks they add |
 | [checked-pointers-arrays.md](checked-pointers-arrays.md) | Checked arrays, their rows and terminators |
@@ -103,6 +104,9 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 
 | Guide | Covers |
 |---|---|
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | **Start here**: picking a ticket, building, testing, style, pull requests |
+| [architecture.md](architecture.md) | Where the code is, and which part may use which |
+| [extending.md](extending.md) | What a new attribute, builtin, header, option or libc function needs |
 | [test-infrastructure.md](test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](ci.md) | Per-architecture workflows and continuous integration |
 | [releasing.md](releasing.md) | Cutting a release: version stamping, tags, release automation |

@@ -3319,19 +3319,8 @@ emit_copy_and_free:
 // this function -- so path_is_captured() gates it there; a plain -m/
 // a native build always replays every captured #include verbatim, so
 // from_primary alone is sufficient.
-// (investigation): true when `name` is the exact path of one of the
-// files the user listed on the command line, as opposed to a header any of
-// them #included. Replaces a plain `== vm->compiler.primary_file` token-file
-// comparison, which only ever names input_files[0] (cc_preprocess/linker.c
-// pin primary_file to the *first* input file forever) -- so a static
-// function or bodiless declaration written in input_files[1..N] used to be
-// misidentified as "supplied by a replayed header" and silently dropped
-// from a native build/-m output (found investigating; not what that ticket
-// itself reported, but blocks it -- see CLAUDE.md).: promoted to a
-// shared cc_file_is_command_line_input() (preprocess.c) so record_type_name()
-// (parse.c) and the auto-capture gate (preprocess.c) could adopt the exact
-// same test for their own primary_file-keyed drops; kept here as a thin
-// wrapper so this file's existing call sites/comments didn't need to move.
+//
+// Whether `name` is a file given on the command line, not one it includes.
 static bool file_is_command_line_input(VirtualMachine *vm, const char *name) {
     return cc_file_is_command_line_input(vm, name);
 }
