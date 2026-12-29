@@ -968,6 +968,51 @@ BuildTarget *difftest(Builder *ctx) {
     return step;
 }
 
+// ---- cbmc_proofs -----------------------------------------------------------
+// Proves the integer logic of the core (docs/proofs.md). The slow proofs are
+// split into parts.
+
+@build
+BuildTarget *cbmc_proofs(Builder *ctx) {
+#define FOLD                                                                   \
+    " --unwind 4 --unwindset main.0:1,check_casts.0:17,check_casts.1:17,"      \
+    "check_unary.0:12,check_binary.0:16,check_binary.1:12"
+#define PEEP " --unwind 8 --unwindset main.0:420"
+    static const struct {
+        const char *name, *args;
+        int         parts;
+    } proofs[] = {
+        {"peep_ranges", "peep_ranges --unwind 40", 1},
+        {"peep_simple", "peep_folding --z3" PEEP, 6},
+        {"peep_multiply", "peep_folding -DMULTIPLY -DOPERAND_BITS=8" PEEP, 4},
+        {"codegen_casts", "codegen_folding -DCHECK=check_casts" FOLD, 4},
+        {"codegen_unary", "codegen_folding -DCHECK=check_unary" FOLD, 1},
+        {"codegen_simple", "codegen_folding -DCHECK=check_simple" FOLD, 4},
+        {"codegen_multiply", "codegen_folding -DCHECK=check_multiply --z3" FOLD, 1},
+        {"codegen_divide",
+         "codegen_folding -DCHECK=check_divide -DOPERAND_BITS=8 --z3" FOLD, 4},
+        {"parse_casts", "parse_folding -DCHECK=check_casts" FOLD, 4},
+        {"parse_unary", "parse_folding -DCHECK=check_unary" FOLD, 1},
+        {"parse_simple", "parse_folding -DCHECK=check_simple" FOLD, 4},
+        {"parse_multiply", "parse_folding -DCHECK=check_multiply --z3" FOLD, 1},
+        {"parse_divide",
+         "parse_folding -DCHECK=check_divide -DOPERAND_BITS=8 --z3" FOLD, 4},
+    };
+#undef FOLD
+#undef PEEP
+    BuildTarget *all = RunCustom(ctx, "cbmc_proofs", "true");
+    for (int i = 0; i < (int)(sizeof(proofs) / sizeof(proofs[0])); i++)
+        for (int part = 0; part < proofs[i].parts; part++) {
+            char name[64], cmd[512];
+            snprintf(name, sizeof(name), "cbmc_proofs-%s-%d", proofs[i].name, part);
+            snprintf(cmd, sizeof(cmd),
+                     "sh tests/cbmc/prove.sh %s -DSHARDS=%d -DSHARD=%d",
+                     proofs[i].args, proofs[i].parts, part);
+            DependsOn(all, RunCustom(ctx, name, cmd));
+        }
+    return all;
+}
+
 // ---- test_smoke ------------------------------------------------------------
 // Multi-step checks of the -m / --lowered / native build output that a single
 // testcheck run cannot express (host compiler argv, artifacts written or not,
