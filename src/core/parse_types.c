@@ -2738,6 +2738,46 @@ void mark_struct_function_files(VirtualMachine *vm, Token *tok) {
     }
 }
 
+// The next function declared or defined from tok on, at file scope.
+static bool next_function(Token **tok, StructFn *fn) {
+    while ((*tok)->kind != TK_EOF) {
+        if (is_struct_function(*tok, fn)) {
+            *tok = fn->end;
+            return true;
+        }
+        bool more = true;
+        while (more && (*tok)->kind != TK_EOF) {
+            more = !equal(*tok, ";") && !equal(*tok, "{");
+            *tok = equal(*tok, "{") || equal(*tok, "(") || equal(*tok, "[")
+                       ? skip_group(*tok)
+                       : (*tok)->next;
+        }
+    }
+    return false;
+}
+
+// Records what the handler wrote by name token, so that a mark it copied to a
+// declaration and a definition runs once (see run_fn_custom_attrs).
+void note_struct_functions(VirtualMachine *vm, PendingStruct *p) {
+    HashMap  bodies = {};
+    HashMap *decls  = &vm->compiler.struct_fn_decls;
+    for (int i = 1; i >= 0; i--) {
+        StructFn fn;
+        for (Token *t = p->out[i]; t && next_function(&t, &fn);) {
+            StructFnDecl *d =
+                arena_alloc(&vm->compiler.parser_arena, sizeof(*d));
+            char *name = arena_strndup(vm, fn.name->loc, fn.name->len);
+            *d = (StructFnDecl){.owner = p->owner, .is_body = i == 1};
+            if (i)
+                hashmap_put(&bodies, name, d);
+            else
+                d->has_body = hashmap_get(&bodies, name) != NULL;
+            hashmap_put_int(decls, (long long)(intptr_t)fn.name, d);
+        }
+    }
+    hashmap_deinit(&bodies);
+}
+
 static void queue_struct_function(VirtualMachine *vm, Type *owner,
                                   StructFn fn) {
     // The comptime copy of a struct shares only its layout.

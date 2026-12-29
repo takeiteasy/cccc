@@ -387,6 +387,7 @@ typedef struct Compiler {
     int          forced_includes_count; // borrowed
     int               runtime_forwards;  // Objs with is_runtime_forward
     HashMap spliced_aggs; // `{` token of an aggregate spliced in -> its Type
+    HashMap struct_fn_decls; // name token -> its StructFnDecl
     Token  *agg_body;     // `{` of the aggregate struct_union_decl just parsed
     Scope       *runtime_file_scope;
     Scope       *all_scopes; // every new_scope(), whose maps cc_destroy frees

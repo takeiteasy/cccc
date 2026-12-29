@@ -812,7 +812,7 @@ void declare_function_prototype(VirtualMachine *vm, Type *ty, DeclName dn,
     merge_param_names(fn, ty);
     claim_param_attrs(vm, fn, ty);
     merge_fn_align(vm, fn, dn.tok, ty, attr);
-    run_fn_custom_attrs(vm, fn, ty, attr);
+    run_fn_custom_attrs(vm, fn, ty, attr, dn.tok);
     region_function(vm, fn, ty, dn.tok);
 }
 
@@ -1122,7 +1122,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // Before the body, which may use the operator.
     cc_bind_operators(vm, fn, attr);
     if (!is_nested)
-        run_early_fn_attrs(vm, fn, ty, attr);
+        run_early_fn_attrs(vm, fn, ty, attr, dn.tok);
 
     if (nested_decl)
         set_nested_fn(vm, fn, parent_fn, vm->compiler.fn_nesting_depth + 1);
@@ -1130,7 +1130,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     if (consume(vm, &tok, tok, ";")) {
         if (is_nested)
             vm->compiler.objsize_queries = saved_objsize_queries;
-        run_fn_custom_attrs(vm, fn, ty, attr);
+        run_fn_custom_attrs(vm, fn, ty, attr, dn.tok);
         check_test_params(vm, fn->name, ty, dn.tok->file, dn.tok);
         region_function(vm, fn, ty, dn.tok);
         return tok;
@@ -1508,7 +1508,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         vm->compiler.current_fn = NULL;
     }
 
-    run_fn_custom_attrs(vm, fn, ty, attr);
+    run_fn_custom_attrs(vm, fn, ty, attr, dn.tok);
     region_function(vm, fn, ty, dn.tok);
 
     return tok;
@@ -2419,6 +2419,7 @@ static void run_struct_functions(VirtualMachine *vm) {
                     t->state = p->fns->name->state;
             cc_region_inherit(vm, p->out[i], NULL, p->fns->name);
         }
+        note_struct_functions(vm, p);
     }
     // Every function is declared before the first body, which may call it. A
     // struct parsed early, for GetType, leaves the bodies to its declaration.

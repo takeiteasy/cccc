@@ -369,6 +369,7 @@ CustomAttrUse *clone_custom_attr_list(VirtualMachine *vm, CustomAttrUse *src);
 void queue_member_attrs(VirtualMachine *vm, Member *mem, Type *owner);
 void run_pending_attrs(VirtualMachine *vm);
 void mark_struct_function_files(VirtualMachine *vm, Token *tok);
+void note_struct_functions(VirtualMachine *vm, PendingStruct *p);
 Token *cc_operator_params(Token *tok);
 bool cc_operators_included(VirtualMachine *vm);
 void cc_mark_keyed_arg_files(VirtualMachine *vm, Token *tok);
@@ -400,9 +401,9 @@ Type *with_custom_attrs(VirtualMachine *vm, Type *ty, CustomAttrUse *list);
 void run_param_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty);
 bool attr_handler_has(const MacroFn *handler, const char *option);
 void run_early_fn_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
-                        VarAttr *attr);
+                        VarAttr *attr, Token *name);
 void run_fn_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
-                         VarAttr *attr);
+                         VarAttr *attr, Token *name);
 void resolve_attr_args(VirtualMachine *vm, CustomAttrUse *use);
 void run_fn_type_attrs(VirtualMachine *vm);
 Type *apply_var_attrs_to_type(VirtualMachine *vm, Type *ty, VarAttr *attr);

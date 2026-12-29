@@ -1205,6 +1205,7 @@ typedef struct ObjFn {
                                 address in the text segment. */
     long long code_end_addr; // Address after function code in text segment
     Token    *def_begin, *def_end; // source span of a file-scope definition
+    struct EarlyAttr *early_attrs;
     // The closing brace, while the check for reaching it waits for comptime
     // calls in the body to expand.
     Token *unchecked_end;

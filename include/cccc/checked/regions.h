@@ -259,7 +259,8 @@ struct CcTrusted {
     return mark;
 }
 
-[[cccc::comptime(attribute("trusted"))]] void
+// Before the body, so the functions of a struct see each other's mark.
+[[cccc::comptime(attribute("trusted"), before_body)]] void
 __cccc_attr_trusted(AttrTarget *target) {
     if (AttrTargetKind(target) != ATTR_TARGET_FUNCTION)
         MacroErrorAt(0, "'%s': [[cccc::trusted]] goes on a function",

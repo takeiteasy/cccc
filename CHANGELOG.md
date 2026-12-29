@@ -25,6 +25,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- A custom mark on a method written in a struct runs once, after its body, instead of on a generated declaration too. A `@trusted` method is trusted in the methods above it.
 - `__builtin_add_overflow`, `__builtin_sub_overflow`, `__builtin_mul_overflow` and `ckd_*` give the exact answer for every integer type up to 128 bits. They were wrong under `cccc run` for `__int128`, for a signed and an unsigned 64-bit operand together, and for a `_BitInt` result, which was wrong in native builds too. They no longer overwrite earlier arguments when used as an argument of a call, `--safety` checks the result pointer, and an array can be the result.
 - Converting the `int` a function returns to `__int128` or a `_BitInt` wider than 64 bits no longer crashes under `cccc run`.
 - `-Wall` no longer warns about correct code: `printf` conversions with flags (`%+.3f`, `%-5d`), string literals and arrays for `%s`, signed values for `%x` and `%u`, `bool` and enum values for `%d`, `%*d` in `scanf`, an integer converted to `bool`, and `memset(&p, 0, sizeof(p))` for a pointer `p`.

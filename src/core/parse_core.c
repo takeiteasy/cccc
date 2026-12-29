@@ -889,12 +889,21 @@ void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
     p->param_index  = param_index;
 }
 
+// Where a token was expanded from. The copies an early parse for GetType works
+// on are the token they copy.
+static Token *expanded_from(Token *tok) {
+    Token *from = tok->origin;
+    while (from && from->loc == tok->loc)
+        from = from->origin;
+    return from;
+}
+
 // Whether two tokens are one place in the source. A macro such as va_arg
 // repeats its arguments.
 static bool same_written_token(Token *a, Token *b) {
     while (a && b && a->loc == b->loc) {
-        a = a->origin;
-        b = b->origin;
+        a = expanded_from(a);
+        b = expanded_from(b);
     }
     return !a && !b;
 }
@@ -1412,16 +1421,35 @@ static void keep_fn_attrs(VirtualMachine *vm, Obj *fn, CustomAttrUse *from) {
     }
 }
 
+static StructFnDecl *struct_fn_decl(VirtualMachine *vm, Token *name) {
+    return hashmap_get_int(&vm->compiler.struct_fn_decls,
+                           (long long)(intptr_t)name);
+}
+
+static bool ran_early(Obj *fn, CustomAttrUse *use, Type *owner) {
+    for (EarlyAttr *e = obj_fn(fn)->early_attrs; e; e = e->next)
+        if (e->owner == owner && same_written_token(e->tok, use->tok))
+            return true;
+    return false;
+}
+
 // Runs the function's own handlers that ask for it before the body is parsed.
+// On a function of a struct each runs once, though its declaration, its
+// definition and an early parse of the struct all carry the mark.
 void run_early_fn_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
-                        VarAttr *attr) {
+                        VarAttr *attr, Token *name) {
     CustomAttrUse *lists[] = {attr->custom_attrs,
                               type_attrs(decl_ty)->custom_attrs};
+    StructFnDecl  *decl    = struct_fn_decl(vm, name);
     for (int i = 0; i < 2; i++)
         for (CustomAttrUse *use = lists[i]; use; use = use->next) {
             MacroFn *pm = attr_use_handler(vm, use);
             if (use->handled || !pm || !attr_handler_has(pm, "before_body"))
                 continue;
+            if (decl && ran_early(fn, use, decl->owner)) {
+                use->handled = true;
+                continue;
+            }
             CustomAttrUse one = *use;
             one.next          = NULL;
             resolve_fn_attr_args(vm, decl_ty, &one, NULL);
@@ -1430,17 +1458,33 @@ void run_early_fn_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
             one.next    = use->next;
             one.handled = true;
             *use        = one;
+            if (decl) {
+                EarlyAttr *e =
+                    arena_alloc(&vm->compiler.parser_arena, sizeof(*e));
+                *e = (EarlyAttr){obj_fn(fn)->early_attrs, use->tok,
+                                 decl->owner};
+                obj_fn_mut(vm, fn)->early_attrs = e;
+            }
         }
 }
 
 // Runs the handlers of every attribute on a declaration of `fn`: on its
 // parameters, its result and itself.
 void run_fn_custom_attrs(VirtualMachine *vm, Obj *fn, Type *decl_ty,
-                         VarAttr *attr) {
+                         VarAttr *attr, Token *name) {
     CustomAttrUse *after = type_attrs(decl_ty)->custom_attrs;
     resolve_fn_attr_args(vm, decl_ty, attr->custom_attrs, after);
     keep_fn_attrs(vm, fn, attr->custom_attrs);
     keep_fn_attrs(vm, fn, after);
+    // The definition, or the declaration an early parse stands for, runs them.
+    StructFnDecl *decl = struct_fn_decl(vm, name);
+    if (decl && !decl->is_body &&
+        (decl->has_body || vm->compiler.comptime.in_index_splice)) {
+        for (CustomAttrUse *use = attr->custom_attrs; use; use = use->next)
+            use->handled = true;
+        for (CustomAttrUse *use = after; use; use = use->next)
+            use->handled = true;
+    }
     run_param_custom_attrs(vm, fn, decl_ty);
     run_decl_custom_attrs(vm, decl_ty, attr, ATTR_TARGET_FUNCTION, fn->name,
                           fn->ty, fn, fn->tok);

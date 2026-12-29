@@ -2037,6 +2037,7 @@ void cc_destroy(VirtualMachine *vm) {
     hashmap_deinit(&c->comptime.comptime_tag_index);
     hashmap_deinit_borrowed(&c->comptime.comptime_decl_ends);
     hashmap_deinit(&c->spliced_aggs);
+    hashmap_deinit(&c->struct_fn_decls);
     for (FileAsmRecord *a = c->file_asms, *next; a; a = next) {
         next = a->next;
         free(a);

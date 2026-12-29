@@ -118,3 +118,22 @@ refuse "must be declared 'TokenSeq *f(Type *, Token *, TokenSeq *)'" '[[cccc::co
 struct S { int x; int g(struct S *s); };'
 refuse "conflicts with an earlier declaration of 'g'" '[[cccc::comptime(attribute("w"), tokens)]] void w(AttrTarget *t) {}
 extern int *g @w(a b); int *g @w(a c);'
+
+# A mark on a method in a shared header runs once in each file.
+cat >mark.h <<'EOF2'
+#pragma once
+#include <cccc/methods.h>
+#include <cccc/reflection.h>
+@comptime(attribute("make")) void make(AttrTarget *target) {
+    Obj *fn = MakeFunction("made", GetType("int"));
+    AddAttribute(fn, "gnu::weak");
+    PublishNode(fn);
+    WithFn(fn) { FnSetBody(fn, Quote("return 21;")); }
+}
+typedef struct M { int a; @make int get(M *self) { return self->a; } } M;
+EOF2
+printf '#include "mark.h"\nint other(void);\nint main(void) { return made() + other(); }\n' >mark_a.c
+printf '#include "mark.h"\nint other(void) { M m = {0}; return made() + m.get(); }\n' >mark_b.c
+expect_exit 42 "$CCCC" run mark_a.c mark_b.c
+expect_exit 0 env CCCC_NATIVE_CC="$CC" "$CCCC" mark_a.c mark_b.c -o marks
+expect_exit 42 ./marks

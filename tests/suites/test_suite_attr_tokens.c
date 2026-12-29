@@ -56,12 +56,22 @@ prefixed(Type *owner, Token *type, TokenSeq *functions) {
 }
 // clang-format on
 
+@comptime int own_marks;
+
+@comptime(attribute("own_mark")) void own_mark(AttrTarget *target) {
+    own_marks++;
+}
+
+@comptime Node *own_mark_runs(void) {
+    return MakeIntLiteral(own_marks);
+}
+
 struct Own {
     int x;
-    static int f(struct Own *o) { return o->x + (int)sizeof(struct Own); }
+    @own_mark static int f(struct Own *o) { return o->x + (int)sizeof(struct Own); }
 };
 
 [[cccc::test(return = 42)]] int test_own_struct_functions(void) {
     struct Own o = {42 - (int)sizeof(struct Own)};
-    return renamed(&o);
+    return own_mark_runs() == 1 ? renamed(&o) : 1;
 }

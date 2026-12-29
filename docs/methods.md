@@ -78,6 +78,11 @@ can be included by several files:
 Use `inline` for small methods called in hot code. Two different functions of
 one weak name in different files are not reported: the linker keeps one.
 
+A [custom attribute](macros-attributes.md) on a method runs once, after the
+body, or on the declaration when there is no body. What it generates comes after
+the struct, so the other methods cannot use it, unless its handler is a
+[`before_body`](macros-attributes.md#before-the-body) one.
+
 The struct must be at file scope and have a name, and the first parameter must
 be that struct or a pointer to it. A struct inside a function cannot have
 functions in its body.

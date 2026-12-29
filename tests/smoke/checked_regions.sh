@@ -281,6 +281,37 @@ done
 "$CCCC" run --plugin-opt=checked-calls=warn one.c two.c calls.c defs.c >out.txt 2>err.txt
 grep -q "^two.c:3:" err.txt && ! grep -q "^one.c" err.txt || fail "a static's @trusted"
 
+# A method is trusted in the ones above it.
+cat >method.c <<'EOF2'
+#include <cccc/checked.h>
+#include <cccc/methods.h>
+typedef struct P {
+    int a;
+    @checked int first(P *self @single, int *p @single) { return self->second(p); }
+    @trusted int second(P *self, int *p) { return *p; }
+} P;
+int main(void) { return 42; }
+EOF2
+"$CCCC" run --plugin-opt=checked-calls=error method.c >out.txt 2>&1
+[ $? -eq 42 ] || fail "a @trusted method: $(cat out.txt)"
+
+# A region mark on a method covers its body.
+cat >borrow.c <<'EOF2'
+#include <cccc/borrow.h>
+#include <cccc/methods.h>
+typedef struct P {
+    int a;
+    MARK int bad(P *self) { int *q; { int k = 1; q = &k; } return *q; }
+} P;
+int main(void) { return 42; }
+EOF2
+sed 's/MARK/@borrowed/' borrow.c >borrowed.c
+sed 's/MARK/@unsafe/' borrow.c >unsafe.c
+expect_fail "$CCCC" run borrowed.c
+grep -q "'q' points to 'k', whose scope has ended" err.txt || fail "a @borrowed method"
+"$CCCC" run --plugin=borrow unsafe.c >out.txt 2>&1
+[ $? -eq 42 ] || fail "an @unsafe method: $(cat out.txt)"
+
 # --plugin=checked includes the library, so its spellings work there.
 printf '#pragma CHECKED_SCOPE on\nint *g;\nint main(void) { return 42; }\n' >plug.c
 expect_fail "$CCCC" run --plugin=checked plug.c

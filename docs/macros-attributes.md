@@ -159,6 +159,10 @@ two entries: declarations and definitions. Both are parsed there at file scope.
 With nested structs, the declarations of all of them come before the first
 definition.
 
+A mark that the handler copies to both runs its own handler once: after the body,
+or on the declaration for a `before_body` handler. For a function without a body
+it runs on the declaration. `FnHasAttr` finds the mark from the declaration on.
+
 ## Where attributes can go
 
 | Position | Target | Handler runs |

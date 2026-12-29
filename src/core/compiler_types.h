@@ -113,6 +113,20 @@ typedef struct PendingStruct {
     Token                *out[2]; // from the handler: declarations, bodies
 } PendingStruct;
 
+// One declaration or definition the struct_functions handler wrote.
+typedef struct StructFnDecl {
+    Type *owner;
+    bool  is_body;
+    bool  has_body; // a declaration whose definition follows
+} StructFnDecl;
+
+// A before_body mark whose handler ran on a function of a struct.
+typedef struct EarlyAttr {
+    struct EarlyAttr *next;
+    Token            *tok;
+    Type             *owner;
+} EarlyAttr;
+
 /*!
  @brief Represents a compile-time macro function.
  @details Macro functions are functions marked with [[cccc::comptime]] or
