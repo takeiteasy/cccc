@@ -7,6 +7,17 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-29
+
+`<cccc/derive.h>` generates the functions you would otherwise write for every struct: comparing, hashing, ordering, printing, copying, freeing, getters and setters, range checks, and reading and writing it as JSON, text or bytes. `new` and `delete` put structs on the heap, and `--emit=cbmc` hands a program to a model checker.
+
+Some code that compiled before is now an error:
+
+- the overflow builtins and `ckd_*` with a `bool` or an enum as the result
+- `sizeof`, `_Alignof` and `typeof` of a bit-field
+- `@owned("n")` with the length in quotes, or a length that is no integer member
+- an array whose element size is not a multiple of its alignment
+
 ### Changed
 
 - The examples are flat files in `examples/`, named after their old folder (`examples/borrow_list.c`); `build_demo/` and `ccccl/` stay folders.
