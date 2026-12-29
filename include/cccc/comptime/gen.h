@@ -83,6 +83,10 @@ int __builtin_ast_member_attr_arg_count(Member *m, const char *name);
 /*! @brief Return argument `index` of the member's first use of `name`, or NULL.
  */
 Node *__builtin_ast_member_attr_arg(Member *m, const char *name, int index);
+/*! @brief The default of a member, `int n = 3;` or `@default(3)`, as an object
+ * of the member's type in the function being built, or NULL without one.
+ * @details Convenience wrapper: MemberDefault(m). */
+Node *__builtin_ast_member_default(Member *m);
 
 /*! @brief Return the number of custom attribute uses on the member.
  */
@@ -546,6 +550,11 @@ void __builtin_ast_pop_fn(void);
  * @brief Return argument `i` of the first use of `name` as an expression node.
  * @param m The member. @param name Attribute name. @param i Argument index. */
 #define MemberAttrArg(m, name, i) __builtin_ast_member_attr_arg(m, name, i)
+
+/*! @def MemberDefault
+ * @brief The default value of a member, or NULL. Use it inside WithFn.
+ * @param m The member. */
+#define MemberDefault(m) __builtin_ast_member_default(m)
 
 /*! @def MemberAttrCount
  * @brief Return the number of custom attribute uses on the member.

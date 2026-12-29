@@ -89,6 +89,10 @@ bool __builtin_ast_type_is_atomic(Type *ty);
 /*! @brief Whether a type is a vector, whose kind is TK_ARRAY.
  * @param ty Type, or NULL. */
 bool __builtin_ast_type_is_vector(Type *ty);
+/*! @brief The width of an integer type: N for `_BitInt(N)`, otherwise its size
+ * in bits. 0 for other types.
+ * @param ty Type, or NULL. */
+int __builtin_ast_type_bit_width(Type *ty);
 /*! @brief The type without const, volatile, restrict or _Atomic.
  * @param ty Type, or NULL. */
 Type *__builtin_ast_type_unqualified(Type *ty);
@@ -373,6 +377,13 @@ Obj *__builtin_ast_type_method(Type *ty, const char *name);
  * @details Convenience wrapper: TypeMethodSoFar(ty, name).
  */
 Obj *__builtin_ast_type_method_so_far(Type *ty, const char *name);
+/*! @brief The static method of a struct or union with a name.
+ * @param ty The struct or union.
+ * @param name The method's name.
+ * @return Its Obj*, or NULL, with the same rule as TypeOperator().
+ * @details Convenience wrapper: TypeStaticMethod(ty, name).
+ */
+Obj *__builtin_ast_type_static_method(Type *ty, const char *name);
 
 // Global Symbol Introspection
 /*! @brief Look up a global symbol by name.
@@ -590,6 +601,9 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 /*! @def TypeIsVector
  * @brief Whether a type is a vector, whose kind is TK_ARRAY. */
 #define TypeIsVector(ty) __builtin_ast_type_is_vector(ty)
+/*! @def TypeBitWidth
+ * @brief The width of an integer type, N for `_BitInt(N)`. */
+#define TypeBitWidth(ty) __builtin_ast_type_bit_width(ty)
 /*! @def ObjIsCaptured
  * @brief Whether a block or nested function reads or writes a local. */
 #define ObjIsCaptured(obj) __builtin_ast_obj_is_captured(obj)
@@ -834,6 +848,11 @@ Obj *__builtin_ast_obj_next(Obj *obj);
  * @param ty The struct or union.
  * @param name The method's name. */
 #define TypeMethodSoFar(ty, name) __builtin_ast_type_method_so_far(ty, name)
+/*! @def TypeStaticMethod
+ * @brief The static method of a type with a name.
+ * @param ty The struct or union.
+ * @param name The method's name. */
+#define TypeStaticMethod(ty, name) __builtin_ast_type_static_method(ty, name)
 
 /*! @def FindGlobal
  * @brief Look up a global symbol by name.

@@ -387,12 +387,13 @@ MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
 // unless `tok` is NULL.
 Obj  *cc_type_operator(VirtualMachine *vm, Type *ty, const char *sym,
                        Token *tok);
+Node *cc_member_default_value(VirtualMachine *vm, Member *mem, Token *tok);
 Obj  *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,
-                     Token *tok);
+                     bool is_static, Token *tok);
 void  cc_note_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
-                            Token *tok);
+                            bool is_static, Token *tok);
 void  cc_check_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
-                             Token *tok);
+                             bool is_static, Token *tok);
 #define CONSTRUCTOR_HOOK "()"
 MemberHook *cc_find_constructor(VirtualMachine *vm, Type *ty);
 bool       *cc_constructed(VirtualMachine *vm, Type *ty);

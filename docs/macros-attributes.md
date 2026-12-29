@@ -236,6 +236,7 @@ A struct-level handler reads the attributes while it walks the members:
 | `MemberHasAttr(m, "name")` | 1 if the member carries the attribute |
 | `MemberAttrArgCount(m, "name")` | Argument count of the first use, `-1` if absent |
 | `MemberAttrArg(m, "name", i)` | Argument `i` of the first use as a `Node *`, or `NULL` |
+| `MemberDefault(m)` | The [default](constructors.md#default-values) as an object of the member's type, evaluated where it is used, or `NULL`. Call it inside `WithFn` |
 | `MemberAttrCount(m)` | Number of attribute uses on the member |
 | `MemberAttrNameAt(m, i)` | Name of use `i`, or `NULL` |
 | `MemberAttrArgCountAt(m, i)` | Argument count of use `i`, `-1` if out of range |

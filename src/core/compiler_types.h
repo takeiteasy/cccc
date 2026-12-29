@@ -234,6 +234,7 @@ typedef struct MissedLookup {
     Type                *ty;
     const char          *name;
     Token               *tok; // where it was looked for
+    bool                 is_static;
 } MissedLookup;
 
 typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);

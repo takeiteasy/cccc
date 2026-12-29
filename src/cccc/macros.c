@@ -7010,8 +7010,7 @@ void __builtin_register_method(Obj *fn, Type *ty, const char *name,
                           .is_static = is_static};
     MemberHook *old    = cc_add_member_hook(vm, method);
     if (!old) {
-        if (!is_static)
-            cc_check_missed_lookup(vm, ty, name, tok);
+        cc_check_missed_lookup(vm, ty, name, is_static, tok);
         return;
     }
     // A later declaration of the function, or its new definition in a live
@@ -7049,7 +7048,8 @@ Obj *__builtin_ast_type_method(Type *ty, const char *name) {
     lookup_type(vm, ty, "TypeMethod");
     if (!name)
         error_tok(vm, cc_comptime_site_tok(vm), "TypeMethod: no name");
-    return cc_type_method(vm, ty, name, vm->compiler.comptime.macro_call_tok);
+    return cc_type_method(vm, ty, name, false,
+                          vm->compiler.comptime.macro_call_tok);
 }
 
 CC_BUILTIN(__builtin_ast_type_method_so_far, 2);
@@ -7060,7 +7060,19 @@ Obj *__builtin_ast_type_method_so_far(Type *ty, const char *name) {
     lookup_type(vm, ty, "TypeMethodSoFar");
     if (!name)
         error_tok(vm, cc_comptime_site_tok(vm), "TypeMethodSoFar: no name");
-    return cc_type_method(vm, ty, name, NULL);
+    return cc_type_method(vm, ty, name, false, NULL);
+}
+
+CC_BUILTIN(__builtin_ast_type_static_method, 2);
+Obj *__builtin_ast_type_static_method(Type *ty, const char *name) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm)
+        return NULL;
+    lookup_type(vm, ty, "TypeStaticMethod");
+    if (!name)
+        error_tok(vm, cc_comptime_site_tok(vm), "TypeStaticMethod: no name");
+    return cc_type_method(vm, ty, name, true,
+                          vm->compiler.comptime.macro_call_tok);
 }
 
 // Makes `T(...)`, where T is the type `fn` returns, a call of `fn`.

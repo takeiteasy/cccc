@@ -509,3 +509,32 @@ void cc_check_member_defaults(VirtualMachine *vm, const Member *members) {
         }
     }
 }
+
+static void parse_default_object(VirtualMachine *vm, Token **rest, Token *tok,
+                                 void *into) {
+    Obj *var                      = *(Obj **)into;
+    Obj *outer                    = vm->compiler.initializing_var;
+    vm->compiler.initializing_var = var;
+    Node *init                    = lvar_initializer(vm, rest, tok, var);
+    add_type(vm, init);
+    vm->compiler.initializing_var = outer;
+    *(Node **)into = new_binary(vm, ND_COMMA, init, new_var_node(vm, var, tok),
+                                tok);
+}
+
+// The default of `mem` as an object of the current function, or NULL.
+Node *cc_member_default_value(VirtualMachine *vm, Member *mem, Token *tok) {
+    CustomAttrUse *use = cc_default_of(mem->custom_attrs);
+    if (!use)
+        return NULL;
+    Obj *var = new_lvar(vm, "", 0, unqualified(vm, mem->ty));
+    union {
+        Obj  *var;
+        Node *value;
+    } object = {.var = var};
+    cc_parse_default(vm, use, NULL, 0, tok, parse_default_object, &object);
+    // Not before: the "(" of a value would start a construction.
+    var->is_compound_literal = true;
+    add_type(vm, object.value);
+    return object.value;
+}

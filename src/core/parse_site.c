@@ -180,19 +180,21 @@ MemberHook *cc_find_member_hook(VirtualMachine *vm, Type *ty,
 }
 
 void cc_note_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
-                           Token *tok) {
+                           bool is_static, Token *tok) {
     MissedLookup *m = arena_alloc(&vm->compiler.parser_arena, sizeof *m);
     *m = (MissedLookup){.next = vm->compiler.missed_lookups,
                         .ty   = hook_key(ty),
                         .name = arena_strdup(vm, name),
-                        .tok  = tok};
+                        .tok  = tok,
+                        .is_static = is_static};
     vm->compiler.missed_lookups = m;
 }
 
 void cc_check_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
-                            Token *tok) {
+                            bool is_static, Token *tok) {
     for (MissedLookup *m = vm->compiler.missed_lookups; m; m = m->next)
-        if (m->ty == hook_key(ty) && !strcmp(m->name, name))
+        if (m->ty == hook_key(ty) && m->is_static == is_static &&
+            !strcmp(m->name, name))
             error_tok(vm, tok,
                       "'%s' for '%s' has to be declared before line %d of %s, "
                       "which generated a function without it",
@@ -202,13 +204,13 @@ void cc_check_missed_lookup(VirtualMachine *vm, Type *ty, const char *name,
 }
 
 Obj *cc_type_method(VirtualMachine *vm, Type *ty, const char *name,
-                    Token *tok) {
+                    bool is_static, Token *tok) {
     Token       word = {.loc = (char *)name, .len = (int)strlen(name)};
     MemberHook *h    = cc_find_member_hook(vm, ty, &word);
-    if (h && h->is_method && !h->is_static)
+    if (h && h->is_method && h->is_static == is_static)
         return h->fn;
     if (tok && ty->size >= 0)
-        cc_note_missed_lookup(vm, ty, name, tok);
+        cc_note_missed_lookup(vm, ty, name, is_static, tok);
     return NULL;
 }
 

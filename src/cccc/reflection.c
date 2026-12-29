@@ -613,6 +613,13 @@ bool __builtin_ast_type_is_vector(Type *ty) {
     return ty ? ty->is_vector : false;
 }
 
+CC_BUILTIN(__builtin_ast_type_bit_width, 1);
+int __builtin_ast_type_bit_width(Type *ty) {
+    if (!ty || !is_integer(ty))
+        return 0;
+    return ty->kind == TY_BITINT ? ty->bit_width : ty->size * 8;
+}
+
 CC_BUILTIN(__builtin_ast_type_unqualified, 1);
 Type *__builtin_ast_type_unqualified(Type *ty) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -1978,6 +1985,17 @@ int __builtin_ast_member_attr_arg_count(Member *m, const char *name) {
 CC_BUILTIN(__builtin_ast_member_attr_arg, 3);
 Node *__builtin_ast_member_attr_arg(Member *m, const char *name, int index) {
     return attr_use_arg(attr_list_find(member_attrs(m), name), index);
+}
+
+CC_BUILTIN(__builtin_ast_member_default, 1);
+Node *__builtin_ast_member_default(Member *m) {
+    VirtualMachine *vm = __builtin_current_vm;
+    if (!vm || !m)
+        return NULL;
+    if (!vm->compiler.current_fn)
+        reflect_link_error(vm, "MemberDefault: needs a function being built, "
+                               "inside WithFn");
+    return cc_member_default_value(vm, m, vm->compiler.comptime.macro_call_tok);
 }
 
 CC_BUILTIN(__builtin_ast_member_attr_count, 1);

@@ -143,7 +143,7 @@ void cc_bind_overload(VirtualMachine *vm, Obj *fn, const char *sym,
                   sym, obj_display_name(d->fn));
     }
     if (def.rhs && is_compatible(def.lhs, def.rhs))
-        cc_check_missed_lookup(vm, def.lhs, sym, tok);
+        cc_check_missed_lookup(vm, def.lhs, sym, false, tok);
     OverloadDef *kept = arena_alloc(&vm->compiler.parser_arena, sizeof *kept);
     *kept             = def;
     kept->next        = vm->compiler.scope->overloads;
@@ -159,7 +159,7 @@ Obj *cc_type_operator(VirtualMachine *vm, Type *ty, const char *sym,
             is_compatible(d->rhs, want))
             return d->fn;
     if (ty->size >= 0)
-        cc_note_missed_lookup(vm, ty, sym, tok);
+        cc_note_missed_lookup(vm, ty, sym, false, tok);
     return NULL;
 }
 
