@@ -399,6 +399,13 @@ static long long eval_wide_cmp(VirtualMachine *vm, Node *node) {
 static int64_t wrap_to_int_type(Type *ty, int64_t v) {
     if (!is_integer(ty))
         return v;
+    if (ty->kind == TY_BITINT && ty->bit_width < 64) {
+        int      shift = 64 - ty->bit_width;
+        uint64_t top   = (uint64_t)v << shift;
+        if (ty->is_unsigned)
+            return (int64_t)(top >> shift);
+        return (int64_t)top >> shift;
+    }
     // Separate returns: a ?: over uint32_t/int32_t would promote both to
     // unsigned.
     switch (ty->size) {

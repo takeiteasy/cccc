@@ -674,6 +674,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             } else {
                 emit_rr(vm, NEG3, dest_reg, dest_reg);
                 emit_int32_wrap(vm, node->ty, dest_reg);
+                if (node->ty->kind == TY_BITINT)
+                    emit_bitint_trunc(vm, node->ty, dest_reg);
             }
             return;
 
@@ -697,6 +699,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             gen_expr(vm, node->lhs, dest_reg);
             emit_rr(vm, BNOT3, dest_reg, dest_reg);
             emit_int32_wrap(vm, node->ty, dest_reg);
+            if (node->ty->kind == TY_BITINT)
+                emit_bitint_trunc(vm, node->ty, dest_reg);
             return;
 
         // Binary arithmetic operations

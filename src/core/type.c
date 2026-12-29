@@ -2302,7 +2302,8 @@ void add_type(VirtualMachine *vm, Node *node) {
             return;
         case ND_NEG: {
             Type *ty = get_common_type(vm, ty_int, promoted_type(node->lhs));
-            if (node->lhs->ty->decl_align)
+            // A narrow _BitInt is not promoted.
+            if (node->lhs->ty->decl_align || node->lhs->ty->kind == TY_BITINT)
                 ty = get_common_type(vm, node->lhs->ty, node->lhs->ty);
             node->lhs = new_cast(vm, node->lhs, ty);
             node->ty  = ty;
