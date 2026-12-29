@@ -846,19 +846,6 @@ static PendingAttrs *queue_attrs(VirtualMachine *vm) {
     return p;
 }
 
-// An object's attribute arguments may name it (`int *p @bounds(p, p + 4)`), so
-// they are queued unparsed until it is in scope.
-Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
-                        Type *basety, DeclName *dn, bool defer) {
-    vm->compiler.defer_attr_args += defer;
-    Type *ty = declarator(vm, rest, tok, basety, dn);
-    vm->compiler.defer_attr_args -= defer;
-    // A function's own wait for run_fn_custom_attrs.
-    if (ty->kind == TY_FUNC)
-        resolve_type_attr_args(vm, ty->return_ty);
-    return ty;
-}
-
 // The specifiers of a declaration. The arguments of its attributes stay queued
 // for the caller, because a function's may name its parameters.
 Type *object_declspec(VirtualMachine *vm, Token **rest, Token *tok,

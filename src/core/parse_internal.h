@@ -461,7 +461,7 @@ Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
 Type *object_declspec(VirtualMachine *vm, Token **rest, Token *tok,
                       VarAttr *attr);
 Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
-                        Type *basety, DeclName *dn, bool defer);
+                        Type *basety, DeclName *dn, const VarAttr *attr);
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr);
 DeclKw declspec_kw(Token *tok);
 Scope *new_scope(VirtualMachine *vm); // zeroed, freed with the vm

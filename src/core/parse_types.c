@@ -296,8 +296,10 @@ static bool names_inferred_object(Token *tok) {
     return equal(tok, "=");
 }
 
+typedef enum { DECL_ORDINARY, DECL_PARAM, DECL_STATIC } DeclaratorKind;
+
 static Type *any_declarator(VirtualMachine *vm, Token **rest, Token *tok,
-                            Type *ty, DeclName *dn, bool param);
+                            Type *ty, DeclName *dn, DeclaratorKind kind);
 
 // `auto` as a storage class, beside a type.
 static void check_auto_storage_class(VirtualMachine *vm, const VarAttr *attr,
@@ -881,7 +883,7 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
                 vm->compiler.c_std >= CCCC_STD_C23)
                 error_tok(vm, attr.auto_tok,
                           "invalid storage class for a parameter");
-            ty2 = any_declarator(vm, &tok, tok, ty2, &dn, true);
+            ty2 = any_declarator(vm, &tok, tok, ty2, &dn, DECL_PARAM);
             warn_unused_packed(vm, dn.own_packed);
         }
         ty2 = apply_var_attrs_to_type(vm, ty2, &attr);
@@ -1016,9 +1018,6 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
     return ty;
 }
 
-static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type *ty);
-
 static bool is_restrict_keyword(Token *tok) {
     return equal(tok, "restrict") || equal(tok, "__restrict") ||
            equal(tok, "__restrict__");
@@ -1040,7 +1039,7 @@ static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
 }
 
 static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type *ty);
+                         Type *ty, bool static_object);
 
 // The rest of a declarator after an array's `]`. An attribute before another
 // dimension (`a[2] [[x]] [3]`) belongs to the array just read; one after the
@@ -1058,7 +1057,7 @@ static Type *after_dimension(VirtualMachine *vm, Token **rest, Token *tok,
             warn_tok(vm, tok, CCCC_WARN_ATTRIBUTES,
                      "'aligned' attribute ignored on a type");
     }
-    return type_suffix(vm, rest, tok, ty);
+    return type_suffix(vm, rest, tok, ty, attr->is_static);
 }
 
 // array-dimensions = ("static" | "restrict" | "const" | "volatile" |
@@ -1111,9 +1110,9 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
 
     Token *expr_tok = tok;
     Node  *expr     = conditional(vm, &tok, tok);
-    // File-scope lengths must be constant; a block-scope call may be a VLA
-    // length and keeps the post-parse expansion.
-    if (!vm->compiler.current_fn)
+    // Static locals need constant bounds too. Automatic arrays may be
+    // VLAs, so leave their calls for post-parse expansion.
+    if (!vm->compiler.current_fn || attr->is_static)
         expr = cc_expand_const_macro_calls(vm, expr);
     tok = skip(vm, tok, "]");
     ty  = after_dimension(vm, rest, tok, ty, attr);
@@ -1154,12 +1153,12 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
 //             | "[" array-dimensions
 //             | ε
 static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type *ty) {
+                         Type *ty, bool static_object) {
     if (equal(tok, "("))
         return func_params(vm, rest, tok->next, ty);
 
     if (equal(tok, "[") && !equal(tok->next, "[")) {
-        VarAttr attr = {};
+        VarAttr attr = {.is_static = static_object};
         ty = array_dimensions(vm, rest, tok->next, ty, &attr);
         ty = with_custom_attrs(vm, ty, attr.custom_attrs);
         return apply_var_attrs_to_type(vm, ty, &attr);
@@ -1363,7 +1362,7 @@ static Type *declarator_suffix(VirtualMachine *vm, Token **rest, Token *tok,
 // nested level finds its own in O(1).
 typedef struct {
     HashMap closes; // Token after a `(` -> token after its `)`
-    bool    param;  // The declarator is a parameter's
+    DeclaratorKind kind;
 } ParenMemo;
 
 // Whether a parameter list, not a nested declarator, follows the `(` before
@@ -1456,7 +1455,7 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
 
         // Now parse the parameter list: (params)
         // This creates the function signature that the block will have
-        Type *func_ty = type_suffix(vm, rest, after, ty);
+        Type *func_ty = type_suffix(vm, rest, after, ty, false);
 
         // Create a block type instead of function pointer
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
@@ -1472,11 +1471,11 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
     }
 
     if (equal(tok, "(") &&
-        !(memo->param && starts_param_list(vm, tok->next))) {
+        !(memo->kind == DECL_PARAM && starts_param_list(vm, tok->next))) {
         Token *start = tok;
         tok          = skip_to_close_paren(vm, start->next, memo);
         bool fn_suffix = equal(tok, "(");
-        ty             = type_suffix(vm, rest, tok, ty);
+        ty = type_suffix(vm, rest, tok, ty, memo->kind == DECL_STATIC);
 
         // A C23 attribute directly after the type-suffix appertains to that
         // type, where `aligned` has no effect; the rest of the suffix belongs
@@ -1511,7 +1510,7 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
 
     Type *inner_ty  = ty;
     bool  fn_suffix = equal(tok, "(");
-    ty              = type_suffix(vm, rest, tok, ty);
+    ty = type_suffix(vm, rest, tok, ty, memo->kind == DECL_STATIC);
     inherit_semantic_attrs(vm, ty, inner_ty);
 
     // Propagate noreturn from prefix __attribute__ to function type
@@ -1537,8 +1536,8 @@ static Type *declarator_memo(VirtualMachine *vm, Token **rest, Token *tok,
 }
 
 static Type *any_declarator(VirtualMachine *vm, Token **rest, Token *tok,
-                            Type *ty, DeclName *dn, bool param) {
-    ParenMemo memo   = {.param = param};
+                            Type *ty, DeclName *dn, DeclaratorKind kind) {
+    ParenMemo memo   = {.kind = kind};
     Type     *result = declarator_memo(vm, rest, tok, ty, dn, &memo);
     if (!vm->compiler.defer_attr_args)
         resolve_type_attr_args(vm, result);
@@ -1548,7 +1547,22 @@ static Type *any_declarator(VirtualMachine *vm, Token **rest, Token *tok,
 
 Type *declarator(VirtualMachine *vm, Token **rest, Token *tok, Type *ty,
                  DeclName *dn) {
-    return any_declarator(vm, rest, tok, ty, dn, false);
+    return any_declarator(vm, rest, tok, ty, dn, DECL_ORDINARY);
+}
+
+// An object's attribute arguments may name it (`int *p @bounds(p, p + 4)`), so
+// they are queued unparsed until it is in scope.
+Type *object_declarator(VirtualMachine *vm, Token **rest, Token *tok,
+                        Type *basety, DeclName *dn, const VarAttr *attr) {
+    bool defer = !(attr && attr->is_auto);
+    DeclaratorKind kind = attr && attr->is_static ? DECL_STATIC : DECL_ORDINARY;
+    vm->compiler.defer_attr_args += defer;
+    Type *ty = any_declarator(vm, rest, tok, basety, dn, kind);
+    vm->compiler.defer_attr_args -= defer;
+    // A function's own wait for run_fn_custom_attrs.
+    if (ty->kind == TY_FUNC)
+        resolve_type_attr_args(vm, ty->return_ty);
+    return ty;
 }
 
 // abstract-declarator = attribute? pointers ("(" abstract-declarator ")")?
@@ -1574,7 +1588,7 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         tok = skip(vm, tok, ")");
 
         // Parse the parameter list
-        Type *func_ty = type_suffix(vm, rest, tok, ty);
+        Type *func_ty = type_suffix(vm, rest, tok, ty, false);
 
         // Create a block type
         Type *block_ty = block_type(vm, func_ty->return_ty, func_ty->params);
@@ -1586,7 +1600,7 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
     if (equal(tok, "(") && !starts_param_list(vm, tok->next)) {
         Token *start = tok;
         tok          = skip_to_close_paren(vm, start->next, memo);
-        ty           = type_suffix(vm, rest, tok, ty);
+        ty           = type_suffix(vm, rest, tok, ty, false);
         ty           = abstract_declarator_memo(vm, &tok, start->next, ty, memo);
         if (tok->kind == TK_IDENT)
             error_tok(vm, tok, "a type name cannot contain a name");
@@ -1594,7 +1608,7 @@ static Type *abstract_declarator_memo(VirtualMachine *vm, Token **rest,
         return ty;
     }
 
-    return type_suffix(vm, rest, tok, ty);
+    return type_suffix(vm, rest, tok, ty, false);
 }
 
 Type *abstract_declarator(VirtualMachine *vm, Token **rest, Token *tok,

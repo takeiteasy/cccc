@@ -137,8 +137,7 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             tok = skip(vm, tok, ",");
 
         DeclName dn;
-        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn,
-                                        !(attr && attr->is_auto));
+        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn, attr);
 
         warn_unused_packed(vm, dn.own_packed);
         reject_fn_initializer(vm, ty, dn, tok);
