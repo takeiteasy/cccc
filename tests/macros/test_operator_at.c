@@ -1,5 +1,5 @@
 // EXPECT_COMPILE_ERROR
-// CCCC_EXPECT_STDERR: a spelling is made of the characters
+// CCCC_EXPECT_STDERR: a spelling is one word, or made of the characters
 
 #include <cccc/operators.h>
 

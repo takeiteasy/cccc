@@ -351,8 +351,15 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         return reflect_call(vm, rest, tok);
     Token             *after;
     const OperatorDef *op = cc_operator_at(vm, tok, OP_PREFIX, &after);
-    if (op)
+    if (op) {
+        if (tok->kind == TK_IDENT && is_typename(vm, after) &&
+            !(after->kind == TK_IDENT &&
+              (equal(after->next, ".") || equal(after->next, "("))))
+            error_tok(vm, after, "'%s' takes a value, not a type; a struct is "
+                                 "made with 'T(...)'",
+                      op->spelling);
         return cc_operator_use(vm, op, cast(vm, rest, after), NULL, tok);
+    }
 
     // `^^Name`. No expression of C starts with `^^`.
     if (equal(tok, "^") && equal(tok->next, "^") && !tok->next->has_space) {

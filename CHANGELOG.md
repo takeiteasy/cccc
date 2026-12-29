@@ -16,6 +16,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- **Words as prefix operators**: `@operator("twice", prefix)` on a function, comptime ones included, makes `twice x` call it. A name in scope hides the word. See [macros-operators.md](docs/macros-operators.md#words).
 - **`--emit=cbmc`** prints a program as C for the CBMC model checker, with `assert` as a property to prove and errors at your own file and line. See [cbmc.md](docs/cbmc.md).
 - **`@equals`, `@hash` and `@dump`** generate `==`, a hash and printing from the members of a struct, with `#include <cccc/derive.h>`. They follow pointers marked `@owned` or `@content`, also inside a type, `char *@owned *names @owned(n)`, and use the functions a member's type has of its own. See [derive.md](docs/derive.md).
 - **`@compare`** generates `<=>`, `<` and the other orderings for a struct, member by member or as `@compare_order(n)` and `@compare_desc` say. `T_compare` fits `qsort`. See [derive-compare.md](docs/derive-compare.md).

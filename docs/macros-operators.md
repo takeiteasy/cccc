@@ -77,7 +77,7 @@ Write a number from 10 to 140 (higher binds tighter), or place the operator rela
 
 ## Spellings
 
-A spelling uses the characters `!%&*+-./:<=>?^|~`, written without spaces. Longer operators win.
+A spelling uses the characters `!%&*+-./:<=>?^|~`, written without spaces. Longer operators win. A prefix operator can also be [a word](#words).
 
 | Rejected | Why |
 |---|---|
@@ -88,6 +88,20 @@ A spelling uses the characters `!%&*+-./:<=>?^|~`, written without spaces. Longe
 | `@`, brackets, `,`, `;` | not allowed |
 
 A spelling is not both infix and postfix. It can be both prefix and infix.
+
+### Words
+
+```c
+[[cccc::operator("twice", prefix)]]
+static int twice_int(int n) { return n * 2; }
+
+int n = twice 21;        // 42
+int m = twice (n + 1);   // the operand is what follows, as for `-`
+```
+
+- Any identifier that is not a C keyword can be a prefix operator. Infix and postfix words are errors.
+- A variable, function, type or enum constant of that name hides the operator where it is in scope. Members, tags and labels are separate, as in C: `p->twice` is a member.
+- The operand is a value. A type name after the word is an error, except in `T(...)` and `T.f()`.
 
 ## `<=>`
 

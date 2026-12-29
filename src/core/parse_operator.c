@@ -41,8 +41,22 @@ static const int level_ladder[] = {150, 130, 120, 110, 90, 80,
 // Matching
 // ---------------------------------------------------------------------------
 
-// The token after `s` when adjacent punctuators from `tok` spell it.
+static bool in_list(const char *s, size_t len, const char *const *list) {
+    for (; *list; list++)
+        if (strlen(*list) == len && strncmp(s, *list, len) == 0)
+            return true;
+    return false;
+}
+
+static bool is_word(const char *s) {
+    return isalpha((unsigned char)*s) || *s == '_';
+}
+
+// The token after `s` when `tok` is that word, or adjacent punctuators from
+// `tok` spell it.
 static Token *match_spelling(Token *tok, const char *s) {
+    if (is_word(s))
+        return tok->kind == TK_IDENT && equal(tok, s) ? tok->next : NULL;
     size_t len = strlen(s), pos = 0;
     Token *t = tok;
     while (pos < len) {
@@ -59,16 +73,17 @@ static Token *match_spelling(Token *tok, const char *s) {
 // Whether `tok` spells an operator bound to a comptime function, in any file.
 bool cc_is_comptime_operator(VirtualMachine *vm, Token *tok) {
     const StringArray *ops = &vm->compiler.comptime_operators;
-    for (int i = 0; tok->kind == TK_PUNCT && i < ops->len; i++)
+    for (int i = 0; i < ops->len; i++)
         if (match_spelling(tok, ops->data[i]))
-            return true;
+            return tok->kind == TK_PUNCT || !find_var(vm, tok);
     return false;
 }
 
-// The longest operator of `fixity` spelled at `tok`.
+// The longest operator of `fixity` spelled at `tok`. A name in scope hides a
+// word.
 const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
                                   OperatorFixity fixity, Token **rest) {
-    if (tok->kind != TK_PUNCT)
+    if (tok->kind != TK_PUNCT && tok->kind != TK_IDENT)
         return NULL;
     if (!vm->compiler.operator_first[(unsigned char)tok->loc[0]])
         return NULL;
@@ -92,6 +107,8 @@ const OperatorDef *cc_operator_at(VirtualMachine *vm, Token *tok,
             break;
     }
 
+    if (best && tok->kind == TK_IDENT && find_var(vm, tok))
+        return NULL;
     if (best && rest)
         *rest = best_end;
     return best;
@@ -112,6 +129,21 @@ static bool may_use_overload(Token *tok, const char *sym) {
         return false;
     return tok->len == (int)len || tok->loc[len] == '=' ||
            ((c == '+' || c == '-') && tok->loc[1] == c);
+}
+
+// Whether a word at `tok` may be a prefix operator rather than the name of
+// something. A header that only has a member of that name stays readable.
+static bool may_use_word(const Token *prev, const Token *tok) {
+    static const char *const names[] = {".",     "->",   "struct", "union",
+                                        "enum",  "goto", NULL};
+    static const char *const starts[] = {"(", "&", "*",  "+",  "-",
+                                         "~", "!", "^", "++", "--", NULL};
+    const Token *next = tok->next;
+    return tok->kind == TK_IDENT &&
+           !(prev && (prev->kind == TK_IDENT ||
+                      in_list(prev->loc, (size_t)prev->len, names))) &&
+           (next->kind != TK_PUNCT ||
+            in_list(next->loc, (size_t)next->len, starts));
 }
 
 // Marks the files that define or use an operator, which the host compiler
@@ -162,7 +194,8 @@ void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
             cc_mark_unreadable_file(vm, tok);
             continue;
         }
-        if (tok->kind != TK_PUNCT || !first[(unsigned char)*tok->loc])
+        if ((tok->kind != TK_PUNCT && !may_use_word(prev, tok)) ||
+            !first[(unsigned char)*tok->loc])
             continue;
         for (int i = 0; i < spellings.len; i++)
             if (*spellings.data[i] && match_spelling(tok, spellings.data[i])) {
@@ -177,13 +210,6 @@ void cc_mark_operator_files(VirtualMachine *vm, Token *tok) {
 // ---------------------------------------------------------------------------
 // Definitions
 // ---------------------------------------------------------------------------
-
-static bool in_list(const char *s, size_t len, const char *const *list) {
-    for (; *list; list++)
-        if (strlen(*list) == len && strncmp(s, *list, len) == 0)
-            return true;
-    return false;
-}
 
 // The length of the C punctuator at the start of `s`.
 static size_t c_punct_len(const char *s) {
@@ -210,10 +236,26 @@ static void check_spelling(VirtualMachine *vm, Token *tok, const char *s,
 
     if (!*s)
         error_tok(vm, tok, "empty operator spelling");
+    if (is_word(s)) {
+        size_t len = strlen(s);
+        for (const char *p = s; *p; p++)
+            if (!isalnum((unsigned char)*p) && *p != '_')
+                error_tok(vm, tok,
+                          "operator \"%s\": a spelling is one word, or made "
+                          "of the characters !%%&*+-./:<=>?^|~",
+                          s);
+        if (fixity != OP_PREFIX)
+            error_tok(vm, tok, "operator \"%s\": a word can only be a prefix "
+                               "operator",
+                      s);
+        if (is_keyword_name(s, (int)len))
+            error_tok(vm, tok, "operator \"%s\" already has a meaning in C", s);
+        return;
+    }
     if (s[strspn(s, "!%&*+-./:<=>?^|~")])
         error_tok(vm, tok,
-                  "operator \"%s\": a spelling is made of the characters "
-                  "!%%&*+-./:<=>?^|~",
+                  "operator \"%s\": a spelling is one word, or made of the "
+                  "characters !%%&*+-./:<=>?^|~",
                   s);
     static const char *const banned[] = {"//", "/*", "<:", ":>",
                                          "<%", "%>", "%:"};
