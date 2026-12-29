@@ -722,9 +722,9 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
 // True when an ND_ALOAD/ND_ASTORE address expression has a pointee the
 // __atomic_*_n builtins accept.
 // Whether a packed struct on the way to `addr` may misalign what it points to.
-// A pointer loaded from memory is taken to be aligned.
-static bool is_misaligned_address(Node *addr) {
-    bool object = false; // at an object, not at a pointer's value
+// A pointer loaded from memory is taken to be aligned. `object` says that
+// `addr` names the object itself, not a pointer to it.
+static bool is_misaligned(Node *addr, bool object) {
     for (; addr; addr = addr->lhs) {
         bool names_object = object || (addr->ty && addr->ty->kind == TY_ARRAY);
         switch (addr->kind) {
@@ -758,6 +758,10 @@ static bool is_misaligned_address(Node *addr) {
         }
     }
     return false;
+}
+
+static bool is_misaligned_address(Node *addr) {
+    return is_misaligned(addr, false);
 }
 
 // Older clang releases take the address given to an __atomic_*_n or fetch
@@ -915,6 +919,13 @@ static Node *peel_atomic_respell_cast(Node *addr) {
 // Host compilers call libatomic for an atomic object of any other size.
 void note_wide_atomic(VirtualMachine *vm, Type *ty) {
     if (ty->size != 1 && ty->size != 2 && ty->size != 4 && ty->size != 8)
+        vm->compiler.wide_atomics = true;
+}
+
+// Notes that the host may call libatomic where a member is read or assigned
+// plainly.
+static void note_atomic_member(VirtualMachine *vm, Node *member) {
+    if (member->ty && member->ty->is_atomic && is_misaligned(member, true))
         vm->compiler.wide_atomics = true;
 }
 
@@ -3130,6 +3141,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_MEMBER:
+            note_atomic_member(vm, node);
             serialize_expr(f, vm, ctx, node->lhs, node_prec);
             if (node->member && node->member->name)
                 fprintf(f, ".%.*s", node->member->name->len,
