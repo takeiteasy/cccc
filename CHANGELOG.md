@@ -18,6 +18,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **`@clone` and `@destroy`** copy and free a struct with everything its `@owned` members lead to, lists of any length included. A copy that runs out of memory is undone. `@free_with(fclose)` names another function for a member, and `@clone_skip` leaves one out of the copy. See [derive-lifecycle.md](docs/derive-lifecycle.md).
 - **`@to_string` and `@from_string`** on an enum give the name of a constant and the constant of a name. `EnumToString` and `EnumFromString` build the same in comptime code. See [derive-enum.md](docs/derive-enum.md).
 - **`@to_string`, `@from_string` and `@text`** on a struct write the text of `@dump` into a buffer and read it back. A mistake is reported by its position. See [derive-text.md](docs/derive-text.md).
+- **`@to_json`, `@from_json` and `@json`** write a struct as JSON and read it back, with `@json_name("key")` and `@json_skip` for its members. A member with a default may be missing. See [derive-json.md](docs/derive-json.md).
 - **`@content` and `@content(n)`** mark a pointer member whose target, a string or `n` elements, is part of the struct's value without being owned. See [borrow.md](docs/borrow.md#saying-who-frees-it).
 - **Generated functions**: `AddAttribute` makes a function weak (`gnu::weak`) or an operator (`cccc::operator("==")`). `TypeOperator(ty, "==")` and `TypeMethod(ty, "hash")` find the functions a type has, `TypeStaticMethod` a static one, and `TypeMethodSoFar` a method that may still be defined later. `MemberDefault(m)` is the default value of a member, and `TypeBitWidth(ty)` the width of an integer type. `TypeIsVector(ty)`, `TK_COMPLEX`, `TK_NULLPTR`, `TK_BITINT` and `TK_FLOAT16` tell more types apart, and `MakeMarked(ty, "noescape")` puts a mark on a parameter. See [macros-api.md](docs/macros-api.md).
 
@@ -1024,6 +1025,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 
 - Removed: GPU kernels (`[[cccc::kernel]]`, `cccc_launch`, `<cccc/kernel.h>`, `--kernel-max-group-size`), the `[[cccc::global]]`/`local`/`constant`/`private`/`generic` address spaces, OpenCL C input (`.cl`, `-x cl`, `-cl-std=`, `<cccc/opencl.h>`), `cccc_visible_lanes`, and OpenMP (`-fopenmp`, `--openmp`, `<omp.h>`, `-Wopenmp`). `#pragma omp` is ignored, `-x` accepts only `c`, and `_Pragma` in a `Quote()` template is an error. The vector attributes are documented in [attributes-vectors.md](docs/attributes-vectors.md).
 
+- Removed: the derive attributes (`@serialize`, `@to_json`, `@to_string`, `@equals`, `@ctor`, `@compare`, `@clone`, `@destroy`, ...), the `<cccc/derive.h>`, `<cccc/json.h>` and `<cccc/text.h>` headers, their automatic load and `--no-implicit-derive`. A name that was a derive attribute is an unknown attribute, as any other unknown name.
 
 - Removed: struct methods and operator overloading (`[[cccc::method]]`, `[[cccc::static_method]]`, `[[cccc::operator]]`, methods and operators written in a struct body, `s.f()`, `T.f()`, `T(args)`, `RegisterMethod` and `RegisterStaticMethod`), the `<=>` operator, keyed arguments (`f(.name = v)`), `@default` on parameters and members, and member initializers in a struct body.
 
@@ -1178,6 +1180,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 - Fixed: a parameter `@default` on a function written in a struct body was rejected as given twice.
 - Added: a static method is called through its type, `Vec2.make(3, 4)`. Write `static` on a function in a struct or union body, or bind a free function with `[[cccc::static_method(T)]]` (`[[cccc::static_method(T, name)]]` to name it). `T.f(...)` also calls an instance method with the receiver passed as the first argument, and `T` may be a typedef name, `struct S`, `union U` or a template instance (`Box@(int).wrap(7)`).
 - Changed: `static` on a function in a struct body, other than an operator, makes a static method instead of giving it internal linkage; `s.f()` on it is an error that names `T.f(...)`.
+- Added: the functions derive attributes generate are methods of their struct or union: `p.get_x()`, `Point.new(3, 4)`, `a.equals(&b)`, `p.to_json(buf, n)`, `dst.clone(&src)`, `Point.deserialize(buf)`. The method name leaves out the type and the prefix, and the function stays callable by name. A name already bound for the type is `method 'f' is already defined for this type`.
 - Changed: `@getters`, `@setters` and `@accessors` name their functions `T_get_<field>` and `T_set_<field>` (`app_T_get_x` with a prefix), so two structs with a shared member name no longer collide. The methods are still `get_<field>` and `set_<field>`. `@accessors` on an unnamed struct needs a tag or typedef name.
 - Added: `RegisterMethod(fn, type, name)` and `RegisterStaticMethod(fn, type, name)` bind a generated function as a method of a struct or union.
 
@@ -1203,6 +1206,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 - Added: `docs/cpp.md` compares CCCC's templates, operators, methods, compile-time code, derived members and safety with their C++ counterparts.
 - Changed: the README examples show a generic `Vec2` template with derive attributes, an operator and a method, and a comptime function that instantiates a template.
 - Fixed: `-c=native` and `-m` no longer replay a header that uses the `@attribute` spelling (`struct P {...} @equals;`) or includes `<cccc/derive.h>`, `<cccc/json.h>` or `<cccc/text.h>`; the host compiler failed on `expected ';' after struct` or `'cccc/derive.h' file not found`. The header's types and functions come from the generated C.
+- Fixed: a struct with a derive attribute (`@equals`, `@to_json`, ...) in a header that two inputs include links as one definition instead of failing with `redefinition of 'P_equals'`. Two different structs of one name in different inputs still do.
 - Fixed: a `@comptime` function or variable defined in a header that two inputs include is one definition, not a `redefinition of`. This includes `<cccc/derive.h>`, so two inputs that each use a derive attribute build. A second definition of the same name with different text is `comptime function 'k' is already defined differently at a.c:1` (or `comptime variable`); two inputs with different `@comptime int cv = ...;` values used to share the last one silently.
 - Fixed: the remaining comptime builders report a NULL required argument or bad input instead of doing nothing: `SwitchAddCase`, `SwitchSetDefault`, `FunctionSetStatic`/`Inline`/`Variadic`, `AddAttribute`, `GlobalVarSetInitData`, `GlobalVarSetStatic`, `EnumAddConstant`, the `With*` contexts and their `*Current*` forms outside a context, `Quote`/`QuoteN`/`QuoteLazy`/`QuoteLazyN`, `Instantiate*` and `PublishNode`. `GetComptimeInt`/`Float`/`Var`/`Ptr`/`Member` and `GetConstexprValue` report an unknown name or member instead of returning NULL or 0. `WithFn(NULL)` no longer crashes the compiler.
 - Fixed: the comptime AST builders (`MakeBinary`, `MakeCast`, `MakeMember`, `MakeParamRef`, `FunctionSetBody`, `MakeFunction`, `MakeStruct` and the rest) report a NULL required argument, an unknown member or parameter name, or an input of the wrong kind with a message naming the builder, instead of returning NULL and building a function with a `return;` or no body.
@@ -1250,6 +1254,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 - Changed: a function-local type used as a template argument is named after its function: `struct_S__in_f`, then `struct_S__in_f__2` for a second `struct S` there, in declaration order, so the name no longer depends on the order of the `@inst` uses.
 - Fixed: same-named structs, unions and enums from different scopes can all be template arguments: two `struct S` declared in different functions are `struct_S__in_f` and `struct_S__in_g` in instance names (a second one in the same function adds `__2`, in declaration order), and a tagged `struct P` and an untagged `typedef struct {...} P` are different instances (`struct_P`, `typedef_P`). A function instance whose arguments include a type declared inside a function is private to its file instead of being merged with another file's.
 - Added: a template argument may be a checked pointer (`Vec__int_ptr_single`, `_array`, `_ntarray`; bounds are dropped), a checked array (`int_arr4_checked`, `_ntchecked`), an address-space type (`global_int_ptr`), a block (`fn_int_of_int_end_block`) or an unnamed struct, union or enum known by its typedef (`typedef_P`). Two arguments that still mangle alike but name different types are an error. `@inst(int) f v;` for a function template reports `template 'f' is a function, not a type`.
+- Changed: the first built-in derive attribute (`@equals`, `@ctor`, `@to_string`, ...) in a source file loads `<cccc/derive.h>`, and `@to_json`, `@from_json` and `@json` also load `<cccc/json.h>`, and `@from_string` and `@text` load `<cccc/text.h>`, so the includes are optional. `--no-implicit-derive` restores the explicit-include requirement.
 - Changed: a function template instance is shared across translation units: one copy per program, and a pointer to it compares equal everywhere. `static` on the template keeps a private copy per file. Files that define different templates producing the same instance are an error. This also fixes multi-file `-c=native` builds that redefined an instance. Objects from `-c=object` carry the instance as a weak symbol.
 - Fixed: `-E` keeps `int * @single q;` on one line instead of breaking after `*`.
 - Fixed: `--attr-target=msvc` prints `aligned(N)` as `__declspec(align(N))` and separates `__declspec` items with spaces. Attributes MSVC lacks are dropped, and `packed` warns.
@@ -1474,6 +1479,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 - Fixed: under the VM heap, `realloc`, `calloc`, `reallocarray`, `aligned_alloc`, `posix_memalign` and `free_sized` no longer lose an earlier argument when a later one contains a call (`realloc(p, n * f())` aborted).
 - Added: `@deserialize` publishes `int T_deserialize_into(T *out, const void *buf, unsigned long len)`, a bounds-checked read that returns nonzero on a malformed buffer and leaves `*out` untouched.
 - Added: `@serialize` and `@deserialize` write and read the content of `@owned` members after the fixed bytes. `@serialize` also publishes `T_serialize_size`, and `@deserialize` publishes `T_deserialize_read`. Structs without `@owned` members serialize as before.
+- Fixed: `@serialize`, `@deserialize`, `@equals`, `@hash`, `@compare`, `@to_json`, `@from_json`, `@dump`, `@to_string` and `@from_string` handle an `@owned` member whose pointee struct is declared later (single object or `@owned("n")` array), stepping through it with `T_clone_size`.
 - Added: `@from_string` on a struct publishes `int T_from_string(T *out, const char *s)`, which reads the text `@to_string` writes. It needs `#include <cccc/text.h>`; `*out` is written only on success.
 - Changed: `@dump` and `@to_string` escape `"`, `\` and control bytes in strings and print a `long double` with 21 significant digits, so the text reads back exactly.
 - Added: bundle attributes `@json`, `@text`, `@binary`, `@lifecycle`, `@hashable` and `@ordered`, each a pair of existing derives with one optional prefix.
@@ -1865,6 +1871,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
   See `docs/DERIVE.md`.
 - Added: `@compare_order(N)` and `@compare_desc` choose the order and direction
   `@compare` uses for a member.
+- Added: `@equals`, `@hash`, `@dump`, `@compare`, `@to_json` and `@from_json`
   treat `@owned` members by content.
 - Added: `@clone` and `@destroy` work through a pointer to a struct that is
   declared but not yet defined.
@@ -1892,6 +1899,7 @@ The lean rewrite lands: cccc is standard C23 plus comptime, split into a core (`
 - Added: `@equals`, `@hash` and `@dump` generate `T_equals`, `T_hash` and
   `T_dump` for a struct, with `@equals_skip` and `@dump_skip` to leave members
   out. `@dump` needs `#include <stdio.h>`. See `docs/DERIVE.md`.
+- Added: `@to_json` and `@from_json` generate `T_to_json` and `T_from_json` for
   a struct; they need `#include <cccc/json.h>` as well as `<cccc/derive.h>`.
   See `docs/DERIVE.md`.
 - Changed: the built-in attributes (`@serialize`, `@deserialize`,

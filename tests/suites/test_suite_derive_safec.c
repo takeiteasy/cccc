@@ -114,3 +114,33 @@ typedef struct Owned {
     b.destroy();
     a.destroy();
 }
+
+@json
+@text
+@destroy
+@equals
+typedef struct {
+    int   n;
+    int  *v @owned @array @count(n);
+    char *s @owned;
+} Stored;
+
+@borrowed int stored_total(const char *json) {
+    Stored x, y;
+    char   text[64];
+    if (Stored.from_json(json, &x))
+        return -1;
+    x.to_string(text, sizeof text);
+    if (Stored.from_string(text, &y)) {
+        x.destroy();
+        return -2;
+    }
+    int total = x == y ? x.v[0] + x.v[1] : -3;
+    x.destroy();
+    y.destroy();
+    return total;
+}
+
+@test void read_and_written(void) {
+    AssertEq(stored_total("{\"n\":2,\"v\":[40,2],\"s\":\"a\"}"), 42);
+}

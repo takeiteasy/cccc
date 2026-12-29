@@ -46,3 +46,12 @@ int main(void) { return 42; }
 EOS2
 expect_exit 0 "$CCCC" --emit=lowered -o block.gen.c block.c
 expect_exit 0 "$(real_cc)" -w -c -o block.o block.gen.c
+
+# The same for the types <cccc/derive.h> brings.
+cat >derived.c <<'EOS2'
+#include <cccc/derive.h>
+@json @text @destroy typedef struct { char *s @owned; double _Complex z @json_skip; } T;
+int main(void) { return 42; }
+EOS2
+expect_exit 0 "$CCCC" --emit=lowered -o derived.gen.c derived.c
+expect_exit 0 "$(real_cc)" -w -c -o derived.o derived.gen.c

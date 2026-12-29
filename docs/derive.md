@@ -32,12 +32,16 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@dump` | `a.dump(file)`, `T_dump(&a, file)` | `<cccc/derive/dump.h>` | [below](#dump) |
 | `@clone`, `@destroy` | `a.clone(&b)`, `a.destroy()` | `<cccc/derive/lifecycle.h>` | [derive-lifecycle.md](derive-lifecycle.md) |
 | `@lifecycle` | `@clone` and `@destroy` | the same | |
-| `@to_string`, `@from_string` | On an enum: `E_to_string(e)`, `E_from_string(s, &e)` | `<cccc/derive/enum.h>` | [derive-enum.md](derive-enum.md) |
+| `@to_string`, `@from_string` | `a.to_string(buf, size)`, `T.from_string(s, &a)` | `<cccc/derive/text.h>` | [derive-text.md](derive-text.md) |
+| the same on an enum | `E_to_string(e)`, `E_from_string(s, &e)` | the same | [derive-enum.md](derive-enum.md) |
+| `@text` | `@to_string` and `@from_string` | the same | |
+| `@to_json`, `@from_json` | `a.to_json(buf, size)`, `T.from_json(s, &a)` | `<cccc/derive/json.h>` | [derive-json.md](derive-json.md) |
+| `@json` | `@to_json` and `@from_json` | the same | |
 
-`<cccc/derive.h>` includes all of them; a header of its own compiles a little
+`<cccc/derive.h>` includes all of them; a header of its own compiles
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
 longer example is `examples/derive/tasks.c`; `examples/derive/notes.c` copies and
-frees a list.
+frees a list, and `examples/derive/settings.c` loads and saves JSON.
 
 - The struct is defined at file scope, and has a tag or a typedef that names it.
 - The functions are weak[^weak], so a marked struct can sit in a header that
@@ -101,7 +105,9 @@ struct Owner {
 A member that is itself a struct uses its type's own function, written by hand
 or generated: `==` for `@equals`, `<=>` for `@compare`, a method `hash` for
 `@hash`, a method `dump` for `@dump`, and [`clone` and
-`destroy`](derive-lifecycle.md#struct-members). Without one, its members are
+`destroy`](derive-lifecycle.md#struct-members), and those for
+[text](derive-text.md#struct-members) and [JSON](derive-json.md#struct-members).
+Without one, its members are
 taken one by one, so an inner struct needs no mark.
 
 ```c
@@ -125,7 +131,8 @@ comes too late is an error.
 ## Leaving members out
 
 `@equals_skip` leaves a member out of `==`, the hash and the order, `@dump_skip`
-out of the output, and [`@clone_skip`](derive-lifecycle.md#members-that-need-more-than-free)
+out of the output and of the [text](derive-text.md), `@json_skip` out of the
+[JSON](derive-json.md), and [`@clone_skip`](derive-lifecycle.md#members-that-need-more-than-free)
 out of a copy. These members have to be left out, except for `@clone` and
 `@destroy`, which have [rules of their own](derive-lifecycle.md#what-is-refused):
 
@@ -141,7 +148,7 @@ An anonymous union is fine when each of its members is left out.
 
 ## Dump
 
-`@dump` needs `<stdio.h>` and prints one line without a newline:
+`@dump` prints one line without a newline:
 
 ```text
 Item { id = 1, color = GREEN, name = "ann", scores = { 1, 2 }, next = NULL }
@@ -152,7 +159,7 @@ Item { id = 1, color = GREEN, name = "ann", scores = { 1, 2 }, next = NULL }
 | `char` array, string | `"ann"`, with C escapes |
 | `bool` | `true` or `false` |
 | Enum | The name of the constant, or the number if none has the value |
-| `float`, `double` | Enough digits to read the same value back |
+| `float`, `double` | The fewest digits that read back as the same value |
 | Unmarked pointer | The address, or `NULL` |
 | `signed char`, `unsigned char` | A number; their arrays are lists |
 

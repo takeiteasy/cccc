@@ -76,6 +76,9 @@ Window w = Window(.width = 80);
 - A struct member needs a default of its own. Those of its members do not
   count: write `Vec2 pos = Vec2(0);`.
 - In a union, one member may have a default.
+- [`@from_json`](derive-json.md#optional-members) and
+  [`@from_string`](derive-text.md#reading) use it for a member that is missing
+  in the text.
 
 ## Your own constructor
 

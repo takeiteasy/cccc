@@ -32,7 +32,8 @@ else
 | `@text` | Both |
 
 They are in `<cccc/derive/text.h>`. On an enum the same marks give
-[the names of its constants](derive-enum.md).
+[the names of its constants](derive-enum.md). For other programs to read, use
+[JSON](derive-json.md).
 
 ## Writing
 

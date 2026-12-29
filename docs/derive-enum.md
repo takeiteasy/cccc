@@ -3,7 +3,7 @@
 `@to_string` and `@from_string` turn an enum value into its name and back:
 
 ```c
-#include <cccc/derive/enum.h>
+#include <cccc/derive.h>
 
 @to_string
 @from_string
@@ -21,6 +21,8 @@ if (Color_from_string("BLUE", &c))      // 0 on success
 | `@to_string` | `const char *E_to_string(E a)`, or `NULL` if no constant has the value |
 | `@from_string` | `int E_from_string(const char *a, E *b)`: 0, or 1 if no constant has the name, and `*b` is left alone |
 
+- `@text` stands for both. On a struct the marks give
+  [its text](derive-text.md).
 - The names are matched exactly, upper and lower case included.
 - When several constants have the same value, `to_string` gives the first.
   `from_string` knows every name.
@@ -28,7 +30,8 @@ if (Color_from_string("BLUE", &c))      // 0 on success
 - `NULL` is not to be printed with `%s`. Check for it when a value can come from
   outside.
 
-[`@dump`](derive.md#dump) prints the names of enum members without either mark.
+[`@dump`](derive.md#dump) prints the names of enum members without either mark, and
+[JSON](derive-json.md) uses them too.
 
 ## In your own generators
 

@@ -82,7 +82,7 @@ int main(void) {
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](docs/methods.md)) |
 | **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](docs/arguments.md)) |
 | **Constructors** | `<cccc/constructors.h>`: `Vec2(3, .y = 4)`, `int y = 0;` in a struct and `@ctor` ([constructors.md](docs/constructors.md)) |
-| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, and `@to_string` names enum constants ([derive.md](docs/derive.md)) |
+| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, and `@to_string` names enum constants ([derive.md](docs/derive.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](docs/borrow.md)) |
 | **safe-c marks** | `<cccc/safec.h>` checks code marked for safe-c: `__counted_by(n)`, `_Owned`, `_Nullable` and more ([safec.md](docs/safec.md)) |
@@ -246,10 +246,12 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [methods.md](docs/methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [arguments.md](docs/arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [constructors.md](docs/constructors.md) | `Vec2(3, 4)`, `int y = 0;` in a struct and `@ctor`: constructing structs and unions |
-| [derive.md](docs/derive.md) | `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy`: functions generated from a struct's members |
+| [derive.md](docs/derive.md) | `@equals`, `@hash`, `@compare`, `@dump`, `@clone`, `@json` and others: functions generated from a struct's members |
 | [derive-equality.md](docs/derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](docs/derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](docs/derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
+| [derive-json.md](docs/derive-json.md) | `@to_json` and `@from_json`: a struct as JSON, and back |
+| [derive-text.md](docs/derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |
 | [derive-enum.md](docs/derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
 | [operators.md](docs/operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
 | [checked-pointers.md](docs/checked-pointers.md) | Bounds attributes and the runtime checks they add |

@@ -39,6 +39,7 @@ EMBED_DECL(std_derive_compare_h, "include/cccc/derive/compare.h");
 EMBED_DECL(std_derive_write_h, "include/cccc/derive/write.h");
 EMBED_DECL(std_derive_read_h, "include/cccc/derive/read.h");
 EMBED_DECL(std_derive_text_h, "include/cccc/derive/text.h");
+EMBED_DECL(std_derive_json_h, "include/cccc/derive/json.h");
 EMBED_DECL(std_derive_dump_h, "include/cccc/derive/dump.h");
 EMBED_DECL(std_derive_enum_h, "include/cccc/derive/enum.h");
 EMBED_DECL(std_derive_lifecycle_h, "include/cccc/derive/lifecycle.h");
@@ -103,6 +104,7 @@ void cccc_register_private_headers(void) {
     cc_register_library_header("cccc/derive/write.h", std_derive_write_h);
     cc_register_library_header("cccc/derive/read.h", std_derive_read_h);
     cc_register_library_header("cccc/derive/text.h", std_derive_text_h);
+    cc_register_library_header("cccc/derive/json.h", std_derive_json_h);
     cc_register_library_header("cccc/derive/dump.h", std_derive_dump_h);
     cc_register_library_header("cccc/derive/enum.h", std_derive_enum_h);
     cc_register_library_header("cccc/derive/lifecycle.h",

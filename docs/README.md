@@ -67,10 +67,11 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [methods.md](methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [arguments.md](arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [constructors.md](constructors.md) | `Vec2(3, 4)`, `int y = 0;` in a struct and `@ctor`: constructing structs and unions |
-| [derive.md](derive.md) | `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and others: functions generated from a struct's members |
+| [derive.md](derive.md) | `@equals`, `@hash`, `@compare`, `@dump`, `@clone`, `@json` and others: functions generated from a struct's members |
 | [derive-equality.md](derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
+| [derive-json.md](derive-json.md) | `@to_json` and `@from_json`: a struct as JSON, and back |
 | [derive-text.md](derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |
 | [derive-enum.md](derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
 | [operators.md](operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |
