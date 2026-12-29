@@ -46,7 +46,11 @@ static void check_typedef_redefinition(VirtualMachine *vm, Type *ty,
     if (!old)
         return;
     bool old_is_typedef = old->type_def != NULL;
-    if (old_is_typedef && is_compatible_qualified_strict(old->type_def, ty))
+    // Two untagged definitions are only compatible across units.
+    bool untagged = (ty->kind == TY_STRUCT || ty->kind == TY_UNION) &&
+                    !type_agg(ty)->struct_tag;
+    if (old_is_typedef && is_compatible_qualified_strict(old->type_def, ty) &&
+        (!untagged || same_struct(old->type_def, ty)))
         return;
     bool  system = name_tok->file && name_tok->file->is_system_header &&
                    typedef_declared_in_system_header(vm, name, name_tok->len);

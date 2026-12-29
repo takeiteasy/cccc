@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 - `$1` in quoted code acts as the argument written in its place. A bit-field keeps its promotions and cannot have its address taken, `0` works as a null pointer, constants work as array lengths and `case` labels, and `$1` works in a `^{ ... }` block. An argument with loops, labels or variables of its own can be used more than once; the result was wrong under `cccc run`. See [macros-quoting.md](docs/macros-quoting.md#quasi-quoting).
 - A `static inline` function called only from quoted code, a block or a cleanup function is compiled. Under `cccc run`, the call hung, crashed or gave a wrong value.
+- A `struct`, `union` or `enum` in a header that several files include is one type in all of them when it has a tag or a `typedef` name. Quoted code that passed a pointer to one was refused.
 - `TypeBase` gives the type of the parts of a `_Complex` type instead of `NULL`.
 - An array whose element size is not a multiple of its alignment, such as `I a[2]` for an `int` typedef aligned to 16, is an error, as in gcc. Its elements were misaligned under `cccc run`, and native builds failed in the C compiler.
 - `~x` and `-x` on a `_BitInt` below 64 bits keep its type and width, and constant expressions wrap to it: `~(unsigned _BitInt(7))127` is 0.

@@ -368,6 +368,25 @@ static bool compat_nested(Type *t1, Type *t2, bool strict, bool atomic_strict) {
 
 static bool token_text_equal(const Token *a, const Token *b);
 
+static Token *tag_token(Type *ty) {
+    return ty->kind == TY_ENUM ? type_agg(ty)->enum_tag
+                               : type_agg(ty)->struct_tag;
+}
+
+// Without a tag, the typedef name says which type it is.
+static Token *type_name_token(Type *ty) {
+    Token *tag = tag_token(ty);
+    return tag ? tag : type_agg(ty)->typedef_name;
+}
+
+// Each translation unit of a multi-file run has its own Type for a file-scope
+// type; one unit has a single Type for such a name.
+static bool same_file_scope_name(Type *a, Type *b) {
+    return !type_agg(a)->block_scope && !type_agg(b)->block_scope &&
+           !tag_token(a) == !tag_token(b) && type_name_token(a) &&
+           token_text_equal(type_name_token(a), type_name_token(b));
+}
+
 static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (t1 == t2)
         return true;
@@ -384,13 +403,10 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
     if (t2->origin)
         return compat_body(t1, t2->origin, strict, atomic_strict);
 
-    // enum-vs-enum stays incompatible (two separately-declared enums
-    // are distinct types even at identical width/signedness -- verified
-    // against gcc-16/clang); only enum-vs-integer maps through its
-    // underlying type. The `kind != TY_ENUM` guards keep enum-vs-enum
-    // falling through to the switch's `default: false`; no recursion risk
-    // since an enum underlying type can never itself be TY_ENUM
-    // (parse_types.c rejects that).
+    // Two enums of one unit are distinct types even at identical
+    // width/signedness (verified against gcc-16/clang); only enum-vs-integer
+    // maps through the underlying type. No recursion risk since that type can
+    // never itself be TY_ENUM (parse_types.c rejects that).
     if (t1->kind == TY_ENUM && t2->kind != TY_ENUM)
         return compat_body(enum_compat_type(t1), t2, strict, atomic_strict);
     if (t2->kind == TY_ENUM && t1->kind != TY_ENUM)
@@ -478,14 +494,16 @@ static bool compat_body(Type *t1, Type *t2, bool strict, bool atomic_strict) {
             return true;
         case TY_STRUCT:
         case TY_UNION: {
-            // Each translation unit of a multi-file run has its own Type for
-            // a tag, complete in one and opaque in another.
+            // A tag may be complete in one unit and opaque in another.
             Token *tag1 = type_agg(t1)->struct_tag;
             Token *tag2 = type_agg(t2)->struct_tag;
-            if (!tag1 || !tag2 || !token_text_equal(tag1, tag2))
+            if (tag1 && tag2 ? !token_text_equal(tag1, tag2)
+                             : !same_file_scope_name(t1, t2))
                 return false;
             return t1->size < 0 || t2->size < 0 || types_same_layout(t1, t2);
         }
+        case TY_ENUM:
+            return same_file_scope_name(t1, t2) && types_same_layout(t1, t2);
         default:
             return false;
     }
@@ -528,7 +546,7 @@ static bool token_text_equal(const Token *a, const Token *b) {
 
 // Layout equality of two types that may come from different parses: a struct
 // is never `==` across them, so members are compared by name, offset and type.
-// A pointer compares its pointee's tag only, so recursive types terminate.
+// A pointer compares its pointee's name only, so recursive types terminate.
 bool types_same_layout(Type *a, Type *b) {
     if (a == b)
         return true;
@@ -540,8 +558,8 @@ bool types_same_layout(Type *a, Type *b) {
             Type *pa = a->base, *pb = b->base;
             if (pa && pb && pa->kind == pb->kind &&
                 (pa->kind == TY_STRUCT || pa->kind == TY_UNION))
-                return token_text_equal(type_agg(pa)->struct_tag,
-                                        type_agg(pb)->struct_tag);
+                return token_text_equal(type_name_token(pa),
+                                        type_name_token(pb));
             return types_same_layout(pa, pb);
         }
         case TY_ARRAY:

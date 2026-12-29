@@ -975,7 +975,7 @@ static void queue_written_member_attrs(VirtualMachine *vm, Member *mem,
     p->owner        = owner;
 }
 
-static bool same_struct(Type *a, Type *b) {
+bool same_struct(Type *a, Type *b) {
     while (a->origin)
         a = a->origin;
     while (b->origin)
