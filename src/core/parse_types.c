@@ -1034,6 +1034,9 @@ static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
         error_tok(vm, tok, "array of functions");
     if (type_is_incomplete(ty))
         error_tok(vm, tok, "array has incomplete element type");
+    if (ty->kind != TY_VLA && ty->align > 1 && ty->size % ty->align != 0)
+        error_tok(vm, tok,
+                  "size of array element is not a multiple of its alignment");
 }
 
 static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,
