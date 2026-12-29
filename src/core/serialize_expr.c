@@ -1539,8 +1539,7 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
     // dst width, since a narrowing conversion only ever keeps the low bits
     // and a plain C (T) cast on the reassembled 128-bit value truncates the
     // rest exactly like an ordinary narrowing conversion would. The dst-side
-    // mask wrapper (serialize_expr, bitint_needs_mask/
-    // bitint_op_needs_mask -- ND_CAST is in that set) still runs around this
+    // mask wrapper (serialize_expr, bitint_mask -- ND_CAST is in that set) still runs around this
     // whole call for a dst bit_width that isn't a multiple of 8, since that
     // logic lives in the public serialize_expr() entry point, not here.
     fprintf(f, "((");
@@ -2515,8 +2514,15 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 fprintf(f, ", %d)", node->kind == ND_MOD);
                 break;
             }
-            serialize_expr(f, vm, ctx, node->lhs,
-                           operand_prec(node->kind, node->lhs, node_prec));
+            if (node->kind == ND_MUL && node->ty->kind == TY_BITINT &&
+                node->ty->is_unsigned && node->ty->bit_width == 16) {
+                // The product may not fit the int the operands promote to.
+                fprintf(f, "(unsigned int)");
+                serialize_expr(f, vm, ctx, node->lhs, get_precedence(ND_CAST));
+            } else {
+                serialize_expr(f, vm, ctx, node->lhs,
+                               operand_prec(node->kind, node->lhs, node_prec));
+            }
             fprintf(f, " %s ", get_binary_op_str(node->kind));
             serialize_expr(f, vm, ctx, node->rhs,
                            operand_prec(node->kind, node->rhs, node_prec + 1));
@@ -3693,21 +3699,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         fprintf(f, ")");
 }
 
-// does `ty` need an explicit width mask after a value-producing
-// operation under a native build/-m? serialize_type's TY_BITINT case (above)
-// picks a container purely from ty->size -- signed char/short/int/long/
-// __int128 -- and nowhere re-masks a computed value back down to
-// ty->bit_width the way the VM's own emit_bitint_trunc
-// (src/core/codegen_emit.c) does. The host container only truncates for free
-// when its own width exactly matches the declared _BitInt(N) width (N in
-// {8,16,32,64,128}); every other N needs the mask this wrapper emits. ty->size
-// > 16 already hard-errors at serialize_type, so this never fires
-// for those.
-static bool bitint_needs_mask(Type *ty) {
-    return ty && ty->kind == TY_BITINT && ty->size <= 16 &&
-           ty->bit_width != ty->size * 8;
-}
-
 // Kinds whose *result* can carry bits above the declared bit_width that the
 // host container wouldn't otherwise truncate: arithmetic that can overflow
 // the value's own N bits, a cast that (re)establishes the type, and the two
@@ -3730,6 +3721,25 @@ static bool bitint_op_needs_mask(NodeKind kind) {
         default:
             return false;
     }
+}
+
+// How a value-producing operation on `ty` is brought back to its width, as the
+// VM's emit_bitint_trunc (src/core/codegen_emit.c) does. The host computes in
+// the container serialize_type() picks from the size, or in int if that is
+// narrower. More than 16 bytes never gets here.
+typedef enum {
+    BITINT_FITS,  // the container's own arithmetic wraps at the width
+    BITINT_CAST,  // 8 or 16 bits: promoted to int, so convert back
+    BITINT_SHIFT, // narrower than its container
+} BitintMask;
+
+static BitintMask bitint_mask(Type *ty, NodeKind kind) {
+    if (!ty || ty->kind != TY_BITINT || ty->size > 16 ||
+        !bitint_op_needs_mask(kind))
+        return BITINT_FITS;
+    if (ty->bit_width != ty->size * 8)
+        return BITINT_SHIFT;
+    return ty->size < 4 && kind != ND_CAST ? BITINT_CAST : BITINT_FITS;
 }
 
 // public serialize_expr entry point. Wraps serialize_expr_raw's own
@@ -3774,8 +3784,14 @@ void serialize_expr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     if (!ctx->seq_pure && !pure && serialize_sequenced(f, vm, ctx, node))
         return;
     ctx->seq_pure += pure;
-    if (node && bitint_needs_mask(node->ty) &&
-        bitint_op_needs_mask(node->kind)) {
+    BitintMask mask = node ? bitint_mask(node->ty, node->kind) : BITINT_FITS;
+    if (mask == BITINT_CAST) {
+        fprintf(f, "((");
+        serialize_type(f, ctx, node->ty);
+        fprintf(f, ")(");
+        serialize_expr_raw(f, vm, ctx, node, 0);
+        fprintf(f, "))");
+    } else if (mask == BITINT_SHIFT) {
         Type       *ty      = node->ty;
         bool        wide_wt = ty->size == 16;
         int         wt_bits = wide_wt ? 128 : 64;
