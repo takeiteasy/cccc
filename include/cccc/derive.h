@@ -29,6 +29,7 @@
  * | `@dump`, `@skip("dump")` | <cccc/derive/dump.h> |
  * | `@clone`, `@destroy`, `@lifecycle`, `@skip("clone")`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
  * | `@to_json`, `@from_json`, `@json`, `@skip("json")`, `@json_name("key")` | <cccc/derive/json.h> |
+ * | `@serialize`, `@deserialize`, `@binary`, `@skip("serialize")` | <cccc/derive/binary.h> |
  * | `@to_string`, `@from_string`, `@text`, on a struct or an enum | <cccc/derive/text.h> |
  *
  * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.
@@ -41,6 +42,7 @@
 #include <cccc/derive/dump.h>
 #include <cccc/derive/enum.h>
 #include <cccc/derive/equality.h>
+#include <cccc/derive/binary.h>
 #include <cccc/derive/json.h>
 #include <cccc/derive/lifecycle.h>
 #include <cccc/derive/text.h>

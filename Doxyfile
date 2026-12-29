@@ -30,6 +30,7 @@ INPUT                   = include/cccc/building.h \
                            include/cccc/derive/dump.h \
                            include/cccc/derive/lifecycle.h \
                            include/cccc/derive/json.h \
+                           include/cccc/derive/binary.h \
                            include/cccc/derive/text.h \
                            include/cccc/derive/enum.h \
                            include/cccc/operators.h \

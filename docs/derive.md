@@ -37,11 +37,14 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@text` | `@to_string` and `@from_string` | the same | |
 | `@to_json`, `@from_json` | `a.to_json(buf, size)`, `T.from_json(s, &a)` | `<cccc/derive/json.h>` | [derive-json.md](derive-json.md) |
 | `@json` | `@to_json` and `@from_json` | the same | |
+| `@serialize`, `@deserialize` | `a.serialize(buf, size)`, `T.deserialize(buf, size, &a)` | `<cccc/derive/binary.h>` | [derive-binary.md](derive-binary.md) |
+| `@binary` | `@serialize` and `@deserialize` | the same | |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
 longer example is `examples/derive/tasks.c`; `examples/derive/notes.c` copies and
-frees a list, and `examples/derive/settings.c` loads and saves JSON.
+frees a list, `examples/derive/settings.c` loads and saves JSON, and
+`examples/derive/records.c` a file of binary records.
 
 - The struct is defined at file scope, and has a tag or a typedef that names it.
 - The functions are weak[^weak], so a marked struct can sit in a header that
@@ -106,7 +109,8 @@ A member that is itself a struct uses its type's own function, written by hand
 or generated: `==` for `@equals`, `<=>` for `@compare`, a method `hash` for
 `@hash`, a method `dump` for `@dump`, and [`clone` and
 `destroy`](derive-lifecycle.md#struct-members), and those for
-[text](derive-text.md#struct-members) and [JSON](derive-json.md#struct-members).
+[text](derive-text.md#struct-members), [JSON](derive-json.md#struct-members) and
+[binary](derive-binary.md#struct-members).
 Without one, its members are
 taken one by one, so an inner struct needs no mark.
 
@@ -146,6 +150,7 @@ typedef struct Node {
 | `"equals"` | `==`, the hash and the order |
 | `"dump"` | `@dump`, and the [text](derive-text.md) |
 | `"json"` | [`@to_json` and `@from_json`](derive-json.md) |
+| `"serialize"` | [`@serialize` and `@deserialize`](derive-binary.md) |
 | `"clone"` | [A copy](derive-lifecycle.md#members-that-need-more-than-free), where it is zero |
 
 `@destroy` frees a skipped `@owned` member all the same. A struct that is read gets

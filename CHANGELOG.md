@@ -20,12 +20,14 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - **`@to_string` and `@from_string`** on an enum give the name of a constant and the constant of a name. `EnumToString` and `EnumFromString` build the same in comptime code. See [derive-enum.md](docs/derive-enum.md).
 - **`@to_string`, `@from_string` and `@text`** on a struct write the text of `@dump` into a buffer and read it back. A mistake is reported by its position. See [derive-text.md](docs/derive-text.md).
 - **`@to_json`, `@from_json` and `@json`** write a struct as JSON and read it back, with `@json_name("key")` for its members. A member with a default may be missing. See [derive-json.md](docs/derive-json.md).
+- **`@serialize`, `@deserialize` and `@binary`** write a struct as bytes that every platform reads alike, with what its `@owned` members lead to. Damaged data and data of another shape are refused. See [derive-binary.md](docs/derive-binary.md).
 - **`@skip`** leaves a member out of every generated function, and `@skip("json", "equals")` out of the ones it names. See [derive.md](docs/derive.md#leaving-members-out).
 - **`@content` and `@content(n)`** mark a pointer member whose target, a string or `n` elements, is part of the struct's value without being owned. See [borrow.md](docs/borrow.md#saying-who-frees-it).
 - **Generated functions**: `AddAttribute` makes a function weak (`gnu::weak`) or an operator (`cccc::operator("==")`). `TypeOperator(ty, "==")` and `TypeMethod(ty, "hash")` find the functions a type has, `TypeStaticMethod` a static one, and `TypeMethodSoFar` a method that may still be defined later. `MemberDefault(m)` is the default value of a member, and `TypeBitWidth(ty)` the width of an integer type. `TypeIsVector(ty)`, `TK_COMPLEX`, `TK_NULLPTR`, `TK_BITINT` and `TK_FLOAT16` tell more types apart, and `MakeMarked(ty, "noescape")` puts a mark on a parameter. See [macros-api.md](docs/macros-api.md).
 
 ### Fixed
 
+- `TypeBase` gives the type of the parts of a `_Complex` type instead of `NULL`.
 - An array whose element size is not a multiple of its alignment, such as `I a[2]` for an `int` typedef aligned to 16, is an error, as in gcc. Its elements were misaligned under `cccc run`, and native builds failed in the C compiler.
 - `~x` and `-x` on a `_BitInt` below 64 bits keep its type and width, and constant expressions wrap to it: `~(unsigned _BitInt(7))127` is 0.
 - A custom mark on a method written in a struct runs once, after its body, instead of on a generated declaration too. A `@trusted` method is trusted in the methods above it.

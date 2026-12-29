@@ -33,6 +33,7 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref dump.h "cccc/derive/dump.h" | Printing: `@dump` | [derive](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive.md) |
 | @ref lifecycle.h "cccc/derive/lifecycle.h" | Copying and freeing: `@clone`, `@destroy` | [derive-lifecycle](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-lifecycle.md) |
 | @ref json.h "cccc/derive/json.h" | JSON: `@to_json`, `@from_json` | [derive-json](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-json.md) |
+| @ref binary.h "cccc/derive/binary.h" | Bytes: `@serialize`, `@deserialize` | [derive-binary](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-binary.md) |
 | @ref text.h "cccc/derive/text.h" | Text: `@to_string`, `@from_string` | [derive-text](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-text.md) |
 | @ref enum.h "cccc/derive/enum.h" | Enum names: `EnumToString`, `EnumFromString` | [derive-enum](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-enum.md) |
 | @ref operators.h "cccc/operators.h" | Use `+`, `==` and `[]` on structs, new operators and `<=>` | [operators](https://github.com/takeiteasy/cccc/blob/trunk/docs/operators.md) |

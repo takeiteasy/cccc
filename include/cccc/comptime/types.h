@@ -615,8 +615,9 @@ Obj *__builtin_ast_obj_next(Obj *obj);
 #define ObjCleanup(obj) __builtin_ast_obj_cleanup(obj)
 
 /*! @def TypeBase
- * @brief Return the element type of a pointer or array.
- * @param ty The pointer/array type to inspect. */
+ * @brief Return the element type of a pointer or array, or the type of the parts
+ * of a complex number. Otherwise NULL.
+ * @param ty The type to inspect. */
 #define TypeBase(ty) __builtin_ast_type_base(ty)
 
 /*! @def TypeArrayLen

@@ -44,7 +44,7 @@ that receives it.
 | `TypeIsVolatile(ty)` / `TypeIsAtomic(ty)` | Test a `volatile` or `_Atomic` type |
 | `TypeIsVector(ty)` | Test a vector type, whose kind is `TK_ARRAY` |
 | `TypeBitWidth(ty)` | The width of an integer type, `N` for `_BitInt(N)`, or 0 |
-| `TypeBase(ty)` | Get pointer or array base type |
+| `TypeBase(ty)` | Get the base type of a pointer or array, or the part type of a complex number |
 | `TypeArrayLen(ty)` | Get array length, or `-1` |
 | `TypeVlaLen(ty)` | Length of a variable-length array type as a `Node *`, or `NULL` (also for `[*]`) |
 | `TypeReturnType(ty)` | Get the return type of a function or block type |

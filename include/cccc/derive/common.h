@@ -27,6 +27,7 @@
  * | `@skip("equals")` | `@equals`, `@hash` and `@compare` leave the member out |
  * | `@skip("dump")` | so do `@dump`, `@to_string` and `@from_string` |
  * | `@skip("json")` | so do `@to_json` and `@from_json` |
+ * | `@skip("serialize")` | so do `@serialize` and `@deserialize` |
  * | `@skip("clone")` | the member is zero in the copy |
  * | `@skip` | all of these; `@skip("json", "dump")` names several |
  */
@@ -549,7 +550,8 @@ void __cccc_skip_mark(AttrTarget *target, const char *mark) {
 
 [[cccc::comptime(attribute("skip"))]] void
 __cccc_skip(AttrTarget *target, ...) {
-    static const char *const known[] = {"equals", "dump", "clone", "json"};
+    static const char *const known[] = {"equals", "dump", "clone", "json",
+                                        "serialize"};
     __cccc_skip_mark(target, "skip");
     Member *m    = AttrTargetMember(target);
     int     last = MemberAttrCount(m) - 1;
@@ -562,9 +564,9 @@ __cccc_skip(AttrTarget *target, ...) {
         for (int k = 0; what && k < (int)(sizeof known / sizeof *known); k++)
             found |= !strcmp(what, known[k]);
         if (!found)
-            MacroErrorAt(arg, "@skip takes \"equals\", \"dump\", \"clone\" or "
-                              "\"json\", or nothing to leave the member out of "
-                              "all of them");
+            MacroErrorAt(arg, "@skip takes \"equals\", \"dump\", \"clone\", "
+                              "\"json\" or \"serialize\", or nothing to leave the "
+                              "member out of all of them");
     }
 }
 

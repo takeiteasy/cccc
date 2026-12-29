@@ -636,7 +636,8 @@ CC_BUILTIN(__builtin_ast_type_base, 1);
 Type *__builtin_ast_type_base(Type *ty) {
     if (!ty)
         return NULL;
-    if (ty->kind != TY_PTR && ty->kind != TY_ARRAY && ty->kind != TY_VLA)
+    if (ty->kind != TY_PTR && ty->kind != TY_ARRAY && ty->kind != TY_VLA &&
+        ty->kind != TY_COMPLEX)
         return NULL;
     return ty->base;
 }
