@@ -1,6 +1,6 @@
 // Editing a copy of a list of notes, with copying, freeing and names generated.
 //
-//     cccc run examples/derive/notes.c
+//     cccc run examples/derive_notes.c
 #include <cccc/derive.h>
 #include <stdio.h>
 #include <stdlib.h>

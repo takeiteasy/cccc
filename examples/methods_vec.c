@@ -1,4 +1,4 @@
-// cccc run examples/methods/vec.c
+// cccc run examples/methods_vec.c
 #include <cccc/methods.h>
 #include <math.h>
 #include <stdio.h>

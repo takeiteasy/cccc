@@ -1,6 +1,6 @@
 // Loading settings from JSON, changing them and writing them back.
 //
-//     cccc run examples/derive/settings.c
+//     cccc run examples/derive_settings.c
 #include <cccc/constructors.h>
 #include <cccc/derive.h>
 

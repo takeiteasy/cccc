@@ -1,4 +1,4 @@
-// cccc run examples/constructors/list.c
+// cccc run examples/constructors_list.c
 #include <cccc/derive.h>
 #include <cccc/new.h>
 #include <stdio.h>

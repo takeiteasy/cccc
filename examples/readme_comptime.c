@@ -31,15 +31,15 @@ int main(void) {
     return 0;
 }
 
-// Discovered and run by `cccc --testing comptime.c`.
+// Discovered and run by `cccc --testing readme_comptime.c`.
 [[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
 }
 
-// Run by `cccc build comptime.c`.
+// Run by `cccc build readme_comptime.c`.
 @build("default") BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
-    AddSource(t, "comptime.c");
+    AddSource(t, "readme_comptime.c");
     return t;
 }

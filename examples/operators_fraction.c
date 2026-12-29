@@ -1,5 +1,5 @@
 // Exact fractions with C's operators.
-//   cccc run examples/operators/fraction.c
+//   cccc run examples/operators_fraction.c
 #include <cccc/operators.h>
 #include <stdio.h>
 

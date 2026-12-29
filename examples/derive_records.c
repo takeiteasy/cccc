@@ -1,5 +1,5 @@
 // A file of binary records, each after its size.
-// Run: ./cccc run examples/derive/records.c
+// Run: ./cccc run examples/derive_records.c
 #include <cccc/derive.h>
 #include <stdio.h>
 #include <stdlib.h>

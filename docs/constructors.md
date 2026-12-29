@@ -22,7 +22,7 @@ lists every place that has to set it.
 
 `--plugin=constructors` includes the header in every input instead. It includes
 [`<cccc/arguments.h>`](arguments.md), so functions take keys and defaults too. A
-longer example is `examples/constructors/shapes.c`. For a struct on the heap, see
+longer example is `examples/constructors_shapes.c`. For a struct on the heap, see
 [`new Vec2(3, 4)`](new.md).
 
 ## Arguments

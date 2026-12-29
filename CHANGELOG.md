@@ -9,6 +9,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- The examples are flat files in `examples/`, named after their old folder (`examples/borrow_list.c`); `build_demo/` and `ccccl/` stay folders.
 - The loose-test checker is `tools/testcheck.py`, run with `python3`, so `build.c` no longer builds a `testcheck` helper binary.
 - **Breaking:** the overflow builtins and `ckd_*` refuse a `bool` or an enum as the result, as gcc and C23 do, and an operand that is no integer. Use an integer variable.
 - **Breaking:** `sizeof`, `_Alignof` and `typeof` refuse a bit-field, as gcc and clang do. `sizeof(s.b + 0)` works, as does the declared type.

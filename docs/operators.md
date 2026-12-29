@@ -23,7 +23,7 @@ if (c != a) { ... }      // !vec2_eq(&c, &a)
 ```
 
 `--plugin=operators` includes the header in every input instead. A longer
-example is `examples/operators/fraction.c`. For a spelling C does not have, such
+example is `examples/operators_fraction.c`. For a spelling C does not have, such
 as `**.`, see [custom operators](macros-operators.md). `@equals` and `@compare`
 write `==` and `<=>` for you, [from the members](derive.md).
 

@@ -1,5 +1,5 @@
 // Checked arrays: every dimension is bounded by its length.
-// Run: cccc run examples/checked/arrays.c
+// Run: cccc run examples/checked_arrays.c
 
 #include <cccc/checked.h>
 #include <stdio.h>

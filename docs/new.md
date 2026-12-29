@@ -24,7 +24,7 @@ delete v;
 
 `--plugin=new` includes the header in every input instead. It includes
 `<cccc/constructors.h>` and [`<cccc/methods.h>`](methods.md). A longer example is
-`examples/constructors/list.c`.
+`examples/constructors_list.c`.
 
 ## Destroy
 

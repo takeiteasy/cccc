@@ -1,4 +1,4 @@
-// cccc run examples/arguments/window.c
+// cccc run examples/arguments_window.c
 #include <cccc/arguments.h>
 #include <stdbool.h>
 #include <stdio.h>

@@ -1,4 +1,4 @@
-// Checked pointers: cccc run examples/checked/ring.c
+// Checked pointers: cccc run examples/checked_ring.c
 #include <cccc/checked.h>
 #include <stdio.h>
 

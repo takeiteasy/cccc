@@ -1,6 +1,6 @@
 // Bounds are compared wherever a pointer moves into a declaration with them.
 //
-//   cccc run examples/checked/interface.c
+//   cccc run examples/checked_interface.c
 #include <cccc/checked.h>
 #include <stdio.h>
 #include <stdlib.h>

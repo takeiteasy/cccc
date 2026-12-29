@@ -52,21 +52,23 @@ int main(void) {
     return 0;
 }
 
-// Discovered and run by `cccc --testing comptime.c`.
+// Discovered and run by `cccc --testing readme_comptime.c`.
 [[cccc::test]] void dot_product(void) {
     Vec2 a = { 3, 4 }, b = { square(2), 5 };
     AssertEq(vec2_dot(a, b), 32);
 }
 
-// Run by `cccc build comptime.c`.
+// Run by `cccc build readme_comptime.c`.
 @build("default") BuildTarget *demo(Builder *ctx) {
     BuildTarget *t = CcccExecutable(ctx, "demo");
-    AddSource(t, "comptime.c");
+    AddSource(t, "readme_comptime.c");
     return t;
 }
 ```
 
-`cccc run comptime.c` runs `main()` on the VM, `cccc -o demo comptime.c` builds a native binary, `cccc --testing comptime.c` runs the `[[cccc::test]]`, and `cccc build comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+`cccc run readme_comptime.c` runs `main()` on the VM, `cccc -o demo readme_comptime.c` builds a native binary, `cccc --testing readme_comptime.c` runs the `[[cccc::test]]`, and `cccc build readme_comptime.c` runs the `@build` recipe. See [docs/macros.md](docs/macros.md), [docs/testing.md](docs/testing.md) and [docs/build.md](docs/build.md).
+
+More programs are in [`examples/`](examples). The bundled libraries in [`include/cccc/`](include/cccc) are worked examples of comptime code too.
 
 ## Features
 

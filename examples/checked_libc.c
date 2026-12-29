@@ -1,6 +1,6 @@
 // libc calls are checked against their size, with no annotation.
 //
-//   cccc run examples/checked/libc.c
+//   cccc run examples/checked_libc.c
 #include <cccc/checked.h>
 #include <stdio.h>
 #include <stdlib.h>

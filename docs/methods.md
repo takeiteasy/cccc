@@ -23,7 +23,7 @@ float n = v.len() + v.dot(&v);
 ```
 
 `--plugin=methods` includes the header in every input instead. A longer example
-is `examples/methods/vec.c`.
+is `examples/methods_vec.c`.
 
 | Write | To get |
 |---|---|

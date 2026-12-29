@@ -1,8 +1,8 @@
-# make CC=../../tools/cccc-cc
+# make -f make_Makefile CC=../tools/cccc-cc
 CFLAGS = -std=c23 -O2 -g -Wall -Wextra -Wno-unused-parameter -MMD -MP
 LDLIBS = -lm
 
-OBJS = main.o worker.o
+OBJS = make_main.o make_worker.o
 
 app: $(OBJS)
 	$(CC) $(LDFLAGS) $(OBJS) $(LDLIBS) -o $@

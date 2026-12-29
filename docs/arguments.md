@@ -15,7 +15,7 @@ open_window(.w = 320, .title = "d");
 ```
 
 `--plugin=arguments` includes the header in every input instead. A longer
-example is `examples/arguments/window.c`. One include
+example is `examples/arguments_window.c`. One include
 covers all the files of a command, but a file compiled on its own needs its own.
 
 Both work for functions and [methods](methods.md), as in `v.scale(.k = 2)` and

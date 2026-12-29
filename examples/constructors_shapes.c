@@ -1,4 +1,4 @@
-// cccc run examples/constructors/shapes.c
+// cccc run examples/constructors_shapes.c
 #include <cccc/constructors.h>
 #include <stdio.h>
 

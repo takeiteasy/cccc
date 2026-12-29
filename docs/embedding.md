@@ -4,14 +4,14 @@ Link the compiler and VM into a host program, compile C source at run time, and 
 
 ## Example
 
-`examples/embed/` is a host program that compiles `script.c`, registers a host function and calls guest functions by name:
+`examples/embed_main.c` is a host program that compiles `embed_script.c`, registers a host function and calls guest functions by name:
 
 ```c
 #include "cccc.h"
 
 VirtualMachine *vm = cc_new(0);
 cc_register_cfunc(vm, "log_score", (void *)log_score, 2, 0);
-cc_compile_file(vm, "script.c");               // 0, or -1 on any error
+cc_compile_file(vm, "embed_script.c");               // 0, or -1 on any error
 
 CcArgs a = {.ints = {(long long)"ann"}, .nints = 1, .flts = {80.0}, .nflts = 1};
 cc_call(vm, "add_score", &a, NULL, NULL);      // guest add_score("ann", 80.0)

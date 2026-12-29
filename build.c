@@ -514,7 +514,7 @@ BuildTarget *fuzz_harness(Builder *ctx) {
 }
 
 // The embeddable core: link it with libffi (and libbacktrace) and the
-// tables in libembedded.a; examples/embed/ shows the link line.
+// tables in libembedded.a; examples/embed_main.c shows the link line.
 @build
 BuildTarget *core_lib(Builder *ctx) {
     return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL,
@@ -541,10 +541,10 @@ static BuildTarget *minimal_host(Builder *ctx, const char *name,
     return t;
 }
 
-// examples/embed: a host program built against the public headers only.
+// examples/embed_main.c: a host program built against the public headers only.
 @build
 BuildTarget *embed_example(Builder *ctx) {
-    return minimal_host(ctx, "embed_example", "examples/embed/main.c");
+    return minimal_host(ctx, "embed_example", "examples/embed_main.c");
 }
 
 // tests/smoke/core_minimal.sh: what the minimal library refuses.

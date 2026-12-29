@@ -34,7 +34,7 @@ else
 | `@skip("serialize")` | On a member: left out of both. Reading gives it its [default](constructors.md#default-values), or zero |
 
 They are in `<cccc/derive/binary.h>`. The bytes are the same on every platform
-cccc supports. `examples/derive/records.c` keeps several records in one file.
+cccc supports. `examples/derive_records.c` keeps several records in one file.
 
 ## Writing
 

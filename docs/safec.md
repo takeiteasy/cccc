@@ -25,7 +25,7 @@ void clear_label(struct shelf *s) {
 ```
 
 `--plugin=safec` includes the header in every input instead. A longer example is
-`examples/safec/inventory.c`.
+`examples/safec_inventory.c`.
 
 ## How strict it is
 

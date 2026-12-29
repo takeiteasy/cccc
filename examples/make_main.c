@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <threads.h>
 
-#include "worker.h"
+#include "make_worker.h"
 
 int main(void) {
     mtx_t lock;

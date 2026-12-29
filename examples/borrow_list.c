@@ -1,4 +1,4 @@
-// The borrow checker: cccc run examples/borrow/list.c
+// The borrow checker: cccc run examples/borrow_list.c
 // Remove a free, or free a node before reading `next`, to see it report.
 #include <cccc/borrow.h>
 #include <stdio.h>

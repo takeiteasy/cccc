@@ -38,7 +38,7 @@ else
 | `@json_name("key")` | On a member: its key, instead of its name |
 | `@skip("json")` | On a member: left out of both |
 
-They are in `<cccc/derive/json.h>`. `examples/derive/settings.c` loads and saves a
+They are in `<cccc/derive/json.h>`. `examples/derive_settings.c` loads and saves a
 settings file, and turns a position into a line and column.
 
 ## Writing

@@ -1,4 +1,4 @@
-// safe-c's pointer marks: cccc run examples/safec/inventory.c
+// safe-c's pointer marks: cccc run examples/safec_inventory.c
 // Read shelf->items[shelf->count], or drop the free in `take_out`, to see a
 // report.
 #include <cccc/safec.h>

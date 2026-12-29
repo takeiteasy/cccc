@@ -3,12 +3,12 @@
 `tools/cccc-cc` takes a gcc/clang command line and runs `cccc` and the host compiler as needed, so a Makefile can build with `CC=tools/cccc-cc`.
 
 ```sh
-cd examples/make
-make CC=../../tools/cccc-cc
+cd examples
+make -f make_Makefile CC=../tools/cccc-cc
 ./app
 ```
 
-It needs Python 3.8 or newer. `examples/make` is a two-file project with `-MMD -MP` dependency files.
+It needs Python 3.8 or newer. `examples/make_Makefile` builds a two-file project (`make_main.c`, `make_worker.c`) with `-MMD -MP` dependency files.
 
 ## Finding cccc and the host compiler
 

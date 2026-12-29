@@ -10,7 +10,7 @@ static void log_score(const char *who, double score) {
 }
 
 int main(int argc, char **argv) {
-    const char *script = argc > 1 ? argv[1] : "examples/embed/script.c";
+    const char *script = argc > 1 ? argv[1] : "examples/embed_script.c";
 
     VirtualMachine *vm = cc_new(0);
     if (!vm)

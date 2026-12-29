@@ -1,7 +1,7 @@
 // Removing duplicates from a list and sorting it, with `==`, a hash, an order and
 // printing generated from the struct.
 //
-//     cccc run examples/derive/tasks.c
+//     cccc run examples/derive_tasks.c
 #include <cccc/derive.h>
 #include <stdio.h>
 #include <stdlib.h>

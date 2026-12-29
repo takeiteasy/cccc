@@ -1,6 +1,6 @@
 #include <threads.h>
 
-#include "worker.h"
+#include "make_worker.h"
 
 static int add_two(void *arg) {
     *(int *)arg += 2;
