@@ -485,9 +485,13 @@ def translate_pattern(p, multiline):
                 out.append("\\")
                 out.append(e)
             continue
-        if c == "(" and p.startswith("(.|\\n)", i):
+        # Any character: with both branches kept, a space matches either and a
+        # failing search takes exponential time.
+        any_char = next((a for a in ("(.|\\n)", "([[:space:]]|.)")
+                         if p.startswith(a, i)), None)
+        if any_char:
             out.append("([\\s\\S])")
-            i += 6
+            i += len(any_char)
             continue
         if c == "(" and p[i + 1 : i + 2] == "?":
             if p[i + 2 : i + 3] == ":":
