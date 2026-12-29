@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- A floating-point comparison whose result is unused, such as `f < 9;`, no longer makes later zeros read as 1 under `cccc run`.
 - `$1` in quoted code acts as the argument written in its place. A bit-field keeps its promotions and cannot have its address taken, `0` works as a null pointer, constants work as array lengths and `case` labels, and `$1` works in a `^{ ... }` block. An argument with loops, labels or variables of its own can be used more than once; the result was wrong under `cccc run`. See [macros-quoting.md](docs/macros-quoting.md#quasi-quoting).
 - A `static inline` function called only from quoted code, a block or a cleanup function is compiled. Under `cccc run`, the call hung, crashed or gave a wrong value.
 - A `struct`, `union` or `enum` in a header that several files include is one type in all of them when it has a tag or a `typedef` name. Quoted code that passed a pointer to one was refused.

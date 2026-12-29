@@ -607,6 +607,10 @@ int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc) {
     Pc ran = CCCC_INVALID_PC;
 
 dispatch:
+    // An instruction with an unused result writes it here. One reset costs less
+    // than a check in each handler: clang slows this loop down once a field of
+    // `vm` has more than 100 uses in it.
+    vm->regs[REG_ZERO] = 0;
     if (__builtin_expect(vm->dbg.host_fault_signal != 0, 0))
         return CCCC_HOST_SIGNAL_RC;
     vm->cycle++;

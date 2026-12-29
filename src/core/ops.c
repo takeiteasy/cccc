@@ -40,9 +40,8 @@ static inline int op_ADD3_fn(VirtualMachine *vm) {
     long long a = vm->regs[rs1];
     long long b = vm->regs[rs2];
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)((unsigned long long)a + (unsigned long long)b);
+    vm->regs[rd] =
+        (long long)((unsigned long long)a + (unsigned long long)b);
     return 0;
 }
 
@@ -53,9 +52,8 @@ static inline int op_SUB3_fn(VirtualMachine *vm) {
     long long a = vm->regs[rs1];
     long long b = vm->regs[rs2];
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)((unsigned long long)a - (unsigned long long)b);
+    vm->regs[rd] =
+        (long long)((unsigned long long)a - (unsigned long long)b);
     return 0;
 }
 
@@ -66,9 +64,8 @@ static inline int op_MUL3_fn(VirtualMachine *vm) {
     long long a = vm->regs[rs1];
     long long b = vm->regs[rs2];
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)((unsigned long long)a * (unsigned long long)b);
+    vm->regs[rd] =
+        (long long)((unsigned long long)a * (unsigned long long)b);
     return 0;
 }
 
@@ -90,8 +87,7 @@ static inline int op_DIV3_fn(VirtualMachine *vm) {
         return -1;
     }
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (a == LLONG_MIN && b == -1) ? LLONG_MIN : a / b;
+    vm->regs[rd] = (a == LLONG_MIN && b == -1) ? LLONG_MIN : a / b;
     return 0;
 }
 
@@ -127,8 +123,7 @@ static int report_checked_overflow(VirtualMachine *vm, const char *what,
         long long result;                                                      \
         if (BUILTIN(a, b, &result) || !fits_signed_width(result, width))       \
             return report_checked_overflow(vm, WHAT, a, SYM, b, width);        \
-        if (rd != REG_ZERO)                                                    \
-            vm->regs[rd] = result;                                             \
+        vm->regs[rd] = result;                                                 \
         return 0;                                                              \
     }
 
@@ -158,8 +153,7 @@ static inline int op_DIVC_fn(VirtualMachine *vm) {
         (a == LLONG_MIN || (width < 64 && !fits_signed_width(-a, width))))
         return report_checked_overflow(vm, "Division", a, '/', b, width);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = a / b;
+    vm->regs[rd] = a / b;
     return 0;
 }
 
@@ -181,8 +175,7 @@ static inline int op_MOD3_fn(VirtualMachine *vm) {
         return -1;
     }
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = b == -1 ? 0 : a % b;
+    vm->regs[rd] = b == -1 ? 0 : a % b;
     return 0;
 }
 
@@ -193,8 +186,7 @@ static inline int op_AND3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = vm->regs[rs1] & vm->regs[rs2];
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -203,8 +195,7 @@ static inline int op_OR3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = vm->regs[rs1] | vm->regs[rs2];
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -213,8 +204,7 @@ static inline int op_XOR3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = vm->regs[rs1] ^ vm->regs[rs2];
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -228,8 +218,7 @@ static inline int op_SHL3_fn(VirtualMachine *vm) {
     // masked because a host shift by 64 or more, or a negative one, is UB.
     long long result =
         (long long)((unsigned long long)vm->regs[rs1] << (vm->regs[rs2] & 63));
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -238,8 +227,7 @@ static inline int op_SHR3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = vm->regs[rs1] >> (vm->regs[rs2] & 63);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -260,8 +248,7 @@ static inline int op_UDIV3_fn(VirtualMachine *vm) {
         return -1;
     }
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)(a / b);
+    vm->regs[rd] = (long long)(a / b);
     return 0;
 }
 
@@ -282,8 +269,7 @@ static inline int op_UMOD3_fn(VirtualMachine *vm) {
         return -1;
     }
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)(a % b);
+    vm->regs[rd] = (long long)(a % b);
     return 0;
 }
 
@@ -293,8 +279,7 @@ static inline int op_USHR3_fn(VirtualMachine *vm) {
     DECODE_RRR(operands, rd, rs1, rs2);
     unsigned long long result =
         (unsigned long long)vm->regs[rs1] >> (vm->regs[rs2] & 63);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)result;
+    vm->regs[rd] = (long long)result;
     return 0;
 }
 
@@ -305,8 +290,7 @@ static inline int op_SEQ3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] == vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -315,8 +299,7 @@ static inline int op_SNE3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] != vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -325,8 +308,7 @@ static inline int op_SLT3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] < vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -335,8 +317,7 @@ static inline int op_SGE3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] >= vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -345,8 +326,7 @@ static inline int op_SGT3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] > vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -355,8 +335,7 @@ static inline int op_SLE3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     long long result = (vm->regs[rs1] <= vm->regs[rs2]) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -367,8 +346,7 @@ static inline int op_ULT3_fn(VirtualMachine *vm) {
     unsigned long long a      = (unsigned long long)vm->regs[rs1];
     unsigned long long b      = (unsigned long long)vm->regs[rs2];
     long long          result = (a < b) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -379,8 +357,7 @@ static inline int op_ULE3_fn(VirtualMachine *vm) {
     unsigned long long a      = (unsigned long long)vm->regs[rs1];
     unsigned long long b      = (unsigned long long)vm->regs[rs2];
     long long          result = (a <= b) ? 1 : 0;
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -392,8 +369,7 @@ static inline int op_LI3_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long imm = cc_read_i64(vm);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = imm;
+    vm->regs[rd] = imm;
     return 0;
 }
 
@@ -602,8 +578,7 @@ static inline int op_LTA3_fn(VirtualMachine *vm) {
     int       rd;
     DECODE_R(operands, rd);
     long long offset = cc_read_i64(vm);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = offset;
+    vm->regs[rd] = offset;
     return 0;
 }
 
@@ -613,8 +588,7 @@ static inline int op_MOV3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     (void)rs2; // Unused
-    if (rd != REG_ZERO)
-        vm->regs[rd] = vm->regs[rs1];
+    vm->regs[rd] = vm->regs[rs1];
     return 0;
 }
 
@@ -1243,9 +1217,8 @@ static inline int op_ADDI3_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs1);
     long long imm = cc_read_i64(vm);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
-                                   (unsigned long long)imm);
+    vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
+                               (unsigned long long)imm);
     return 0;
 }
 
@@ -1257,8 +1230,7 @@ static inline int op_NEG3_fn(VirtualMachine *vm) {
     int       rd, rs1;
     DECODE_RR(operands, rd, rs1);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)(0ULL - (unsigned long long)vm->regs[rs1]);
+    vm->regs[rd] = (long long)(0ULL - (unsigned long long)vm->regs[rs1]);
     return 0;
 }
 
@@ -1744,16 +1716,14 @@ static inline int op_RETADDR_fn(VirtualMachine *vm) {
         // Bounds-check: next must be within the live stack region
         if (next < vm->sp || next >= vm->initial_sp) {
             // Past the outermost frame — return NULL
-            if (rd != REG_ZERO)
-                vm->regs[rd] = 0;
+            vm->regs[rd] = 0;
             return 0;
         }
         frame = next;
     }
 
     // frame[+1] holds the return address for this frame
-    if (rd != REG_ZERO)
-        vm->regs[rd] = frame[1];
+    vm->regs[rd] = frame[1];
     return 0;
 }
 
@@ -1787,8 +1757,7 @@ static inline int op_F2I3_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = cccc_f64_to_i64(cccc_freg_get_f64(vm, rs));
+    vm->regs[rd] = cccc_f64_to_i64(cccc_freg_get_f64(vm, rs));
     return 0;
 }
 
@@ -1798,8 +1767,7 @@ static inline int op_F2I3_F32_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = cccc_f32_to_i64(cccc_freg_get_f32(vm, rs));
+    vm->regs[rd] = cccc_f32_to_i64(cccc_freg_get_f32(vm, rs));
     return 0;
 }
 
@@ -1822,8 +1790,7 @@ static inline int op_F2U3_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)cccc_f64_to_u64(cccc_freg_get_f64(vm, rs));
+    vm->regs[rd] = (long long)cccc_f64_to_u64(cccc_freg_get_f64(vm, rs));
     return 0;
 }
 
@@ -1844,8 +1811,7 @@ static inline int op_F2U3_F32_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)cccc_f32_to_u64(cccc_freg_get_f32(vm, rs));
+    vm->regs[rd] = (long long)cccc_f32_to_u64(cccc_freg_get_f32(vm, rs));
     return 0;
 }
 
@@ -1869,8 +1835,7 @@ static inline int op_FR2R_F32_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (unsigned int)cccc_freg_raw_f32(vm, rs);
+    vm->regs[rd] = (unsigned int)cccc_freg_raw_f32(vm, rs);
     return 0;
 }
 
@@ -1912,8 +1877,7 @@ static inline int op_FR2H_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = cccc_f16_from_double(cccc_freg_get_f64(vm, rs));
+    vm->regs[rd] = cccc_f16_from_double(cccc_freg_get_f64(vm, rs));
     return 0;
 }
 
@@ -1950,8 +1914,7 @@ static inline int op_NOT3_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = !vm->regs[rs];
+    vm->regs[rd] = !vm->regs[rs];
     return 0;
 }
 
@@ -1962,8 +1925,7 @@ static inline int op_BNOT3_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = ~vm->regs[rs];
+    vm->regs[rd] = ~vm->regs[rs];
     return 0;
 }
 
@@ -3007,8 +2969,7 @@ static inline int op_DYNOBJSZ_fn(VirtualMachine *vm) {
             result = sub_rem;
     }
 
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)(size_t)result;
+    vm->regs[rd] = (long long)(size_t)result;
     return 0;
 }
 
@@ -3627,8 +3588,7 @@ static inline int op_MULI3_fn(VirtualMachine *vm) {
     int       rd, rs1;
     DECODE_RR(operands, rd, rs1);
     unsigned long long imm = (unsigned long long)cc_read_i64(vm);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] * imm);
+    vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] * imm);
     return 0;
 }
 
@@ -3636,10 +3596,9 @@ static inline int op_MULADD3_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd, rs1, rs2, rs3;
     DECODE_RRRR(operands, rd, rs1, rs2, rs3);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
-                                   (unsigned long long)vm->regs[rs2] *
-                                       (unsigned long long)vm->regs[rs3]);
+    vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
+                               (unsigned long long)vm->regs[rs2] *
+                                   (unsigned long long)vm->regs[rs3]);
     return 0;
 }
 
@@ -3648,9 +3607,8 @@ static inline int op_MULADDI3_fn(VirtualMachine *vm) {
     int       rd, rs1, rs2;
     DECODE_RRR(operands, rd, rs1, rs2);
     unsigned long long imm = (unsigned long long)cc_read_i64(vm);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
-                                   (unsigned long long)vm->regs[rs2] * imm);
+    vm->regs[rd] = (long long)((unsigned long long)vm->regs[rs1] +
+                               (unsigned long long)vm->regs[rs2] * imm);
     return 0;
 }
 
@@ -3689,8 +3647,7 @@ DEFINE_FMA_OP(FNMSUB3_F32, float, cccc_freg_get_f32, cccc_freg_set_f32,
         int       rd, rs1;                                                     \
         DECODE_RR(operands, rd, rs1);                                          \
         long long imm = cc_read_i64(vm);                                       \
-        if (rd != REG_ZERO)                                                    \
-            vm->regs[rd] = (TYPE)vm->regs[rs1] OPER(TYPE) imm;                 \
+        vm->regs[rd] = (TYPE)vm->regs[rs1] OPER(TYPE) imm;                 \
         return 0;                                                              \
     }
 
@@ -3781,8 +3738,7 @@ DEFINE_BR_WIDE_OP(BUGEW3, unsigned long long, >=)
         long long          a   = vm->regs[rs1];                                \
         unsigned long long ua  = (unsigned long long)a;                        \
         (void)ua;                                                              \
-        if (rd != REG_ZERO)                                                    \
-            vm->regs[rd] = (long long)(EXPR);                                  \
+        vm->regs[rd] = (long long)(EXPR);                                  \
         return 0;                                                              \
     }
 
@@ -3803,9 +3759,8 @@ static inline int op_UBFX_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd, rs, off, w;
     DECODE_BF(operands, rd, rs, off, w);
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)(((unsigned long long)vm->regs[rs] >> off) & bf_mask(w));
+    vm->regs[rd] =
+        (long long)(((unsigned long long)vm->regs[rs] >> off) & bf_mask(w));
     return 0;
 }
 
@@ -3813,10 +3768,9 @@ static inline int op_SBFX_fn(VirtualMachine *vm) {
     long long operands = cc_read_word(vm);
     int       rd, rs, off, w;
     DECODE_BF(operands, rd, rs, off, w);
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)((unsigned long long)vm->regs[rs] << (64 - w - off)) >>
-            (64 - w);
+    vm->regs[rd] =
+        (long long)((unsigned long long)vm->regs[rs] << (64 - w - off)) >>
+        (64 - w);
     return 0;
 }
 
@@ -3827,10 +3781,9 @@ static inline int op_BFI_fn(VirtualMachine *vm) {
     DECODE_RRR(operands, rd, rs1, rs2);
     DECODE_BFW(fw, off, w);
     unsigned long long m = bf_mask(w);
-    if (rd != REG_ZERO)
-        vm->regs[rd] =
-            (long long)(((unsigned long long)vm->regs[rs1] & ~(m << off)) |
-                        (((unsigned long long)vm->regs[rs2] & m) << off));
+    vm->regs[rd] =
+        (long long)(((unsigned long long)vm->regs[rs1] & ~(m << off)) |
+                    (((unsigned long long)vm->regs[rs2] & m) << off));
     return 0;
 }
 
@@ -4888,8 +4841,7 @@ static inline int op_CLZ_fn(VirtualMachine *vm) {
         result = (val == 0) ? 32 : __builtin_clz((unsigned int)(uint32_t)val);
     else
         result = (val == 0) ? 64 : __builtin_clzll((unsigned long long)val);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -4904,8 +4856,7 @@ static inline int op_CTZ_fn(VirtualMachine *vm) {
         result = (val == 0) ? 32 : __builtin_ctz((unsigned int)(uint32_t)val);
     else
         result = (val == 0) ? 64 : __builtin_ctzll((unsigned long long)val);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -4914,8 +4865,7 @@ static inline int op_POPCOUNT_fn(VirtualMachine *vm) {
     int       rd, rs;
     DECODE_RR(operands, rd, rs);
     long long result = __builtin_popcountll((unsigned long long)vm->regs[rs]);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -4931,8 +4881,7 @@ static inline int op_FFS_fn(VirtualMachine *vm) {
             __builtin_ffs((int)(int32_t)val); // returns 0 for 0, spec-defined
     else
         result = __builtin_ffsll((long long)val);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
@@ -4949,8 +4898,7 @@ static inline int op_BSWAP_fn(VirtualMachine *vm) {
         result = (long long)__builtin_bswap32((uint32_t)val);
     else
         result = (long long)__builtin_bswap64((uint64_t)val);
-    if (rd != REG_ZERO)
-        vm->regs[rd] = result;
+    vm->regs[rd] = result;
     return 0;
 }
 
