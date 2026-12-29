@@ -7521,6 +7521,7 @@ typedef struct {
     EmitEvent  *before; // the last event ahead of the block
     int         cond_depth;
     StringArray guarded; // the open conditional group, for a native build
+    EmitRange  *range;
 } EmitBlock;
 
 static bool line_is_include(const char *line) {
@@ -7562,9 +7563,16 @@ static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
                             bool in_body) {
     EmitEvent *before = vm->compiler.emit_events_tail;
     if (!b->open) {
-        b->open   = true;
-        b->before = before;
+        b->open          = true;
+        b->before        = before;
+        b->range         = arena_alloc(&vm->compiler.parser_arena,
+                                       sizeof *b->range);
+        *b->range        = (EmitRange){.next  = vm->compiler.emit_ranges,
+                                       .file  = start->file->name,
+                                       .first = start->line_no};
+        vm->compiler.emit_ranges = b->range;
     }
+    b->range->last = start->line_no;
     cc_record_emit_source(vm, copy_raw_directive_line(vm, start));
     EmitEvent *ev = vm->compiler.emit_events_tail;
     if (ev == before)
@@ -8022,7 +8030,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                 pp_directive(tok) != PP_WARNING && start->file &&
                 (cc_file_is_command_line_input(vm, start->file->name) ||
                  !strcmp(start->file->name, CCCC_PRELUDE_FILE) ||
-                 cc_file_is_cccc_only(vm, start->file->name)) &&
+                 cc_file_is_cccc_only(vm, start->file->name) ||
+                 // What the runtime part of a library header includes.
+                 (pp_directive(tok) == PP_INCLUDE &&
+                  cc_name_is_library_header(start->file->name))) &&
                 !(_ac && _ac->type == CTX_COMPTIME) && !is_pragma_cccc(start) &&
                 !is_pragma_pack(start) && !is_pragma_visibility(start) &&
                 !is_pragma_gcc_options(start) && !is_pragma_positional(start) &&

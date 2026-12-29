@@ -27,3 +27,22 @@ done
 grep -q "c takes no format" err.txt || fail "--compile=generated: no diagnostic"
 expect_fail "$CCCC" --emit=lowered -c gen.c
 expect_fail "$CCCC" -G gen.c
+
+# A type of an emit block is defined once, by the block's text.
+cat >block.c <<'EOS2'
+#include <cccc/reflection.h>
+#pragma cccc emit begin
+typedef struct { int x; } In;
+int read_x(In *in) { return in->x; }
+#pragma cccc emit end
+@comptime void gen(void) {
+    Obj *fn = MakeFunction("twice", GetType("int"));
+    FnAddParam(fn, "a", MakePointer(GetType("In")));
+    PublishNode(fn);
+    WithFn(fn) { FnSetBody(fn, Quote("return 2 * read_x($1);", MakeParamRef(fn, "a"))); }
+}
+gen();
+int main(void) { return 42; }
+EOS2
+expect_exit 0 "$CCCC" --emit=lowered -o block.gen.c block.c
+expect_exit 0 "$(real_cc)" -w -c -o block.o block.gen.c

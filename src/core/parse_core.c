@@ -1943,6 +1943,10 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     rec->file_path = decl_tok && decl_tok->file ? decl_tok->file->name : NULL;
     rec->in_system_header =
         decl_tok && decl_tok->file && decl_tok->file->is_system_header;
+    for (EmitRange *r = decl_tok ? vm->compiler.emit_ranges : NULL; r; r = r->next)
+        if (r->file == rec->file_path && decl_tok->line_no >= r->first &&
+            decl_tok->line_no <= r->last)
+            rec->in_emit_block = true;
     rec->next               = vm->compiler.type_names;
     vm->compiler.type_names = rec;
 }

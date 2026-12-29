@@ -32,6 +32,7 @@ typedef struct {
     // re-emitting a definition the consumer's own #include already provides.
     bool from_include;
     bool always_emit;
+    bool in_emit_block; // TypeNameRecord.in_emit_block
     // mirrors TypeNameRecord.file_path -- used in generated_only mode
     // to tell whether this type's declaring header was actually captured
     // into the output.

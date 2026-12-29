@@ -582,12 +582,12 @@ void type_vec_push(TypeVec *vec, Type *ty) {
     vec->data[vec->len++] = ty;
 }
 
-static void type_name_push(TypeName **items, int *len, int *cap, Type *ty,
-                           char *name, int name_len, Obj *owner_fn,
-                           bool from_include, bool always_emit, const char *file_path,
-                           bool defines_type) {
+static TypeName *type_name_push(TypeName **items, int *len, int *cap, Type *ty,
+                                char *name, int name_len, Obj *owner_fn,
+                                bool from_include, bool always_emit,
+                                const char *file_path, bool defines_type) {
     if (!ty || !name || name_len <= 0)
-        return;
+        return NULL;
 
     if (*len >= *cap) {
         *cap   = *cap ? *cap * 2 : 16;
@@ -604,21 +604,25 @@ static void type_name_push(TypeName **items, int *len, int *cap, Type *ty,
     (*items)[*len].defines_type = defines_type;
     (*items)[*len].synth_tag    = false;
     (*items)[*len].body_ty      = NULL;
-    (*len)++;
+    (*items)[*len].in_emit_block = false;
+    return &(*items)[(*len)++];
 }
 
 void collect_scope_names(SerializeContext *ctx, VirtualMachine *vm) {
     for (TypeNameRecord *rec = vm->compiler.type_names; rec; rec = rec->next) {
+        TypeName *name;
         if (rec->is_tag)
-            type_name_push(&ctx->tags, &ctx->tags_len, &ctx->tags_cap, rec->ty,
+            name = type_name_push(&ctx->tags, &ctx->tags_len, &ctx->tags_cap, rec->ty,
                            rec->name, rec->name_len, rec->owner_fn,
                            rec->from_include, rec->always_emit, rec->file_path,
                            rec->defines_type);
         else
-            type_name_push(&ctx->typedefs, &ctx->typedefs_len,
+            name = type_name_push(&ctx->typedefs, &ctx->typedefs_len,
                            &ctx->typedefs_cap, rec->ty, rec->name,
                            rec->name_len, rec->owner_fn, rec->from_include,
                            rec->always_emit, rec->file_path, rec->defines_type);
+        if (name)
+            name->in_emit_block = rec->in_emit_block;
     }
 }
 
@@ -3907,6 +3911,8 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
         tag ? find_tag_name_for_provenance(ctx, ty) : alias;
     if (!provenance_source || provenance_source->always_emit)
         return false;
+    if (ctx->generated_only && provenance_source->in_emit_block)
+        return true;
     // a tagless aggregate's resolved provenance record may itself be
     // a non-header TU's own independently-declared typedef of the same name
     // (find_typedef_name()'s exact-identity match resolves to whichever

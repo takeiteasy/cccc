@@ -459,6 +459,13 @@ typedef struct EmitEvent {
     Obj              *obj;
 } EmitEvent;
 
+// The lines of an emit block.
+typedef struct EmitRange {
+    struct EmitRange *next;
+    const char       *file;
+    int               first, last;
+} EmitRange;
+
 // A directive read in a header that nothing had marked cccc-only yet. It is
 // replayed if the header is marked by the end, because the header's own
 // #include is not replayed then.
