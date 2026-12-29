@@ -101,7 +101,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [test-infrastructure.md](test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](ci.md) | Per-architecture workflows and continuous integration |
 | [releasing.md](releasing.md) | Cutting a release: version stamping, tags, release automation |
-| [fuzzing.md](fuzzing.md) | AFL++ and libFuzzer harnesses |
+| [fuzzing.md](fuzzing.md) | Differential testing with random programs, AFL++ and libFuzzer |
 | [vm.md](vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
 | [comptime-builtins.md](comptime-builtins.md) | Declaring and registering comptime builtins |
 | [macros-impl.md](macros-impl.md) | Comptime visibility and forwarding rules |

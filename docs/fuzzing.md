@@ -1,6 +1,55 @@
 # Fuzzing
 
-Fuzz the cccc front end with AFL++ or libFuzzer.
+Two kinds of random testing:
+
+| Tool | Finds |
+|---|---|
+| [Differential testing](#differential-testing) | Programs that compile and give a wrong result |
+| [AFL++](#afl) and [libFuzzer](#libfuzzer) | Crashes and memory errors in the front end |
+
+## Differential testing
+
+```bash
+./cccc build build.c difftest                      # about a minute
+python3 tools/difftest.py --seeds 1000-1999        # a longer search
+```
+
+Each random program prints a checksum. It runs in the VM, in the VM with `-3`,
+as a native build with every host compiler found, and built by those compilers
+directly. All of them must print the same checksum.
+
+| Mode (`--modes`) | Programs |
+|---|---|
+| `csmith` | Csmith's defaults |
+| `float` | Csmith with floating point |
+| `packed` | Csmith with more bit-fields and packed structs |
+| `own` | `tools/difftest_gen.py`: `_BitInt`, `__int128`, cleanup, blocks, quoted macros |
+
+[Csmith](https://github.com/csmith-project/csmith) is optional (`brew install
+csmith`); without it only `own` runs.
+
+A mismatch is kept in `build/difftest/` as `<mode>-<seed>.c`, with every result
+in the `.txt` beside it.
+
+| Verdict | Meaning |
+|---|---|
+| `wrong result` | Two ways print different checksums |
+| `failure` | One way does not compile, crashes, stops with a safety report, or never ends where `-3` does |
+| `known` | A failure with an open ticket, listed in the script |
+| `endless`, `slow` | A host compiler's build does not finish either, or only cccc's takes too long |
+| `hosts disagree` | The host compilers' own builds differ, so the program has undefined behaviour |
+| `host layouts differ` | clang and gcc lay out a packed struct differently |
+
+Shrink a mismatch before filing it:
+
+```bash
+python3 tools/difftest.py --shrink build/difftest/own-1234.c   # writes own-1234.small.c
+```
+
+The shrinker drops lines and simplifies expressions while the mismatch stays,
+and refuses a step that clang's undefined-behaviour checks reject.
+`--check FILE` runs one program and exits 0 if it still mismatches, for use with
+`creduce`.
 
 ## AFL++
 

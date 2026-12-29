@@ -952,6 +952,22 @@ BuildTarget *fuzz_replay(Builder *ctx) {
     return step;
 }
 
+// ---- difftest --------------------------------------------------------------
+// Random programs in the VM, built natively and built by the host compilers
+// directly: about a minute. tools/difftest.py takes more seeds.
+
+@build
+BuildTarget *difftest(Builder *ctx) {
+    BuildTarget *bt   = make_libbacktrace(ctx);
+    BuildTarget *cccc = make_cccc_exe_named(ctx, bt, "cccc");
+    char         cmd[512];
+    snprintf(cmd, sizeof(cmd), "python3 tools/difftest.py --binary %s",
+             TargetOutput(cccc));
+    BuildTarget *step = RunCustom(ctx, "difftest", cmd);
+    DependsOn(step, cccc);
+    return step;
+}
+
 // ---- test_smoke ------------------------------------------------------------
 // Multi-step checks of the -m / --lowered / native build output that a single
 // testcheck run cannot express (host compiler argv, artifacts written or not,
