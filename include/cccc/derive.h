@@ -28,7 +28,7 @@
  * | `@compare`, `@ordered`, `@compare_order(n)`, `@compare_desc` | <cccc/derive/compare.h> |
  * | `@dump`, `@dump_skip` | <cccc/derive/dump.h> |
  * | `@clone`, `@destroy`, `@lifecycle`, `@clone_skip`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
- * | `@to_string`, `@from_string`, on an enum | <cccc/derive/enum.h> |
+ * | `@to_string`, `@from_string`, `@text`, on a struct or an enum | <cccc/derive/text.h> |
  *
  * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.
  */
@@ -41,5 +41,6 @@
 #include <cccc/derive/enum.h>
 #include <cccc/derive/equality.h>
 #include <cccc/derive/lifecycle.h>
+#include <cccc/derive/text.h>
 
 #endif // __CCCC_DERIVE_H

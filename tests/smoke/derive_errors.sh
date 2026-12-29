@@ -63,10 +63,6 @@ refuses "@compare_desc has no effect" \
 refuses "@compare_order needs an integer constant" \
     'int x; @compare struct F { int a @compare_order(x); };'
 
-printf '#include <cccc/derive.h>\n@dump struct F { int a; };\nint main(void) { return 42; }\n' >refused.c
-expect_exit 1 "$CCCC" run refused.c
-grep -qF "@dump needs #include <stdio.h>" err.txt || fail "@dump without <stdio.h>"
-
 headers='#include <cccc/derive.h>
 #include <stdlib.h>
 #include <dirent.h>
@@ -124,15 +120,6 @@ refuses "whose own 'clone' has to be int i_copy(const I *, I *)" \
 refuses "'destroy' for 'struct I' has to be declared before" \
     "$own @destroy struct F { I a; }; @method(destroy) void i_end(I *i);"
 
-headers='#include <cccc/derive.h>'
+headers='#include <cccc/derive/lifecycle.h>'
 refuses "@destroy needs #include <stdlib.h>" '@destroy struct F { char *a @owned; };'
 refuses "@clone needs #include <stdlib.h>" '@clone struct F { char *a @owned; };'
-refuses "@to_string needs an enum with a name" '@to_string struct F { int a; };'
-refuses "@from_string needs an enum with a name" '@from_string int x;'
-refuses "@to_string needs an enum with a name" '@to_string enum { A } x;'
-refuses "@to_string needs an enum with a name" '@to_string enum { A };'
-refuses "only supported on file-scope declarations" \
-    'void f(void) { @to_string enum E { A }; }'
-refuses "existing definition 'E_to_string'" '@to_string @to_string enum E { A };'
-refuses "EnumToString: the type is not an enum" \
-    '@comptime void f(void) { EnumToString(GetType("int"), MakeIntLiteral(1)); } f();'

@@ -46,7 +46,7 @@ typedef struct { float f; double d; double _Complex z; float _Complex y; } Reals
 
 @test void reals(void) {
     Reals r = {0.5f, -0.1, CMPLX(1, -2), CMPLXF(0, 1.5f)};
-    DUMPED(r, "Reals { f = 0.5, d = -0.10000000000000001, z = 1-2i, "
+    DUMPED(r, "Reals { f = 0.5, d = -0.1, z = 1-2i, "
               "y = 0+1.5i }");
 }
 

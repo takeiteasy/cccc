@@ -541,18 +541,23 @@ void __cccc_copy(struct __cccc_derive *g, Type *type, const char *d,
     }
 }
 
+// Declares `T_destroy`, which a mark below may define.
+[[cccc::comptime]]
+void __cccc_publish_destroy(struct __cccc_derive *g, Type *type) {
+    Obj *destroy =
+        FnPrototype(__cccc_format("%s_destroy", g->type_name), GetType("void"));
+    if (!TypeParamCount(ObjType(destroy)))
+        FnAddParam(destroy, "a", __cccc_unkept(MakePointer(type)));
+    PublishNode(destroy);
+}
+
 [[cccc::comptime(attribute("clone"))]] void
 __cccc_clone(AttrTarget *target) {
     struct __cccc_derive g    = {.mark = "clone", .skip = "clone_skip"};
     Type                *type = AttrTargetType(target);
     __cccc_lifecycle_begin(&g, target, GetType("int"), false);
-    if (!__cccc_method_of(&g, type, "destroy")) {
-        Obj *destroy =
-            FnPrototype(__cccc_format("%s_destroy", g.type_name), GetType("void"));
-        if (!TypeParamCount(ObjType(destroy)))
-            FnAddParam(destroy, "a", __cccc_unkept(MakePointer(type)));
-        PublishNode(destroy);
-    }
+    if (!__cccc_method_of(&g, type, "destroy"))
+        __cccc_publish_destroy(&g, type);
     __cccc_put(&g, "{ __typeof__(*$2) r;"
                    "  __builtin_memcpy((void *)&r, (const void *)$1, sizeof r);");
     __cccc_unshare_members(&g, type, "r.");

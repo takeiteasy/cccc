@@ -26,7 +26,7 @@
  * | `@to_string` | `const char *E_to_string(E a)`, `NULL` for a value without a name |
  * | `@from_string` | `int E_from_string(const char *a, E *b)`, 0 on success |
  *
- * In comptime code, `EnumToString` and `EnumFromString` build the same bodies.
+ * `@text` stands for both. In comptime code, `EnumToString` and `EnumFromString` build the same bodies.
  */
 
 #ifndef __CCCC_DERIVE_ENUM_H
@@ -34,7 +34,7 @@
 
 #include <cccc/derive/common.h>
 #ifdef __CCCC__
-#pragma cccc comptime
+#pragma cccc comptime begin
 #endif
 
 // Statements that return the name of the constant `value` equals, as a string,
@@ -88,8 +88,8 @@ Obj *__cccc_enum_function(AttrTarget *target, const char *mark, Type *result) {
                         result);
 }
 
-[[cccc::comptime(attribute("to_string"))]] void
-__cccc_to_string(AttrTarget *target) {
+[[cccc::comptime]]
+void __cccc_enum_to_string(AttrTarget *target) {
     Obj *fn = __cccc_enum_function(target, "to_string",
                                    MakePointer(MakeConst(GetType("char"))));
     FnAddParam(fn, "a", AttrTargetType(target));
@@ -100,8 +100,8 @@ __cccc_to_string(AttrTarget *target) {
     }
 }
 
-[[cccc::comptime(attribute("from_string"))]] void
-__cccc_from_string(AttrTarget *target) {
+[[cccc::comptime]]
+void __cccc_enum_from_string(AttrTarget *target) {
     Obj *fn = __cccc_enum_function(target, "from_string", GetType("int"));
     FnAddParam(fn, "a", __cccc_unkept(MakePointer(MakeConst(GetType("char")))));
     FnAddParam(fn, "b", __cccc_unkept(MakePointer(AttrTargetType(target))));
@@ -113,5 +113,11 @@ __cccc_from_string(AttrTarget *target) {
                                      MakeParamRef(fn, "b")));
     }
 }
+
+#ifdef __CCCC__
+#pragma cccc comptime end
+#endif
+// The marks themselves.
+#include <cccc/derive/text.h>
 
 #endif // __CCCC_DERIVE_ENUM_H

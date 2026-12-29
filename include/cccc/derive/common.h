@@ -58,6 +58,11 @@ struct __cccc_derive {
     int         depth;
     bool        changes; // the first parameter is not const
     const char *list;    // @clone: the member a loop follows already
+    Type       *third;   // of a third parameter, or NULL
+    Node      **extra;   // $4 and on in the body
+    int         extras;
+    const char *pair;    // the function a type has along with its own `mark`
+    bool        json;
 
     void (*scalar)(struct __cccc_derive *g, Type *type, const char *a,
                    const char *b, const char *name);
@@ -72,9 +77,12 @@ struct __cccc_derive {
                   const char *na, const char *nb);
     void (*leave)(struct __cccc_derive *g, const char *na, const char *nb);
     // Optional: before the first member or element, before each, after the last.
+    // A list has no `type_name` and no `member`.
     void (*open)(struct __cccc_derive *g, const char *type_name);
-    void (*item)(struct __cccc_derive *g, const char *member, bool first);
-    void (*close)(struct __cccc_derive *g);
+    void (*item)(struct __cccc_derive *g, Member *member, bool first);
+    void (*close)(struct __cccc_derive *g, bool list);
+    // Optional: the members to handle, before anything is written.
+    void (*check)(struct __cccc_derive *g, Member **members, int count);
     // Optional: the order of `count` members, and which are swapped.
     void (*sort)(Member **members, int count);
     bool (*reversed)(Member *member);
@@ -194,7 +202,7 @@ void __cccc_walk_list(struct __cccc_derive *g, Type *element, const char *a,
                       __cccc_format("%s[]", name));
     __cccc_put(g, "}");
     if (g->close)
-        g->close(g);
+        g->close(g, true);
 }
 
 [[cccc::comptime]]
@@ -306,13 +314,13 @@ void __cccc_walk_target(struct __cccc_derive *g, Type *base, const char *a,
         Obj  *own    = FnPrototype(callee, TypeReturnType(ObjType(g->fn)));
         Type *self   = __cccc_unkept(MakePointer(MakeConst(base)));
         if (!TypeParamCount(ObjType(own))) {
+            Type *mine = ObjType(g->fn);
             FnAddParam(own, "a", self);
-            if (TypeParamCount(ObjType(g->fn)) > 1)
-                FnAddParam(own, "b",
-                           TypeSame(TypeParamAt(ObjType(g->fn), 0),
-                                    TypeParamAt(ObjType(g->fn), 1))
+            for (int i = 1; i < TypeParamCount(mine); i++)
+                FnAddParam(own, i == 1 ? "b" : "c",
+                           TypeSame(TypeParamAt(mine, 0), TypeParamAt(mine, i))
                                ? self
-                               : TypeParamAt(ObjType(g->fn), 1));
+                               : TypeParamAt(mine, i));
         }
         PublishNode(own);
         g->own(g, base, a, b, callee);
@@ -398,6 +406,8 @@ void __cccc_walk_struct(struct __cccc_derive *g, Type *type, const char *a,
 
     Member **members = malloc(512 * sizeof *members);
     int      count   = __cccc_collect(g, type, members, 0, shown);
+    if (g->check)
+        g->check(g, members, count);
     if (g->sort)
         g->sort(members, count);
     if (g->open)
@@ -412,7 +422,7 @@ void __cccc_walk_struct(struct __cccc_derive *g, Type *type, const char *a,
             second = a;
         }
         if (g->item)
-            g->item(g, field, i == 0);
+            g->item(g, m, i == 0);
         if (MemberHasAttr(m, "owned") || MemberHasAttr(m, "content"))
             __cccc_walk_pointer(g, m, first, second, called);
         else
@@ -421,16 +431,13 @@ void __cccc_walk_struct(struct __cccc_derive *g, Type *type, const char *a,
                               __cccc_format("%s%s", second, field), called);
     }
     if (g->close)
-        g->close(g);
+        g->close(g, false);
     g->depth--;
 }
 
-// Starts `T_<mark>(const T *a, ...)`, with a second parameter of type `other`,
-// or `const T *` when that is NULL, unless `alone`.
+// The struct a mark is on.
 [[cccc::comptime]]
-void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
-                         Type *result, Type *other, bool alone,
-                         const char *operator_symbol) {
+Type *__cccc_derive_target(struct __cccc_derive *g, AttrTarget *target) {
     g->site    = MakeIntLiteral(0);
     SetToken(g->site, AttrTargetToken(target));
     Type *type = AttrTargetType(target);
@@ -445,11 +452,23 @@ void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
                      "@%s: '%s' has no members here; mark its definition",
                      g->mark, AttrTargetName(target));
     g->type_name = AttrTargetName(target);
+    return type;
+}
+
+// Starts `T_<mark>(const T *a, ...)`, with a second parameter of type `other`,
+// or `const T *` when that is NULL, unless `alone`.
+[[cccc::comptime]]
+void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
+                         Type *result, Type *other, bool alone,
+                         const char *operator_symbol) {
+    Type *type = __cccc_derive_target(g, target);
     Type *self   = __cccc_unkept(MakePointer(g->changes ? type : MakeConst(type)));
     g->fn = MakeFunction(__cccc_format("%s_%s", g->type_name, g->mark), result);
     FnAddParam(g->fn, "a", self);
     if (!alone)
         FnAddParam(g->fn, "b", other ? __cccc_unkept(other) : self);
+    if (g->third)
+        FnAddParam(g->fn, "c", g->third);
     AddAttribute(g->fn, "gnu::weak");
     // Published and bound before the body, which may call it.
     PublishNode(g->fn);
@@ -462,13 +481,17 @@ void __cccc_derive_begin(struct __cccc_derive *g, AttrTarget *target,
 // Makes the text the body of the function.
 [[cccc::comptime]]
 void __cccc_derive_body(struct __cccc_derive *g) {
-    Node *params[2];
-    int   count = TypeParamCount(ObjType(g->fn));
+    int    count = TypeParamCount(ObjType(g->fn));
+    Node **nodes = malloc((3 + g->extras) * sizeof *nodes);
     WithFn(g->fn) {
-        params[0] = MakeParamRef(g->fn, "a");
-        if (count > 1)
-            params[1] = MakeParamRef(g->fn, "b");
-        FnSetBody(g->fn, QuoteN(g->text, params, count));
+        for (int i = 0; i < 3; i++)
+            nodes[i] = i < count ? MakeParamRef(g->fn, i == 0   ? "a"
+                                                       : i == 1 ? "b"
+                                                                : "c")
+                                 : 0;
+        for (int i = 0; i < g->extras; i++)
+            nodes[3 + i] = g->extra[i];
+        FnSetBody(g->fn, QuoteN(g->text, nodes, g->extras ? 3 + g->extras : count));
     }
 }
 
