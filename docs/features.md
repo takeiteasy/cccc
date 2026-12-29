@@ -15,7 +15,7 @@ CCCC is a C23 toolchain that runs programs on a built-in bytecode VM or lowers t
 | **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](arguments.md)) |
 | **Constructors** | `<cccc/constructors.h>`: `Vec2(3, .y = 4)`, `int y = 0;` in a struct and `@ctor` ([constructors.md](constructors.md)) |
 | **`new` and `delete`** | `<cccc/new.h>`: `new Vec2(3, 4)` on the heap, and `delete v`, which calls `destroy` ([new.md](new.md)) |
-| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, and `@to_string` names enum constants ([derive.md](derive.md)) |
+| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, `@accessors` and `@validate` guard its members, and `@to_string` and `@bitflags` name enum constants ([derive.md](derive.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](borrow.md)) |
 | **safe-c marks** | `<cccc/safec.h>` checks code marked for safe-c: `__counted_by(n)`, `_Owned`, `_Nullable` and more ([safec.md](safec.md)) |

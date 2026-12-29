@@ -185,3 +185,10 @@ for member in 'const int x' 'int n @skip("accessors"); int *y @content(x); int x
     refuses "no such member 'set_x'" \
         "@accessors typedef struct { $member; } F; void f(F *a) { a->set_x(0); }"
 done
+
+headers='#include <cccc/derive/flags.h>'
+refuses "@bitflags needs an enum with a name" '@bitflags enum { A = 1 };'
+refuses "@bitflags needs an enum with a name" '@bitflags struct F { int a; };'
+refuses "@bitflags: 'A' is negative" '@bitflags enum E { A = -1 };'
+refuses "@bitflags: 'B' has the bit 0x2, which no constant stands for alone" \
+    '@bitflags enum E { A = 1, B = 6 };'

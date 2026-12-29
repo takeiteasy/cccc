@@ -41,13 +41,15 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@binary` | `@serialize` and `@deserialize` | the same | |
 | `@getters`, `@setters` | `a.get_x()`, `a.set_x(b)` | `<cccc/derive/accessors.h>` | [derive-accessors.md](derive-accessors.md) |
 | `@accessors` | `@getters` and `@setters` | the same | |
+| `@bitflags`, on an enum | `E_set(a, b)`, `E_has(a, b)`, `E_format(a, buf, size)` | `<cccc/derive/flags.h>` | [derive-flags.md](derive-flags.md) |
 | `@validate`, `@clamp` | `a.validate()`, `a.clamp()`, for members with `@range` | `<cccc/derive/validate.h>` | [derive-validate.md](derive-validate.md) |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
 longer example is `examples/derive_tasks.c`; `examples/derive_notes.c` copies and
-frees a list, `examples/derive_settings.c` loads and saves JSON, and
-`examples/derive_records.c` a file of binary records.
+frees a list, `examples/derive_settings.c` loads and saves JSON,
+`examples/derive_records.c` a file of binary records, and
+`examples/derive_config.c` a checked configuration.
 
 - The struct is defined at file scope, and has a tag or a typedef that names it.
 - The functions are weak[^weak], so a marked struct can sit in a header that

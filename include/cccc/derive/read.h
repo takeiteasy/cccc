@@ -246,6 +246,45 @@ int __cccc_in_key(__cccc_in *in, __cccc_key *key) {
     return key->end == key->at;
 }
 
+// Reads names joined by `|`.
+[[gnu::weak]]
+int __cccc_in_flags(__cccc_in *in, __cccc_key *all) {
+    if (__cccc_in_key(in, all))
+        return 1;
+    if (in->json)
+        return 0;
+    for (;;) {
+        const char *after = in->at;
+        __cccc_in_space(in);
+        if (*in->at != '|') {
+            in->at = after;
+            return 0;
+        }
+        in->at++;
+        __cccc_key next;
+        if (__cccc_in_key(in, &next))
+            return 1;
+        all->end = next.end;
+    }
+}
+
+// Takes the first name off `all`, and says whether another one follows.
+[[gnu::weak]]
+bool __cccc_next_flag(__cccc_key *all, __cccc_key *word) {
+    const char *end = all->at;
+    while (end < all->end && *end != '|')
+        end++;
+    bool more = end < all->end;
+    *word     = *all;
+    word->end = end;
+    all->at   = end + more;
+    while (word->at < word->end && *word->at == ' ')
+        word->at++;
+    while (word->at < word->end && word->end[-1] == ' ')
+        word->end--;
+    return more;
+}
+
 // The name of a member, and what follows it.
 [[gnu::weak]]
 int __cccc_in_name(__cccc_in *in, __cccc_key *key) {
@@ -608,6 +647,26 @@ void __cccc_read_integer(struct __cccc_derive *g, Type *type, const char *to,
                without ? "0" : "most + 1", to, cast, wide);
 }
 
+// An enum marked @bitflags, by the names of its bits or as a number.
+[[cccc::comptime]]
+void __cccc_read_flags(struct __cccc_derive *g, Type *type, const char *to,
+                       bool bits) {
+    __cccc_put(g, "if (__cccc_in_digits($1)) ");
+    __cccc_read_integer(g, type, to, bits);
+    __cccc_put(g, "else { __cccc_key all, word; unsigned long long v = 0;"
+                  "  if (__cccc_in_flags($1, &all)) return 1;"
+                  "  for (bool more = true; more;) {"
+                  "    more = __cccc_next_flag(&all, &word);");
+    for (int i = 0; i < EnumValueCount(type); i++)
+        __CCCC_PUT(g, "if (__cccc_key_is($1, &word, \"%s\")) v |= %s; else ",
+                   __cccc_literal(EnumValueName(type, i)),
+                   __cccc_whole(EnumValue(type, i), true));
+    __CCCC_PUT(g, "{ $1->at = word.at; return 1; } }"
+                  "$1->token = all.begin; %s = %sv;"
+                  "if ((unsigned long long)%s != v) return __cccc_in_unfit($1); }",
+               to, __cccc_cast_like(to, bits), to);
+}
+
 [[cccc::comptime]]
 void __cccc_read_enum(struct __cccc_derive *g, Type *type, const char *to,
                       bool bits) {
@@ -787,7 +846,10 @@ void __cccc_read_value(struct __cccc_derive *g, Type *type, const char *to,
                       "  return 1;",
                    to, to);
     } else if (kind == TK_ENUM && EnumValueCount(type)) {
-        __cccc_read_enum(g, type, to, bits);
+        if (__cccc_flag_enum(type, false))
+            __cccc_read_flags(g, type, to, bits);
+        else
+            __cccc_read_enum(g, type, to, bits);
         __cccc_read_check(g, type, to, bits);
     } else if ((kind >= TK_BOOL && kind <= TK_PTR) || kind == TK_BITINT) {
         if (g->json && TypeSize(type) > 8)

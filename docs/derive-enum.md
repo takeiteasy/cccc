@@ -31,7 +31,8 @@ if (Color_from_string("BLUE", &c))      // 0 on success
   outside.
 
 [`@dump`](derive.md#dump) prints the names of enum members without either mark, and
-[JSON](derive-json.md) uses them too.
+[JSON](derive-json.md) uses them too. For constants that are combined, see
+[flags](derive-flags.md).
 
 ## In your own generators
 

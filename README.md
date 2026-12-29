@@ -85,7 +85,7 @@ More programs are in [`examples/`](examples). The bundled libraries in [`include
 | **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](docs/arguments.md)) |
 | **Constructors** | `<cccc/constructors.h>`: `Vec2(3, .y = 4)`, `int y = 0;` in a struct and `@ctor` ([constructors.md](docs/constructors.md)) |
 | **`new` and `delete`** | `<cccc/new.h>`: `new Vec2(3, 4)` on the heap, and `delete v`, which calls `destroy` ([new.md](docs/new.md)) |
-| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, and `@to_string` names enum constants ([derive.md](docs/derive.md)) |
+| **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, `@accessors` and `@validate` guard its members, and `@to_string` and `@bitflags` name enum constants ([derive.md](docs/derive.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](docs/borrow.md)) |
 | **safe-c marks** | `<cccc/safec.h>` checks code marked for safe-c: `__counted_by(n)`, `_Owned`, `_Nullable` and more ([safec.md](docs/safec.md)) |
@@ -255,6 +255,9 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-equality.md](docs/derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](docs/derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](docs/derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
+| [derive-accessors.md](docs/derive-accessors.md) | `@getters` and `@setters`: a function to read and to write each member |
+| [derive-flags.md](docs/derive-flags.md) | `@bitflags`: enums whose constants are bits to combine |
+| [derive-validate.md](docs/derive-validate.md) | `@range`, `@validate` and `@clamp`: keeping numbers in range |
 | [derive-json.md](docs/derive-json.md) | `@to_json` and `@from_json`: a struct as JSON, and back |
 | [derive-binary.md](docs/derive-binary.md) | `@serialize` and `@deserialize`: a struct as bytes, and back |
 | [derive-text.md](docs/derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |

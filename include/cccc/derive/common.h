@@ -162,6 +162,22 @@ char *__cccc_enum_value(Type *type, int i) {
     return __cccc_whole(EnumValue(type, i), TypeIsUnsigned(type));
 }
 
+// Whether the enum `type` is marked @bitflags. `mark` marks it.
+[[cccc::comptime]]
+bool __cccc_flag_enum(Type *type, bool mark) {
+    static Type **marked;
+    static int    count;
+    type = TypeUnqualified(type);
+    for (int i = 0; i < count; i++)
+        if (TypeSame(type, marked[i]))
+            return true;
+    if (mark) {
+        marked = realloc(marked, (size_t)(count + 1) * sizeof *marked);
+        marked[count++] = type;
+    }
+    return false;
+}
+
 [[cccc::comptime]]
 bool __cccc_is_real(Type *type) {
     int kind = TypeKind(type);

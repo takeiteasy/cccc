@@ -211,12 +211,58 @@ void __cccc_write_integer(struct __cccc_derive *g, Type *type, const char *a) {
     }
 }
 
+// Writes the names of the bits in `v`, an unsigned long long, as `R|W`, those that
+// stand for the most bits first. Bits without a name are written after them with
+// `rest`; otherwise they make it a number.
+[[cccc::comptime]]
+void __cccc_write_flags(struct __cccc_derive *g, Type *type, const char *quote,
+                        bool rest) {
+    int                count = EnumValueCount(type), sorted = 0;
+    unsigned long long named = 0;
+    int               *order = malloc((size_t)(count + 1) * sizeof *order);
+    const char        *zero  = 0;
+    for (int i = 0; i < count; i++) {
+        named |= (unsigned long long)EnumValue(type, i);
+        if (!EnumValue(type, i) && !zero)
+            zero = EnumValueName(type, i);
+    }
+    for (int bits = 64; bits; bits--)
+        for (int i = 0; i < count; i++) {
+            bool seen = false;
+            for (int j = 0; j < i; j++)
+                seen |= EnumValue(type, j) == EnumValue(type, i);
+            if (!seen && __builtin_popcountll(
+                             (unsigned long long)EnumValue(type, i)) == bits)
+                order[sorted++] = i;
+        }
+    if (zero)
+        __CCCC_PUT(g, "if (!v) __cccc_put_text(&o, \"%s%s%s\"); else ", quote, zero,
+                   quote);
+    __CCCC_PUT(g, "if (!v%s) __cccc_put_unsigned(&o, v); else {"
+                  "  const char *between = \"%s\";",
+               rest ? "" : __cccc_format(" || v & ~%lluull", named), quote);
+    for (int i = 0; i < sorted; i++) {
+        const char *value = __cccc_whole(EnumValue(type, order[i]), true);
+        __CCCC_PUT(g, "if ((v & %s) == %s) { __cccc_put_text(&o, between);"
+                      "  __cccc_put_text(&o, \"%s\"); between = \"|\"; v &= ~%s; }",
+                   value, value, EnumValueName(type, order[i]), value);
+    }
+    if (rest)
+        __cccc_put(g, "if (v) { char s[24]; snprintf(s, sizeof s, \"%s0x%llx\","
+                      " between, v); __cccc_put_text(&o, s); }");
+    __CCCC_PUT(g, "__cccc_put_text(&o, \"%s\"); }", quote);
+}
+
 [[cccc::comptime]]
 void __cccc_write_scalar(struct __cccc_derive *g, Type *type, const char *a,
                          const char *b, const char *name) {
     int         kind  = TypeKind(type);
     const char *quote = g->json ? "\\\"" : "";
-    if (kind == TK_ENUM && EnumValueCount(type)) {
+    if (kind == TK_ENUM && __cccc_flag_enum(type, false)) {
+        __CCCC_PUT(g, "{ unsigned long long v = (unsigned long long)%s;", a);
+        __cccc_write_flags(g, type, quote, false);
+        __cccc_put(g, "}");
+    } else if (kind == TK_ENUM && EnumValueCount(type)) {
         const char *as =
             TypeIsUnsigned(type) ? "unsigned long long" : "long long";
         __CCCC_PUT(g, "{ %s v = (%s)%s;", as, as, a);
