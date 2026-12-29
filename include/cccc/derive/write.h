@@ -266,19 +266,6 @@ void __cccc_write_string(struct __cccc_derive *g, const char *a, const char *b,
                g->json ? "true" : "false");
 }
 
-// Whether struct `type` has the function to call; one with only its counterpart
-// is an error.
-[[cccc::comptime]]
-bool __cccc_has_own(struct __cccc_derive *g, Type *type, Obj *own, Obj *pair,
-                    const char *name) {
-    if (!own && pair && !TypeSame(type, g->walked[0]))
-        MacroErrorAt(g->site,
-                     "@%s: '%s' is a '%s', which has its own '%s' but no '%s' to "
-                     "match it",
-                     g->mark, name, TypeName(type), g->pair, g->mark);
-    return own != 0;
-}
-
 [[cccc::comptime]]
 bool __cccc_write_own(struct __cccc_derive *g, Type *type, const char *a,
                       const char *b, const char *name) {

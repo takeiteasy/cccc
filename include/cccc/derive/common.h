@@ -435,6 +435,19 @@ void __cccc_walk_struct(struct __cccc_derive *g, Type *type, const char *a,
     g->depth--;
 }
 
+// Whether struct `type` has the function to call; one with only its counterpart
+// is an error.
+[[cccc::comptime]]
+bool __cccc_has_own(struct __cccc_derive *g, Type *type, Obj *own, Obj *pair,
+                    const char *name) {
+    if (!own && pair && !TypeSame(type, g->walked[0]))
+        MacroErrorAt(g->site,
+                     "@%s: '%s' is a '%s', which has its own '%s' but no '%s' to "
+                     "match it",
+                     g->mark, name, TypeName(type), g->pair, g->mark);
+    return own != 0;
+}
+
 // The struct a mark is on.
 [[cccc::comptime]]
 Type *__cccc_derive_target(struct __cccc_derive *g, AttrTarget *target) {

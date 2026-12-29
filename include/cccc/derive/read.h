@@ -26,7 +26,7 @@
 #ifndef __CCCC_DERIVE_READ_H
 #define __CCCC_DERIVE_READ_H
 
-#include <cccc/derive/lifecycle.h>
+#include <cccc/derive/fill.h>
 #include <cccc/derive/write.h>
 #ifdef __CCCC__
 #pragma cccc comptime
@@ -568,12 +568,6 @@ char *__cccc_read_name(struct __cccc_derive *g, const char *type_name,
                          g->json ? "json" : "string");
 }
 
-// A cast to the type of `to`, for a value whose range is checked after it.
-[[cccc::comptime]]
-char *__cccc_cast_like(const char *to, bool bits) {
-    return __cccc_format("(__typeof__(%s%s))", to, bits ? " + 0" : "");
-}
-
 [[cccc::comptime]]
 void __cccc_read_integer(struct __cccc_derive *g, Type *type, const char *to,
                          bool bits) {
@@ -791,87 +785,6 @@ void __cccc_read_value(struct __cccc_derive *g, Type *type, const char *to,
     }
 }
 
-// The default of member `m` as a splice of the body, or NULL.
-[[cccc::comptime]]
-char *__cccc_default_of(struct __cccc_derive *g, Member *m, const char *name) {
-    if (!MemberHasAttr(m, "default"))
-        return 0;
-    Node *value;
-    WithFn(g->fn) { value = MemberDefault(m); }
-    if (MemberHasAttr(m, "owned")) {
-        // `(t = value, t)`
-        Node   *given = NodeRhs(NodeLhs(value));
-        int64_t address;
-        while (given && NodeKind(given) == NK_CAST)
-            given = NodeLhs(given);
-        if (!given || !ConstIntValue(given, &address) || address)
-            __CCCC_ERROR(g, "'%s' is @owned, so its default can only be NULL: "
-                            "'destroy' would free any other",
-                         g->mark, name);
-    } else if (__cccc_owns(g, MemberType(m))) {
-        __CCCC_ERROR(g, "'%s' owns something, so its default cannot be used",
-                     g->mark, name);
-    }
-    g->extra = realloc(g->extra, (g->extras + 1) * sizeof *g->extra);
-    g->extra[g->extras++] = value;
-    return __cccc_format("$%d", g->extras + 3);
-}
-
-[[cccc::comptime]]
-void __cccc_store_default(struct __cccc_derive *g, Member *m, const char *to,
-                          const char *value) {
-    if (MemberIsBitfield(m))
-        __CCCC_PUT(g, "%s = %s;", to, value);
-    else
-        __CCCC_PUT(g, "__builtin_memcpy((void *)&%s, &%s, sizeof(%s));", to,
-                   value, to);
-}
-
-// Gives the members that are left out their defaults.
-[[cccc::comptime]]
-void __cccc_read_skipped(struct __cccc_derive *g, Type *type, const char *in,
-                         const char *name) {
-    for (int i = 0; i < StructMemberCount(type); i++) {
-        Member *m = StructMemberAt(type, i);
-        if (!MemberName(m)) {
-            if (__cccc_is_record(MemberType(m)))
-                __cccc_read_skipped(g, MemberType(m), in, name);
-            continue;
-        }
-        if (!MemberHasAttr(m, g->skip))
-            continue;
-        char *value =
-            __cccc_default_of(g, m, __cccc_format("%s%s", name, MemberName(m)));
-        if (value)
-            __cccc_store_default(g, m, __cccc_format("%s%s", in, MemberName(m)),
-                                 value);
-    }
-}
-
-// Member `m`, a length, at `to` as something to assign to.
-[[cccc::comptime]]
-const char *__cccc_length_target(struct __cccc_derive *g, Member *m,
-                                 const char *to) {
-    if (!TypeIsConst(MemberType(m)))
-        return to;
-    if (MemberIsBitfield(m))
-        __cccc_unsupported(g, MemberName(m), "is a const bit-field");
-    return __cccc_plain(to);
-}
-
-// Member `name` of `type`, or of an anonymous struct in it.
-[[cccc::comptime]]
-Member *__cccc_find(Type *type, const char *name) {
-    for (int i = 0; i < StructMemberCount(type); i++) {
-        Member *m = StructMemberAt(type, i);
-        if (!MemberName(m) && __cccc_is_record(MemberType(m)))
-            m = __cccc_find(MemberType(m), name);
-        if (m && MemberName(m) && !strcmp(MemberName(m), name))
-            return m;
-    }
-    return 0;
-}
-
 [[cccc::comptime]]
 void __cccc_read_member(struct __cccc_derive *g, Type *type, Member *m,
                         const char *in, const char *name) {
@@ -909,37 +822,9 @@ void __cccc_read_struct(struct __cccc_derive *g, Type *type, const char *in,
     if (g->check)
         g->check(g, members, count);
 
-    // array_of[i] is the array whose length member i is, or -1. The array of a
-    // length that is left out has unlisted[i].
     int  *array_of = malloc((count + 1) * sizeof *array_of);
     bool *unlisted = malloc((count + 1) * sizeof *unlisted);
-    for (int i = 0; i < count; i++)
-        array_of[i] = -1;
-    for (int j = 0; j < count; j++) {
-        unlisted[j] = false;
-        if (!MemberHasAttr(members[j], "owned"))
-            continue;
-        const char *length = __cccc_length_name(
-            g, members[j], __cccc_format("%s%s", name, MemberName(members[j])));
-        if (!length)
-            continue;
-        unlisted[j] = true;
-        for (int k = 0; k < j; k++) {
-            const char *other = MemberHasAttr(members[k], "owned")
-                                    ? __cccc_length_name(g, members[k], name)
-                                    : 0;
-            if (other && !strcmp(other, length))
-                __CCCC_ERROR(g, "'%s' is the length of both '%s' and '%s'; mark "
-                                "one of them @%s",
-                             g->mark, length, MemberName(members[k]),
-                             MemberName(members[j]), g->skip);
-        }
-        for (int i = 0; i < count; i++)
-            if (!strcmp(MemberName(members[i]), length)) {
-                array_of[i] = j;
-                unlisted[j] = false;
-            }
-    }
+    __cccc_pair_lengths(g, members, count, name, array_of, unlisted);
 
     int id = g->loops++;
     __CCCC_PUT(g, "{ bool seen%d[%d] = {0}, first%d = true; int more%d;", id,
@@ -1035,16 +920,7 @@ void __cccc_read_function(struct __cccc_derive *g, AttrTarget *target) {
     __cccc_put(g, "return 0; }");
     __cccc_derive_body(g);
 
-    // The caller frees `t` through its destroy, which a mark below may define.
-    char *release = "";
-    if (__cccc_owns(g, type)) {
-        if (__cccc_method_of(g, type, "destroy")) {
-            release = "t.destroy();";
-        } else {
-            release = __cccc_format("%s_destroy(&t);", g->type_name);
-            __cccc_publish_destroy(g, type);
-        }
-    }
+    const char *release = __cccc_release_call(g, type);
     WithFn(whole) {
         FnSetBody(whole,
                   Quote(__cccc_format(

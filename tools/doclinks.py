@@ -119,7 +119,7 @@ def public_headers():
     headers = ["src/core/cccc.h"]
     for folder in ("include/cccc", "include/cccc/comptime", "include/cccc/derive"):
         headers += [f"{folder}/{n}" for n in sorted(os.listdir(folder)) if n.endswith(".h")]
-    for shared in ("common", "read", "write"):
+    for shared in ("common", "fill", "read", "write"):
         headers.remove(f"include/cccc/derive/{shared}.h")
     return headers
 
