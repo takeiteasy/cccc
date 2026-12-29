@@ -1253,6 +1253,33 @@ static int member_value_bits(const Member *m) {
                                       : m->ty->size * 8;
 }
 
+// The integer in the `width` bits from bit `start` of var's image.
+static void serialize_bits_init(FILE *f, const Obj *var, int start, int width,
+                                bool is_signed) {
+    unsigned __int128 bits = 0;
+    for (int i = 0; i < width; i++) {
+        int b = start + i;
+        if ((var->init_data[b / 8] >> (b % 8)) & 1)
+            bits |= (unsigned __int128)1 << i;
+    }
+    if (is_signed && width < 128 && bits >> (width - 1))
+        bits |= ~(unsigned __int128)0 << width;
+    if (width < 64) {
+        if (is_signed)
+            fprintf(f, "%lld", (long long)bits);
+        else
+            fprintf(f, "%lluu", (unsigned long long)bits);
+    } else {
+        // The most negative long long and a wider value have no C constant.
+        fprintf(f,
+                "((%s__int128)(((unsigned __int128)0x%llxULL "
+                "<< 64) | 0x%llxULL))",
+                is_signed ? "" : "unsigned ",
+                (unsigned long long)(uint64_t)(bits >> 64),
+                (unsigned long long)(uint64_t)bits);
+    }
+}
+
 // The value of bit-field `m` in the aggregate at `offset` of var's image.
 static void serialize_bitfield_init(FILE *f, VirtualMachine *vm, Obj *var,
                                     const Member *m, int offset) {
@@ -1260,41 +1287,9 @@ static void serialize_bitfield_init(FILE *f, VirtualMachine *vm, Obj *var,
         serialize_fail(vm, var->tok, "cannot serialize initializer for "
                        "global '%s' in native mode: bitfield wider than "
                        "128 bits", var->name);
-    int               start = m->offset * 8 + m->bit_offset;
-    unsigned __int128 bits  = 0;
-    for (int i = 0; i < m->bit_width; i++) {
-        int b = start + i;
-        if ((var->init_data[offset + b / 8] >> (b % 8)) & 1)
-            bits |= (unsigned __int128)1 << i;
-    }
-    bool     is_signed = !m->ty->is_unsigned && m->ty->kind != TY_BOOL;
-    __int128 sbits     = (__int128)bits;
-    if (is_signed && m->bit_width < 128 &&
-        (bits & ((unsigned __int128)1 << (m->bit_width - 1))))
-        sbits -= (__int128)1 << m->bit_width;
-    if (m->bit_width < 64) {
-        // Always in range for %lld/%lluu at this width -- no
-        // most-negative-literal hazard (that only bites at
-        // bit_width >= 64, handled by the hex arm below).
-        if (is_signed)
-            fprintf(f, "%lld", (long long)sbits);
-        else
-            fprintf(f, "%lluu", (unsigned long long)bits);
-    } else {
-        // bit_width >= 64: a sign-extended INT64_MIN printed as
-        // %lld would be "-9223372036854775808", not a valid `long
-        // long` constant in C -- and an unsigned value may not fit
-        // 64 bits either. Use the same 128-bit hex literal shape as
-        // the TY_BITINT scalar arm below.
-        unsigned __int128 uv =
-            is_signed ? (unsigned __int128)sbits : bits;
-        fprintf(f,
-                "((%s__int128)(((unsigned __int128)0x%llxULL "
-                "<< 64) | 0x%llxULL))",
-                is_signed ? "" : "unsigned ",
-                (unsigned long long)(uint64_t)(uv >> 64),
-                (unsigned long long)(uint64_t)uv);
-    }
+    serialize_bits_init(f, var, (offset + m->offset) * 8 + m->bit_offset,
+                        m->bit_width,
+                        !m->ty->is_unsigned && m->ty->kind != TY_BOOL);
 }
 
 // TY_STRUCT's member walk, factored out of serialize_init_bytes
@@ -1658,33 +1653,9 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
     }
 
     if (ty->kind == TY_BITINT) {
-        // was entirely absent from this function -- any _BitInt(N)
-        // global initializer (narrow or wide) fell straight through to the
-        // "cannot serialize" error below. size<=8 mirrors the TY_LONG-family
-        // narrow-integer read just above (sign-extend by size); size==16
-        // (__int128/unsigned __int128, the only wide width serialize_type()
-        // now supports -- case TY_BITINT there refuses anything larger)
-        // reads both little-endian words and reassembles the same
-        // ((unsigned __int128)hi << 64) | lo shape the wide-literal ND_NUM
-        // arm above uses.
-        if (ty->size <= 8) {
-            int64_t iv = 0;
-            memcpy(&iv, var->init_data + offset, ty->size);
-            if (ty->size < 8 && !ty->is_unsigned &&
-                (iv >> (ty->size * 8 - 1)) & 1)
-                iv |= (int64_t)(~0ULL << (ty->size * 8));
-            fprintf(f, "%lld", (long long)iv);
-            return;
-        }
-        if (ty->size == 16) {
-            uint64_t lo, hi;
-            memcpy(&lo, var->init_data + offset, 8);
-            memcpy(&hi, var->init_data + offset + 8, 8);
-            fprintf(f,
-                    "((%s__int128)(((unsigned __int128)0x%llxULL << 64) | "
-                    "0x%llxULL))",
-                    ty->is_unsigned ? "unsigned " : "", (unsigned long long)hi,
-                    (unsigned long long)lo);
+        if (ty->size <= 16) {
+            serialize_bits_init(f, var, offset * 8, ty->bit_width,
+                                !ty->is_unsigned);
             return;
         }
         // size > 16 (bit_width > 128) -- the __cccc_biK container
@@ -1693,8 +1664,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
         // little-endian 64-bit words, read straight off the same byte image
         // every other arm here reads from. No sign handling needed: the
         // stored bytes are already the two's-complement representation
-        // regardless of signedness, exactly as the size<=8/==16 arms above
-        // read them verbatim.
+        // regardless of signedness.
         int words = ty->size / 8;
         fprintf(f, "((__cccc_bi%d){{", words);
         for (int i = 0; i < words; i++) {

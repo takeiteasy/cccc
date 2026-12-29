@@ -10,6 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - A native build no longer reads one `const` struct array through the type of another.
+- A static `_BitInt` stores only the bits of its type: `static unsigned _BitInt(20) f = -1;` held `0xffffffff`. Native builds read a wrong value, and under `cccc run` a compare-exchange or `memcmp` against it failed.
 
 ## [0.43.0] - 2026-12-29
 

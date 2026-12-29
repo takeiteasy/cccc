@@ -2081,6 +2081,14 @@ static void write_buf(char *buf, uint64_t val, int sz) {
     memcpy(buf, &val, (size_t)sz);
 }
 
+// The storage of a _BitInt up to 64 bits wide: the bits above its width repeat
+// the sign, or are 0.
+static uint64_t bitint_storage(uint64_t val, const Type *ty) {
+    int shift = 64 - ty->bit_width;
+    return ty->is_unsigned ? val << shift >> shift
+                           : (uint64_t)((int64_t)(val << shift) >> shift);
+}
+
 static void write_float(char *buf, float val) {
     memcpy(buf, &val, sizeof val);
 }
@@ -2319,7 +2327,9 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     uint64_t val   = eval2(vm, init->expr, &label);
 
     if (!label) {
-        write_buf(buf + offset, val, ty->size);
+        write_buf(buf + offset,
+                  ty->kind == TY_BITINT ? bitint_storage(val, ty) : val,
+                  ty->size);
         return cur;
     }
 
