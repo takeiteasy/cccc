@@ -890,8 +890,9 @@ int main(int argc, const char *argv[]) {
                                  // win over #pragma cccc config
     int   print_tokens        = 0;    // --emit=tokens
     int   preprocess_only     = 0;    // --emit=preprocessed
-    int   dump_expanded_only  = 0;    // --emit=expanded, lowered
+    int   dump_expanded_only  = 0;    // --emit=expanded, lowered, cbmc
     int   emit_generated_only = 0;    // --emit=lowered
+    int   emit_cbmc           = 0;    // --emit=cbmc
     bool  emit_given          = false; // --emit
     int   skip_preprocess     = 0;    // -X
     bool  freestanding        = false; // -ffreestanding
@@ -1242,6 +1243,8 @@ int main(int argc, const char *argv[]) {
                     preprocess_only = 1;
                 else if (!strcmp(optarg, "expanded"))
                     dump_expanded_only = 1;
+                else if (!strcmp(optarg, "cbmc"))
+                    dump_expanded_only = emit_cbmc = 1;
                 else if (!strcmp(optarg, "tokens"))
                     print_tokens = 1;
                 else if (!strcmp(optarg, "ast"))
@@ -1260,8 +1263,8 @@ int main(int argc, const char *argv[]) {
                 } else {
                     fprintf(stderr,
                             "error: unknown --emit kind '%s' (use "
-                            "preprocessed, expanded, tokens, ast, decls or "
-                            "lowered)\n",
+                            "preprocessed, expanded, cbmc, tokens, ast, decls "
+                            "or lowered)\n",
                             optarg);
                     usage(argv[0], 1);
                 }
@@ -1900,7 +1903,7 @@ int main(int argc, const char *argv[]) {
     // expanded_only` covers both -m and --lowered.
     if (deps_file && compile_format != COMPILE_NATIVE && !dump_expanded_only) {
         fprintf(stderr, "error: --deps-file requires a native build or "
-                        "--emit=expanded or lowered\n");
+                        "--emit=expanded, cbmc or lowered\n");
         usage(argv[0], 1);
     }
 
@@ -2011,6 +2014,7 @@ int main(int argc, const char *argv[]) {
     vm.compiler.vm_flags_ignored_in =
         compile_format == COMPILE_NATIVE ? "native"
         : dump_expanded_only ? (emit_generated_only ? "--emit=lowered"
+                                : emit_cbmc         ? "--emit=cbmc"
                                                     : "--emit=expanded")
                              : NULL;
     vm.compiler.serializes_output =
@@ -2020,6 +2024,9 @@ int main(int argc, const char *argv[]) {
     vm.compiler.asm_passthru            = asm_passthru;
     cc_tooling(&vm)->no_comptime             = no_comptime;
     vm.compiler.emit_generated_only     = (bool)emit_generated_only;
+    vm.compiler.emit_cbmc               = (bool)emit_cbmc;
+    if (emit_cbmc)
+        cc_define(&vm, "__CPROVER__", "1");
     vm.compiler.entry_name       = (char *)entry_name;
     vm.compiler.test.testing_mode     = (bool)testing_mode;
     vm.compiler.test.entry_optional   = (bool)build_mode;

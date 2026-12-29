@@ -442,6 +442,7 @@ void hoist_local_type_to_file_scope(FILE *f, VirtualMachine *vm,
                                     SerializeContext *ctx, Type *ty);
 void obj_vec_push(ObjVec *vec, Obj *obj);
 void print_indent_level(FILE *f, int indent);
+void serialize_line_marker(FILE *f, VirtualMachine *vm, Token *tok);
 void reorder_defs_by_byval_deps(SerializeContext *ctx);
 void serialize_alignas_if_needed(FILE *f, Obj *var);
 void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,

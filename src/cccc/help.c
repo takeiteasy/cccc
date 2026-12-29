@@ -90,8 +90,8 @@ static const Section sections[] = {
             {"-c, --compile", "Write an object file and do not link", BARE},
             {"-S, --assembly", "Write host assembly", BARE},
             {"--emit=KIND",
-             "Write to stdout instead: preprocessed, expanded, tokens, ast or "
-             "decls; lowered writes lowered C to -o (default ./a.gen.c)",
+             "Write to stdout instead: preprocessed, expanded, cbmc, tokens, ast "
+             "or decls; lowered writes lowered C to -o (default ./a.gen.c)",
              BARE},
             {"--deps-file=PATH",
              "Write a make-style dependency rule for a compile or "

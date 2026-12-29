@@ -46,7 +46,7 @@ The tests are the ones in the command's own inputs; the exit status of a failed 
 | `-c` | An object file (`-o`, default `<input>.o`); several inputs need `-o` |
 | `-S` | Assembly (`-o`, default `<input>.s`) |
 | `--emit=lowered` | What comptime code generated, as C (`-o`, default `./a.gen.c`); see [macros-emit.md](macros-emit.md) |
-| `--emit=KIND` | Text to standard output; `KIND` is `preprocessed`, `expanded` (the whole program as lowered C), `tokens`, `ast` or `decls` (declarations as JSON) |
+| `--emit=KIND` | Text to standard output; `KIND` is `preprocessed`, `expanded` (the whole program as lowered C), `cbmc` (the same for the [CBMC](cbmc.md) model checker), `tokens`, `ast` or `decls` (declarations as JSON) |
 
 `--emit` belongs to a bare `cccc` or `cccc compile`; under a subcommand it is an error naming the bare form, and it cannot be combined with `-c` or `-S`. `-d` (disassemble) belongs to `run` and `debug`.
 

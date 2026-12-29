@@ -239,6 +239,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [native.md](docs/native.md) | a native build: lowering to portable C and handing it to a host compiler |
 | [headers.md](docs/headers.md) | *hub* — `#include` resolution, bundled and host headers |
 | [vectors.md](docs/vectors.md) | `vector_size` types: operators, masks, casts |
+| [cbmc.md](docs/cbmc.md) | `--emit=cbmc`: checking a program with a model checker |
 | [inline-asm.md](docs/inline-asm.md) | Inline `asm` in the VM, `-fasm-passthru`, native hand-off |
 | [borrow.md](docs/borrow.md) | Use after free, double free and leaks found when compiling |
 | [borrow-lifetimes.md](docs/borrow-lifetimes.md) | Pointers that calls return or keep, and pointers to locals |
@@ -280,7 +281,8 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [test-infrastructure.md](docs/test-infrastructure.md) | Test layout, suites, loose tests and harnesses |
 | [ci.md](docs/ci.md) | Per-architecture workflows and continuous integration |
 | [releasing.md](docs/releasing.md) | Cutting a release: version stamping, tags, release automation |
-| [fuzzing.md](docs/fuzzing.md) | AFL++ and libFuzzer harnesses |
+| [fuzzing.md](docs/fuzzing.md) | Differential testing with random programs, AFL++ and libFuzzer |
+| [proofs.md](docs/proofs.md) | Proving the core's integer logic with CBMC |
 | [vm.md](docs/vm.md) | *hub* — VM architecture, encoding, execution model, opcode reference |
 | [comptime-builtins.md](docs/comptime-builtins.md) | Declaring and registering comptime builtins |
 | [macros-impl.md](docs/macros-impl.md) | Comptime visibility and forwarding rules |
@@ -333,9 +335,9 @@ Compile:
   -o, --out FILE      Output file (default ./a.out)
   -c, --compile       Write an object file and do not link
   -S, --assembly      Write host assembly
-  --emit=KIND         Write to stdout instead: preprocessed, expanded, tokens,
-                      ast or decls; lowered writes lowered C to -o (default
-                      ./a.gen.c)
+  --emit=KIND         Write to stdout instead: preprocessed, expanded, cbmc,
+                      tokens, ast or decls; lowered writes lowered C to -o
+                      (default ./a.gen.c)
   --deps-file=PATH    Write a make-style dependency rule for a compile or
                       --emit=expanded/lowered
   --test-run[=LEVEL]  Run the program under the VM first (none, basic,

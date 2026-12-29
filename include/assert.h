@@ -8,6 +8,9 @@
 
 #ifdef NDEBUG
 #define assert(expr) ((void)0)
+#elif defined(__CPROVER__)
+#define assert(expr)                                                            \
+    ((expr) ? (void)0 : (__CPROVER_assert(0, #expr), abort()))
 #else
 #define assert(expr)                                                           \
     ((expr) ? (void)0 : (puts("Assertion failed: " #expr), abort()))

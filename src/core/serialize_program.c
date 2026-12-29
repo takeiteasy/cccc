@@ -6518,7 +6518,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     if (!generated_only) {
         serialize_c23_math_shims(f, vm, prog);
         serialize_c23_mem_shims(f, vm, prog);
-        serialize_int_ub_shims(f);
+        if (!vm->compiler.emit_cbmc)
+            serialize_int_ub_shims(f);
         serialize_c23_strtol_shims(f, vm, prog);
         serialize_c23_wcstol_shims(f, vm, prog);
     }

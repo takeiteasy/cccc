@@ -293,6 +293,32 @@ static void serialize_atomic_fetch(FILE *f, VirtualMachine *vm,
     fprintf(f, ", %s)", atomic_mo_name(node->atomic_mo, 2));
 }
 
+// The array and index of an `a[i]`, for --emit=cbmc: a checker cannot see that
+// the pointer arithmetic it is lowered to leaves an array inside a struct.
+static Node *array_subscript(Node *deref, Node **index) {
+    Node *add = deref->lhs;
+    if (deref->kind != ND_DEREF || !add || add->kind != ND_ADD || !deref->ty)
+        return NULL;
+    Node *array = add->lhs, *offset = add->rhs;
+    while (array->kind == ND_CAST && array->lhs)
+        array = array->lhs;
+    while (offset->kind == ND_CAST && offset->lhs)
+        offset = offset->lhs;
+    if (!array->ty || array->ty->kind != TY_ARRAY || array->ty->is_vector ||
+        offset->kind != ND_MUL)
+        return NULL;
+    Node *size = offset->rhs;
+    while (size->kind == ND_CAST && size->lhs)
+        size = size->lhs;
+    if (size->kind != ND_NUM || size->val != array->ty->base->size ||
+        !add->ty || add->ty->kind != TY_PTR ||
+        add->ty->base->kind != array->ty->base->kind ||
+        deref->ty->size != array->ty->base->size)
+        return NULL;
+    *index = offset->lhs;
+    return array;
+}
+
 static bool shift_needs_vm_rule(Node *node) {
     Type *ty = node->ty;
     if (!ty || !is_integer(ty) || ty->size > 8)
@@ -2452,7 +2478,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             // A shift only promotes each operand to `int`, so the ND_CAST
             // arm's kept widening-past-`int` cast decides the shift width:
             // `(long long)x << 32` is 64-bit, `x << 32` is undefined.
-            if (shift_needs_vm_rule(node)) {
+            if (!vm->compiler.emit_cbmc && shift_needs_vm_rule(node)) {
                 // The VM shifts 64 bits by `count & 63`, then narrows.
                 bool left = node->kind == ND_SHL;
                 fprintf(f, "((");
@@ -2485,7 +2511,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
         case ND_LE:
         case ND_LOGAND:
         case ND_LOGOR:
-            if (division_needs_vm_rule(ctx, node)) {
+            if (!vm->compiler.emit_cbmc && division_needs_vm_rule(ctx, node)) {
                 fprintf(f, "__CCCC_IDIV(");
                 serialize_expr(f, vm, ctx, node->lhs, 2);
                 fprintf(f, ", ");
@@ -2586,6 +2612,16 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_addr_comma(f, vm, ctx, addr_base,
                                      comma_chain_tail(addr_base), node->lhs);
                 fprintf(f, ")");
+                break;
+            }
+            Node *index, *array = vm->compiler.emit_cbmc
+                                      ? array_subscript(node, &index)
+                                      : NULL;
+            if (array) {
+                serialize_expr(f, vm, ctx, array, 15);
+                fprintf(f, "[");
+                serialize_expr(f, vm, ctx, index, 0);
+                fprintf(f, "]");
                 break;
             }
             fprintf(f, "%s", get_unary_op_str(node->kind));

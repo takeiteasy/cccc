@@ -677,6 +677,8 @@ typedef struct Compiler {
                                     // program.c) to resolve any index
                                     // to its owning TU.
     int  emit_directives_tu_starts_count;
+    bool emit_cbmc;                 // --emit=cbmc: `#line` markers, and
+                              // operators the checker can check
     bool emit_generated_only;       // --lowered (not -m alone): narrows
                               // auto-capture so only the primary input's own
                               // unrouted directives are replayed. Additional

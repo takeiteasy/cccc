@@ -628,6 +628,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             fprintf(f, "_Pragma(\"STDC %s %s\")\n", cccc_stdc_name(k),
                     cccc_stdc_get(stdc, k) == CCCC_STDC_ON ? "ON" : "OFF");
 
+    serialize_line_marker(f, vm, fn->tok);
     serialize_function_signature(f, ctx, fn, /*with_asm_label=*/!obj_fn(fn)->body);
 
     if (obj_fn(fn)->body) {

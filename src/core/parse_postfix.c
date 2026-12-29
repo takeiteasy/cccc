@@ -4004,8 +4004,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             // a native build the same divergence exists even at --std=c89: the
             // synthesized signature is still never emitted, so the host
             // compiler still fails, just with cccc's own message.
-            if (vm->compiler.c_std >= CCCC_STD_C99 ||
-                vm->compiler.native_mode) {
+            // CBMC declares its own functions, such as __CPROVER_assume.
+            bool cprover = vm->compiler.emit_cbmc && tok->len > 10 &&
+                           !strncmp(tok->loc, "__CPROVER_", 10);
+            if (!cprover && (vm->compiler.c_std >= CCCC_STD_C99 ||
+                             vm->compiler.native_mode)) {
                 char *msg = arena_format(
                     vm,
                     "call to undeclared function '%.*s'; ISO C99 and later "
@@ -4037,9 +4040,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                 error_tok(vm, tok, "%s", msg);
             }
 
-            warn_tok(vm, tok, CCCC_WARN_IMPLICIT_FUNCTION_DECLARATION,
-                     "implicit declaration of function '%.*s'", tok->len,
-                     tok->loc);
+            if (!cprover)
+                warn_tok(vm, tok, CCCC_WARN_IMPLICIT_FUNCTION_DECLARATION,
+                         "implicit declaration of function '%.*s'", tok->len,
+                         tok->loc);
 
             Obj *fn = new_implicit_function(vm, tok);
             mark_function_referenced(vm, fn);

@@ -241,10 +241,31 @@ static void serialize_labelled(FILE *f, VirtualMachine *vm,
     serialize_stmt_list_item(f, vm, ctx, body, indent);
 }
 
+// Under --emit=cbmc: where the user wrote `tok`, or the call that made it.
+void serialize_line_marker(FILE *f, VirtualMachine *vm, Token *tok) {
+    if (!vm->compiler.emit_cbmc || !tok)
+        return;
+    tok = cc_diag_site_tok(tok);
+    for (ExpansionFrame *fr = tok_rare(tok)->expansion; fr; fr = fr->parent)
+        if (fr->call_tok)
+            tok = cc_diag_site_tok(fr->call_tok);
+    const char *file = cc_tok_file(tok);
+    int         line = cc_tok_line(tok);
+    if (!file || line < 1)
+        return;
+    fprintf(f, "#line %d \"", line);
+    for (const char *p = file; *p; p++)
+        fprintf(f, *p == '"' || *p == '\\' ? "\\%c" : "%c", *p);
+    fprintf(f, "\"\n");
+}
+
 void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                     Node *node, int indent) {
     if (!node)
         return;
+    if (node->kind != ND_BLOCK &&
+        !(node->kind == ND_EXPR_STMT && is_noop_expr(node->lhs)))
+        serialize_line_marker(f, vm, node->tok);
 
     switch (node->kind) {
         case ND_RETURN:
