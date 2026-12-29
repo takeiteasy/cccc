@@ -770,6 +770,11 @@ void serialize_atomic_shims(FILE *f, VirtualMachine *vm) {
         fprintf(f, "%s\n", CCCC_SHIM_atomic_object);
 }
 
+void serialize_overflow_shim(FILE *f, VirtualMachine *vm) {
+    if (vm->compiler.overflow_calls)
+        fprintf(f, "%s\n", CCCC_SHIM_overflow_runtime);
+}
+
 // Integer division the way the VM does it; see src/shims/int_ub/div.c.
 void serialize_int_ub_shims(FILE *f) {
     fprintf(f, "%s\n", CCCC_SHIM_int_ub_div);

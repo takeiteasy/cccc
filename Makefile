@@ -24,7 +24,7 @@ UNAME_S := $(shell uname -s)
 # Every bundled header and native build shim chunk is embedded into the binary
 # (src/core/std_table.c, src/core/shim_table.c), so an edit to any of them relinks.
 HEADERS := $(wildcard include/*.h include/*/*.h include/*/*/*.h)
-SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c src/stdlib/c23_wcstol/*.c)
+SHIMS := $(wildcard src/shims/*/*.c src/stdlib/wide_bitint/*.c src/stdlib/c23_math/*.c src/stdlib/c23_mem/*.c src/stdlib/c23_strtol/*.c src/stdlib/c23_wcstol/*.c src/stdlib/overflow/*.c)
 SRC_DIRS := src src/stdlib src/core src/cccc vendor
 # The core (src/core, src/stdlib) is its own archive, built without the
 # src/cccc include root; the binary is the remaining sources plus that archive.

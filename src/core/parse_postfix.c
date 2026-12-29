@@ -3591,24 +3591,46 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, a);
         add_type(vm, b);
         add_type(vm, ptr);
-        // gcc/clang require a pointer to a non-const integer here
-        // tightened from the previous bare "must be a pointer" check so a
-        // mistyped third argument (e.g. `float *`, `const int *`) is
-        // rejected at parse time instead of reaching the serializer and
-        // producing C the host compiler refuses (the emitted form calls the
-        // same builtin with the same signature, so any type the parser
-        // accepts here must also be one clang/gcc accept there).
-        if (ptr->ty->kind != TY_PTR || !ptr->ty->base ||
-            !is_integer(ptr->ty->base) || ptr->ty->base->is_const)
+        Node *operands[] = {a, b};
+        for (int i = 0; i < 2; i++) {
+            Type *ty = operands[i]->ty;
+            if (ty->kind == TY_ERROR || is_dependent(ty))
+                continue;
+            if (!is_integer(ty))
+                error_tok(vm, operands[i]->tok,
+                          "'%.*s': the operands must be integers", start->len,
+                          start->loc);
+            if (cc_int_width(ty) > 128)
+                error_tok(vm, operands[i]->tok,
+                          "'%.*s': a _BitInt over 128 bits is not supported",
+                          start->len, start->loc);
+        }
+        // An array argument names its first element.
+        Type *to = ptr->ty->kind == TY_PTR || ptr->ty->kind == TY_ARRAY
+                       ? ptr->ty->base
+                       : NULL;
+        if (to && (to->kind == TY_BOOL || to->kind == TY_ENUM))
+            error_tok(vm, ptr->tok,
+                      "'%.*s': the result cannot be %s; use an integer "
+                      "variable",
+                      start->len, start->loc,
+                      to->kind == TY_BOOL ? "a bool" : "an enum");
+        if (!to || !is_integer(to) || to->is_const || to->is_atomic)
             error_tok(vm, ptr->tok,
                       "__builtin_*_overflow: third argument must be a pointer "
                       "to a non-const integer type");
+        if (cc_int_width(to) > 128)
+            error_tok(vm, ptr->tok,
+                      "'%.*s': a _BitInt over 128 bits is not supported",
+                      start->len, start->loc);
         Node *node     = new_node(vm, ND_OVERFLOW_ARITH, start);
         node->lhs      = a;
         node->rhs      = b;
         node_atom_mut(vm, node)->cas_addr = ptr;
         node->val      = op;
         node->ty       = ty_int;
+        if (cc_overflow_is_call(node))
+            vm->compiler.overflow_calls = true;
         return node;
     }
 

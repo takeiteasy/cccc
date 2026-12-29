@@ -209,11 +209,15 @@ int __builtin_mul_overflow(a, b, result_ptr)
 
 - Computes `a OP b`.
 - Stores the (possibly wrapped) result through `result_ptr`.
-- Returns non-zero (true) if the result overflowed for the type of `*result_ptr`.
-- The result type is determined by the type of `*result_ptr`.
-- All standard integer widths (char through long long) and their unsigned
-  variants are supported.
-- Implemented via the `IOVFL` VM opcode.
+- Returns 1 if the exact result does not fit the type of `*result_ptr`, else 0.
+- `a`, `b` and the result can have different integer types, signed or not, up to
+  `__int128` and `_BitInt(128)`. An operand can also be a `bool` or an enum, the
+  result cannot.
+- `ckd_add`, `ckd_sub` and `ckd_mul` of `<stdckdint.h>` are the same, with the
+  result pointer first.
+
+**Limitation:** a `_BitInt` over 128 bits is an error, also in a native build
+(#605).
 
 **Example:**
 

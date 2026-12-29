@@ -471,6 +471,9 @@ int dec_width_code(Type *ty);  // 0/1/2 for _Decimal32/64/128, else -1
 bool is_error_type(Type *ty);
 bool is_dependent(const Type *ty);
 bool is_wide_bitint(Type *ty); // _BitInt(N), N > 64 -- multi-word storage
+int  cc_int_width(const Type *ty);
+// Whether native output computes an ND_OVERFLOW_ARITH in __cccc_native_overflow.
+bool cc_overflow_is_call(Node *node);
                                // (defined in codegen_emit.c; also declared
                                // in codegen_internal.h for the codegen TU
                                // group)

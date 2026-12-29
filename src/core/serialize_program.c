@@ -6524,6 +6524,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     }
 
     serialize_atomic_shims(f, vm);
+    serialize_overflow_shim(f, vm);
 
     // After the include replay, like the shims above.
     if (!generated_only)

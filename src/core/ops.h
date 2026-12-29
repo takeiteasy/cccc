@@ -184,8 +184,8 @@
     X(FFS, 3)      /* rd = ffs(rs); operand2 = bit-width; 0 maps to 0 */         \
     X(BSWAP, 3)    /* rd = bswap(rs); operand2 = byte-width (2,4,8) */           \
     /* Checked arithmetic builtins */                                            \
-    X(IOVFL, 2) /* overflow arith: a=A0,b=A1,ptr=A2,bool→A0;                   \
-                   operand = (op_type<<8)|type_kind */                           \
+    X(IOVFL, 2) /* overflow arith: a=A0, b=A1, flag→A0, value→A1; operand =    \
+                   op<<24 | type a<<16 | type b<<8 | result type */             \
     /* Fused bp-relative (local) load/store — replaces LEA3+LDR/STR */           \
     X(LDR_LOCAL_B, 3)    /* regs[rd] = *(char*)(bp+offset) */                    \
     X(LDR_LOCAL_H, 3)    /* regs[rd] = *(short*)(bp+offset) */                   \

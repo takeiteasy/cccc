@@ -4956,116 +4956,80 @@ static inline int op_BSWAP_fn(VirtualMachine *vm) {
 
 // ========== Checked Arithmetic Builtins ==========
 
-static inline int op_IOVFL_fn(VirtualMachine *vm) {
-    // Operand: (op_type << 8) | (size_bytes << 1) | is_unsigned
-    // op_type: 0=add, 1=sub, 2=mul
-    // Inputs: a=regs[REG_A0], b=regs[REG_A1], ptr=regs[REG_A2]
-    // Output: overflow bool in regs[REG_A0]; result stored via ptr
-    long long packed   = cc_read_i64(vm);
-    int       op_type  = (int)((packed >> 8) & 0xFF);
-    int       size_enc = (int)(packed & 0xFF);
-    int       nbytes   = (size_enc >> 1) & 0x7F;
-    int       unsign   = size_enc & 1;
+#include "../stdlib/overflow/runtime.c"
 
-    long long a        = vm->regs[REG_A0];
-    long long b        = vm->regs[REG_A1];
-    void     *ptr      = (void *)vm->regs[REG_A2];
-    COMPTIME_CONTAIN(vm, ptr, (size_t)nbytes, true);
+// A type is (width - 1) << 1 | is_unsigned.
+#define IOVFL_WIDTH(t) (((t) >> 1) + 1)
 
-    int       overflow = 0;
-    long long result   = 0;
-
-    if (!unsign) {
-        // For widths <= 4 bytes the operands fit in 32 bits, so computing in
-        // signed 64-bit cannot overflow and the range check below is valid.
-        // The 8-byte case must NOT pre-compute a * b in long long here — that
-        // overflows (host UB); it is handled separately via the host builtins.
-        if (nbytes <= 4) {
-            switch (op_type) {
-                case 0:
-                    result = a + b;
-                    break;
-                case 1:
-                    result = a - b;
-                    break;
-                case 2:
-                    result = a * b;
-                    break;
-            }
-        }
-        if (nbytes <= 1) {
-            overflow = (result < -128 || result > 127);
-            if (ptr)
-                *(int8_t *)ptr = (int8_t)result;
-        } else if (nbytes <= 2) {
-            overflow = (result < -32768 || result > 32767);
-            if (ptr)
-                *(int16_t *)ptr = (int16_t)result;
-        } else if (nbytes <= 4) {
-            overflow = (result < (long long)INT32_MIN ||
-                        result > (long long)INT32_MAX);
-            if (ptr)
-                *(int32_t *)ptr = (int32_t)result;
-        } else {
-            // 64-bit signed: use host overflow detection
-            long long r64;
-            if (op_type == 0)
-                overflow = __builtin_add_overflow(a, b, &r64);
-            else if (op_type == 1)
-                overflow = __builtin_sub_overflow(a, b, &r64);
-            else
-                overflow = __builtin_mul_overflow(a, b, &r64);
-            result = r64;
-            if (ptr)
-                *(int64_t *)ptr = r64;
-        }
-    } else {
-        // Unsigned overflow: compute in 64-bit with masking
-        unsigned long long ua = (unsigned long long)a;
+// Two signed operands of up to 64 bits and a signed result, or the same all
+// unsigned.
+static inline void iovfl_same_sign(VirtualMachine *vm, int op, int type) {
+    int       shift = 64 - IOVFL_WIDTH(type), overflow;
+    long long a = vm->regs[REG_A0], b = vm->regs[REG_A1], r, kept;
+    if (type & 1) {
+        unsigned long long ua = (unsigned long long)a, u;
         unsigned long long ub = (unsigned long long)b;
-        unsigned long long ur;
-        switch (op_type) {
-            case 0:
-                ur = ua + ub;
-                break;
-            case 1:
-                ur = ua - ub;
-                break;
-            default:
-                ur = ua * ub;
-                break;
-        }
-        unsigned long long mask =
-            (nbytes >= 8) ? UINT64_MAX : ((1ULL << (nbytes * 8)) - 1ULL);
-        unsigned long long truncated = ur & mask;
-        if (nbytes <= 1) {
-            overflow = (ur != truncated);
-            if (ptr)
-                *(uint8_t *)ptr = (uint8_t)truncated;
-        } else if (nbytes <= 2) {
-            overflow = (ur != truncated);
-            if (ptr)
-                *(uint16_t *)ptr = (uint16_t)truncated;
-        } else if (nbytes <= 4) {
-            overflow = (ur != truncated);
-            if (ptr)
-                *(uint32_t *)ptr = (uint32_t)truncated;
-        } else {
-            unsigned long long r64u;
-            if (op_type == 0)
-                overflow = __builtin_add_overflow(ua, ub, &r64u);
-            else if (op_type == 1)
-                overflow = __builtin_sub_overflow(ua, ub, &r64u);
-            else
-                overflow = __builtin_mul_overflow(ua, ub, &r64u);
-            if (ptr)
-                *(uint64_t *)ptr = r64u;
-        }
-        result = (long long)truncated;
+        overflow = op == 0   ? __builtin_add_overflow(ua, ub, &u)
+                   : op == 1 ? __builtin_sub_overflow(ua, ub, &u)
+                             : __builtin_mul_overflow(ua, ub, &u);
+        r    = (long long)u;
+        kept = (long long)(u << shift >> shift);
+    } else {
+        overflow = op == 0   ? __builtin_add_overflow(a, b, &r)
+                   : op == 1 ? __builtin_sub_overflow(a, b, &r)
+                             : __builtin_mul_overflow(a, b, &r);
+        kept     = (long long)((unsigned long long)r << shift) >> shift;
     }
+    vm->regs[REG_A0] = overflow | (kept != r);
+    vm->regs[REG_A1] = kept;
+}
 
-    vm->regs[REG_A0] = overflow ? 1 : 0;
+// Over 64 bits, a register holds the value's address, and A3 the result's. Out
+// of line, because inlined it slows every instruction of the dispatch loop.
+static __attribute__((noinline)) int iovfl(VirtualMachine *vm) {
+    long long packed = cc_read_i64(vm);
+    int       op     = (int)(packed >> 24);
+    int       signs  = (int)packed & 0x010101;
+    if (!(packed & 0x808080) && (signs == 0 || signs == 0x010101)) {
+        iovfl_same_sign(vm, op, (int)packed & 0xFF);
+        return 0;
+    }
+    unsigned __int128 v[2], r;
+    int               is_signed[2];
+    for (int i = 0; i < 2; i++) {
+        int       type  = (int)(packed >> (16 - 8 * i)) & 0xFF;
+        int       spare = 128 - IOVFL_WIDTH(type);
+        long long reg   = vm->regs[REG_A0 + i];
+        is_signed[i]    = !(type & 1);
+        if (spare < 64) {
+            COMPTIME_CONTAIN(vm, (void *)reg, sizeof v[i], false);
+            memcpy(&v[i], (void *)reg, sizeof v[i]);
+        } else {
+            v[i] = (unsigned __int128)reg;
+        }
+        v[i] = is_signed[i]
+                   ? (unsigned __int128)((__int128)(v[i] << spare) >> spare)
+                   : v[i] << spare >> spare;
+    }
+    int type = (int)packed & 0xFF, width = IOVFL_WIDTH(type);
+    vm->regs[REG_A0] =
+        __cccc_native_overflow(op, v[0], is_signed[0], v[1], is_signed[1], &r,
+                               sizeof r, width, type & 1);
+    if (width <= 64) {
+        vm->regs[REG_A1] = (long long)r;
+        return 0;
+    }
+    // Kept with the bits above the width clear, as the WIDE_ ops do.
+    r         = r << (128 - width) >> (128 - width);
+    void *out = (void *)vm->regs[REG_A3];
+    COMPTIME_CONTAIN(vm, out, sizeof r, true);
+    memcpy(out, &r, sizeof r);
+    vm->regs[REG_A1] = (long long)out;
     return 0;
+}
+
+static inline int op_IOVFL_fn(VirtualMachine *vm) {
+    return iovfl(vm);
 }
 
 // ========== Fused bp-relative (local) load/store ==========

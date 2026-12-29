@@ -3238,6 +3238,21 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 "__builtin_sub_overflow",
                 "__builtin_mul_overflow",
             };
+            if (cc_overflow_is_call(node)) {
+                Type *to = node_atom(node)->cas_addr->ty->base;
+                fprintf(f, "__cccc_native_overflow(%d, ", (int)node->val);
+                Node *operands[] = {node->lhs, node->rhs};
+                for (int i = 0; i < 2; i++) {
+                    fprintf(f, "(unsigned __int128)(");
+                    serialize_expr(f, vm, ctx, operands[i], 0);
+                    fprintf(f, "), %d, ", !operands[i]->ty->is_unsigned);
+                }
+                fprintf(f, "(void *)(");
+                serialize_expr(f, vm, ctx, node_atom(node)->cas_addr, 0);
+                fprintf(f, "), %d, %d, %d)", to->size, cc_int_width(to),
+                        to->is_unsigned);
+                break;
+            }
             const char *name = (node->val >= 0 && node->val <= 2)
                                    ? names[node->val]
                                    : "__builtin_add_overflow";

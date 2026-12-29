@@ -1186,6 +1186,29 @@ static Type *common_keeping_align(VirtualMachine *vm, Type *plain, Type *a,
     return ty;
 }
 
+int cc_int_width(const Type *ty) {
+    return ty->kind == TY_BITINT ? ty->bit_width : ty->size * 8;
+}
+
+// clang multiplies in the narrowest type that holds both operands and the
+// result, and over 64 bits calls __muloti4, which Linux's libgcc lacks.
+static bool overflow_mul_is_wide(Type *a, Type *b, Type *to) {
+    Type *types[]    = {a, b, to};
+    bool  any_signed = !a->is_unsigned || !b->is_unsigned || !to->is_unsigned;
+    for (int i = 0; i < 3; i++)
+        if (types[i]->size > 8 ||
+            (types[i]->size == 8 && types[i]->is_unsigned && any_signed))
+            return true;
+    return false;
+}
+
+bool cc_overflow_is_call(Node *node) {
+    Type *to = node_atom(node)->cas_addr->ty->base;
+    return cc_int_width(to) != to->size * 8 ||
+           (node->val == 2 &&
+            overflow_mul_is_wide(node->lhs->ty, node->rhs->ty, to));
+}
+
 static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2);
 
 // Usual arithmetic conversions (C99 6.3.1.8). The result is an rvalue type, so

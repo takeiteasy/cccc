@@ -116,7 +116,8 @@ static bool contains_funcall_walk(Node *node) {
     if (is_wide_bitint_helper_op(node))
         return true;
     // These take their operands in the argument registers.
-    if (node->kind == ND_EXCH || node->kind == ND_CAS)
+    if (node->kind == ND_EXCH || node->kind == ND_CAS ||
+        node->kind == ND_OVERFLOW_ARITH)
         return true;
     if ((node->kind == ND_ASSIGN || node->kind == ND_ASTORE) &&
         (is_struct_or_union(node->ty) || (node->ty && node->ty->is_vector)))

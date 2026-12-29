@@ -414,6 +414,7 @@ typedef struct Compiler {
     bool    any_block_type; // Set by block_type(); never cleared
     bool    wide_atomics;   // the lowered C may call libatomic
     bool    atomic_objects; // an exchange on an object no register holds
+    bool    overflow_calls; // the lowered C calls __cccc_native_overflow
     // depth counter incremented around the recursive preprocess2 call
     // eval_const_expr makes to evaluate a #if/#elif expression. defined(...)
     // and __has_include(...) splice in synthetic tokens minted via a fresh

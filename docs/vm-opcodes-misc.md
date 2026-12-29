@@ -76,7 +76,7 @@ so re-stating it as a pragma in the temporary source would be redundant.
 
 | Opcode | Description |
 |--------|-------------|
-| `IOVFL` | Overflow-checked `add`/`sub`/`mul` behind `__builtin_*_overflow` and `ckd_*`.  Inputs in `REG_A0`/`REG_A1`, result pointer in `REG_A2`; overflow boolean returned in `REG_A0`.  Operand encodes `op_type`, width, and signedness. |
+| `IOVFL` | Overflow-checked `add`/`sub`/`mul` behind `__builtin_*_overflow` and `ckd_*`.  Inputs in `REG_A0`/`REG_A1`; the overflow flag is returned in `REG_A0` and the wrapped result in `REG_A1`, which an ordinary store then writes. The operand is `op << 24`, then a byte each for the types of `a`, `b` and the result: `(width - 1) << 1`, plus 1 if unsigned. A value over 64 bits is passed as its address, and `REG_A3` is where such a result goes. |
 
 ## Struct Return Buffers
 

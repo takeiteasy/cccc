@@ -53,6 +53,10 @@ static void gen_operands_to_arg_regs(VirtualMachine *vm, Node **ops, int n) {
     }
 }
 
+// An integer type as IOVFL reads it.
+#define IOVFL_TYPE(ty)                                                         \
+    ((long long)(cc_int_width(ty) - 1) << 1 | ((ty)->is_unsigned ? 1 : 0))
+
 // The low `width` bits. `1ULL << 64` is undefined.
 static long long low_bits(int width) {
     return width >= 64 ? -1LL : (long long)((1ULL << width) - 1);
@@ -3012,20 +3016,31 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_OVERFLOW_ARITH: {
-            // Checked arithmetic: val=0/1/2 (add/sub/mul)
-            // a→REG_A0, b→REG_A1, ptr→REG_A2; result bool→dest_reg
-            // Encode op_type and result type kind in a single immediate
-            Type *result_ty = node_atom(node)->cas_addr->ty->base;
-            // type_kind encoding: (size_bytes << 1) | is_unsigned
-            int kind_enc =
-                (result_ty->size << 1) | (result_ty->is_unsigned ? 1 : 0);
-            long long packed = ((long long)node->val << 8) | kind_enc;
+            // IOVFL leaves the flag in A0 and the value in A1; a value over 64
+            // bits, operand or result, is its address.
+            Type *ops[] = {node->lhs->ty, node->rhs->ty};
+            Type *ty    = unqualified(vm, node_atom(node)->cas_addr->ty->base);
             gen_operands_to_arg_regs(
                 vm, (Node *[]){node->lhs, node->rhs, node_atom(node)->cas_addr},
                 3);
-            emit_with_arg(vm, IOVFL, packed);
-            if (dest_reg != REG_A0)
-                emit_mov3(vm, dest_reg, REG_A0);
+            for (int i = 0; i < 2; i++) {
+                if (!is_wide_bitint(ops[i]))
+                    continue;
+                if (vm->flags & CCCC_POINTER_CHECKS)
+                    emit_rr(vm, CHKP3, REG_A0 + i, 0);
+                if (vm->flags & CCCC_BOUNDS_CHECKS)
+                    emit_rri(vm, CHKD, REG_A0 + i, 0, (long long)ops[i]->size);
+            }
+            if (is_wide_bitint(ty))
+                emit_lea3(vm, REG_A3, alloc_wide_bitint_temp(vm, ty->size / 8));
+            emit_with_arg(vm, IOVFL,
+                          node->val << 24 | IOVFL_TYPE(ops[0]) << 16 |
+                              IOVFL_TYPE(ops[1]) << 8 | IOVFL_TYPE(ty));
+            int r_flag = alloc_temp_reg();
+            emit_mov3(vm, r_flag, REG_A0);
+            emit_store(vm, ty, REG_A1, REG_A2);
+            emit_mov3(vm, dest_reg, r_flag);
+            free_temp_reg(r_flag);
             return;
         }
 
