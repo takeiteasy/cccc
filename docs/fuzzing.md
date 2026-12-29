@@ -23,7 +23,7 @@ directly. All of them must print the same checksum.
 | `csmith` | Csmith's defaults |
 | `float` | Csmith with floating point |
 | `packed` | Csmith with more bit-fields and packed structs |
-| `own` | `tools/difftest_gen.py`: `_BitInt`, `__int128`, cleanup, blocks, quoted macros |
+| `own` | `tools/difftest_gen.py`: `_BitInt`, `__int128`, constant tables and unions, cleanup, blocks, quoted macros |
 
 [Csmith](https://github.com/csmith-project/csmith) is optional (`brew install
 csmith`); without it only `own` runs.

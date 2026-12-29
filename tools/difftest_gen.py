@@ -53,7 +53,8 @@ class Gen:
         self.types = list(PLAIN)
         for _ in range(self.r.randint(2, 6)):
             signed = self.r.random() < 0.6
-            bits = self.r.choice([self.r.randint(2, 64), self.r.randint(65, 128)])
+            bits = self.r.choice([self.r.randint(2, 64), self.r.randint(65, 128),
+                                  self.r.choice([8, 16, 32, 64])])
             self.types.append(IntType(f"{'' if signed else 'unsigned '}_BitInt({bits})",
                                       bits, signed, True))
         self.blocks = self.r.random() < 0.4
@@ -200,6 +201,31 @@ class Gen:
         self.out.append(f"static struct {tag} {{\n" + "\n".join(members) + f"\n}} {g};")
         return [(f"{g}.{m}", t) for m, t in fields]
 
+    def table(self):
+        """A constant array of structs; returns some of its members."""
+        r, tag, g = self.r, self.name("S"), self.name("t")
+        fields = [(self.name("m"), self.type()) for _ in range(r.randint(2, 4))]
+        rows = ", ".join("{" + ", ".join(self.literal() for _ in fields) + "}"
+                         for _ in range(4))
+        members = " ".join(f"{t.name} {m};" for m, t in fields)
+        self.out.append(f"static const struct {tag} {{ {members} }} {g}[4] = {{{rows}}};")
+        return [(f"{g}[(int)(sum & 3)].{m}", t) for m, t in fields]
+
+    def union(self):
+        """A constant union, initialized by one member and read by all."""
+        r, tag, g = self.r, self.name("U"), self.name("u")
+        a, b = r.choice(PLAIN), r.choice(PLAIN)
+        inits = [f".whole = {self.literal()}", f".s = {{{self.literal()}, {self.literal()}}}",
+                 f".b = {{{self.literal()}, {self.literal()}}}"]
+        self.out.append(
+            f"static const union {tag} {{ unsigned long long whole; "
+            f"struct {{ {a.name} x; {b.name} y; }} s; "
+            f"struct {{ unsigned x : 3; unsigned : 7; unsigned y : 11; }} b; }} "
+            f"{g} = {{{r.choice(inits)}}};")
+        whole = next(t for t in PLAIN if t.name == "unsigned long long")
+        word = next(t for t in PLAIN if t.name == "unsigned")
+        return [(f"{g}.whole", whole), (f"{g}.s.x", a), (f"{g}.s.y", b), (f"{g}.b.y", word)]
+
     def macro(self):
         name, count = self.name("M"), self.r.randint(1, 3)
         body = self.expr([(f"@{i + 1}", None) for i in range(count)], 2)
@@ -221,18 +247,21 @@ class Gen:
         globals_ = []
         for _ in range(r.randint(2, 5)):
             t, g = self.type(), self.name("g")
-            self.out.append(f"static {t.name} {g} = {r.randint(0, 3)};")
+            self.out.append(f"static {t.name} {g} = {self.literal()};")
             globals_.append((g, t))
         for _ in range(r.randint(0, 2)):
             globals_ += self.struct()
+        constants = []
+        for _ in range(r.randint(0, 3)):
+            constants += r.choice([self.table, self.union])()
         self.out.append("static void clean_int(int *p) { mix((unsigned __int128)*p); }")
         for _ in range(r.randint(0, 3)):
             self.macro()
         for _ in range(r.randint(2, 4)):
             ret, name = self.type(), self.name("f")
             params = [(self.name("a"), self.type()) for _ in range(r.randint(0, 4))]
-            lines = self.block(globals_ + params, globals_ + params, 2, False, 1)
-            result = self.expr(globals_ + params, 2)
+            lines = self.block(constants + globals_ + params, globals_ + params, 2, False, 1)
+            result = self.expr(constants + globals_ + params, 2)
             self.out.append(f"static {ret.name} {name}("
                             + (", ".join(f"{t.name} {p}" for p, t in params) or "void")
                             + ") {\n" + "\n".join(lines) + f"\n    return {result};\n}}")
@@ -242,7 +271,7 @@ class Gen:
             for _ in range(2):
                 args = ", ".join(self.literal() for _ in params)
                 main.append(f"    mix((unsigned __int128){name}({args}));")
-        main += [f"    mix((unsigned __int128){g});" for g, _ in globals_]
+        main += [f"    mix((unsigned __int128){g});" for g, _ in constants + globals_]
         head = "// HOSTS: clang\n" if self.blocks else ""
         return (head + HEADER + "\n" + "\n\n".join(self.out) + "\n\nint main(void) {\n"
                 + "\n".join(main) + '\n    printf("checksum = %llx\\n", sum);\n}\n')
