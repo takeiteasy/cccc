@@ -700,10 +700,12 @@ void gen(VirtualMachine *vm, Obj *prog) {
     HashMap fn_defs     = {};
     HashMap static_defs = {};
     for (Obj *fn = prog; fn; fn = fn->next) {
-        if (fn->is_function && obj_fn(fn)->body && fn->is_static)
+        if (!fn->is_function || !obj_fn(fn)->body ||
+            (obj_is_inline_only(fn) && !fn->is_live))
+            continue;
+        if (fn->is_static)
             add_static_function_def(&static_defs, fn);
-        else if (fn->is_function && obj_fn(fn)->body &&
-                 !(fn->is_gnu_inline && !fn->is_live))
+        else
             hashmap_put(&fn_defs, fn->name, fn);
     }
 

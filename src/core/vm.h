@@ -941,6 +941,7 @@ typedef struct Compiler {
     uint32_t    cli_flags_mask; // safety bits the command line named; the
                                 // pragma leaves them alone
     int   unevaluated;    // inside sizeof/_Alignof/typeof operand
+    bool  liveness_known; // the input is parsed, and Obj.is_live is set
 
     // Tail-call context (used during codegen for return f(args) TCO)
     bool tail_calls;          // Emit CALLT for eligible return f(args). Always

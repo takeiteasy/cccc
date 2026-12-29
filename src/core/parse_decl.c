@@ -823,16 +823,19 @@ void reject_fn_initializer(VirtualMachine *vm, Type *ty, DeclName dn,
                   (int)dn.tok->len, dn.tok->loc);
 }
 
-static void mark_live(VirtualMachine *vm, Obj *var) {
-    if (!var->is_function || var->is_live)
-        return;
-    var->is_live = true;
-
+static void mark_refs_live(VirtualMachine *vm, Obj *var) {
     for (int i = 0; i < obj_fn(var)->refs.len; i++) {
         Obj *fn = find_func(vm, obj_fn(var)->refs.data[i], strlen(obj_fn(var)->refs.data[i]));
         if (fn)
-            mark_live(vm, fn);
+            cc_mark_live(vm, fn);
     }
+}
+
+void cc_mark_live(VirtualMachine *vm, Obj *var) {
+    if (!var->is_function || var->is_live)
+        return;
+    var->is_live = true;
+    mark_refs_live(vm, var);
 }
 
 static bool is_plain_signed_int(Type *ty) {
@@ -2687,6 +2690,8 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
            sizeof(vm->compiler.global_decl_map));
     vm->compiler.comptime.parse_seed = NULL;
 
+    bool saved_liveness         = vm->compiler.liveness_known;
+    vm->compiler.liveness_known = false;
     tok = parse_file_scope_decls(vm, tok, false);
 
     // An internal Obj left without its definition would link as an extern.
@@ -2698,8 +2703,13 @@ Obj *parse(VirtualMachine *vm, Token *tok) {
                 error_tok(vm, o->tok, "'%s' is never defined", o->name);
 
     for (Obj *var = vm->compiler.globals; var; var = var->next)
-        if (var->is_root)
-            mark_live(vm, var);
+        if (var->is_live) // before its references were known
+            mark_refs_live(vm, var);
+        else if (var->is_root ||
+                 (var->is_function && obj_fn(var)->body && !obj_is_inline_only(var)))
+            cc_mark_live(vm, var);
+    vm->compiler.liveness_known =
+        !vm->compiler.comptime.in_macro_mode || saved_liveness;
 
     // Remove redundant tentative definitions.
     scan_globals(vm);

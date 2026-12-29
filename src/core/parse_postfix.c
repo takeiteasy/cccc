@@ -1051,7 +1051,9 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn) {
     if (!fn->is_function)
         return;
-    if (vm->compiler.current_fn)
+    if (vm->compiler.liveness_known) // quoted code, after the parse
+        cc_mark_live(vm, fn);
+    else if (vm->compiler.current_fn)
         arena_strarray_push(vm, &obj_fn_mut(vm, vm->compiler.current_fn)->refs, fn->name);
     else
         fn->is_root = true;
@@ -4040,11 +4042,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
                      tok->loc);
 
             Obj *fn = new_implicit_function(vm, tok);
-            if (vm->compiler.current_fn)
-                arena_strarray_push(vm, &obj_fn_mut(vm, vm->compiler.current_fn)->refs,
-                                    fn->name);
-            else
-                fn->is_root = true;
+            mark_function_referenced(vm, fn);
             return new_var_node(vm, fn, tok);
         }
 

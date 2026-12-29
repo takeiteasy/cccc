@@ -542,6 +542,7 @@ void  reject_vector(VirtualMachine *vm, Node *node, Token *tok);
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
 Node *new_element_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);
 Node *addr_of_operand(VirtualMachine *vm, Node *n, Token *tok);
+void cc_mark_live(VirtualMachine *vm, Obj *var);
 void mark_function_referenced(VirtualMachine *vm, Obj *fn);
 
 bool arith_operand_ok(Type *ty, bool integer_only);

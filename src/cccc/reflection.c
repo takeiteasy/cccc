@@ -2341,6 +2341,17 @@ static Node *var_ref_lookup(VirtualMachine *vm, const char *name,
     return scope_ref(vm, name, name_len);
 }
 
+// The node may land anywhere, so a function it names is compiled either way.
+static Node *built_reference(VirtualMachine *vm, Node *n) {
+    if (n->kind != ND_VAR || !n->var || !n->var->is_function)
+        return n;
+    if (vm->compiler.liveness_known)
+        cc_mark_live(vm, n->var);
+    else
+        n->var->is_root = true;
+    return n;
+}
+
 CC_BUILTIN(__builtin_ast_var_ref, 1);
 Node *__builtin_ast_var_ref(const char *name) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -2350,7 +2361,7 @@ Node *__builtin_ast_var_ref(const char *name) {
     size_t name_len = strlen(name);
     Node  *n        = var_ref_lookup(vm, name, name_len);
     if (n)
-        return n;
+        return built_reference(vm, n);
 
     // VarRef("name") (and similar reflection lookups) run at comptime
     // *execution* time -- there is no identifier token to intercept on a
@@ -2361,7 +2372,7 @@ Node *__builtin_ast_var_ref(const char *name) {
     if (cc_comptime_resolve_value_name(vm, name, (int)name_len))
         n = var_ref_lookup(vm, name, name_len);
     if (n)
-        return n;
+        return built_reference(vm, n);
 
     if (vm->compiler.comptime.in_preparse_calls && vm->compiler.comptime.macro_call_tok &&
         cc_comptime_names_internal_object(vm, name))
