@@ -10,6 +10,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Changed
 
 - **Breaking:** the overflow builtins and `ckd_*` refuse a `bool` or an enum as the result, as gcc and C23 do, and an operand that is no integer. Use an integer variable.
+- **Breaking:** `sizeof`, `_Alignof` and `typeof` refuse a bit-field, as gcc and clang do. `sizeof(s.b + 0)` works, as does the declared type.
 - **Breaking:** the length in `@owned(n)` is checked: it is the name of an integer member of the same struct. `@owned("n")`, in quotes, was accepted and ignored, and is an error now, as is a length on a parameter, result or local.
 
 ### Added

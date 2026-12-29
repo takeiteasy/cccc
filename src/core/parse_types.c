@@ -2270,7 +2270,8 @@ static Type *without_pointer_attrs(VirtualMachine *vm, Type *ty) {
 
 // typeof-specifier = "(" (expr | typename) ")"
 static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
-    tok = skip(vm, tok, "(");
+    Token *start = tok;
+    tok          = skip(vm, tok, "(");
 
     Type *ty;
     if (is_typename(vm, tok) && !cc_is_construction(vm, tok)) {
@@ -2281,6 +2282,7 @@ static Type *typeof_specifier(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, node);
         vm->compiler.unevaluated--;
         cc_reject_dependent(vm, node);
+        cc_reject_bitfield_operand(vm, start, node, "typeof");
         ty = without_pointer_attrs(vm, undecayed_type(node));
     }
     *rest = skip(vm, tok, ")");

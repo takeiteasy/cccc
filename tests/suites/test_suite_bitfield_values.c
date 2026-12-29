@@ -140,3 +140,23 @@ void test_object_is_evaluated_once(void) {
     AssertEq((int)v.a, 0);
     free(p);
 }
+
+[[cccc::test]]
+void test_values_as_operands_of_sizeof(void) {
+    struct Pair p = {1, 2};
+    AssertEq((int)sizeof(p.a + 0), 4);
+    AssertEq((int)sizeof(+p.b), 4);
+    typeof(p.b + 0) sum = p.a + p.b;
+    AssertEq(sum, 3);
+    AssertEq(_Generic(p.a, unsigned: 1, default: 2), 1);
+}
+
+[[cccc::test]]
+void test_library_macros_take_bitfields(void) {
+    struct Pair p = {1, 2};
+    AssertTrue(p.a);
+    AssertEq(p.a, 1);
+    AssertNeq(p.a, p.b);
+    AssertLt(p.a, p.b);
+    AssertGe(p.b, p.a);
+}

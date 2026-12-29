@@ -27,6 +27,11 @@
 
 static Node *postfix(VirtualMachine *vm, Token **rest, Token *tok);
 
+static bool is_bitfield_member(const Node *n) {
+    return n->kind == ND_MEMBER && !is_error_type(n->ty) && n->member &&
+           n->member->is_bitfield;
+}
+
 static void check_unary_operand(VirtualMachine *vm, const char *sym,
                                 Node *operand, bool integer_only, Token *tok) {
     add_type(vm, operand);
@@ -369,8 +374,7 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *lhs = cast(vm, rest, tok->next);
         add_type(vm, lhs);
         reject_rvalue(vm, lhs, "cannot take the address of an rvalue");
-        if (lhs->kind == ND_MEMBER && !is_error_type(lhs->ty) && lhs->member &&
-            lhs->member->is_bitfield) {
+        if (is_bitfield_member(lhs)) {
             if (vm->collect_errors &&
                 error_tok_recover(vm, tok, "cannot take address of bitfield")) {
                 // Return the member itself as an error placeholder
@@ -985,6 +989,12 @@ static void check_sizeof_operand(VirtualMachine *vm, Token *tok, Type *ty,
                  "invalid application of '%s' to a function type", op);
     else if (ty->kind != TY_VOID && type_is_incomplete(ty))
         error_tok(vm, tok, "'%s' of an incomplete type", op);
+}
+
+void cc_reject_bitfield_operand(VirtualMachine *vm, Token *tok, Node *node,
+                                const char *op) {
+    if (is_bitfield_member(node))
+        error_tok(vm, tok, "cannot apply '%s' to a bitfield", op);
 }
 
 // A function designator operand of sizeof/_Alignof/typeof does not decay.
@@ -2588,6 +2598,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, node);
         vm->compiler.unevaluated--;
         cc_reject_dependent(vm, node);
+        cc_reject_bitfield_operand(vm, tok, node, "sizeof");
         Type *operand = undecayed_type(node);
         check_sizeof_operand(vm, tok, operand, "sizeof");
         if (node->ty->kind == TY_VLA) {
@@ -2629,6 +2640,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         add_type(vm, node);
         vm->compiler.unevaluated--;
         cc_reject_dependent(vm, node);
+        cc_reject_bitfield_operand(vm, tok, node, "_Alignof");
         Type *operand = undecayed_type(node);
         check_alignof_operand(vm, tok, operand);
         int align = operand_alignof(operand);
