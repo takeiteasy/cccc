@@ -83,8 +83,9 @@ sh tools/release.sh 0.1.0
 
 Verifies: clean working tree, `CCCC_RELEASE_VERSION` matches the requested
 version, `CHANGELOG.md` has a matching `## [0.1.0]` section (the `[Unreleased]` entries,
-renamed), then runs the
-full `test` and `test_extra` build targets. On success it creates an annotated `v0.1.0` tag
+renamed), then builds the
+Doxygen docs (`docs`, needs `doxygen`) and runs the full `test` and `test_extra`
+build targets. On success it creates an annotated `v0.1.0` tag
 locally (message = the matching `CHANGELOG.md` section) and prints the push
 commands — it does **not** push anything itself.
 

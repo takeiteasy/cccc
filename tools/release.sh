@@ -33,12 +33,15 @@ if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
     exit 1
 fi
 
-# 4. Full test suite and the loose-test areas (what the release workflow runs)
+# 4. The Docs workflow runs on the tag and fails on any Doxygen warning.
+./cccc build build.c docs
+
+# 5. Full test suite and the loose-test areas (what the release workflow runs)
 #    must pass before anything is tagged.
 ./cccc build build.c test -j8 -k
 ./cccc build build.c test_extra -j8 -k
 
-# 5. Extract the CHANGELOG section for this version as the tag message.
+# 6. Extract the CHANGELOG section for this version as the tag message.
 NOTES=$(mktemp)
 trap 'rm -f "$NOTES"' EXIT
 awk -v ver="$VERSION" '
