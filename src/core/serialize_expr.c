@@ -918,16 +918,22 @@ void note_wide_atomic(VirtualMachine *vm, Type *ty) {
         vm->compiler.wide_atomics = true;
 }
 
+// A copy of `ty` to requalify and print, which no typedef name matches.
+static Type *respelled_type(VirtualMachine *vm, Type *ty) {
+    Type *copy   = copy_type(vm, ty);
+    copy->origin = NULL;
+    return copy;
+}
+
 // Prints `(T *)` for a pointer that may be misaligned, as the address of a
 // packed struct's member: from the type of a pointer, clang takes the object to
 // be aligned. serialize_misaligned_end() goes after the operand.
-static void serialize_misaligned_begin(FILE *f, SerializeContext *ctx,
-                                       Type *obj) {
-    Type member     = *obj;
-    member.is_const = false;
-    member.origin   = NULL;
+static void serialize_misaligned_begin(FILE *f, VirtualMachine *vm,
+                                       SerializeContext *ctx, Type *obj) {
+    Type *member     = respelled_type(vm, obj);
+    member->is_const = false;
     fprintf(f, "(&((struct __attribute__((__packed__)) { ");
-    serialize_type_decl(f, ctx, &member, "__cccc_m");
+    serialize_type_decl(f, ctx, member, "__cccc_m");
     fprintf(f, "; } *)");
 }
 
@@ -943,7 +949,7 @@ static void serialize_plain_object_addr(FILE *f, VirtualMachine *vm,
         serialize_expr(f, vm, ctx, addr, prec);
         return;
     }
-    serialize_misaligned_begin(f, ctx, unqualified(vm, addr->ty->base));
+    serialize_misaligned_begin(f, vm, ctx, unqualified(vm, addr->ty->base));
     if (addr->kind == ND_VAR)
         fprintf(f, "%s", addr->var->name);
     else
@@ -1086,11 +1092,10 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         serialize_expr(f, vm, ctx, addr, 2);
         return;
     }
-    Type pointee      = *addr->ty->base;
-    clear_atomic(&pointee);
-    pointee.origin = NULL;
+    Type *pointee = respelled_type(vm, addr->ty->base);
+    clear_atomic(pointee);
     fprintf(f, "(");
-    serialize_type(f, ctx, &pointee);
+    serialize_type(f, ctx, pointee);
     fprintf(f, " *)");
     if (is_offset_address(addr))
         serialize_atomic_align(f, vm, addr);
@@ -1331,7 +1336,7 @@ static bool serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
     if (ty && ty->base && ty->base->is_atomic &&
         is_misaligned_address(ptr_operand)) {
         vm->compiler.wide_atomics = true;
-        serialize_misaligned_begin(f, ctx, ty->base);
+        serialize_misaligned_begin(f, vm, ctx, ty->base);
         return true;
     }
     bool is_array = ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA);
@@ -1346,21 +1351,12 @@ static bool serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
         // pointers, e.g. `static int (*const table[])(void)`, or a row of a
         // 2-D array), where naive concatenation produces the unparseable
         // `(int (*)(void) *)` / `int [2] *` instead of `int (*)[2]`.
-        Type  pointee = {0};
-        Type *base    = ty->base;
+        Type *base = ty->base;
         if (to_const) {
-            pointee          = *ty->base;
-            pointee.is_const = false;
-            pointee.origin   = NULL;
-            base             = &pointee;
+            base           = respelled_type(vm, base);
+            base->is_const = false;
         }
-        Type ptr        = {0};
-        ptr.kind        = TY_PTR;
-        ptr.size        = 8;
-        ptr.align       = 8;
-        ptr.is_unsigned = true;
-        ptr.base        = base;
-        serialize_type(f, ctx, &ptr);
+        serialize_type(f, ctx, pointer_to(vm, base));
     }
     fprintf(f, ")");
     if (ty && ty->base && ty->base->is_atomic)
@@ -2323,7 +2319,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
 
         case ND_VAR:
             if (node->var && node->var->holds_misaligned) {
-                serialize_misaligned_begin(f, ctx, node->ty->base);
+                serialize_misaligned_begin(f, vm, ctx, node->ty->base);
                 fprintf(f, "%s", node->var->name);
                 serialize_misaligned_end(f);
                 break;
@@ -2863,10 +2859,9 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // The value of a cast is an rvalue; clang keeps the
                     // _Atomic on `(_Atomic T)e` and then rejects
                     // `load != (_Atomic T)e`.
-                    Type unqualified      = *dst;
-                    clear_atomic(&unqualified);
-                    unqualified.origin    = NULL;
-                    serialize_type(f, ctx, &unqualified);
+                    Type *plain = respelled_type(vm, dst);
+                    clear_atomic(plain);
+                    serialize_type(f, ctx, plain);
                 } else
                     serialize_type(f, ctx, node->ty);
                 fprintf(f, ")");

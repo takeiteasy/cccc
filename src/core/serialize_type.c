@@ -79,6 +79,8 @@
 //     is memoized at once. The memo is explicitly begin/end-scoped
 //     (same_type_memo_begin/end) around the one hot consumer; every other
 //     caller uses the un-memoized but still guard-protected path.
+//     Types are keyed by address, so one that is compared must live in the
+//     arena, never on the stack.
 //
 // Not thread-safe -- same_type_or_origin() and its callers only ever run
 // during the single-threaded `a native build`/`--lowered`/`-m` serialize pass.

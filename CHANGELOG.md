@@ -7,6 +7,10 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Fixed
+
+- A native build no longer reads one `const` struct array through the type of another.
+
 ## [0.43.0] - 2026-12-29
 
 `<cccc/derive.h>` generates the functions you would otherwise write for every struct: comparing, hashing, ordering, printing, copying, freeing, getters and setters, range checks, and reading and writing it as JSON, text or bytes. `new` and `delete` put structs on the heap, and `--emit=cbmc` hands a program to a model checker.
