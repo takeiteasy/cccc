@@ -53,7 +53,7 @@ Constant folding covers integers up to 128 bits. Wider and decimal constant expr
 | Area | Status |
 |---|---|
 | Whole programs in the VM | Standard C only |
-| POSIX | Bundled headers over host libc: `unistd.h`, `fcntl.h`, `dirent.h`, `spawn.h`, `sys/{types,stat,wait}.h` and the POSIX extras of the C23 headers; more are added when needed (#321). Calls that take guest callbacks are #369; `fork` and async signal delivery are not supported. `--posix-emulation` is gone; the `LC_*` locale translation stays |
+| POSIX | Bundled headers over host libc: `unistd.h`, `fcntl.h`, `dirent.h`, `spawn.h`, `sys/{types,stat,wait}.h` and the POSIX extras of the C23 headers; `ftw.h`, `glob.h`, `search.h` and `pthread.h`; more are added when needed. Calls that take guest callbacks run through FFI callbacks; `fork` and async signal delivery are not supported. `--posix-emulation` is gone; the `LC_*` locale translation stays |
 | `<threads.h>`, `<stdatomic.h>` | The guest sees C11 threads; the VM implements them on host pthreads |
 | Locale and wide characters | Forwarded to host libc |
 | Generic FFI to host libraries | Supported, including guest `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`) |
