@@ -26,7 +26,7 @@
  * | `@destroy` | `void T_destroy(T *a)`, `a.destroy()` |
  * | `@clone` | `int T_clone(const T *a, T *b)`, `a.clone(&b)`, 0 on success |
  * | `@lifecycle` | both |
- * | `@clone_skip` | on a member: zero in the copy |
+ * | `@skip("clone")` | on a member: zero in the copy |
  * | `@free_with(f)` | on an `@owned` member: `f(p)` frees it, instead of `free` |
  */
 
@@ -308,12 +308,12 @@ void __cccc_unshare_members(struct __cccc_derive *g, Type *type,
         char   *d = __cccc_format("%s%s", in, MemberName(m) ? MemberName(m) : "");
         if (!MemberName(m) && __cccc_is_record(MemberType(m)))
             __cccc_unshare_members(g, MemberType(m), in);
-        else if (MemberHasAttr(m, "clone_skip") && MemberIsBitfield(m))
+        else if (__cccc_skips(m, "clone") && MemberIsBitfield(m))
             __CCCC_PUT(g, "%s = 0;", d);
-        else if (MemberHasAttr(m, "clone_skip") &&
+        else if (__cccc_skips(m, "clone") &&
                  __cccc_is_open(MemberType(m)))
             continue;
-        else if (MemberHasAttr(m, "clone_skip") || MemberHasAttr(m, "owned"))
+        else if (__cccc_skips(m, "clone") || MemberHasAttr(m, "owned"))
             __cccc_zero(g, d);
         else
             __cccc_unshare(g, MemberType(m), d);
@@ -379,7 +379,7 @@ void __cccc_copy_target(struct __cccc_derive *g, Type *base, const char *d,
     __cccc_check_target(g, base, name, count);
     if (TypeKind(base) == TK_VOID)
         __CCCC_ERROR(g, "'%s' points to void, so its size is not known; mark it "
-                        "@clone_skip",
+                        "@skip(\"clone\")",
                      g->mark, name);
     const char *list = __cccc_list_member(g, base, s, count);
     if (list) {
@@ -408,7 +408,7 @@ void __cccc_copy_target(struct __cccc_derive *g, Type *base, const char *d,
     }
     if (__cccc_is_open(base) && !own)
         __CCCC_ERROR(g, "'%s' leads to a '%s', which ends in an array without a "
-                        "length; mark it @clone_skip",
+                        "length; mark it @skip(\"clone\")",
                      g->mark, name, TypeName(base));
 
     if (count)
@@ -463,12 +463,12 @@ void __cccc_copy_members(struct __cccc_derive *g, Type *type, const char *to,
         const char *called = __cccc_format("%s%s", name, field);
         const char *d      = __cccc_format("%s%s", to, field);
         const char *s      = __cccc_format("%s%s", from, field);
-        if (MemberHasAttr(m, "clone_skip"))
+        if (__cccc_skips(m, "clone"))
             continue;
         if (__cccc_is_open(MemberType(m)) &&
             TypeKind(MemberType(m)) == TK_ARRAY)
             __CCCC_ERROR(g, "'%s' is an array without a length, which is not "
-                            "copied; mark it @clone_skip",
+                            "copied; mark it @skip(\"clone\")",
                          g->mark, called);
         if (!MemberHasAttr(m, "owned")) {
             __cccc_copy(g, MemberType(m), d, s, called);
@@ -476,13 +476,13 @@ void __cccc_copy_members(struct __cccc_derive *g, Type *type, const char *to,
         }
         if (MemberHasAttr(m, "free_with"))
             __CCCC_ERROR(g, "'%s' is @free_with(%s), and nothing says how to "
-                            "copy it; mark it @clone_skip",
+                            "copy it; mark it @skip(\"clone\")",
                          g->mark, called,
                          ObjName(NodeVarObj(MemberAttrArg(m, "free_with", 0))));
         const char *length = __cccc_length_name(g, m, called);
         Member     *counts = length ? StructMemberFind(type, length) : 0;
-        if (counts && MemberHasAttr(counts, "clone_skip"))
-            __CCCC_ERROR(g, "'%s' is @clone_skip, but '%s' needs it as its "
+        if (counts && __cccc_skips(counts, "clone"))
+            __CCCC_ERROR(g, "'%s' is @skip(\"clone\"), but '%s' needs it as its "
                             "length",
                          g->mark, length, called);
         char *count = __cccc_count_of(g, m, from, called);
@@ -553,7 +553,7 @@ void __cccc_publish_destroy(struct __cccc_derive *g, Type *type) {
 
 [[cccc::comptime(attribute("clone"))]] void
 __cccc_clone(AttrTarget *target) {
-    struct __cccc_derive g    = {.mark = "clone", .skip = "clone_skip"};
+    struct __cccc_derive g    = {.mark = "clone", .skip = "clone"};
     Type                *type = AttrTargetType(target);
     __cccc_lifecycle_begin(&g, target, GetType("int"), false);
     if (!__cccc_method_of(&g, type, "destroy"))
@@ -584,11 +584,6 @@ __cccc_clone(AttrTarget *target) {
 __cccc_lifecycle(AttrTarget *target) {
     __cccc_destroy(target);
     __cccc_clone(target);
-}
-
-[[cccc::comptime(attribute("clone_skip"))]] void
-__cccc_clone_skip(AttrTarget *target) {
-    __cccc_skip_mark(target, "clone_skip");
 }
 
 [[cccc::comptime(attribute("free_with"))]] void

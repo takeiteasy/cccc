@@ -25,9 +25,9 @@ refuses "@to_json needs a struct" '@json enum E { A };'
 refuses "@from_json: 's' is @content, and nothing would free what is read; make it @owned" \
     '@json struct F { char *s @content; };'
 refuses "@from_string: 'a[]' is @content" '@text struct F { char *@content a[2]; };'
-refuses "@to_json: 'p' is a pointer without @owned or @content; mark it @json_skip" \
+refuses "@to_json: 'p' is a pointer without @owned or @content; mark it @skip(\"json\")" \
     '@json struct F { int *p; };'
-refuses "@from_string: 'p' is a pointer without @owned; mark it @dump_skip" \
+refuses "@from_string: 'p' is a pointer without @owned; mark it @skip(\"dump\")" \
     '@text struct F { int *p; };'
 refuses "@from_json: 'f' is @free_with, and is read with malloc" \
     '@from_json @destroy struct F { FILE *f @owned @free_with(fclose); };'
@@ -53,10 +53,9 @@ refuses "@json_name needs a string that is not empty" \
     '@json struct F { int a @json_name(""); };'
 refuses "@json_name needs a string that is not empty" \
     '@json struct F { int a @json_name(1); };'
-refuses "'a' is @json_skip, so @json_name has no effect" \
-    '@json struct F { int a @json_name("x") @json_skip; };'
-refuses "@json_skip is for members" '@json_skip struct F { int a; };'
-refuses "'n' is the length of both 'a' and 'b'; mark one of them @json_skip" \
+refuses "'a' is @skip(\"json\"), so @json_name has no effect" \
+    '@json struct F { int a @json_name("x") @skip("json"); };'
+refuses "'n' is the length of both 'a' and 'b'; mark one of them @skip(\"json\")" \
     '@json @destroy struct F { int n, *a @owned(n), *b @owned(n); };'
 refuses "'a' is an array of 'W', which has to be defined before" \
     'struct W; @from_json struct F { int n; struct W *a @owned(n); };'

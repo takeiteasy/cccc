@@ -130,10 +130,10 @@ typedef struct { double d; float f; } Reals;
 @hashable
 typedef struct {
     int id;
-    int cache @equals_skip;
-    union { int i; float f; } either @equals_skip;
-    union { int as_int @equals_skip; float as_float @equals_skip; };
-    _Atomic int uses @equals_skip;
+    int cache @skip("equals");
+    union { int i; float f; } either @skip("equals");
+    union { int as_int @skip("equals"); float as_float @skip("equals"); };
+    _Atomic int uses @skip("equals");
 } Skips;
 
 @test void skipped_members(void) {
@@ -219,7 +219,7 @@ typedef struct Item {
 @hashable
 typedef struct {
     int *v @content(n);
-    int  n @equals_skip;
+    int  n @skip("equals");
 } Hidden;
 
 @test void hidden_length(void) {

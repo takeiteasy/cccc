@@ -20,7 +20,7 @@ typedef struct Task {
     const char     *name @content;
     long            left;
     char *@owned   *tags @owned(left);
-    struct Task    *next @owned @equals_skip @dump_skip;
+    struct Task    *next @owned @skip("equals", "dump");
 } Task;
 
 @json

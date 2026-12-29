@@ -24,11 +24,11 @@
  *
  * | Mark | Header |
  * |---|---|
- * | `@equals`, `@hash`, `@hashable`, `@equals_skip` | <cccc/derive/equality.h> |
+ * | `@equals`, `@hash`, `@hashable`, `@skip("equals")` | <cccc/derive/equality.h> |
  * | `@compare`, `@ordered`, `@compare_order(n)`, `@compare_desc` | <cccc/derive/compare.h> |
- * | `@dump`, `@dump_skip` | <cccc/derive/dump.h> |
- * | `@clone`, `@destroy`, `@lifecycle`, `@clone_skip`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
- * | `@to_json`, `@from_json`, `@json`, `@json_skip`, `@json_name("key")` | <cccc/derive/json.h> |
+ * | `@dump`, `@skip("dump")` | <cccc/derive/dump.h> |
+ * | `@clone`, `@destroy`, `@lifecycle`, `@skip("clone")`, `@free_with(f)` | <cccc/derive/lifecycle.h> |
+ * | `@to_json`, `@from_json`, `@json`, `@skip("json")`, `@json_name("key")` | <cccc/derive/json.h> |
  * | `@to_string`, `@from_string`, `@text`, on a struct or an enum | <cccc/derive/text.h> |
  *
  * `@owned(n)` and `@content(n)`, from <cccc/ownership.h>, follow a pointer.

@@ -29,8 +29,8 @@ typedef struct Branch {
     struct {
         char *hidden @owned;
         union {
-            int   a @equals_skip;
-            float b @equals_skip;
+            int   a @skip("equals");
+            float b @skip("equals");
         };
     };
     int bits : 3;
@@ -120,7 +120,7 @@ typedef struct {
     int   n;
     int  *v @owned(n);
     char *bytes @owned(n);
-    void *any @owned @clone_skip @equals_skip;
+    void *any @owned @skip("clone", "equals");
 } Sized;
 
 @test void null_empty_and_negative(void) {
@@ -229,12 +229,12 @@ static int close_log(FILE *f) {
 
 @lifecycle
 typedef struct {
-    FILE       *log @owned @free_with(close_log) @clone_skip;
-    const char *name @free_with(free) @owned @clone_skip;
-    int         runs @clone_skip;
-    int         small : 4 @clone_skip;
+    FILE       *log @owned @free_with(close_log) @skip("clone");
+    const char *name @free_with(free) @owned @skip("clone");
+    int         runs @skip("clone");
+    int         small : 4 @skip("clone");
     int         id;
-    int         rest[] @clone_skip;
+    int         rest[] @skip("clone");
 } Job;
 
 @test void other_ways_to_free(void) {

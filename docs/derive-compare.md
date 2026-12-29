@@ -40,7 +40,7 @@ typedef struct {
     int         id;
     int         priority @compare_order(1) @compare_desc;
     const char *name @content @compare_order(2);
-    int         cache @equals_skip;
+    int         cache @skip("equals");
 } Task;                                // by priority, highest first, then name, id
 ```
 
@@ -48,7 +48,7 @@ typedef struct {
 |---|---|
 | `@compare_order(n)` | Compared before members without it, lowest `n` first. The same `n` keeps the order of declaration |
 | `@compare_desc` | The largest value first |
-| `@equals_skip` | Not compared |
+| `@skip("equals")` | Not compared |
 
 ## How members are ordered
 

@@ -13,7 +13,7 @@ member. Mark the struct with what you want:
 typedef struct {
     int         id;
     const char *name @content;         // the string counts, not its address
-    int         cache @equals_skip @dump_skip;
+    int         cache @skip("equals", "dump");
 } Item;
 
 Item a = {1, "ann", 7}, b = {1, "ann", 8};
@@ -130,10 +130,28 @@ comes too late is an error.
 
 ## Leaving members out
 
-`@equals_skip` leaves a member out of `==`, the hash and the order, `@dump_skip`
-out of the output and of the [text](derive-text.md), `@json_skip` out of the
-[JSON](derive-json.md), and [`@clone_skip`](derive-lifecycle.md#members-that-need-more-than-free)
-out of a copy. These members have to be left out, except for `@clone` and
+`@skip` on a member leaves it out of everything, and `@skip("json", "equals")` out
+of what it names:
+
+```c
+typedef struct Node {
+    int          id;
+    struct Node *prev @skip;           // a back link
+    int          hits @skip("equals", "json");
+} Node;
+```
+
+| Name | The member is left out of |
+|---|---|
+| `"equals"` | `==`, the hash and the order |
+| `"dump"` | `@dump`, and the [text](derive-text.md) |
+| `"json"` | [`@to_json` and `@from_json`](derive-json.md) |
+| `"clone"` | [A copy](derive-lifecycle.md#members-that-need-more-than-free), where it is zero |
+
+`@destroy` frees a skipped `@owned` member all the same. A struct that is read gets
+the member's [default](constructors.md#default-values), or zero.
+
+These members have to be left out, except for `@clone` and
 `@destroy`, which have [rules of their own](derive-lifecycle.md#what-is-refused):
 
 | Member | Why |

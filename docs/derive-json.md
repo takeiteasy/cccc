@@ -15,7 +15,7 @@ typedef struct {
     int   n;
     int  *words @owned(n);
     int   id @json_name("doc_id");
-    int   cache @json_skip;
+    int   cache @skip("json");
 } Doc;
 
 char   buf[256];
@@ -36,7 +36,7 @@ else
 | `@from_json` | `long T_from_json(const char *a, T *b)` |
 | `@json` | Both |
 | `@json_name("key")` | On a member: its key, instead of its name |
-| `@json_skip` | On a member: left out of both |
+| `@skip("json")` | On a member: left out of both |
 
 They are in `<cccc/derive/json.h>`. `examples/derive/settings.c` loads and saves a
 settings file, and turns a position into a line and column.
@@ -97,7 +97,7 @@ Give a member a [default](constructors.md#default-values), and it may be missing
 typedef struct {
     int  port = 8080;
     bool verbose = false;
-    int  hits @json_skip = -1;         // always -1 after reading
+    int  hits @skip("json") = -1;         // always -1 after reading
 } Options;
 
 Options options;
@@ -109,7 +109,7 @@ A skipped member without a default is zero.
 ### Lengths
 
 The length of an `@owned(n)` array comes from the array, so `n` can be missing or
-marked `@json_skip`. If it is there, it has to agree.
+marked `@skip("json")`. If it is there, it has to agree.
 
 ## Struct members
 
@@ -140,7 +140,7 @@ functions for `@json`.
 
 ## What is refused
 
-These have to be marked `@json_skip`:
+These have to be marked `@skip("json")`:
 
 | Member | `@to_json` | `@from_json` |
 |---|---|---|

@@ -19,7 +19,7 @@ typedef struct {
 @destroy
 typedef struct {
     int     version;
-    int     count @json_skip;           // the length of `servers`
+    int     count @skip("json");           // the length of `servers`
     Server *servers @owned(count);
     double  timeout @json_name("timeout-seconds") = 2.5;
 } Settings;

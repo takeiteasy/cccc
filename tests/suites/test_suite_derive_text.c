@@ -24,7 +24,7 @@ typedef struct Rec {
     int   grid[2][2];
     struct Rec *next @owned;
     int   port = 8080;
-    int   hidden @dump_skip = 9;
+    int   hidden @skip("dump") = 9;
     double _Complex z;
     __int128 big;
     unsigned _BitInt(70) wide;

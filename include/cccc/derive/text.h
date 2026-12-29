@@ -61,7 +61,7 @@ __cccc_from_string(AttrTarget *target) {
         return;
     }
     struct __cccc_derive g = {
-        .mark = "from_string", .pair = "to_string", .skip = "dump_skip"};
+        .mark = "from_string", .pair = "to_string", .skip = "dump"};
     __cccc_read_function(&g, target);
 }
 

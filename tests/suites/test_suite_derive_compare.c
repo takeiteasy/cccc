@@ -91,7 +91,7 @@ typedef struct {
     int second @compare_order(2);
     int down @compare_order(-1) @compare_desc;
     int also_second @compare_order(2);
-    int skipped @equals_skip;
+    int skipped @skip("equals");
 } Ranked;
 
 @test void chosen_order(void) {
@@ -112,9 +112,9 @@ int digit_compare(const Digit *a, const Digit *b) { return a->v % 10 - b->v % 10
 typedef struct Item {
     const char   *name @content @compare_desc;
     int          *v @owned(n);
-    int           n @equals_skip;
+    int           n @skip("equals");
     const char   *raw @content(size);
-    unsigned long size @equals_skip;
+    unsigned long size @skip("equals");
     Digit         digit;
     struct Item  *next @owned;
 } Item;

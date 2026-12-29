@@ -20,18 +20,18 @@ refuses "only supported on file-scope declarations" \
 refuses "called with 2 arguments" '@equals("app") struct F { int a; };'
 refuses "existing definition 'F_equals'" '@equals @equals struct F { int a; };'
 refuses "refused.c:4: " '@equals struct F { _Atomic int a; };'
-refuses "@equals: 'a' is _Atomic; mark it @equals_skip" \
+refuses "@equals: 'a' is _Atomic; mark it @skip(\"equals\")" \
     '@equals struct F { _Atomic int a; };'
 refuses "@equals: 'a' is _Atomic" \
     '@equals struct F { int *_Atomic a @owned(n); int n; };'
-refuses "@dump: 'a' is a vector; mark it @dump_skip" \
+refuses "@dump: 'a' is a vector; mark it @skip(\"dump\")" \
     'typedef float v4 __attribute__((vector_size(16))); @dump struct F { v4 a; };'
 refuses "@hash: 'b' is an array without a length" \
     '@hash struct F { int a; int b[]; };'
-refuses "@equals: 'in.u' is a union; mark it @equals_skip" \
+refuses "@equals: 'in.u' is a union; mark it @skip(\"equals\")" \
     '@equals struct F { struct { union { int a; float b; } u; } in; };'
-refuses "'F' has an anonymous union; mark its members @equals_skip" \
-    '@equals struct F { union { int a @equals_skip; float b; }; };'
+refuses "'F' has an anonymous union; mark its members @skip(\"equals\")" \
+    '@equals struct F { union { int a @skip("equals"); float b; }; };'
 refuses "'a' points to void" '@equals struct F { void *a @owned; };'
 refuses "'N' contains itself through a pointer; mark it @equals too" \
     'struct N { struct N *n @owned; }; @equals struct F { struct N *a @owned; };'
@@ -43,7 +43,9 @@ refuses "the @count of 'a' has to be the name of a member" \
     '@equals struct F { int *a @owned @array @count(n + 1); int n; };'
 refuses "'a' is an array and needs a length, @content(n)" \
     '@equals struct F { int *a @content @ntarray; };'
-refuses "@equals_skip is for members" '@equals_skip struct F { int a; };'
+refuses "@skip is for members" '@skip struct F { int a; };'
+refuses "@skip takes \"equals\", \"dump\"" '@equals struct F { int a @skip("equal"); };'
+refuses "@skip takes \"equals\", \"dump\"" 'struct F { int a @skip("dump", 1); };'
 
 own='typedef struct { int v; } I; @operator("==") bool same(I a, I b);'
 refuses "@hash: 'a' is a 'I', which has its own '==' (same) but no method 'hash'" \
@@ -59,7 +61,7 @@ refuses "@compare: 'a' is a pointer, and addresses have no useful order" \
 refuses "@compare: 'a' is _Complex, which has no order" \
     '@compare struct F { double _Complex a; };'
 refuses "@compare_desc has no effect" \
-    '@compare struct F { int a @equals_skip @compare_desc; };'
+    '@compare struct F { int a @skip("equals") @compare_desc; };'
 refuses "@compare_order needs an integer constant" \
     'int x; @compare struct F { int a @compare_order(x); };'
 
@@ -74,7 +76,7 @@ refuses "undefined function: F_destroy" \
 refuses "'a' is a FILE *, which 'free' does not close; mark it @free_with(fclose)" \
     '@destroy struct F { FILE *a @owned; };'
 refuses "@free_with(closedir)" '@destroy struct F { DIR *a @owned; };'
-refuses "'a' is @free_with(fclose), and nothing says how to copy it; mark it @clone_skip" \
+refuses "'a' is @free_with(fclose), and nothing says how to copy it; mark it @skip(\"clone\")" \
     '@lifecycle struct F { FILE *a @owned @free_with(fclose); };'
 refuses "'a': @free_with needs @owned" 'struct F { FILE *a @free_with(fclose); };'
 refuses "@free_with is for members" 'FILE *a @free_with(fclose);'
@@ -86,18 +88,17 @@ refuses "@free_with needs the name of a function that takes one pointer" \
     'struct F { int *a @owned @free_with(abs); };'
 refuses "@free_with needs the name of a function that takes one pointer" \
     'struct F { int *a @owned @free_with(1); };'
-refuses "@clone_skip is for members" '@clone_skip struct F { int a; };'
-refuses "@clone: 'a' points to void, so its size is not known; mark it @clone_skip" \
+refuses "@clone: 'a' points to void, so its size is not known; mark it @skip(\"clone\")" \
     '@lifecycle struct F { void *a @owned; };'
 refuses "@destroy: 'a' points to a function" \
     '@destroy struct F { void (*@owned a)(void); };'
 refuses "@destroy: 'a' is _Atomic" '@destroy struct F { int *_Atomic a @owned; };'
-refuses "@clone: 'b' is an array without a length, which is not copied; mark it @clone_skip" \
+refuses "@clone: 'b' is an array without a length, which is not copied; mark it @skip(\"clone\")" \
     '@lifecycle struct F { int a; int b[]; };'
 refuses "'a' leads to a 'O', which ends in an array without a length" \
     'struct O { int n; int v[]; }; @lifecycle struct F { struct O *a @owned; };'
-refuses "@clone: 'n' is @clone_skip, but 'a' needs it as its length" \
-    '@lifecycle struct F { int *a @owned(n); int n @clone_skip; };'
+refuses "@clone: 'n' is @skip(\"clone\"), but 'a' needs it as its length" \
+    '@lifecycle struct F { int *a @owned(n); int n @skip("clone"); };'
 refuses "'u' is a union that owns something" \
     '@destroy struct F { union { int a; char *b @owned; } u; };'
 refuses "'(unnamed)' is a union that owns something" \

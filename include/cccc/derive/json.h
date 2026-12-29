@@ -27,7 +27,7 @@
  * | `@from_json` | `long T_from_json(const char *a, T *b)`, `T.from_json(a, &b)`: 0, the position of a mistake counted from 1, or -1 without memory |
  * | `@json` | both |
  * | `@json_name("key")` | on a member: its key |
- * | `@json_skip` | on a member: left out |
+ * | `@skip("json")` | on a member: left out |
  */
 
 #ifndef __CCCC_DERIVE_JSON_H
@@ -86,7 +86,7 @@ void __cccc_json_close(struct __cccc_derive *g, bool list) {
 __cccc_to_json(AttrTarget *target) {
     struct __cccc_derive g = {.mark  = "to_json",
                               .pair  = "from_json",
-                              .skip  = "json_skip",
+                              .skip  = "json",
                               .json  = true,
                               .check = __cccc_json_check,
                               .open  = __cccc_json_open,
@@ -99,7 +99,7 @@ __cccc_to_json(AttrTarget *target) {
 __cccc_from_json(AttrTarget *target) {
     struct __cccc_derive g = {.mark  = "from_json",
                               .pair  = "to_json",
-                              .skip  = "json_skip",
+                              .skip  = "json",
                               .json  = true,
                               .check = __cccc_json_check};
     __cccc_read_function(&g, target);
@@ -111,19 +111,14 @@ __cccc_json(AttrTarget *target) {
     __cccc_from_json(target);
 }
 
-[[cccc::comptime(attribute("json_skip"))]] void
-__cccc_json_skip(AttrTarget *target) {
-    __cccc_skip_mark(target, "json_skip");
-}
-
 [[cccc::comptime(attribute("json_name"))]] void
 __cccc_json_name(AttrTarget *target, Node *key) {
     __cccc_skip_mark(target, "json_name");
     const char *text = StringLiteralValue(key);
     if (!text || !*text)
         MacroErrorAt(key, "@json_name needs a string that is not empty");
-    if (MemberHasAttr(AttrTargetMember(target), "json_skip"))
-        MacroErrorAt(key, "'%s' is @json_skip, so @json_name has no effect",
+    if (__cccc_skips(AttrTargetMember(target), "json"))
+        MacroErrorAt(key, "'%s' is @skip(\"json\"), so @json_name has no effect",
                      AttrTargetName(target));
 }
 

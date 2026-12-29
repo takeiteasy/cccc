@@ -40,7 +40,7 @@ They are in `<cccc/derive/text.h>`. On an enum the same marks give
 `to_string` works as `snprintf`: it returns the length of the whole text, writes
 what fits and always ends it with a zero. `item.to_string(NULL, 0)` only measures.
 
-Members marked `@dump_skip` are left out of both directions.
+Members marked `@skip("dump")` are left out of both directions.
 
 ## Reading
 
@@ -76,7 +76,7 @@ too, both have to agree. That also holds for a length that is skipped:
 @from_string
 @destroy
 typedef struct {
-    int  n @dump_skip;                 // 3 for "{ v = { 1, 2, 3 } }"
+    int  n @skip("dump");                 // 3 for "{ v = { 1, 2, 3 } }"
     int *v @owned(n);
 } List;
 ```
@@ -113,7 +113,7 @@ long date_read(const char *s, Date *d) {
 
 ## What is refused
 
-These have to be marked `@dump_skip`:
+These have to be marked `@skip("dump")`:
 
 | Member | `@to_string` | `@from_string` |
 |---|---|---|

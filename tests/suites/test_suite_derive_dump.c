@@ -123,8 +123,8 @@ struct Late { int w; };
 @dump
 typedef struct {
     int shown;
-    int hidden @dump_skip;
-    union { int i; float f; } either @dump_skip;
+    int hidden @skip("dump");
+    union { int i; float f; } either @skip("dump");
 } Skips;
 @dump
 struct Nothing {};

@@ -50,7 +50,7 @@ expect_exit 0 "$(real_cc)" -w -c -o block.o block.gen.c
 # The same for the types <cccc/derive.h> brings.
 cat >derived.c <<'EOS2'
 #include <cccc/derive.h>
-@json @text @destroy typedef struct { char *s @owned; double _Complex z @json_skip; } T;
+@json @text @destroy typedef struct { char *s @owned; double _Complex z @skip("json"); } T;
 int main(void) { return 42; }
 EOS2
 expect_exit 0 "$CCCC" --emit=lowered -o derived.gen.c derived.c

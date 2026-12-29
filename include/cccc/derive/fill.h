@@ -84,7 +84,7 @@ void __cccc_read_skipped(struct __cccc_derive *g, Type *type, const char *in,
                 __cccc_read_skipped(g, MemberType(m), in, name);
             continue;
         }
-        if (!MemberHasAttr(m, g->skip))
+        if (!__cccc_skips(m, g->skip))
             continue;
         char *value =
             __cccc_default_of(g, m, __cccc_format("%s%s", name, MemberName(m)));
@@ -140,7 +140,7 @@ void __cccc_pair_lengths(struct __cccc_derive *g, Member **members, int count,
                                     : 0;
             if (other && !strcmp(other, length))
                 __CCCC_ERROR(g, "'%s' is the length of both '%s' and '%s'; mark "
-                                "one of them @%s",
+                                "one of them @skip(\"%s\")",
                              g->mark, length, MemberName(members[k]),
                              MemberName(members[j]), g->skip);
         }

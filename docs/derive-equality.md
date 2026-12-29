@@ -32,7 +32,7 @@ members that have to be left out.
 
 Padding between members never counts, unlike with `memcmp`.
 
-`@equals_skip` leaves a member out, for a cache or a counter. The length of an
+`@skip("equals")` leaves a member out, for a cache or a counter. The length of an
 array is compared even when its member is left out.
 
 ## Hashes

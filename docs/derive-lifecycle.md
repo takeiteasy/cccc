@@ -67,14 +67,14 @@ and replaces everything `destroy` would do for that member:
 ```c
 @lifecycle
 typedef struct {
-    @clone_skip
+    @skip("clone")
     FILE *log @owned @free_with(fclose);
     int   id;
 } Job;
 ```
 
 Nothing says how to copy such a member, so `@clone` wants it marked
-`@clone_skip`, which leaves it zero in the copy. `@clone_skip` works on any
+`@skip("clone")`, which leaves it zero in the copy. `@skip("clone")` works on any
 member. A `FILE *` or `DIR *` that is `@owned` without `@free_with` is an error.
 
 ## Struct members
@@ -120,10 +120,10 @@ that own each other call each other for every step.
 |---|---|---|
 | `void *p @owned` | Freed | Error: its size is not known |
 | A union that owns something | Error | Error |
-| `int v[];`, or a struct that ends in one | Left alone | Error, unless `@clone_skip` |
+| `int v[];`, or a struct that ends in one | Left alone | Error, unless `@skip("clone")` |
 | `_Atomic` pointer that is `@owned` | Error | Error |
 | A type with only one of `clone` and `destroy` | | Error |
-| The length of an array marked `@clone_skip` | | Error, unless the array is too |
+| The length of an array marked `@skip("clone")` | | Error, unless the array is too |
 
 Give a union a type of its own with both methods.
 

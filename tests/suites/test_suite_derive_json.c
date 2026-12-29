@@ -19,7 +19,7 @@ typedef struct {
     int   *words @owned(n);
     int    port = (8000 + 80);
     int    id @json_name("doc \"id\"\n");
-    int    cache @json_skip = 9;
+    int    cache @skip("json") = 9;
 } Doc;
 
 // Text and its position: every failure leaves the target alone.
@@ -185,7 +185,7 @@ typedef struct Tree {
     int          grid[2][2];
     struct { int x; struct { int y; } in; };
     char        *raw @owned(size);
-    int          size @json_skip;
+    int          size @skip("json");
     char *@owned *tags @owned(count);
     unsigned char count;
     struct Tree *left @owned;
@@ -298,7 +298,7 @@ typedef struct {
     char         *text @content;
     const double *v @content(n);
     int           n;
-    int          *skipped @json_skip;
+    int          *skipped @skip("json");
 } Written;
 
 @test void content(void) {
@@ -354,7 +354,7 @@ typedef struct {
 }
 
 @json @text typedef struct {} Empty;
-@json @text typedef struct { union { int a @json_skip @dump_skip; }; } Hidden;
+@json @text typedef struct { union { int a @skip("json", "dump"); }; } Hidden;
 
 @test void nothing_to_write(void) {
     Empty  e;

@@ -16,7 +16,7 @@ typedef struct {
     State       state @compare_order(1) @compare_desc; // finished tasks first
     int        *hours @content(days);
     int         days;
-    int         line @equals_skip @dump_skip; // where it was read
+    int         line @skip("equals", "dump"); // where it was read
 } Task;
 
 #define SLOTS 16

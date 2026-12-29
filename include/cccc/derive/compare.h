@@ -61,7 +61,7 @@ void __cccc_compare_scalar(struct __cccc_derive *g, Type *type, const char *a,
         MacroErrorAt(g->site,
                      "@compare: '%s' is a pointer, and addresses have no useful "
                      "order; mark it @content or @owned to compare what it "
-                     "points to, or @equals_skip",
+                     "points to, or @skip(\"equals\")",
                      name);
     if (kind == TK_BLOCK)
         __cccc_unsupported(g, name, "is a block, which has no order");
@@ -150,7 +150,7 @@ bool __cccc_compare_reversed(Member *member) {
 [[cccc::comptime(attribute("compare"))]] void
 __cccc_compare(AttrTarget *target) {
     struct __cccc_derive g = {.mark     = "compare",
-                              .skip     = "equals_skip",
+                              .skip     = "equals",
                               .scalar   = __cccc_compare_scalar,
                               .string   = __cccc_compare_string,
                               .own      = __cccc_compare_own,
@@ -171,8 +171,8 @@ __cccc_ordered(AttrTarget *target) {
 [[cccc::comptime]]
 void __cccc_compare_mark(AttrTarget *target, const char *mark) {
     __cccc_skip_mark(target, mark);
-    if (MemberHasAttr(AttrTargetMember(target), "equals_skip"))
-        MacroErrorAt(0, "'%s' is @equals_skip, so @compare leaves it out and "
+    if (__cccc_skips(AttrTargetMember(target), "equals"))
+        MacroErrorAt(0, "'%s' is @skip(\"equals\"), so @compare leaves it out and "
                         "@%s has no effect",
                      AttrTargetName(target), mark);
 }

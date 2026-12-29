@@ -26,7 +26,7 @@
  * | `@equals` | `bool T_equals(const T *a, const T *b)`, `a == b`, `a.equals(&b)` |
  * | `@hash` | `unsigned long long T_hash(const T *a)`, `a.hash()` |
  * | `@hashable` | both |
- * | `@equals_skip` | on a member: left out of both |
+ * | `@skip("equals")` | on a member: left out of both |
  */
 
 #ifndef __CCCC_DERIVE_EQUALITY_H
@@ -127,7 +127,7 @@ void __cccc_close_brace(struct __cccc_derive *g, const char *na,
 [[cccc::comptime(attribute("equals"))]] void
 __cccc_equals(AttrTarget *target) {
     struct __cccc_derive g = {.mark   = "equals",
-                              .skip   = "equals_skip",
+                              .skip   = "equals",
                               .scalar = __cccc_equals_scalar,
                               .string = __cccc_equals_string,
                               .own    = __cccc_equals_own,
@@ -196,7 +196,7 @@ void __cccc_hash_enter(struct __cccc_derive *g, const char *a, const char *b,
 [[cccc::comptime(attribute("hash"))]] void
 __cccc_hash(AttrTarget *target) {
     struct __cccc_derive g = {.mark   = "hash",
-                              .skip   = "equals_skip",
+                              .skip   = "equals",
                               .scalar = __cccc_hash_scalar,
                               .string = __cccc_hash_string,
                               .own    = __cccc_hash_own,

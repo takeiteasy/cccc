@@ -24,7 +24,7 @@
  * | Mark | Defines, for a struct `T` |
  * |---|---|
  * | `@dump` | `void T_dump(const T *a, FILE *out)`, `a.dump(out)` |
- * | `@dump_skip` | on a member: left out |
+ * | `@skip("dump")` | on a member: left out |
  */
 
 #ifndef __CCCC_DERIVE_DUMP_H
@@ -60,7 +60,7 @@ void __cccc_dump_close(struct __cccc_derive *g, bool list) {
 void __cccc_dump_function(AttrTarget *target, bool to_file) {
     struct __cccc_derive g = {.mark  = to_file ? "dump" : "to_string",
                               .pair  = to_file ? "to_string" : "dump",
-                              .skip  = "dump_skip",
+                              .skip  = "dump",
                               .open  = __cccc_dump_open,
                               .item  = __cccc_dump_item,
                               .close = __cccc_dump_close};

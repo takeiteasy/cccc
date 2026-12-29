@@ -24,8 +24,11 @@
  *
  * | Mark | Meaning |
  * |---|---|
- * | `@equals_skip` | `@equals`, `@hash` and `@compare` leave the member out |
- * | `@dump_skip` | `@dump` leaves the member out |
+ * | `@skip("equals")` | `@equals`, `@hash` and `@compare` leave the member out |
+ * | `@skip("dump")` | so do `@dump`, `@to_string` and `@from_string` |
+ * | `@skip("json")` | so do `@to_json` and `@from_json` |
+ * | `@skip("clone")` | the member is zero in the copy |
+ * | `@skip` | all of these; `@skip("json", "dump")` names several |
  */
 
 #ifndef __CCCC_DERIVE_COMMON_H
@@ -47,7 +50,7 @@
 // what messages call it, `v[]`.
 struct __cccc_derive {
     const char *mark; // "equals"
-    const char *skip; // the mark of members to leave out
+    const char *skip; // what @skip calls it, "equals"
     const char *type_name;
     Obj        *fn;
     Node       *site; // where errors point: the struct
@@ -176,10 +179,28 @@ bool __cccc_is_followed(Type *type) {
            (ParamHasAttr(type, "owned") || ParamHasAttr(type, "content"));
 }
 
+// Whether `m` is left out of `what`: @skip("what"), or @skip for everything.
+[[cccc::comptime]]
+bool __cccc_skips(Member *m, const char *what) {
+    for (int i = 0; i < MemberAttrCount(m); i++) {
+        if (strcmp(MemberAttrNameAt(m, i), "skip"))
+            continue;
+        int count = MemberAttrArgCountAt(m, i);
+        for (int k = 0; k < count; k++) {
+            const char *name = StringLiteralValue(MemberAttrArgAt(m, i, k));
+            if (name && !strcmp(name, what))
+                return true;
+        }
+        if (!count)
+            return true;
+    }
+    return false;
+}
+
 [[cccc::comptime]]
 void __cccc_unsupported(struct __cccc_derive *g, const char *name,
                         const char *what) {
-    MacroErrorAt(g->site, "@%s: '%s' %s; mark it @%s", g->mark, name, what,
+    MacroErrorAt(g->site, "@%s: '%s' %s; mark it @skip(\"%s\")", g->mark, name, what,
                  g->skip);
 }
 
@@ -286,7 +307,8 @@ void __cccc_walk_target(struct __cccc_derive *g, Type *base, const char *a,
     int kind = TypeKind(base);
     if (kind == TK_VOID || kind == TK_FUNC)
         MacroErrorAt(g->site,
-                     "@%s: '%s' points to %s, which has no value; mark it @%s",
+                     "@%s: '%s' points to %s, which has no value; mark it "
+                     "@skip(\"%s\")",
                      g->mark, name, kind == TK_VOID ? "void" : "a function",
                      g->skip);
 
@@ -354,7 +376,7 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
 bool __cccc_all_skipped(struct __cccc_derive *g, Type *type) {
     for (int i = 0; i < StructMemberCount(type); i++) {
         Member *m = StructMemberAt(type, i);
-        if (MemberName(m) ? !MemberHasAttr(m, g->skip)
+        if (MemberName(m) ? !__cccc_skips(m, g->skip)
                           : !MemberIsBitfield(m) &&
                                 !__cccc_all_skipped(g, MemberType(m)))
             return false;
@@ -374,10 +396,10 @@ int __cccc_collect(struct __cccc_derive *g, Type *type, Member **members,
             if (TypeKind(MemberType(m)) == TK_UNION)
                 MacroErrorAt(g->site,
                              "@%s: '%s' has an anonymous union; mark its "
-                             "members @%s",
+                             "members @skip(\"%s\")",
                              g->mark, name, g->skip);
             count = __cccc_collect(g, MemberType(m), members, count, name);
-        } else if (!MemberHasAttr(m, g->skip)) {
+        } else if (!__cccc_skips(m, g->skip)) {
             if (count == 512)
                 MacroErrorAt(g->site, "@%s: '%s' has more than 512 members",
                              g->mark, name);
@@ -525,14 +547,25 @@ void __cccc_skip_mark(AttrTarget *target, const char *mark) {
         MacroErrorAt(0, "@%s is for members", mark);
 }
 
-[[cccc::comptime(attribute("equals_skip"))]] void
-__cccc_equals_skip(AttrTarget *target) {
-    __cccc_skip_mark(target, "equals_skip");
-}
-
-[[cccc::comptime(attribute("dump_skip"))]] void
-__cccc_dump_skip(AttrTarget *target) {
-    __cccc_skip_mark(target, "dump_skip");
+[[cccc::comptime(attribute("skip"))]] void
+__cccc_skip(AttrTarget *target, ...) {
+    static const char *const known[] = {"equals", "dump", "clone", "json"};
+    __cccc_skip_mark(target, "skip");
+    Member *m    = AttrTargetMember(target);
+    int     last = MemberAttrCount(m) - 1;
+    while (strcmp(MemberAttrNameAt(m, last), "skip"))
+        last--;
+    for (int i = 0; i < MemberAttrArgCountAt(m, last); i++) {
+        Node       *arg   = MemberAttrArgAt(m, last, i);
+        const char *what  = StringLiteralValue(arg);
+        bool        found = false;
+        for (int k = 0; what && k < (int)(sizeof known / sizeof *known); k++)
+            found |= !strcmp(what, known[k]);
+        if (!found)
+            MacroErrorAt(arg, "@skip takes \"equals\", \"dump\", \"clone\" or "
+                              "\"json\", or nothing to leave the member out of "
+                              "all of them");
+    }
 }
 
 #endif // __CCCC_DERIVE_COMMON_H
