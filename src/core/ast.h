@@ -1011,6 +1011,9 @@ typedef struct NodeMisc {
     uint8_t pending_fpclass;
     // __builtin_tgmath on a comptime call: its candidate functions.
     struct Node *tgmath_fns;
+    // The argument a `$k` of a quote template stands for, until the finished
+    // template takes it.
+    struct Node *quoted_arg;
 } NodeMisc;
 
 /*!
@@ -1077,6 +1080,7 @@ struct Node {
     bool is_user_comma   : 1; // ND_COMMA written as `a, b` in source: an rvalue
     bool is_operator_seq : 1; // ND_COMMA `(t = lhs, f(t, rhs))` that fixes a
                               // bound operator's operand order
+    bool is_quote_placed : 1; // a finished quote template holds this argument
     // ND_STMT_EXPR built by build_atomic_fetch_op() for a fetch-and-op builtin:
     // the op (0 = not one). The VM runs the CAS loop; the serializer emits the
     // host builtin instead when it accepts the operand.

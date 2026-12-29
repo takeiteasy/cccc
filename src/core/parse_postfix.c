@@ -1022,6 +1022,19 @@ static void check_alignof_operand(VirtualMachine *vm, Token *tok, Type *ty) {
     else
         check_sizeof_operand(vm, tok, ty, "_Alignof");
 }
+
+// `$k` in a quote template parses as the argument itself, so that checks and
+// conversions around it see what it stands for.
+static Node *quoted_arg_use(VirtualMachine *vm, Node *arg) {
+    Node *use                          = node_clone(vm, arg);
+    use->next                          = NULL;
+    use->list_link                     = 0;
+    use->is_quote_placed               = false;
+    node_misc_mut(vm, use)->quoted_arg = arg;
+    return vm->compiler.unevaluated ? use
+                                    : vm->comptime_hooks->quoted_arg_use(vm, use);
+}
+
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok);
 
 // postfix = "(" type-name ")" "{" initializer-list "}"
@@ -3863,6 +3876,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
             return construction(vm, rest, tok, sc->type_def);
 
         if (sc) {
+            if (sc->quoted)
+                return quoted_arg_use(vm, sc->quoted);
             if (sc->var) {
                 Node *var_node = object_ref(vm, sc->var, tok);
                 if (sc->fn_ty)

@@ -1714,6 +1714,7 @@ static const ComptimeVmHooks comptime_vm_hooks = {
     .is_host_api     = hook_is_host_api,
     .ffi_check       = hook_ffi_check,
     .ffi_result      = hook_ffi_result,
+    .quoted_arg_use  = cccc_quoted_arg_use,
 };
 
 __attribute__((constructor)) static void install_comptime_vm_hooks(void) {

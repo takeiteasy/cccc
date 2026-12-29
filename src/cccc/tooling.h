@@ -49,6 +49,7 @@ typedef struct CcTooling {
     PreparseSeed    *session_seed; // in place of the input's, during a session
                                    // unit's or reload's expansion pass
     bool in_macro_expansion; // True during macro AST expansion pass
+    Obj *quote_fn; // the function around the quote template being parsed
     bool        macro_fns_compiled;  // True after compile_all_macros has run
     struct SyntaxAttempt *syntax_try; // the syntax macro case that is running
     CcRegionCarry         regions;

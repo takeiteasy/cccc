@@ -49,6 +49,9 @@ bool cccc_comptime_is_host_data(const char *name);
 void *cccc_comptime_host_data(VirtualMachine *vm, const char *name, void *addr,
                               size_t size);
 
+// ComptimeVmHooks.quoted_arg_use (reflection.c).
+Node *cccc_quoted_arg_use(VirtualMachine *vm, Node *use);
+
 // Stops compilation with an error when comptime code is running and its grant
 // mask does not cover `name`. No-op outside comptime.
 void cccc_comptime_enforce(VirtualMachine *vm, const void *func_ptr,

@@ -78,6 +78,7 @@ typedef struct {
     // A block-scope function declaration's type, visible only in its block;
     // NULL means var->ty.
     Type *fn_ty;
+    struct Node *quoted; // the argument a `$k` stands for in a quote
     // every field above must appear in VarScopeNode (compiler_types.h), same
     // order, as a leading prefix -- push_scope() (parse_core.c) allocates a
     // VarScopeNode and callers cast it to VarScope*. See VarScopeNode's own

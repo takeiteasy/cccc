@@ -5064,6 +5064,8 @@ static Obj *quote_push_placeholder(VirtualMachine *vm, Scope *sc, char *name,
         arena_alloc(&vm->compiler.parser_arena, sizeof(VarScopeNode));
     memset(snode, 0, sizeof(VarScopeNode));
     snode->var      = var;
+    if (arg_node && !node_is_stmt_kind(arg_node))
+        snode->quoted = arg_node;
     snode->name     = name;
     snode->name_len = name_len;
     snode->next     = sc->vars;
@@ -5087,7 +5089,27 @@ typedef struct {
     int    n_args;
     bool   stmt_used[64]; // a statement-kind $k already substituted once
     Node  *root;          // the template's root node
+    HashMap placed;       // use of an argument -> the node that takes its place
 } QuoteSubstState;
+
+static long long copy_key(const void *p) {
+    return (long long)(uintptr_t)p;
+}
+
+static Node *copy_node_for_reuse(VirtualMachine *vm, Node *n, bool in_block);
+
+// A use of `$k` in the finished template. The first one in any template holds
+// the argument's own nodes; later ones copy what cannot appear twice.
+static Node *quote_place_arg(QuoteSubstState *s, Node *use) {
+    Node *arg                               = node_misc(use)->quoted_arg;
+    node_misc_mut(s->vm, use)->quoted_arg   = NULL;
+    Node *placed = arg->is_quote_placed ? copy_node_for_reuse(s->vm, use, false)
+                                        : use;
+    arg->is_quote_placed = true;
+    hashmap_put_int(&s->placed, copy_key(use), placed);
+    hashmap_put_int(&s->placed, copy_key(placed), placed);
+    return placed;
+}
 
 // The argument index of `node` when it names a scalar placeholder, else -1.
 static int quote_placeholder_index(const QuoteSubstState *s,
@@ -5163,6 +5185,12 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
     if (!node)
         return NULL;
 
+    if (node_misc(node)->quoted_arg)
+        return quote_place_arg(s, node);
+    Node *placed = hashmap_get_int(&s->placed, copy_key(node));
+    if (placed)
+        return placed;
+
     // `$k;` with a statement argument: the statement replaces the whole
     // expression statement.
     if (node->kind == ND_EXPR_STMT) {
@@ -5188,8 +5216,6 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
         // Scalar placeholder $k → 1:1 replacement
         int k = quote_placeholder_index(s, node);
         if (k >= 0) {
-            if (!node_is_stmt_kind(s->arg_nodes[k]))
-                return s->arg_nodes[k];
             if (node != s->root)
                 error_tok(s->vm, node->tok,
                           "__builtin_quote: $%d is a statement; use it as "
@@ -5253,6 +5279,11 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
         quote_substitute(s, node_misc(node)->va_last);
     node_misc_mut(s->vm, node)->va_src =
         quote_substitute(s, node_misc(node)->va_src);
+
+    if (node->kind == ND_BLOCK_LITERAL && node_misc(node)->block_fn) {
+        ObjFn *fn = obj_fn_mut(s->vm, node_misc(node)->block_fn);
+        fn->body  = quote_substitute(s, fn->body);
+    }
 
     // body is a statement chain linked via ->next.
     // Splice placeholders in body position expand to N statements.
@@ -5334,14 +5365,9 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
             }
             node->args = head_val.next;
         } else {
-            // A comptime call holds `$k` itself in its list, so the caller's
-            // node is copied: linking it would lose the arguments after it.
             for (Node **a = &node->args; *a; a = &(*a)->next) {
                 Node *next = (*a)->next;
-                if (quote_placeholder_index(s, *a) >= 0)
-                    *a = node_clone(s->vm, quote_substitute(s, *a));
-                else
-                    *a = quote_substitute(s, *a);
+                *a         = quote_substitute(s, *a);
                 (*a)->next = next;
             }
         }
@@ -5359,7 +5385,7 @@ static Node *quote_substitute(QuoteSubstState *s, Node *node) {
 
 static void quote_rebind_macro_scope(VirtualMachine *vm, Node *node,
                                      Scope *old_scope, Scope *new_scope) {
-    if (!node)
+    if (!node || node_misc(node)->quoted_arg)
         return;
 
     if (node->kind == ND_MACRO_CALL &&
@@ -5543,6 +5569,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     QuoteSubstState subst;
     memset(&subst, 0, sizeof(subst));
     subst.vm        = vm;
+    Obj *saved_quote_fn       = cc_tooling(vm)->quote_fn;
+    cc_tooling(vm)->quote_fn  = vm->compiler.current_fn;
     subst.arg_nodes = nodes;
     subst.n_args    = (n < 64) ? n : 64;
 
@@ -5611,6 +5639,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     } else {
         result = cc_parse_expr(vm, &rest, toks);
     }
+    cc_tooling(vm)->quote_fn                     = saved_quote_fn;
     vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.cur_cleanup_chain      = saved_clean_chain;
     vm->compiler.cleanup_scope_depth    = saved_clean_depth;
@@ -5688,11 +5717,13 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     // 7. Substitute placeholder vars with caller-provided argument nodes
     subst.root = result;
     result     = quote_substitute(&subst, result);
+    hashmap_deinit(&subst.placed);
 
     // 7b. Re-apply parameter casts and validate arity for any ND_FUNCALL nodes
     //     that deferred their checks because a $@k splice placeholder was
     //     present.
-    recheck_spliced_funcalls(vm, result);
+    if (splice_mask)
+        recheck_spliced_funcalls(vm, result);
 
     // 8. Re-run add_type so spliced-in types propagate correctly
     add_type(vm, result);
@@ -5870,11 +5901,11 @@ typedef struct {
     int             n_gotos, cap_gotos;
     int             depth;
     bool            needs_fn; // the copy declares or clones a local
+    // For copy_node_for_reuse(): a refusal is recorded and the check goes on,
+    // and a jump out of the tree keeps its label.
+    bool            for_reuse, has_labels, has_locals, has_block;
+    const char     *refusal;
 } CopyCtx;
-
-static long long copy_key(const void *p) {
-    return (long long)(uintptr_t)p;
-}
 
 static void copy_ctx_free(CopyCtx *cx) {
     hashmap_deinit(&cx->seen);
@@ -5888,12 +5919,17 @@ static void copy_ctx_free(CopyCtx *cx) {
     free(cx->gotos);
 }
 
-static noreturn void copy_node_fail(CopyCtx *cx, const char *msg) {
+static void copy_node_fail(CopyCtx *cx, const char *msg) {
+    if (cx->for_reuse) {
+        if (!cx->refusal)
+            cx->refusal = arena_format(cx->vm, "%s", msg);
+        return;
+    }
     copy_ctx_free(cx);
     reflect_link_error(cx->vm, msg);
 }
 
-static noreturn void copy_node_refuse(CopyCtx *cx, const Node *n,
+static void copy_node_refuse(CopyCtx *cx, const Node *n,
                                       const char *why) {
     char buf[160];
     snprintf(buf, sizeof buf, "CopyNode cannot copy %s (%s)",
@@ -5939,11 +5975,13 @@ static bool copy_node_is_temp(const Obj *o) {
 }
 
 static void copy_node_define_label(CopyCtx *cx, char *label) {
+    cx->has_labels |= label != NULL;
     if (label && !hashmap_get_int(&cx->labels, copy_key(label)))
         hashmap_put_int(&cx->labels, copy_key(label), new_unique_name(cx->vm));
 }
 
 static void copy_node_declare(CopyCtx *cx, Obj *v) {
+    cx->has_locals |= v->is_local;
     hashmap_put_int(&cx->declared, copy_key(v), v);
 }
 
@@ -5979,10 +6017,16 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
     if (!n || hashmap_get_int(&cx->seen, copy_key(n)))
         return;
     hashmap_put_int(&cx->seen, copy_key(n), (void *)1);
-    if (++cx->depth > 4096)
+    if (++cx->depth > 4096) {
         copy_node_fail(cx, "CopyNode: tree is nested too deeply");
+        cx->depth--;
+        return;
+    }
 
-    if (!copy_node_kind_ok(n))
+    cx->has_block |= n->kind == ND_BLOCK_LITERAL;
+    // A comptime call that has yet to expand is copied with its arguments.
+    if (!copy_node_kind_ok(n) &&
+        !(cx->for_reuse && n->kind == ND_MACRO_CALL))
         copy_node_refuse(cx, n, "this kind of node is not supported");
     if (node_ctl(n)->init_tail)
         copy_node_refuse(cx, n, "this node kind is not supported");
@@ -6027,6 +6071,9 @@ static void copy_node_check(CopyCtx *cx, Node *n) {
                                         (size_t)cx->cap_gotos * sizeof(Node *));
                 }
                 cx->gotos[cx->n_gotos++] = n;
+            } else if (cx->for_reuse && node_ctl(n)->label &&
+                       !cc_tooling(cx->vm)->in_macro_expansion) {
+                copy_node_refuse(cx, n, "goto to a label outside the copy");
             }
             break;
         default:
@@ -6072,7 +6119,7 @@ static Obj *copy_node_obj(CopyCtx *cx, Obj *o) {
     vm->compiler.locals         = c;
     hashmap_put_int(&cx->objs, copy_key(o), c);
 
-    if (obj_attr(o)->cleanup_fn)
+    if (obj_attr(o)->cleanup_fn && !cx->for_reuse)
         for (int i = 0; i < cx->n_cvars; i++)
             if (cx->cvars[i] == o)
                 obj_attr_mut(vm, c)->cleanup_seq = cx->seq_base + 1 + i;
@@ -6119,12 +6166,43 @@ static Type *copy_node_type(CopyCtx *cx, Type *ty) {
 }
 
 // A jump's limit counts the cleanup variables declared before it; the copy's
-// variables are numbered after every existing one, in their original order.
+// variables are numbered after every existing one, in their original order. A
+// reuse copy keeps the numbers: it lands beside the original, so a jump out of
+// it leaves the same variables, and the two are never open together.
 static int copy_node_seq_limit(CopyCtx *cx, int limit) {
+    if (cx->for_reuse)
+        return limit;
     int before = 0;
     for (int i = 0; i < cx->n_cvars; i++)
         before += obj_attr(cx->cvars[i])->cleanup_seq < limit;
     return cx->seq_base + 1 + before;
+}
+
+// A macro call that has not run looks names up where it was written. In the
+// copy, the names of cloned locals stand for the clones.
+static Scope *copy_node_macro_scope(CopyCtx *cx, Scope *scope) {
+    VirtualMachine *vm  = cx->vm;
+    Scope          *own = NULL;
+    for (Scope *s = scope; s && s->next; s = s->next)
+        for (VarScopeNode *v = s->vars; v; v = v->next) {
+            if (!v->var || !hashmap_get_int(&cx->declared, copy_key(v->var)))
+                continue;
+            VarScope *seen = NULL;
+            for (Scope *t = scope; t && !seen; t = t->next)
+                seen = scope_find_var(t, v->name, v->name_len);
+            if (!seen || seen->var != v->var)
+                continue; // shadowed
+            if (!own) {
+                own       = arena_alloc(&vm->compiler.parser_arena, sizeof(Scope));
+                *own      = (Scope){.next = scope};
+            }
+            VarScopeNode *e = arena_alloc(&vm->compiler.parser_arena, sizeof(*e));
+            *e              = *v;
+            e->var          = copy_node_obj(cx, v->var);
+            e->next         = own->vars;
+            own->vars       = e;
+        }
+    return own ? own : scope;
 }
 
 static char *copy_node_label(CopyCtx *cx, char *label) {
@@ -6144,6 +6222,7 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
     hashmap_put_int(&cx->nodes, copy_key(n), c);
     c->next         = NULL;
     c->list_link    = LINK_FREE;
+    c->is_quote_placed = false;
     if (node_ctl(c)->goto_next || node_ctl(c)->case_next ||
         node_ctl(c)->default_case) {
         node_ctl_mut(cx->vm, c)->goto_next    = NULL;
@@ -6171,11 +6250,15 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
             // their loop.
             node_ctl_mut(cx->vm, c)->unique_label =
                 copy_node_label(cx, node_ctl(n)->unique_label);
-            if (node_ctl(n)->label &&
+            if (!cx->for_reuse && node_ctl(n)->label &&
                 node_ctl(c)->unique_label == node_ctl(n)->unique_label &&
                 !hashmap_get_int(&cx->labels,
                                  copy_key(node_ctl(n)->unique_label)))
                 node_ctl_mut(cx->vm, c)->unique_label = NULL;
+            break;
+        case ND_MACRO_CALL:
+            node_misc_mut(cx->vm, c)->macro_scope =
+                copy_node_macro_scope(cx, node_misc(n)->macro_scope);
             break;
         default:
             break;
@@ -6251,6 +6334,33 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
     return c;
 }
 
+// The second pass, once copy_node_check() has accepted the tree.
+static Node *copy_node_finish(CopyCtx *cx, Node *n) {
+    VirtualMachine *vm = cx->vm;
+    for (int i = 0; i < cx->n_gotos && !cx->for_reuse; i++) {
+        Node *g = cx->gotos[i];
+        if (!cc_tooling(vm)->in_macro_expansion &&
+            !hashmap_get_int(&cx->labels, copy_key(node_ctl(g)->unique_label)))
+            copy_node_refuse(cx, g, "goto to a label outside the copy");
+    }
+    cx->seq_base = vm->compiler.cleanup_seq;
+    if (!cx->for_reuse)
+        vm->compiler.cleanup_seq += cx->n_cvars;
+    Node *copy = copy_node_tree(cx, n);
+    // The deferred-init marker is matched by node identity (internal.h).
+    for (int i = 0; i < cx->n_clones; i++) {
+        Obj  *c = cx->clones[i];
+        Node *m =
+            obj_size(c)->deferred_vla_ptr_init
+                ? hashmap_get_int(&cx->nodes, copy_key(obj_size(c)->deferred_vla_ptr_init))
+                : NULL;
+        if (m)
+            obj_size_mut(vm, c)->deferred_vla_ptr_init = m;
+    }
+    copy_ctx_free(cx);
+    return copy;
+}
+
 CC_BUILTIN(__builtin_ast_copy_node, 1);
 Node *__builtin_ast_copy_node(Node *n) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -6259,27 +6369,39 @@ Node *__builtin_ast_copy_node(Node *n) {
     reflect_require(vm, n, "CopyNode: node");
     CopyCtx cx = {.vm = vm};
     copy_node_check(&cx, n);
-    for (int i = 0; i < cx.n_gotos; i++) {
-        Node *g = cx.gotos[i];
-        if (!cc_tooling(vm)->in_macro_expansion &&
-            !hashmap_get_int(&cx.labels, copy_key(node_ctl(g)->unique_label)))
-            copy_node_refuse(&cx, g, "goto to a label outside the copy");
+    return copy_node_finish(&cx, n);
+}
+
+// A later use of a quoted argument, or one in a block of the template. Labels
+// and locals of its own cannot appear twice or belong to two functions, so an
+// argument with either is copied. One without stays shared, as does one with
+// locals only that cannot be copied, outside a block.
+static Node *copy_node_for_reuse(VirtualMachine *vm, Node *n, bool in_block) {
+    CopyCtx cx = {.vm = vm, .for_reuse = true};
+    copy_node_check(&cx, n);
+    if (cx.refusal && (cx.has_labels ||
+                       (in_block && (cx.has_locals || cx.has_block)))) {
+        copy_ctx_free(&cx);
+        error_tok(vm, n->tok, "this macro argument is used %s and needs a copy: %s",
+                  in_block ? "in a block" : "twice", cx.refusal);
     }
-    cx.seq_base               = vm->compiler.cleanup_seq;
-    vm->compiler.cleanup_seq += cx.n_cvars;
-    Node *copy = copy_node_tree(&cx, n);
-    // The deferred-init marker is matched by node identity (internal.h).
-    for (int i = 0; i < cx.n_clones; i++) {
-        Obj  *c = cx.clones[i];
-        Node *m =
-            obj_size(c)->deferred_vla_ptr_init
-                ? hashmap_get_int(&cx.nodes, copy_key(obj_size(c)->deferred_vla_ptr_init))
-                : NULL;
-        if (m)
-            obj_size_mut(vm, c)->deferred_vla_ptr_init = m;
+    if (cx.refusal || !(cx.has_labels || cx.has_locals)) {
+        copy_ctx_free(&cx);
+        return n;
     }
-    copy_ctx_free(&cx);
-    return copy;
+    return copy_node_finish(&cx, n);
+}
+
+// In a block of the template the parser is filling the block's own locals, so
+// the copy's belong to it and are not captured.
+Node *cccc_quoted_arg_use(VirtualMachine *vm, Node *use) {
+    if (vm->compiler.current_fn == cc_tooling(vm)->quote_fn)
+        return use;
+    Node *arg                           = node_misc(use)->quoted_arg;
+    node_misc_mut(vm, use)->quoted_arg  = NULL;
+    Node *own                           = copy_node_for_reuse(vm, use, true);
+    node_misc_mut(vm, use)->quoted_arg  = arg;
+    return own;
 }
 
 // ============================================================================

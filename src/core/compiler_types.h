@@ -283,6 +283,8 @@ typedef struct ComptimeVmHooks {
     void (*ffi_result)(VirtualMachine *vm, const void *func_ptr,
                        const char *name, long long *args, int nargs,
                        long long *result);
+    // An evaluated `$k` of a quote template: the node to parse on with.
+    struct Node *(*quoted_arg_use)(VirtualMachine *vm, struct Node *use);
 } ComptimeVmHooks;
 extern const ComptimeVmHooks *cc_comptime_hooks_default;
 
@@ -568,6 +570,7 @@ typedef struct VarScopeNode {
     LayoutOp enum_layout_is_align;
     Type    *fn_ty; /**< Block-scope function declaration's own type (NULL means
                        var->ty). */
+    struct Node *quoted; /**< The argument a `$k` stands for in a quote. */
     // Additional fields for linked list
     char                *name;     /**< Variable or typedef name. */
     int                  name_len; /**< Length of name. */

@@ -50,6 +50,24 @@ Node *sum2(Node *a, Node *b) {
 }
 ```
 
+An expression placeholder acts as the argument written in its place, in
+parentheses. A bit-field keeps its promotions and has no address, `0` is a null
+pointer, and a constant can be an array length or a `case` label.
+
+Each use of `$N` evaluates the argument again. An argument with variables,
+loops or labels of its own is copied for every use after the first, and for a
+use inside a `^{ ... }` block of the template:
+
+```c
+[[cccc::comptime]]
+Node *twice(Node *v) {
+    return Quote("$1 + $1", v);    // v may be ({ for (...) ...; n; })
+}
+```
+
+What `CopyNode` cannot copy, such as a loop next to a `static` variable, is an
+error at the second use. Store the value in a variable and use that instead.
+
 Do not mix `$N` and `$$` in one template. Use `QuoteN(tmpl, nodes, count)`
 when splice nodes are already in an array.
 
