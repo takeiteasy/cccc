@@ -86,7 +86,7 @@ Arguments arrive as `Node *`, as at any [call site](macros-call-site.md); only a
 
 ## Comptime in constant expressions
 
-The parser expands a `Node *` comptime call wherever it needs a constant: `case` labels (including ranges), enumerator values, `_Static_assert` conditions and file-scope array lengths.
+The parser expands a `Node *` comptime call in `case` labels (including ranges), enumerator values, `_Static_assert` conditions and array lengths at file scope or in local `static` declarations.
 
 ```c
 [[cccc::comptime]] Node *PLUS(Node *a, Node *b) { return MakeBinary(NK_ADD, a, b); }
@@ -97,4 +97,4 @@ _Static_assert(PLUS(40, 2) == 42, "ok");
 switch (v) { case PLUS(20, 2): ... }
 ```
 
-The comptime program is compiled at the first such use. A block-scope length like `int v[PLUS(n, 1)]` stays a runtime VLA.
+The comptime program is compiled at the first such use. Inside a function, `static int z[PLUS(2, 3)]` has five elements. An automatic array like `int v[PLUS(n, 1)]` still has a runtime length.

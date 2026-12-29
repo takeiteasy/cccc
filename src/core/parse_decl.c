@@ -942,7 +942,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                   "constexpr is only supported for object definitions");
 
     DeclName dn;
-    Type    *ty = object_declarator(vm, &tok, tok, basety, &dn, true);
+    Type    *ty = object_declarator(vm, &tok, tok, basety, &dn, NULL);
     ty          = apply_var_attrs_to_type(vm, ty, attr);
     if (!dn.tok)
         error_tok(vm, dn.pos, "function name omitted");
@@ -1688,8 +1688,7 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
         first    = false;
 
         DeclName dn;
-        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn,
-                                        !attr->is_auto);
+        Type    *ty = object_declarator(vm, &tok, tok, basety, &dn, attr);
         if (!dn.tok)
             error_tok(vm, dn.pos, "variable name omitted");
         warn_unused_packed(vm, dn.own_packed);

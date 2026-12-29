@@ -1,6 +1,6 @@
 // Comptime macro calls are expanded where the parser needs a constant:
-// enumerator values, file-scope array lengths and _Static_assert. A call used
-// as a block-scope array length stays a runtime (VLA) length.
+// enumerator values, static array lengths and _Static_assert. An automatic
+// array can still use a runtime (VLA) length.
 
 #pragma cccc comptime include <cccc/reflection.h>
 [[cccc::comptime]]
@@ -30,11 +30,20 @@ static int vla_sum(int n) {
 }
 
 int main(void) {
+    static int z[FOUR()];
+    static int grid[2][PLUS(1, 2)] = {{1}, {2, 3, 4}};
+    static int (grouped)[FOUR()];
     if (A != 4 || B != 5 || C != 6)
         return 1;
     if (sizeof(table) != 5 * sizeof(int))
         return 2;
     if (vla_sum(3) != 6)
         return 3;
+    if (sizeof(z) != 4 * sizeof(int))
+        return 4;
+    if (sizeof(grid) != 6 * sizeof(int) || grid[1][2] != 4)
+        return 5;
+    if (sizeof(grouped) != 4 * sizeof(int))
+        return 6;
     return 42;
 }
