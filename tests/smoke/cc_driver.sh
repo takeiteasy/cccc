@@ -1,16 +1,16 @@
 # tools/cccc-cc takes a gcc-style command line: a Makefile builds with CC=tools/cccc-cc.
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DRIVER=$ROOT/tools/cccc-cc
-EXAMPLE=$ROOT/examples
+PROJECT=$ROOT/tests/smoke/cc_driver
 . "$(dirname "$0")/lib.sh"
 
 command -v python3 >/dev/null 2>&1 || { echo "skip: no python3"; exit 0; }
 command -v make >/dev/null 2>&1 || { echo "skip: no make"; exit 0; }
 export CCCC
 
-cp "$EXAMPLE"/make_* .
+cp "$PROJECT"/* .
 
-# The example project builds and runs.
+# The project builds and runs.
 expect_exit 0 make -f make_Makefile CC="$DRIVER"
 expect_exit 42 ./app
 grep -q '^make_main.o: make_main.c' make_main.d || fail "make_main.d lacks the make_main.o rule"
