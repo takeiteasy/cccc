@@ -76,7 +76,8 @@ before is not freed, so pass a struct that owns nothing.
 - A missing key is a mistake, found at the closing `}`, unless the member has a
   default. A key that is there twice is one too.
 - A number that does not fit its member is a mistake, such as `300` for an
-  `unsigned char` or `1.5` for an `int`. `null` is NaN for a `float` or `double`.
+  `unsigned char` or `1.5` for an `int`. So is one outside the member's
+  [`@range`](derive-validate.md). `null` is NaN for a `float` or `double`.
 - An enum constant can be its name or its number.
 - A string that does not fit its `char` array is a mistake, as is `\u0000` in one
   without a length.

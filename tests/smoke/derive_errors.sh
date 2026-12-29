@@ -124,3 +124,43 @@ refuses "'destroy' for 'struct I' has to be declared before" \
 headers='#include <cccc/derive/lifecycle.h>'
 refuses "@destroy needs #include <stdlib.h>" '@destroy struct F { char *a @owned; };'
 refuses "@clone needs #include <stdlib.h>" '@clone struct F { char *a @owned; };'
+
+headers='#include <cccc/derive/validate.h>
+#include <cccc/methods.h>'
+refuses "'a' takes one @range(min, max)" 'struct F { int a @range(1); };'
+refuses "'a' takes one @range(min, max)" \
+    'struct F { int a @range(0, 1) @range(0, 2); };'
+refuses "'a': @range needs two constants" 'struct F { int n; int a @range(1, n); };'
+refuses "'a': @range needs two constants" \
+    'struct F { int n; float a @range(1, n); };'
+refuses "'a' is a whole number, so its @range takes whole numbers" \
+    'struct F { int a @range(0, 1.5); };'
+refuses "'a': the @range ends before it starts" 'struct F { int a @range(5, 1); };'
+refuses "'a': the @range ends before it starts" \
+    'struct F { double a @range(1.5, 0); };'
+for member in 'unsigned char a @range(0, 256)' 'signed char a @range(-129, 5)' \
+    'unsigned a @range(-1, 5)' 'int a : 4 @range(-3, 8)' \
+    'long long a @range(0, 18446744073709551615ull)'; do
+    refuses "'a' cannot hold this end of its @range" "struct F { $member; };"
+done
+refuses "'a': an end of @range takes 64 bits at most" \
+    'struct F { __int128 a @range(-5, 18446744073709551615ull); };'
+for member in 'bool a' '_Atomic int a' 'struct { int x; } a' 'void *a'; do
+    refuses "'a': @range is for numbers and enums" \
+        "struct F { $member @range(0, 1); };"
+done
+refuses "'a': @range is not for text" 'struct F { char a[4] @range(0, 1); };'
+refuses "@range is for members" 'int f(int a @range(0, 1));'
+refuses "'a' has a @range but nothing says that what it points to" \
+    '@validate struct F { int *a @range(0, 1); };'
+ranged='typedef struct { int x @range(0, 1); } I;'
+for member in 'const int a @range(0, 1)' 'const I a' 'const I *a @content'; do
+    refuses "@clamp: 'a' is const; mark it @skip(\"validate\")" \
+        "$ranged @clamp struct F { $member; };"
+done
+refuses "@validate: 'F' has an anonymous union" \
+    '@validate struct F { union { int a @range(0, 1); float b; }; };'
+refuses "@validate needs a struct" '@validate union F { int a @range(0, 1); };'
+refuses "whose own 'validate' (ok) has to return a const char *" \
+    'typedef struct { int v; } I; @method(validate) bool ok(const I *i);
+     @validate struct F { I a; };'

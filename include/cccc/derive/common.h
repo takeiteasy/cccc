@@ -29,6 +29,7 @@
  * | `@skip("json")` | so do `@to_json` and `@from_json` |
  * | `@skip("serialize")` | so do `@serialize` and `@deserialize` |
  * | `@skip("clone")` | the member is zero in the copy |
+ * | `@skip("validate")` | `@validate` and `@clamp` leave the member out |
  * | `@skip` | all of these; `@skip("json", "dump")` names several |
  */
 
@@ -67,6 +68,8 @@ struct __cccc_derive {
     int         extras;
     const char *pair;    // the function a type has along with its own `mark`
     bool        json;
+    Member     *member; // the one being handled
+    const char *called; // and what messages call it
 
     void (*scalar)(struct __cccc_derive *g, Type *type, const char *a,
                    const char *b, const char *name);
@@ -85,6 +88,8 @@ struct __cccc_derive {
     void (*open)(struct __cccc_derive *g, const char *type_name);
     void (*item)(struct __cccc_derive *g, Member *member, bool first);
     void (*close)(struct __cccc_derive *g, bool list);
+    // Optional: whether the function has anything to do for a member.
+    bool (*wants)(struct __cccc_derive *g, Member *member);
     // Optional: the members to handle, before anything is written.
     void (*check)(struct __cccc_derive *g, Member **members, int count);
     // Optional: the order of `count` members, and which are swapped.
@@ -119,6 +124,12 @@ void __cccc_put(struct __cccc_derive *g, const char *text) {
 
 #define __CCCC_PUT(g, ...) __cccc_put(g, __cccc_format(__VA_ARGS__))
 
+// A cast to the type of `to`, for a value whose range is checked after it.
+[[cccc::comptime]]
+char *__cccc_cast_like(const char *to, bool bits) {
+    return __cccc_format("(__typeof__(%s%s))", to, bits ? " + 0" : "");
+}
+
 // Part 0 or 1 of the complex number `a`, as a double or long double.
 [[cccc::comptime]]
 char *__cccc_complex_part(Type *type, const char *a, int part) {
@@ -131,16 +142,21 @@ char *__cccc_complex_part(Type *type, const char *a, int part) {
                          a, part);
 }
 
-// The value of constant `i` of enum `type`.
+// `value` as a literal of 64 bits, unsigned if `without` a sign.
 [[cccc::comptime]]
-char *__cccc_enum_value(Type *type, int i) {
-    long long value = EnumValue(type, i);
-    if (TypeIsUnsigned(type))
+char *__cccc_whole(long long value, bool without) {
+    if (without)
         return __cccc_format("%lluull", (unsigned long long)value);
     // The smallest one has no literal of its own.
     return value < -9223372036854775807ll
                ? __cccc_format("(-9223372036854775807ll - 1)")
                : __cccc_format("%lldll", value);
+}
+
+// The value of constant `i` of enum `type`.
+[[cccc::comptime]]
+char *__cccc_enum_value(Type *type, int i) {
+    return __cccc_whole(EnumValue(type, i), TypeIsUnsigned(type));
 }
 
 [[cccc::comptime]]
@@ -335,7 +351,8 @@ void __cccc_walk_target(struct __cccc_derive *g, Type *base, const char *a,
         // Its own function comes with its definition.
         char *callee = __cccc_format("%s_%s", TypeCName(base), g->mark);
         Obj  *own    = FnPrototype(callee, TypeReturnType(ObjType(g->fn)));
-        Type *self   = __cccc_unkept(MakePointer(MakeConst(base)));
+        Type *self   = __cccc_unkept(
+            MakePointer(g->changes ? base : MakeConst(base)));
         if (!TypeParamCount(ObjType(own))) {
             Type *mine = ObjType(g->fn);
             FnAddParam(own, "a", self);
@@ -372,12 +389,17 @@ void __cccc_walk_pointer(struct __cccc_derive *g, Member *m, const char *in_a,
                        __cccc_format("%s%s", in_b, MemberName(m)), name, na, nb);
 }
 
-// Whether every member of the anonymous union `type` is left out.
+[[cccc::comptime]]
+bool __cccc_left_out(struct __cccc_derive *g, Member *m) {
+    return __cccc_skips(m, g->skip) || (g->wants && !g->wants(g, m));
+}
+
+// Whether every member of the anonymous struct or union `type` is left out.
 [[cccc::comptime]]
 bool __cccc_all_skipped(struct __cccc_derive *g, Type *type) {
     for (int i = 0; i < StructMemberCount(type); i++) {
         Member *m = StructMemberAt(type, i);
-        if (MemberName(m) ? !__cccc_skips(m, g->skip)
+        if (MemberName(m) ? !__cccc_left_out(g, m)
                           : !MemberIsBitfield(m) &&
                                 !__cccc_all_skipped(g, MemberType(m)))
             return false;
@@ -400,7 +422,7 @@ int __cccc_collect(struct __cccc_derive *g, Type *type, Member **members,
                              "members @skip(\"%s\")",
                              g->mark, name, g->skip);
             count = __cccc_collect(g, MemberType(m), members, count, name);
-        } else if (!__cccc_skips(m, g->skip)) {
+        } else if (!__cccc_left_out(g, m)) {
             if (count == 512)
                 MacroErrorAt(g->site, "@%s: '%s' has more than 512 members",
                              g->mark, name);
@@ -440,6 +462,8 @@ void __cccc_walk_struct(struct __cccc_derive *g, Type *type, const char *a,
         const char *field  = MemberName(m);
         const char *called = __cccc_format("%s%s", name, field);
         const char *first = a, *second = b;
+        g->member = m;
+        g->called = called;
         if (g->reversed && g->reversed(m)) {
             first  = b;
             second = a;
@@ -551,7 +575,7 @@ void __cccc_skip_mark(AttrTarget *target, const char *mark) {
 [[cccc::comptime(attribute("skip"))]] void
 __cccc_skip(AttrTarget *target, ...) {
     static const char *const known[] = {"equals", "dump", "clone", "json",
-                                        "serialize"};
+                                        "serialize", "validate"};
     __cccc_skip_mark(target, "skip");
     Member *m    = AttrTargetMember(target);
     int     last = MemberAttrCount(m) - 1;
@@ -565,8 +589,8 @@ __cccc_skip(AttrTarget *target, ...) {
             found |= !strcmp(what, known[k]);
         if (!found)
             MacroErrorAt(arg, "@skip takes \"equals\", \"dump\", \"clone\", "
-                              "\"json\" or \"serialize\", or nothing to leave the "
-                              "member out of all of them");
+                              "\"json\", \"serialize\" or \"validate\", or nothing "
+                              "to leave the member out of all of them");
     }
 }
 

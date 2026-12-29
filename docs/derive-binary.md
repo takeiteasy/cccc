@@ -59,6 +59,7 @@ before is not freed, so pass a struct that owns nothing.
 
 - Every length is checked against the bytes that are left before memory is
   allocated, so damaged data is safe to read.
+- A number outside the [`@range`](derive-validate.md) of its member is a mistake.
 - All `b` bytes have to be used. For several records in a row, store the size of each.
 - Other structs may be inside one another up to 1000 deep. Writing has no such
   limit, so a deeper tree can be written but not read. A list linked by one member,
@@ -78,6 +79,7 @@ at byte 1:
 | Another array length or bit-field width | Refused |
 | The struct a pointer leads to moved from below this one to above it, or back | Refused |
 | A skipped member | Still read |
+| Another `@range` | Still read, if the numbers are in it |
 | A constant added to an enum | Still read |
 | The constants of an enum in another order | **Still read, with the wrong meaning** |
 

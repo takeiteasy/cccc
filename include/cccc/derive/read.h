@@ -568,6 +568,15 @@ char *__cccc_read_name(struct __cccc_derive *g, const char *type_name,
                          g->json ? "json" : "string");
 }
 
+// Refuses the number just read into `to` when it is not in its @range.
+[[cccc::comptime]]
+void __cccc_read_check(struct __cccc_derive *g, Type *type, const char *to,
+                       bool bits) {
+    char *out = __cccc_out_of_range(g, type, to, bits, 0);
+    if (out)
+        __CCCC_PUT(g, "if (%s) return __cccc_in_unfit($1);", out);
+}
+
 [[cccc::comptime]]
 void __cccc_read_integer(struct __cccc_derive *g, Type *type, const char *to,
                          bool bits) {
@@ -585,7 +594,7 @@ void __cccc_read_integer(struct __cccc_derive *g, Type *type, const char *to,
     char *wide = width == 128 ? "unsigned __int128"
                               : __cccc_format("unsigned _BitInt(%d)", width);
     __CCCC_PUT(g, "{ %s v = 0, most = (%s)-1; most = most %s;"
-                  "  __cccc_in_space($1);"
+                  "  __cccc_in_space($1); $1->token = $1->at;"
                   "  const char *p = $1->at, *end = __cccc_number_end(p, true);"
                   "  if (!end) return 1;"
                   "  bool below = *p == '-'; p += below;"
@@ -615,7 +624,8 @@ void __cccc_read_enum(struct __cccc_derive *g, Type *type, const char *to,
                       "  { %s = %s; found = %s; }",
                    __cccc_literal(EnumValueName(type, i)), to, value, fits);
     }
-    __cccc_put(g, "if (!found) { $1->at = word.begin; return 1; } }");
+    __cccc_put(g, "if (!found) { $1->at = word.begin; return 1; }"
+                  "$1->token = word.begin; }");
 }
 
 // Reads struct `type` with its own function, if it has one.
@@ -765,9 +775,11 @@ void __cccc_read_value(struct __cccc_derive *g, Type *type, const char *to,
                       "  %s = v; if (v - v == 0 && %s - %s != 0)"
                       "    return __cccc_in_unfit($1); }",
                    to, to, to);
+        __cccc_read_check(g, type, to, false);
     } else if (__cccc_is_real(type)) {
         __CCCC_PUT(g, "if (__cccc_in_real($1, sizeof(%s), (void *)&%s)) return 1;",
                    to, to);
+        __cccc_read_check(g, type, to, false);
     } else if (kind == TK_COMPLEX) {
         if (g->json)
             __cccc_unsupported(g, name, "is _Complex");
@@ -776,10 +788,12 @@ void __cccc_read_value(struct __cccc_derive *g, Type *type, const char *to,
                    to, to);
     } else if (kind == TK_ENUM && EnumValueCount(type)) {
         __cccc_read_enum(g, type, to, bits);
+        __cccc_read_check(g, type, to, bits);
     } else if ((kind >= TK_BOOL && kind <= TK_PTR) || kind == TK_BITINT) {
         if (g->json && TypeSize(type) > 8)
             __cccc_unsupported(g, name, "is an integer of more than 64 bits");
         __cccc_read_integer(g, type, to, bits);
+        __cccc_read_check(g, type, to, bits);
     } else {
         __cccc_unsupported(g, name, "has a type it does not support");
     }
@@ -790,6 +804,7 @@ void __cccc_read_member(struct __cccc_derive *g, Type *type, Member *m,
                         const char *in, const char *name) {
     const char *to     = __cccc_format("%s%s", in, MemberName(m));
     const char *called = __cccc_format("%s%s", name, MemberName(m));
+    g->member          = m;
     if (!MemberHasAttr(m, "owned")) {
         if (MemberHasAttr(m, "content"))
             __cccc_unsupported(g, called, "is @content, and nothing would free "
@@ -888,6 +903,14 @@ void __cccc_read_struct(struct __cccc_derive *g, Type *type, const char *in,
         if (value)
             __cccc_store_default(g, members[i], to, value);
         __cccc_put(g, "}");
+        g->member = members[i];
+        char *out = __cccc_out_of_range(g, MemberType(members[i]), to,
+                                        MemberIsBitfield(members[i]), 0);
+        if (out)
+            __CCCC_PUT(g, "if ((seen%d[%d] || %s) && %s)"
+                          "  { $1->at = seen%d[%d] ? at%d_%d : $1->at - 1;"
+                          "    return 1; }",
+                       id, i, array, out, id, i, id, i);
     }
     __cccc_put(g, "}");
     g->depth--;

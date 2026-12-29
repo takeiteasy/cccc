@@ -34,6 +34,7 @@ INPUT                   = include/cccc/building.h \
                            include/cccc/derive/binary.h \
                            include/cccc/derive/text.h \
                            include/cccc/derive/enum.h \
+                           include/cccc/derive/validate.h \
                            include/cccc/operators.h \
                            src/core/cccc.h \
                            include/cccc/comptime/handles.h \

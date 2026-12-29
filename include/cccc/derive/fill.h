@@ -27,15 +27,10 @@
 #define __CCCC_DERIVE_FILL_H
 
 #include <cccc/derive/lifecycle.h>
+#include <cccc/derive/range.h>
 #ifdef __CCCC__
 #pragma cccc comptime
 #endif
-
-// A cast to the type of `to`, for a value whose range is checked after it.
-[[cccc::comptime]]
-char *__cccc_cast_like(const char *to, bool bits) {
-    return __cccc_format("(__typeof__(%s%s))", to, bits ? " + 0" : "");
-}
 
 // The default of member `m` as a splice of the body, or NULL.
 [[cccc::comptime]]

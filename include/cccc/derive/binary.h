@@ -673,6 +673,9 @@ void __cccc_load_whole(struct __cccc_derive *g, Type *type, const char *to,
                value);
     if (array)
         __CCCC_PUT(g, "|| (%s && (%s > 0 ? %s : 0) != had)", array, value, value);
+    char *out = __cccc_out_of_range(g, type, to, bits, 0);
+    if (out)
+        __CCCC_PUT(g, "|| %s", out);
     __CCCC_PUT(g, ") { %s = %shad; return __cccc_bytes_back($2, %d); } }", to, cast,
                size);
 }
@@ -685,6 +688,14 @@ void __cccc_load_list(struct __cccc_derive *g, Type *base, const char *to,
         __CCCC_PUT(g, "if (__cccc_bytes_take($2, (void *)%s, %d, %d * (%s)))"
                       "  return 1;",
                    to, TypeSize(base) / parts, parts, count);
+        int   k   = g->loops++;
+        char *out = __cccc_out_of_range(g, base, __cccc_format("%s[i%d]", to, k),
+                                        false, 0);
+        if (out)
+            __CCCC_PUT(g, "for (long long i%d = 0; i%d < %s; i%d++) if (%s)"
+                          "  { $2->at -= (size_t)(%s - i%d) * sizeof *%s;"
+                          "    return 1; }",
+                       k, k, count, k, out, count, k, to);
         return;
     }
     int id = g->loops++;
@@ -784,6 +795,9 @@ void __cccc_load_value(struct __cccc_derive *g, Type *type, const char *to,
         int parts = TypeKind(type) == TK_COMPLEX ? 2 : 1;
         __CCCC_PUT(g, "if (__cccc_bytes_take($2, (void *)&%s, %d, %d)) return 1;",
                    to, size / parts, parts);
+        char *out = __cccc_out_of_range(g, type, to, false, 0);
+        if (out)
+            __CCCC_PUT(g, "if (%s) return __cccc_bytes_back($2, %d);", out, size);
         break;
     }
     case __CCCC_AS_TEXT:
@@ -849,6 +863,7 @@ void __cccc_load_members(struct __cccc_derive *g, Type *type, const char *in,
         const char *to     = __cccc_format("%s%s", in, MemberName(m));
         const char *called = __cccc_format("%s%s", name, MemberName(m));
         bool        bits   = MemberIsBitfield(m);
+        g->member          = m;
         if (__cccc_is_link(g, to))
             continue;
         if (!__cccc_is_marked_pointer(m)) {

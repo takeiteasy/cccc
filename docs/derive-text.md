@@ -59,7 +59,8 @@ before is not freed, so pass a struct that owns nothing.
   mistakes. A missing one with a [default](constructors.md#default-values) gets
   that instead, as does a member that is skipped. Without a default, a skipped
   member is zero.
-- A number that does not fit its member is a mistake.
+- A number that does not fit its member, or is outside its
+  [`@range`](derive-validate.md), is a mistake.
 - An enum constant can be its name or its number.
 - At most 1000 structs and lists may be inside one another. That takes a few megabytes of
   stack when the struct is large, more than a thread may have.

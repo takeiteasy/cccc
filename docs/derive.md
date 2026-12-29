@@ -39,6 +39,7 @@ a.dump(stdout);                        // Item { id = 1, name = "ann" }
 | `@json` | `@to_json` and `@from_json` | the same | |
 | `@serialize`, `@deserialize` | `a.serialize(buf, size)`, `T.deserialize(buf, size, &a)` | `<cccc/derive/binary.h>` | [derive-binary.md](derive-binary.md) |
 | `@binary` | `@serialize` and `@deserialize` | the same | |
+| `@validate`, `@clamp` | `a.validate()`, `a.clamp()`, for members with `@range` | `<cccc/derive/validate.h>` | [derive-validate.md](derive-validate.md) |
 
 `<cccc/derive.h>` includes all of them; a header of its own compiles
 faster. `--plugin=derive` includes `<cccc/derive.h>` in every input instead. A
@@ -151,6 +152,7 @@ typedef struct Node {
 | `"dump"` | `@dump`, and the [text](derive-text.md) |
 | `"json"` | [`@to_json` and `@from_json`](derive-json.md) |
 | `"serialize"` | [`@serialize` and `@deserialize`](derive-binary.md) |
+| `"validate"` | [`@validate` and `@clamp`](derive-validate.md) |
 | `"clone"` | [A copy](derive-lifecycle.md#members-that-need-more-than-free), where it is zero |
 
 `@destroy` frees a skipped `@owned` member all the same. A struct that is read gets
