@@ -1259,9 +1259,17 @@ typedef struct ObjSize {
     Node *deferred_vla_ptr_init;
 } ObjSize;
 
+// The member that initialized the union at `offset` of a global.
+typedef struct UnionInit {
+    struct UnionInit *next;
+    Member           *mem;
+    int               offset;
+} UnionInit;
+
 // Global variable initializer data.
 typedef struct ObjInit {
     Relocation *rel;
+    UnionInit  *unions, *last_union; // by offset, but for designators
     Node       *init_expr; // For constexpr: AST of initializer expression
     void
         *constexpr_init;   // For constexpr: private Initializer tree; also used

@@ -2157,9 +2157,21 @@ static void write_bitfield_init(VirtualMachine *vm, Initializer *init,
 
 static void finalize_macro_gvar_init(VirtualMachine *vm, Obj *var);
 
-static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
-                                   Initializer *init, Type *ty, char *buf,
-                                   int offset) {
+static void note_union_init(VirtualMachine *vm, Obj *var, Member *mem,
+                            int offset) {
+    ObjInit   *data = obj_init_mut(vm, var);
+    UnionInit *note = arena_alloc(&vm->compiler.parser_arena, sizeof *note);
+    *note           = (UnionInit){.mem = mem, .offset = offset};
+    if (data->last_union)
+        data->last_union->next = note;
+    else
+        data->unions = note;
+    data->last_union = note;
+}
+
+static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
+                                   Relocation *cur, Initializer *init, Type *ty,
+                                   char *buf, int offset) {
     if (init->replaced && ty->size > 0)
         memset(buf + offset, 0, ty->size);
 
@@ -2172,7 +2184,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
         Node        *src       = init->expr;
         Initializer *src_const = constexpr_init_for_node(src);
         if (src_const) {
-            cur = write_gvar_data(vm, cur, src_const, ty, buf, offset);
+            cur = write_gvar_data(vm, var, cur, src_const, ty, buf, offset);
         } else if (src->kind == ND_VAR && src->var &&
                    src->var->is_compound_literal) {
             if (src->var->has_pending_macro_init)
@@ -2190,6 +2202,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                 cur->next  = nr;
                 cur        = nr;
             }
+            for (UnionInit *u = obj_init(src->var)->unions; u; u = u->next)
+                note_union_init(vm, var, u->mem, offset + u->offset);
             // Fall through to the designators that override parts of it.
         } else {
             error_tok(vm, src->tok,
@@ -2200,8 +2214,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     if (ty->kind == TY_ARRAY) {
         int sz = ty->base->size;
         for (int i = 0; i < ty->array_len; i++)
-            cur = write_gvar_data(vm, cur, init->children[i], ty->base, buf,
-                                  offset + sz * i);
+            cur = write_gvar_data(vm, var, cur, init->children[i], ty->base,
+                                  buf, offset + sz * i);
         return cur;
     }
 
@@ -2211,7 +2225,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
                 write_bitfield_init(vm, init->children[mem->idx], mem,
                                     buf + offset);
             } else {
-                cur = write_gvar_data(vm, cur, init->children[mem->idx],
+                cur = write_gvar_data(vm, var, cur, init->children[mem->idx],
                                       mem->ty, buf, offset + mem->offset);
             }
         }
@@ -2221,12 +2235,13 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Relocation *cur,
     if (ty->kind == TY_UNION) {
         if (!init->mem)
             return cur;
+        note_union_init(vm, var, init->mem, offset);
         if (init->mem->is_bitfield) {
             write_bitfield_init(vm, init->children[init->mem->idx], init->mem,
                                 buf + offset);
             return cur;
         }
-        return write_gvar_data(vm, cur, init->children[init->mem->idx],
+        return write_gvar_data(vm, var, cur, init->children[init->mem->idx],
                                init->mem->ty, buf, offset);
     }
 
@@ -2522,7 +2537,7 @@ void gvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var) {
     if (is_decimal(var->ty) && init->expr) {
         obj_init_mut(vm, var)->init_expr = init->expr;
     } else {
-        write_gvar_data(vm, &head, init, var->ty, buf, 0);
+        write_gvar_data(vm, var, &head, init, var->ty, buf, 0);
         obj_set_rel(vm, var, head.next);
     }
     var->init_data = buf;
@@ -2551,7 +2566,7 @@ static void finalize_macro_gvar_init(VirtualMachine *vm, Obj *var) {
     Relocation head = {};
     char      *buf  = arena_alloc(&vm->compiler.parser_arena, var->ty->size);
     memset(buf, 0, var->ty->size);
-    write_gvar_data(vm, &head, init, var->ty, buf, 0);
+    write_gvar_data(vm, var, &head, init, var->ty, buf, 0);
     var->init_data = buf;
     obj_set_rel(vm, var, head.next);
     // Clear the temporary storage.

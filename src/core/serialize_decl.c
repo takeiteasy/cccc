@@ -1080,6 +1080,8 @@ Obj *serialize_find_global(VirtualMachine *vm, const char *name) {
 // init_data -- a pointer-sized initializer slot that names a symbol (`&x`,
 // a string literal, a function pointer, ...) has its raw bytes zeroed by
 // write_gvar_data() (parse.c) and the real target recorded here instead.
+// TODO(#663): a linear search per pointer, use an array sorted by offset
+// if large tables show it.
 static Relocation *serialize_find_reloc(Obj *var, int offset) {
     for (Relocation *r = obj_init(var)->rel; r; r = r->next)
         if (r->offset == offset)
@@ -1245,14 +1247,6 @@ static void serialize_reloc_init(FILE *f, VirtualMachine *vm,
             (long long)rel->addend);
 }
 
-// The bits of `m` that an initializer for it can set.
-static int member_value_bits(const Member *m) {
-    return m->is_bitfield             ? m->bit_width
-           : m->ty->kind == TY_BOOL   ? 1
-           : m->ty->kind == TY_BITINT ? m->ty->bit_width
-                                      : m->ty->size * 8;
-}
-
 // The integer in the `width` bits from bit `start` of var's image.
 static void serialize_bits_init(FILE *f, const Obj *var, int start, int width,
                                 bool is_signed) {
@@ -1292,9 +1286,270 @@ static void serialize_bitfield_init(FILE *f, VirtualMachine *vm, Obj *var,
                         !m->ty->is_unsigned && m->ty->kind != TY_BOOL);
 }
 
+// The bits of `m` that an initializer for it can set.
+static int member_value_bits(const Member *m) {
+    return m->is_bitfield             ? m->bit_width
+           : m->ty->kind == TY_BOOL   ? 1
+           : m->ty->kind == TY_BITINT ? m->ty->bit_width
+                                      : m->ty->size * 8;
+}
+
+// ---- The member a union's initializer is printed through ----
+
+// What printing an object keeps of its stored bits, over the bytes of the
+// outermost union being looked at.
+typedef struct {
+    SerializeContext *ctx;
+    Obj              *var;
+    int               base;
+    unsigned char    *bits; // one bit per stored bit
+    bool              names;   // instead mark what any member can name
+    bool              any_nan; // count a NaN whose payload is lost as kept
+} KeptBits;
+
+static void mark_kept(KeptBits *k, int start, int width) {
+    start -= k->base * 8;
+    for (int b = start; b < start + width; b++)
+        k->bits[b / 8] |= 1 << b % 8;
+}
+
+// A NaN prints as the quiet or signaling one with no payload.
+static bool nan_prints_exactly(const char *p, int size) {
+    uint64_t bits = 0;
+    memcpy(&bits, p, size);
+    if (size == 4)
+        return bits == 0x7FC00000 || bits == 0x7FA00000;
+    return bits == 0x7FF8000000000000 || bits == 0x7FF4000000000000;
+}
+
+static bool is_nan_image(const char *p, int size) {
+    if (size == 2) {
+        uint16_t half;
+        memcpy(&half, p, sizeof half);
+        return isnan(cccc_f16_to_double(half));
+    }
+    float  single;
+    double dbl;
+    if (size == 4) {
+        memcpy(&single, p, sizeof single);
+        return isnan(single);
+    }
+    memcpy(&dbl, p, sizeof dbl);
+    return isnan(dbl);
+}
+
+// The bits above a _BitInt's width all repeat its sign or are all 0.
+static bool bitint_is_extended(const char *p, const Type *ty) {
+    int  width = ty->bit_width;
+    bool sign  = !ty->is_unsigned && p[(width - 1) / 8] >> (width - 1) % 8 & 1;
+    bool ones = true, zeros = true;
+    for (int b = width; b < ty->size * 8; b++)
+        *(p[b / 8] >> b % 8 & 1 ? &zeros : &ones) = false;
+    return zeros || (sign && ones);
+}
+
+static Member *union_init_member(SerializeContext *ctx, Obj *var, Type *ty,
+                                 int offset, bool *exact);
+
+static void mark_member(KeptBits *k, const Member *m, int offset);
+
+static void mark_type(KeptBits *k, Type *ty, int offset) {
+    const char *p = k->var->init_data + offset;
+    if (is_struct_or_union(ty) && type_needs_opaque_storage(ty)) {
+        mark_kept(k, offset * 8, ty->size * 8); // printed byte by byte
+        return;
+    }
+    switch (ty->kind) {
+        case TY_ARRAY:
+            for (int i = 0; i < ty->array_len; i++)
+                mark_type(k, ty->base, offset + i * ty->base->size);
+            return;
+        case TY_STRUCT:
+            for (Member *m = type_agg(ty)->members; m; m = m->next)
+                mark_member(k, m, offset);
+            return;
+        case TY_UNION:
+            if (k->names) {
+                for (Member *m = type_agg(ty)->members; m; m = m->next)
+                    mark_member(k, m, offset);
+            } else {
+                bool    exact;
+                Member *m = union_init_member(k->ctx, k->var, ty, offset,
+                                              &exact);
+                if (m)
+                    mark_member(k, m, offset);
+            }
+            return;
+        case TY_COMPLEX:
+            mark_type(k, ty->base, offset);
+            mark_type(k, ty->base, offset + ty->base->size);
+            return;
+        case TY_FLOAT16:
+        case TY_FLOAT:
+        case TY_DOUBLE:
+        case TY_LDOUBLE: {
+            // A long double is stored as a double.
+            int size = ty->size < 8 ? ty->size : 8;
+            if (k->names || k->any_nan || !is_nan_image(p, size) ||
+                nan_prints_exactly(p, size))
+                mark_kept(k, offset * 8, size * 8);
+            return;
+        }
+        case TY_BOOL:
+            mark_kept(k, offset * 8, k->names ? 8 : 1);
+            return;
+        case TY_BITINT:
+            mark_kept(k, offset * 8,
+                      !k->names && bitint_is_extended(p, ty) ? ty->size * 8
+                                                             : ty->bit_width);
+            return;
+        default:
+            mark_kept(k, offset * 8, ty->size * 8);
+    }
+}
+
+static void mark_member(KeptBits *k, const Member *m, int offset) {
+    if (m->is_bitfield && m->name)
+        mark_kept(k, (offset + m->offset) * 8 + m->bit_offset, m->bit_width);
+    else if (!m->is_bitfield)
+        mark_type(k, m->ty, offset + m->offset);
+}
+
+// Whether `ty` at `offset` prints the address stored at `at`.
+static bool keeps_reloc(SerializeContext *ctx, Obj *var, Type *ty, int offset,
+                        int at) {
+    if (at < offset || at >= offset + ty->size)
+        return false;
+    if (is_struct_or_union(ty) && type_needs_opaque_storage(ty))
+        return true;
+    if (ty->kind == TY_ARRAY) {
+        int i = (at - offset) / ty->base->size;
+        return i < ty->array_len &&
+               keeps_reloc(ctx, var, ty->base, offset + i * ty->base->size, at);
+    }
+    if (ty->kind == TY_STRUCT) {
+        for (Member *m = type_agg(ty)->members; m; m = m->next)
+            if (!m->is_bitfield &&
+                keeps_reloc(ctx, var, m->ty, offset + m->offset, at))
+                return true;
+        return false;
+    }
+    if (ty->kind == TY_UNION) {
+        bool    exact;
+        Member *m = union_init_member(ctx, var, ty, offset, &exact);
+        return m && !m->is_bitfield && keeps_reloc(ctx, var, m->ty, offset, at);
+    }
+    return at == offset && ty->size == sizeof(void *) &&
+           (ty->base || is_integer(ty) || ty->kind == TY_NULLPTR_T);
+}
+
+// Whether printing the union `ty` at `offset` through `m` reproduces it.
+// TODO(#663): searches all of var's relocations.
+static bool member_keeps_union(SerializeContext *ctx, Obj *var, Type *ty,
+                               int offset, const Member *m, bool any_nan) {
+    for (Relocation *r = obj_init(var)->rel; r; r = r->next)
+        if (r->offset >= offset && r->offset < offset + ty->size &&
+            (m->is_bitfield || !keeps_reloc(ctx, var, m->ty, offset, r->offset)))
+            return false;
+    unsigned char *kept = calloc(2, ty->size);
+    if (!kept)
+        error("out of memory");
+    unsigned char *named = kept + ty->size;
+    mark_member(&(KeptBits){ctx, var, offset, kept, .any_nan = any_nan}, m,
+                offset);
+    mark_type(&(KeptBits){ctx, var, offset, named, .names = true}, ty, offset);
+    bool all = true;
+    for (int i = 0; all && i < ty->size; i++)
+        all = !(var->init_data[offset + i] & named[i] & ~kept[i]);
+    free(kept);
+    return all;
+}
+
+// The member noted by the parser for the union at `offset`. A global is printed
+// in the order its notes are in, so the search goes on where the last ended.
+static Member *noted_union_member(SerializeContext *ctx, Obj *var, Type *ty,
+                                  int offset) {
+    const UnionInit *first = obj_init(var)->unions;
+    if (ctx->union_var != var || !ctx->union_at) {
+        ctx->union_var = var;
+        ctx->union_at  = first;
+    }
+    const UnionInit *u = ctx->union_at;
+    if (!u)
+        return NULL;
+    do {
+        if (u->offset == offset)
+            for (Member *m = type_agg(ty)->members; m; m = m->next)
+                if (m == u->mem) {
+                    ctx->union_at = u;
+                    return m;
+                }
+        u = u->next ? u->next : first;
+    } while (u != ctx->union_at);
+    return NULL;
+}
+
+static bool union_is_zero(Obj *var, Type *ty, int offset) {
+    for (int i = offset; i < offset + ty->size; i++)
+        if (var->init_data[i])
+            return false;
+    for (Relocation *r = obj_init(var)->rel; r; r = r->next)
+        if (r->offset >= offset && r->offset < offset + ty->size)
+            return false;
+    return true;
+}
+
+// Whether the host stores the values of `ty` as cccc does. It extends the sign
+// of a wide _BitInt, and its long double may be wider than a double.
+static bool stored_as_host(Type *ty) {
+    if (ty->kind == TY_ARRAY || ty->kind == TY_COMPLEX)
+        return stored_as_host(ty->base);
+    if (is_struct_or_union(ty)) {
+        for (Member *m = type_agg(ty)->members; m; m = m->next)
+            if (!m->is_bitfield && !stored_as_host(m->ty))
+                return false;
+        return true;
+    }
+    return !(ty->kind == TY_LDOUBLE && ty->size > 8) &&
+           !(ty->kind == TY_BITINT && !ty->is_unsigned && ty->size == 16 &&
+             ty->bit_width < 128);
+}
+
+// The member to print the union `ty` at `offset` of var's image through: the
+// largest that reproduces it, so that no byte is left to the host. Where cccc's
+// bytes are not the host's, only the member that initialized it will do. NULL
+// if it only has unnamed bit-fields. Clears *exact if none reproduces it.
+static Member *union_init_member(SerializeContext *ctx, Obj *var, Type *ty,
+                                 int offset, bool *exact) {
+    Member *members = type_agg(ty)->members, *largest = NULL;
+    *exact          = true;
+    // The first of the members with the most value bits.
+    for (Member *m = members; m; m = m->next)
+        if ((m->name || !m->is_bitfield) &&
+            (!largest || member_value_bits(m) > member_value_bits(largest)))
+            largest = m;
+    if (!largest || union_is_zero(var, ty, offset))
+        return largest;
+    Member *noted = noted_union_member(ctx, var, ty, offset);
+    if (noted && (!stored_as_host(noted->ty) || !stored_as_host(largest->ty)))
+        largest = noted;
+    for (int any_nan = 0; any_nan < 2; any_nan++) {
+        if (member_keeps_union(ctx, var, ty, offset, largest, any_nan))
+            return largest;
+        if (noted && member_keeps_union(ctx, var, ty, offset, noted, any_nan))
+            return noted;
+        for (Member *m = members; m; m = m->next)
+            if ((m->name || !m->is_bitfield) &&
+                member_keeps_union(ctx, var, ty, offset, m, any_nan))
+                return m;
+    }
+    *exact = false;
+    return largest;
+}
+
 // TY_STRUCT's member walk, factored out of serialize_init_bytes
-// so a TY_UNION's largest-member reconstruction (below) can share it -- a
-// union whose largest member is itself a struct/union recurses back into
+// so a TY_UNION's reconstruction (below) can share it -- a
+// union whose printed member is itself a struct/union recurses back into
 // this same function rather than serialize_init_bytes()'s own bracing.
 static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
                                       SerializeContext *ctx, Obj *var, Type *ty,
@@ -1305,45 +1560,33 @@ static void serialize_agg_member_list(FILE *f, VirtualMachine *vm,
         // caller's own enclosing braces (already printed) are enough;
         // matches serialize_init_bytes()'s own TY_UNION short-circuit for
         // an empty union reached directly (as an object, not as an
-        // anonymous member). Must come before the `!largest` check below,
-        // which is a genuine internal-inconsistency error, not this
-        // ordinary case.
+        // anonymous member).
         if (ty->size == 0)
             return;
-        // Reconstruct via the member with the most value bits (first on a tie):
-        // they all start at bit 0, so none has bits past it, and
-        // gvar_initializer() (parse_init.c) zeroes the padding.
-        Member *largest = NULL;
-        for (Member *m = type_agg(ty)->members; m; m = m->next)
-            if ((m->name || !m->is_bitfield) &&
-                (!largest || member_value_bits(m) > member_value_bits(largest)))
-                largest = m;
-        if (!largest)
+        bool    exact;
+        Member *m = union_init_member(ctx, var, ty, offset, &exact);
+        if (!m)
             return; // only unnamed bit-fields: nothing to initialize
-        for (int i = offset + (largest->is_bitfield ? bitfield_span(largest)
-                                                    : largest->ty->size);
-             i < offset + ty->size; i++)
-            if (var->init_data[i] != 0 || serialize_find_reloc(var, i))
-                serialize_fail(vm, var->tok, "cannot serialize initializer for "
-                               "global '%s' in native mode: union's padding "
-                               "past its largest member is unexpectedly "
-                               "non-zero (internal inconsistency)", var->name);
-        if (largest->name) {
+        if (!exact)
+            serialize_fail(vm, var->tok, "cannot serialize initializer for "
+                           "global '%s' in native mode: no single member of a "
+                           "union in it holds all of its bytes", var->name);
+        if (m->name) {
             if (!*first)
                 fprintf(f, ", ");
             *first = false;
-            fprintf(f, ".%.*s = ", largest->name->len, largest->name->loc);
-            if (largest->is_bitfield)
-                serialize_bitfield_init(f, vm, var, largest, offset);
+            fprintf(f, ".%.*s = ", m->name->len, m->name->loc);
+            if (m->is_bitfield)
+                serialize_bitfield_init(f, vm, var, m, offset);
             else
-                serialize_init_bytes(f, vm, ctx, var, largest->ty, offset);
+                serialize_init_bytes(f, vm, ctx, var, m->ty, offset);
         } else {
-            // the largest member is itself anonymous -- flatten
+            // the member is itself anonymous -- flatten
             // through its own fields (or, if it's a union too, its own
-            // largest member) as transparent designators in THIS same
+            // member) as transparent designators in THIS same
             // brace level (C11 6.7.2.1p13), rather than a nested union
             // dispatch this function's caller never sees.
-            serialize_agg_member_list(f, vm, ctx, var, largest->ty, offset,
+            serialize_agg_member_list(f, vm, ctx, var, m->ty, offset,
                                       first);
         }
         return;

@@ -320,6 +320,9 @@ typedef struct {
     // Pointer relocations of the global being printed that
     // serialize_opaque_init could not place in an initializer;
     // serialize_var_definition emits a startup constructor storing them.
+    // Where the last lookup in a global's union notes ended.
+    const Obj       *union_var;
+    const UnionInit *union_at;
     RelocPatch *patches;
     int         patches_len;
     int         patches_cap;

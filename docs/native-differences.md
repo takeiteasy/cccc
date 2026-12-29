@@ -9,6 +9,7 @@ Constructs with VM-only semantics are a compile error rather than divergent C:
 | Construct | Notes |
 |---|---|
 | Pointer in a union, or at a misaligned offset, of a `_Thread_local` or function-local global with a wide `_BitInt` bit-field | See [wide bit-fields](#wide-_bitint-bit-fields) |
+| A static union with bytes from `GlobalVarSetInitData` that no single member holds | Initialize it through a member, or use a member that covers the whole union |
 | `__builtin_pc_function_name`, `__builtin_pc_source_location` | VM source-map builtins |
 
 `_Decimal32/64/128` pass through as GNU decimal syntax: gcc accepts it, and clang gets a guarded `#error` with a clear message.
