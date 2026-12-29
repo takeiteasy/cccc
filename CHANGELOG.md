@@ -36,6 +36,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- A comptime call works as the length of a `static` array inside a function: `static int z[FOUR()];`.
 - `MacroErrorAt`, `MacroWarningAt` and `MacroNoteAt` on quoted code, and so the borrow checker, report the line of the call that made it instead of `<quote>:1`.
 - A floating-point comparison whose result is unused, such as `f < 9;`, no longer makes later zeros read as 1 under `cccc run`.
 - `$1` in quoted code acts as the argument written in its place. A bit-field keeps its promotions and cannot have its address taken, `0` works as a null pointer, constants work as array lengths and `case` labels, and `$1` works in a `^{ ... }` block. An argument with loops, labels or variables of its own can be used more than once; the result was wrong under `cccc run`. See [macros-quoting.md](docs/macros-quoting.md#quasi-quoting).
