@@ -1079,8 +1079,8 @@ def main(argv=None):
                 res = run_capture(run_argv, left)
                 timed_out = res.timed_out
                 rc = res.returncode
-                out = res.out
-                err = res.err
+                out += res.out
+                err += res.err
             else:
                 timed_out = True
                 rc = None
