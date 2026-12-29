@@ -82,6 +82,7 @@ int main(void) {
 | **Methods** | `<cccc/methods.h>`: functions in a struct's body, `v.len()` and `Vec2.make(1, 2)` ([methods.md](docs/methods.md)) |
 | **Arguments** | `<cccc/arguments.h>`: `f(1, .c = 3)` and `int b @default(41)` ([arguments.md](docs/arguments.md)) |
 | **Constructors** | `<cccc/constructors.h>`: `Vec2(3, .y = 4)`, `int y = 0;` in a struct and `@ctor` ([constructors.md](docs/constructors.md)) |
+| **`new` and `delete`** | `<cccc/new.h>`: `new Vec2(3, 4)` on the heap, and `delete v`, which calls `destroy` ([new.md](docs/new.md)) |
 | **Generated functions** | `<cccc/derive.h>`: `@equals`, `@hash`, `@compare`, `@dump`, `@clone` and `@destroy` write `==`, a hash, `<`, printing, copying and freeing from a struct's members, `@json` and `@text` write a struct out and read it back, and `@to_string` names enum constants ([derive.md](docs/derive.md)) |
 | **Checked pointers** | `@single`, `@array`, `@ntarray` and `@count(n)` bound pointers and arrays, checked at run time in the VM and in native builds ([checked-pointers.md](docs/checked-pointers.md)) |
 | **Borrow checker** | Finds use after free, double free and leaks when compiling, and `@borrowed` code refuses what cannot be proven ([borrow.md](docs/borrow.md)) |
@@ -247,6 +248,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [methods.md](docs/methods.md) | `v.len()` and `T.make()`: functions in structs, `@method`, `@static_method` |
 | [arguments.md](docs/arguments.md) | `f(.b = 2)` and `int b @default(41)`: keyed arguments and parameter defaults |
 | [constructors.md](docs/constructors.md) | `Vec2(3, 4)`, `int y = 0;` in a struct and `@ctor`: constructing structs and unions |
+| [new.md](docs/new.md) | `new Vec2(3, 4)` and `delete v`: structs on the heap |
 | [derive.md](docs/derive.md) | `@equals`, `@hash`, `@compare`, `@dump`, `@clone`, `@json` and others: functions generated from a struct's members |
 | [derive-equality.md](docs/derive-equality.md) | What `==` and the hash of a struct cover |
 | [derive-compare.md](docs/derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |

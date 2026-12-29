@@ -27,6 +27,7 @@ A file includes the headers it uses, such as `#include <cccc/testing.h>`.
 | @ref methods.h "cccc/methods.h" | Call functions on structs as `v.len()` and `T.make()` | [methods](https://github.com/takeiteasy/cccc/blob/trunk/docs/methods.md) |
 | @ref arguments.h "cccc/arguments.h" | Name arguments, `f(.b = 2)`, and give parameters defaults | [arguments](https://github.com/takeiteasy/cccc/blob/trunk/docs/arguments.md) |
 | @ref constructors.h "cccc/constructors.h" | Construct structs as `vec2(3, 4)`, with member defaults | [constructors](https://github.com/takeiteasy/cccc/blob/trunk/docs/constructors.md) |
+| @ref new.h "cccc/new.h" | Heap structs: `new T(...)` and `delete p` | [new](https://github.com/takeiteasy/cccc/blob/trunk/docs/new.md) |
 | @ref derive.h "cccc/derive.h" | Generate functions from the members of a struct | [derive](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive.md) |
 | @ref equality.h "cccc/derive/equality.h" | `==` and a hash: `@equals`, `@hash` | [derive-equality](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-equality.md) |
 | @ref compare.h "cccc/derive/compare.h" | `<` and `<=>`: `@compare` | [derive-compare](https://github.com/takeiteasy/cccc/blob/trunk/docs/derive-compare.md) |

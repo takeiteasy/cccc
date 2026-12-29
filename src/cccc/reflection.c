@@ -2660,6 +2660,13 @@ static Token *written_call(VirtualMachine *vm) {
     return tok;
 }
 
+// Where to report at `tok`: for quoted code, the call that made it.
+static Token *report_site(Token *tok) {
+    while (tok->file && tok->file->quoted_by)
+        tok = tok->file->quoted_by;
+    return tok;
+}
+
 // `tok` carrying the notes MacroNoteAt left, for the report made at it.
 static Token *take_notes(VirtualMachine *vm, Token *tok) {
     ExpansionFrame *notes = vm ? cc_tooling(vm)->notes : NULL;
@@ -2695,7 +2702,7 @@ void __builtin_macro_note_at(Node *node, const char *fmt, ...) {
     memset(note, 0, sizeof *note);
     note->kind            = EXPANSION_NOTE;
     note->name            = arena_strdup(vm, buf);
-    note->call_tok        = node->tok;
+    note->call_tok        = report_site(node->tok);
     ExpansionFrame **last = &cc_tooling(vm)->notes;
     while (*last)
         last = &(*last)->parent;
@@ -2712,7 +2719,7 @@ void __builtin_macro_report_at(Node *node, const char *fmt, ...) {
     va_end(ap);
 
     if (node && node->tok)
-        error_tok_recover(vm, take_notes(vm, node->tok), "%s", buf);
+        error_tok_recover(vm, take_notes(vm, report_site(node->tok)), "%s", buf);
     else
         builtin_error(vm, "%s", buf);
 }
@@ -2727,7 +2734,7 @@ void __builtin_macro_error_at(Node *node, const char *fmt, ...) {
     va_end(ap);
 
     if (node && node->tok)
-        error_tok(vm, take_notes(vm, node->tok), "%s", buf);
+        error_tok(vm, take_notes(vm, report_site(node->tok)), "%s", buf);
     else
         builtin_error(vm, "%s", buf);
 }
@@ -2745,7 +2752,7 @@ void __builtin_macro_warning_at(Node *node, const char *fmt, ...) {
         warn_tok(vm, take_notes(vm, written_call(vm)), CCCC_WARN_CCCC_MACRO, "%s",
                  buf);
     } else if (node && node->tok) {
-        warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_CCCC_MACRO, "%s", buf);
+        warn_tok(vm, take_notes(vm, report_site(node->tok)), CCCC_WARN_CCCC_MACRO, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_CCCC_MACRO)) {
         bool as_error =
             (vm->warnings_as_errors &&
@@ -2771,7 +2778,7 @@ void __builtin_macro_user_warning_at(Node *node, const char *fmt, ...) {
         warn_tok(vm, take_notes(vm, written_call(vm)), CCCC_WARN_ATTRIBUTES, "%s",
                  buf);
     } else if (node && node->tok) {
-        warn_tok(vm, take_notes(vm, node->tok), CCCC_WARN_ATTRIBUTES, "%s", buf);
+        warn_tok(vm, take_notes(vm, report_site(node->tok)), CCCC_WARN_ATTRIBUTES, "%s", buf);
     } else if (vm && (vm->compiler.warnings & CCCC_WARN_ATTRIBUTES)) {
         bool as_error =
             (vm->warnings_as_errors &&
@@ -5555,6 +5562,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
             return NULL;
         convert_pp_tokens(vm, toks);
     }
+    if (vm->compiler.comptime.macro_call_tok)
+        toks->file->quoted_by = written_call(vm);
 
     // 2. Scan, validate mixing, rewrite $$ / $@ / $@N
     uint64_t splice_mask = 0;

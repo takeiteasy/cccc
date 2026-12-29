@@ -40,6 +40,8 @@ doc->destroy();
 free(doc);
 ```
 
+[`delete doc`](new.md) does both.
+
 To run it at the end of a scope, use [`cleanup`](attributes-cleanup.md):
 
 ```c

@@ -47,7 +47,7 @@ A bug is certain when every path that reaches the line has it. Each `return` is 
 
 ## Saying Who Frees It
 
-libc functions such as `malloc`, `strdup`, `fopen`, `getline` and `free` are known. For your own, write the marks after the `*`:
+libc functions such as `malloc`, `strdup`, `fopen`, `getline` and `free` are known, and so are [`new` and `delete`](new.md). For your own, write the marks after the `*`:
 
 ```c
 char *@owned           make_name(void);          // the caller has to free it

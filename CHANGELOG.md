@@ -16,6 +16,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- **`new` and `delete`**, with `#include <cccc/new.h>`: `new Vec2(3, 4)` constructs a struct on the heap, `NULL` when memory runs out, and `delete v` calls its `destroy` method and frees it. Names of your own hide both words. See [new.md](docs/new.md).
 - **Words as prefix operators**: `@operator("twice", prefix)` on a function, comptime ones included, makes `twice x` call it. A name in scope hides the word. See [macros-operators.md](docs/macros-operators.md#words).
 - **`--emit=cbmc`** prints a program as C for the CBMC model checker, with `assert` as a property to prove and errors at your own file and line. See [cbmc.md](docs/cbmc.md).
 - **`@equals`, `@hash` and `@dump`** generate `==`, a hash and printing from the members of a struct, with `#include <cccc/derive.h>`. They follow pointers marked `@owned` or `@content`, also inside a type, `char *@owned *names @owned(n)`, and use the functions a member's type has of its own. See [derive.md](docs/derive.md).
@@ -31,6 +32,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `MacroErrorAt`, `MacroWarningAt` and `MacroNoteAt` on quoted code, and so the borrow checker, report the line of the call that made it instead of `<quote>:1`.
 - A floating-point comparison whose result is unused, such as `f < 9;`, no longer makes later zeros read as 1 under `cccc run`.
 - `$1` in quoted code acts as the argument written in its place. A bit-field keeps its promotions and cannot have its address taken, `0` works as a null pointer, constants work as array lengths and `case` labels, and `$1` works in a `^{ ... }` block. An argument with loops, labels or variables of its own can be used more than once; the result was wrong under `cccc run`. See [macros-quoting.md](docs/macros-quoting.md#quasi-quoting).
 - A `static inline` function called only from quoted code, a block or a cleanup function is compiled. Under `cccc run`, the call hung, crashed or gave a wrong value.

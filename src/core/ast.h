@@ -53,6 +53,7 @@ typedef struct File {
                              // paths
     bool is_cccc_api;        // one of cccc's own comptime headers (cccc/...)
     const struct File *included_by; // the file whose #include read it first
+    struct Token *quoted_by; // the comptime call whose Quote() this text is
     int  include_next_start; // search-path index where #include_next and
                              // __has_include_next begin; 0 searches all
 

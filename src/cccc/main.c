@@ -818,6 +818,7 @@ static const char *bundled_plugin(const char *name) {
            : !strcmp(name, "arguments") ? "cccc/arguments.h"
            : !strcmp(name, "operators") ? "cccc/operators.h"
            : !strcmp(name, "constructors") ? "cccc/constructors.h"
+           : !strcmp(name, "new")          ? "cccc/new.h"
            : !strcmp(name, "derive")       ? "cccc/derive.h"
                                         : NULL;
 }

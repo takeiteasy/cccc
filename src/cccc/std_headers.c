@@ -32,6 +32,7 @@ EMBED_DECL(std_operators_h, "include/cccc/operators.h");
 EMBED_DECL(std_methods_h, "include/cccc/methods.h");
 EMBED_DECL(std_arguments_h, "include/cccc/arguments.h");
 EMBED_DECL(std_constructors_h, "include/cccc/constructors.h");
+EMBED_DECL(std_new_h, "include/cccc/new.h");
 EMBED_DECL(std_derive_h, "include/cccc/derive.h");
 EMBED_DECL(std_derive_common_h, "include/cccc/derive/common.h");
 EMBED_DECL(std_derive_equality_h, "include/cccc/derive/equality.h");
@@ -97,6 +98,7 @@ void cccc_register_private_headers(void) {
     cc_register_library_header("cccc/methods.h", std_methods_h);
     cc_register_library_header("cccc/arguments.h", std_arguments_h);
     cc_register_library_header("cccc/constructors.h", std_constructors_h);
+    cc_register_library_header("cccc/new.h", std_new_h);
     cc_register_library_header("cccc/derive.h", std_derive_h);
     cc_register_library_header("cccc/derive/common.h", std_derive_common_h);
     cc_register_library_header("cccc/derive/equality.h",
