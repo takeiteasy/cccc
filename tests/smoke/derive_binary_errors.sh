@@ -1,4 +1,4 @@
-# What @serialize and @deserialize refuse.
+# What @serialize, @deserialize and the helpers refuse, and the helpers in two files.
 . "$(dirname "$0")/lib.sh"
 
 headers='#include <cccc/derive.h>
@@ -57,3 +57,89 @@ refuses "whose own 'serialize' has to be size_t i_write(const I *, void *, size_
     "$own @method(serialize) size_t i_write(const I *i, char *b, size_t n); $read @binary struct F { I a; };"
 refuses "whose own 'deserialize' has to be long i_read(const void *, size_t, I *)" \
     "$own $write @static_method(I, deserialize) long i_read(const void *b, I *i, size_t n); @binary struct F { I a; };"
+
+macros='#pragma cccc comptime begin
+@comptime Node *PUT(Node *t, Node *v) { return Serialize(GetType(StringLiteralValue(t)), v, MakeIntLiteral(0), MakeIntLiteral(0)); }
+@comptime Node *GET(Node *t, Node *v) { return Deserialize(GetType(StringLiteralValue(t)), MakeIntLiteral(0), MakeIntLiteral(0), v); }
+#pragma cccc comptime end
+struct B { int b : 3; }; int g(void);'
+for value in 1 'x + 1' '-x' 'g()' 'b->b' '(int)x' '(x, x)' 'x = 2'; do
+    refuses "Serialize needs a value with an address, such as a variable" \
+        "$macros size_t f(int x, struct B *b) { return PUT(\"int\", ($value)); }"
+done
+refuses "Serialize: the type is not complete" \
+    "$macros typedef struct W W; size_t f(W *w) { return PUT(\"W\", *w); }"
+refuses "Deserialize: the type is not complete" \
+    "$macros long f(void *p) { return GET(\"void\", p); }"
+refuses "@serialize: 'value' is a pointer without @owned or @content" \
+    "$macros typedef int *P; size_t f(P p) { return PUT(\"P\", p); }"
+refuses "@serialize: 'p' is a pointer without @owned or @content" \
+    "$macros typedef struct { int *p; } P; size_t f(P p) { return PUT(\"P\", p); }"
+refuses "@serialize: 'value' is a union" \
+    "$macros typedef union { int p; } P; size_t f(P p) { return PUT(\"P\", p); }"
+refuses "@deserialize: 'value' is a 'P', which has its own 'serialize' but no 'deserialize'" \
+    "$macros @serialize typedef struct { int p; } P; long f(P *p) { return GET(\"P\", p); }"
+
+# Files whose types share a name, or a hash, keep their own functions.
+cat >common.h <<'EOF'
+#include <cccc/derive.h>
+#pragma cccc comptime begin
+@comptime Node *PUT(Node *t, Node *v, Node *b, Node *n) {
+    return Serialize(GetType(StringLiteralValue(t)), v, b, n);
+}
+@comptime Node *GET(Node *t, Node *b, Node *n, Node *v) {
+    return Deserialize(GetType(StringLiteralValue(t)), b, n, v);
+}
+#pragma cccc comptime end
+EOF
+cat >one.c <<'EOF'
+#include "common.h"
+typedef struct { int a; } Same;
+typedef struct __attribute__((packed)) { char c; int v; } Shape;
+struct __attribute__((packed)) Tag { char c; int v; };
+int two(unsigned char *b, size_t n);
+int tag(unsigned char *b, size_t n);
+int main(void) {
+    unsigned char b[64];
+    Same s = {1}, t = {0};
+    Shape p = {2, 3};
+    int i = 7, j = 0;
+    if (PUT("int", i, b, 64) != 12 || GET("int", b, 12, &j) || j != 7)
+        return 4;
+    struct Tag g = {4, 5};
+    if (tag(b, PUT("struct Tag", g, b, 64)))
+        return 5;
+    if (PUT("Same", s, b, sizeof b) != 12 || GET("Same", b, 12, &t) || t.a != 1)
+        return 1;
+    return two(b, PUT("Shape", p, b, sizeof b));
+}
+EOF
+cat >two.c <<'EOF'
+#include "common.h"
+typedef struct { double x, y; } Same;
+typedef struct { char c; int v; } Shape;
+int two(unsigned char *b, size_t n) {
+    Shape p = {0};
+    if (n != 13 || GET("Shape", b, n, &p) || p.c != 2 || p.v != 3)
+        return 2;
+    Same s = {1, 2}, t = {0};
+    if (PUT("Same", s, b, 64) != 24 || GET("Same", b, 24, &t) || t.y != 2)
+        return 3;
+    return 42;
+}
+struct Tag { char c; int v; };
+int tag(unsigned char *b, size_t n) {
+    struct Tag g = {0};
+    int i = 8, j = 0;
+    if (GET("struct Tag", b, n, &g) || g.c != 4 || g.v != 5)
+        return 1;
+    return PUT("int", i, b, 64) != 12 || GET("int", b, 12, &j) || j != 8;
+}
+EOF
+expect_exit 42 "$CCCC" run one.c two.c
+expect_exit 0 "$CCCC" one.c two.c -o both
+expect_exit 42 ./both
+expect_exit 0 "$CCCC" -c one.c -o one.o
+expect_exit 0 "$CCCC" -c two.c -o two.o
+expect_exit 0 "${CC:-cc}" one.o two.o -o objects
+expect_exit 42 ./objects

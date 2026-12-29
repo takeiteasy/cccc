@@ -251,6 +251,7 @@ Each guide covers one topic. Hub pages (marked *hub*) link to their sub-pages.
 | [derive-compare.md](docs/derive-compare.md) | `<` and `<=>` on structs, and sorting by chosen members |
 | [derive-lifecycle.md](docs/derive-lifecycle.md) | `@clone` and `@destroy`: copying and freeing a struct with all it owns |
 | [derive-json.md](docs/derive-json.md) | `@to_json` and `@from_json`: a struct as JSON, and back |
+| [derive-binary.md](docs/derive-binary.md) | `@serialize` and `@deserialize`: a struct as bytes, and back |
 | [derive-text.md](docs/derive-text.md) | `@to_string` and `@from_string`: a struct as text, and back |
 | [derive-enum.md](docs/derive-enum.md) | `@to_string` and `@from_string`: enum constants by name |
 | [operators.md](docs/operators.md) | `a + b`, `a == b` and `m[i]` on structs: `@operator("+")` |

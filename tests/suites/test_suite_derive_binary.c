@@ -15,6 +15,14 @@
     char *hash = strrchr(ObjName(fn), '_') + 1;
     return Quote(__cccc_format("0x%sull", hash));
 }
+
+@comptime Node *PUT(Node *type, Node *value, Node *buf, Node *size) {
+    return Serialize(GetType(StringLiteralValue(type)), value, buf, size);
+}
+
+@comptime Node *GET(Node *type, Node *buf, Node *size, Node *out) {
+    return Deserialize(GetType(StringLiteralValue(type)), buf, size, out);
+}
 #pragma cccc comptime end
 
 typedef enum { RED, GREEN = 5 } Color;
@@ -542,4 +550,98 @@ typedef struct [[gnu::packed]] {
     AssertEq(n.serialize(out, sizeof out), 8);
     AssertEq(Nothing.deserialize(out, 8, &m), 0);
     AssertEq(m.none, 0);
+}
+
+// The helpers for other macros.
+typedef struct {
+    int   a;
+    char *s @owned;
+    int   n;
+    char *@owned *w @owned(n);
+} Plain;
+
+@binary
+@destroy
+typedef struct {
+    int   a;
+    char *s @owned;
+    int   n;
+    char *@owned *w @owned(n);
+} Marked;
+
+typedef int   Grid[2][3];
+typedef Plain Pair[2];
+typedef char *@owned Name;
+
+@test void helper_values(void) {
+    unsigned char out[128];
+    int           a = -5, b = 0;
+    size_t        size = PUT("int", a, out, sizeof out);
+    AssertEq(size, 12);
+    AssertEq(PUT("int", a, 0, 0), 12);
+    AssertEq(GET("int", out, size, &b), 0);
+    AssertEq(b, -5);
+    AssertEq(GET("int", out, 11, &b), 9);
+    AssertEq(GET("unsigned", out, size, (unsigned *)&b), 1);
+    Grid grid = {{1, 2, 3}, {4, 5, 6}}, read;
+    size      = PUT("Grid", grid, out, sizeof out);
+    AssertEq(size, 32);
+    AssertEq(GET("Grid", out, size, &read), 0);
+    AssertTrue(!memcmp(grid, read, sizeof grid));
+    Name name = "me", copy;
+    size      = PUT("Name", name, out, sizeof out);
+    AssertEq(size, 8 + 1 + 8 + 2);
+    AssertEq(GET("Name", out, size, &copy), 0);
+    AssertStrEq(copy, "me");
+    free(copy);
+}
+
+// A second function that uses the same helpers.
+@test void helper_reuse(void) {
+    unsigned char out[12];
+    int           v[2] = {3, 4}, *p = v, b;
+    AssertEq(PUT("int", p[1], out, sizeof out), 12);
+    AssertEq(GET("int", out, sizeof out, &b), 0);
+    AssertEq(b, 4);
+}
+
+@test void helper_structs(void) {
+    unsigned char out[256], marked[256];
+    char         *w[] = {"x", 0};
+    Plain         a   = {1, "s", 2, w}, b;
+    Marked        m   = {1, "s", 2, w}, c;
+    size_t        size = PUT("Plain", a, out, sizeof out);
+    AssertEq(m.serialize(marked, sizeof marked), size);
+    AssertTrue(!memcmp(out, marked, size));
+    AssertEq(PUT("Marked", m, marked, sizeof marked), size);
+    AssertTrue(!memcmp(out, marked, size));
+    // Nothing is leaked without a destroy.
+    for (size_t cut = 0; cut < size; cut++)
+        AssertTrue(GET("Plain", out, cut, &b) > 0);
+    AssertEq(GET("Plain", out, size, &b), 0);
+    AssertTrue(b.a == 1 && b.n == 2 && !b.w[1]);
+    AssertStrEq(b.w[0], "x");
+    free(b.w[0]);
+    free(b.w);
+    free(b.s);
+    AssertEq(GET("Marked", out, size, &c), 0);
+    c.destroy();
+    Pair pair = {a, a}, pair_read;
+    size      = PUT("Pair", pair, out, sizeof out);
+    for (size_t cut = 0; cut < size; cut++)
+        AssertTrue(GET("Pair", out, cut, &pair_read) > 0);
+}
+
+// Two types with one hash.
+typedef struct { long v; } PlainLong;
+typedef struct { long long v; } PlainLongLong;
+
+@test void helper_same_shape(void) {
+    unsigned char out[16];
+    PlainLong     a = {7};
+    PlainLongLong b;
+    AssertEq(PUT("PlainLong", a, out, sizeof out), 16);
+    AssertEq(GET("PlainLongLong", out, sizeof out, &b), 0);
+    AssertEq(b.v, 7);
+    AssertEq(PUT("PlainLongLong", b, out, sizeof out), 16);
 }

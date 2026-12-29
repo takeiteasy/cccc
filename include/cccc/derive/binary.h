@@ -27,6 +27,8 @@
  * | `@deserialize` | `long T_deserialize(const void *a, size_t b, T *c)`, `T.deserialize(a, b, &c)`: 0, the position of a mistake counted from 1, or -1 without memory |
  * | `@binary` | both |
  * | `@skip("serialize")` | on a member: left out |
+ *
+ * In comptime code, `Serialize` and `Deserialize` do the same for a value of any type.
  */
 
 #ifndef __CCCC_DERIVE_BINARY_H
@@ -42,14 +44,14 @@
 
 #pragma cccc emit begin
 // `size` bytes at `at`. `length` counts all that was written.
-typedef struct {
+typedef struct __cccc_bytes_out {
     unsigned char *at;
     size_t         size, length;
 } __cccc_bytes_out;
 
 // Every function that reads returns 0 on success, and otherwise leaves `at` where
 // the mistake is.
-typedef struct {
+typedef struct __cccc_bytes_in {
     const unsigned char *at, *end;
     int                  depth;
     bool                 no_memory;
@@ -886,13 +888,12 @@ void __cccc_load_members(struct __cccc_derive *g, Type *type, const char *in,
     }
 }
 
-// Starts the function for the members of `type`, without the hash in front.
-// Returns that.
+// Starts the function for what comes after the hash, with that at the end of its
+// name.
 [[cccc::comptime]]
-unsigned long long __cccc_bytes_begin(struct __cccc_derive *g, Type *type,
-                                      bool writes) {
-    g->walked[0]            = type;
-    unsigned long long hash = __cccc_shape(g, type, 0);
+void __cccc_bytes_begin(struct __cccc_derive *g, Type *type,
+                        unsigned long long hash) {
+    bool writes = g->mark[0] == 's';
     g->fn = MakeFunction(__cccc_format("__cccc_%s_%s_%016llx", g->type_name,
                                        g->mark, hash),
                          GetType(writes ? "void" : "int"));
@@ -901,68 +902,55 @@ unsigned long long __cccc_bytes_begin(struct __cccc_derive *g, Type *type,
     FnAddParam(g->fn, "b",
                __cccc_unkept(MakePointer(GetType(writes ? "__cccc_bytes_out"
                                                         : "__cccc_bytes_in"))));
-    AddAttribute(g->fn, "gnu::weak");
-    PublishNode(g->fn);
-    if (writes)
-        RegisterMethod(g->fn, type, "__cccc_serialize");
-    else
-        RegisterStaticMethod(g->fn, type, "__cccc_deserialize");
-    return hash;
 }
 
-[[cccc::comptime(attribute("serialize"))]] void
-__cccc_serialize(AttrTarget *target) {
-    struct __cccc_derive g = {
-        .mark = "serialize", .pair = "deserialize", .skip = "serialize"};
-    Type *type = __cccc_derive_target(&g, target);
-    g.third    = GetType("size_t");
-    __cccc_derive_begin(&g, target, GetType("size_t"),
-                        MakePointer(GetType("void")), false, 0);
-    Obj               *whole = g.fn;
-    unsigned long long hash  = __cccc_bytes_begin(&g, type, true);
-    g.depth                  = 1;
-    __cccc_put(&g, "{");
-    __cccc_store_members(&g, type, "$1->", "");
-    __cccc_put(&g, "}");
-    __cccc_derive_body(&g);
+// The bodies of that function, for a struct with `members` or any other value, and
+// of `whole`, which adds the hash.
+[[cccc::comptime]]
+void __cccc_bytes_write_function(struct __cccc_derive *g, Obj *whole, Type *type,
+                           bool members, unsigned long long hash) {
+    g->depth = 1;
+    __cccc_put(g, "{");
+    if (members)
+        __cccc_store_members(g, type, "$1->", "");
+    else
+        __cccc_store_value(g, type, "(*$1)", "value");
+    __cccc_put(g, "}");
+    __cccc_derive_body(g);
     WithFn(whole) {
         FnSetBody(whole,
                   Quote(__cccc_format("{ __cccc_bytes_out o = {$2, $2 ? $3 : 0};"
                                       "  __cccc_bytes_int(&o, %lluull, 8);"
                                       "  %s($1, &o); return o.length; }",
-                                      hash, ObjName(g.fn)),
+                                      hash, ObjName(g->fn)),
                         MakeParamRef(whole, "a"), MakeParamRef(whole, "b"),
                         MakeParamRef(whole, "c")));
     }
 }
 
-[[cccc::comptime(attribute("deserialize"))]] void
-__cccc_deserialize(AttrTarget *target) {
-    struct __cccc_derive g = {
-        .mark = "deserialize", .pair = "serialize", .skip = "serialize"};
-    Type *type  = __cccc_derive_target(&g, target);
-    Type *input = __cccc_unkept(MakePointer(GetType("__cccc_bytes_in")));
-    Obj  *whole = MakeFunction(__cccc_format("%s_deserialize", g.type_name),
-                               GetType("long"));
-    FnAddParam(whole, "a", __cccc_unkept(MakePointer(MakeConst(GetType("void")))));
-    FnAddParam(whole, "b", GetType("size_t"));
-    FnAddParam(whole, "c", __cccc_unkept(MakePointer(type)));
-    AddAttribute(whole, "gnu::weak");
-    PublishNode(whole);
-    RegisterStaticMethod(whole, type, g.mark);
-    unsigned long long hash = __cccc_bytes_begin(&g, type, false);
-    g.depth                 = 1;
-    __cccc_put(&g, "{ if ($2->depth == 1000) return 1; $2->depth++;");
-    __cccc_load_members(&g, type, "$1->", "");
-    __cccc_put(&g, "$2->depth--; return 0; }");
-    __cccc_derive_body(&g);
+// Reads the hash from the `__cccc_bytes_in *` `in` into `failed`.
+[[cccc::comptime]]
+char *__cccc_check_hash(const char *in, unsigned long long hash) {
+    return __cccc_format("unsigned long long shape;"
+                         "int failed = __cccc_bytes_get(%s, &shape, 8);"
+                         "if (!failed && shape != %lluull)"
+                         "  failed = __cccc_bytes_back(%s, 8);",
+                         in, hash, in);
+}
 
-    const char *check = __cccc_format("unsigned long long shape;"
-                                      "int failed = __cccc_bytes_get(%%s, &shape, 8);"
-                                      "if (!failed && shape != %lluull)"
-                                      "  failed = __cccc_bytes_back(%%s, 8);",
-                                      hash);
-    const char *release = __cccc_release_call(&g, type);
+// The same for reading. `release` frees what the value `t` owns.
+[[cccc::comptime]]
+void __cccc_bytes_read_function(struct __cccc_derive *g, Obj *whole, Type *type,
+                                bool members, unsigned long long hash,
+                                const char *release) {
+    g->depth = 1;
+    __cccc_put(g, "{ if ($2->depth == 1000) return 1; $2->depth++;");
+    if (members)
+        __cccc_load_members(g, type, "$1->", "");
+    else
+        __cccc_load_value(g, type, "(*$1)", "value");
+    __cccc_put(g, "$2->depth--; return 0; }");
+    __cccc_derive_body(g);
     WithFn(whole) {
         FnSetBody(whole,
                   Quote(__cccc_format(
@@ -976,17 +964,70 @@ __cccc_deserialize(AttrTarget *target) {
                             "  __builtin_memcpy((void *)$3, (const void *)&t,"
                             "                   sizeof t);"
                             "  return 0; }",
-                            __cccc_format(check, "&in", "&in"), ObjName(g.fn),
+                            __cccc_check_hash("&in", hash), ObjName(g->fn),
                             release),
                         MakeParamRef(whole, "a"), MakeParamRef(whole, "b"),
                         MakeParamRef(whole, "c")));
     }
+}
+
+[[cccc::comptime]]
+Obj *__cccc_whole_function(const char *name, Type *type, bool writes) {
+    Type *bytes = GetType("void");
+    Obj  *fn    = MakeFunction(name, GetType(writes ? "size_t" : "long"));
+    if (writes)
+        FnAddParam(fn, "a", __cccc_unkept(MakePointer(MakeConst(type))));
+    FnAddParam(fn, writes ? "b" : "a",
+               __cccc_unkept(MakePointer(writes ? bytes : MakeConst(bytes))));
+    FnAddParam(fn, writes ? "c" : "b", GetType("size_t"));
+    if (!writes)
+        FnAddParam(fn, "c", __cccc_unkept(MakePointer(type)));
+    return fn;
+}
+
+[[cccc::comptime(attribute("serialize"))]] void
+__cccc_serialize(AttrTarget *target) {
+    struct __cccc_derive g = {
+        .mark = "serialize", .pair = "deserialize", .skip = "serialize"};
+    Type *type  = __cccc_derive_target(&g, target);
+    Obj  *whole = __cccc_whole_function(
+        __cccc_format("%s_serialize", g.type_name), type, true);
+    AddAttribute(whole, "gnu::weak");
+    PublishNode(whole);
+    RegisterMethod(whole, type, g.mark);
+    g.walked[0]             = type;
+    unsigned long long hash = __cccc_shape(&g, type, 0);
+    __cccc_bytes_begin(&g, type, hash);
+    AddAttribute(g.fn, "gnu::weak");
+    PublishNode(g.fn);
+    RegisterMethod(g.fn, type, "__cccc_serialize");
+    __cccc_bytes_write_function(&g, whole, type, true, hash);
+}
+
+[[cccc::comptime(attribute("deserialize"))]] void
+__cccc_deserialize(AttrTarget *target) {
+    struct __cccc_derive g = {
+        .mark = "deserialize", .pair = "serialize", .skip = "serialize"};
+    Type *type  = __cccc_derive_target(&g, target);
+    Obj  *whole = __cccc_whole_function(
+        __cccc_format("%s_deserialize", g.type_name), type, false);
+    AddAttribute(whole, "gnu::weak");
+    PublishNode(whole);
+    RegisterStaticMethod(whole, type, g.mark);
+    g.walked[0]             = type;
+    unsigned long long hash = __cccc_shape(&g, type, 0);
+    __cccc_bytes_begin(&g, type, hash);
+    AddAttribute(g.fn, "gnu::weak");
+    PublishNode(g.fn);
+    RegisterStaticMethod(g.fn, type, "__cccc_deserialize");
+    __cccc_bytes_read_function(&g, whole, type, true, hash,
+                               __cccc_release_call(&g, type));
 
     // For a struct that owns one of these before its definition.
     Obj *load =
         MakeFunction(__cccc_format("__cccc_%s_load", g.type_name), GetType("int"));
     FnAddParam(load, "a", __cccc_unkept(MakePointer(GetType("void"))));
-    FnAddParam(load, "b", input);
+    FnAddParam(load, "b", __cccc_unkept(MakePointer(GetType("__cccc_bytes_in"))));
     AddAttribute(load, "gnu::weak");
     PublishNode(load);
     WithFn(load) {
@@ -996,7 +1037,7 @@ __cccc_deserialize(AttrTarget *target) {
                             "    return 1;"
                             "  void *p; __builtin_memcpy(&p, $1, sizeof p);"
                             "  return %s(p, $2); }",
-                            __cccc_format(check, "$2", "$2"),
+                            __cccc_check_hash("$2", hash),
                             AttrTargetKind(target) == ATTR_TARGET_TYPEDEF ? ""
                                                                           : "struct ",
                             g.type_name, ObjName(g.fn)),
@@ -1008,6 +1049,83 @@ __cccc_deserialize(AttrTarget *target) {
 __cccc_binary(AttrTarget *target) {
     __cccc_serialize(target);
     __cccc_deserialize(target);
+}
+
+// The function that serializes or deserializes any `type`: its own, or a static one,
+// since another file can have a different type with the same hash.
+[[cccc::comptime]]
+Obj *__cccc_bytes_function(Type *type, bool writes) {
+    struct __cccc_derive g = {.mark      = writes ? "serialize" : "deserialize",
+                              .pair      = writes ? "deserialize" : "serialize",
+                              .skip      = "serialize",
+                              .type_name = "value"};
+    const char *called = writes ? "Serialize" : "Deserialize";
+    if (!type)
+        MacroErrorAt(0, "%s: the type is NULL", called);
+    type     = TypeUnqualified(type);
+    Obj *own = !__cccc_is_record(type) ? 0
+               : writes                ? TypeMethod(type, g.mark)
+                                       : TypeStaticMethod(type, g.mark);
+    if (own)
+        return own;
+    if (TypeKind(type) == TK_VOID || TypeKind(type) == TK_FUNC || TypeSize(type) < 0)
+        MacroErrorAt(0, "%s: the type is not complete", called);
+    bool members = __cccc_stored_as(&g, type, "value") == __CCCC_AS_STRUCT;
+    g.walked[0]             = type;
+    g.depth                 = !members;
+    unsigned long long hash = __cccc_shape(&g, type, members ? 0 : "value");
+    Obj               *whole;
+    char              *name;
+    for (int i = 0;; i++) {
+        name  = __cccc_format("__cccc_%s_%016llx_%d", g.mark, hash, i);
+        whole = FindGlobal(name);
+        if (!whole)
+            break;
+        if (TypeSame(TypeBase(TypeParamAt(ObjType(whole), writes ? 0 : 2)), type)) {
+            PublishNode(whole); // in this block too
+            return whole;
+        }
+    }
+    g.type_name = name + strlen("__cccc_");
+    whole       = __cccc_whole_function(name, type, writes);
+    FnSetStatic(whole, true);
+    PublishNode(whole);
+    __cccc_bytes_begin(&g, type, hash);
+    FnSetStatic(g.fn, true);
+    PublishNode(g.fn);
+    if (writes) {
+        __cccc_bytes_write_function(&g, whole, type, members, hash);
+        return whole;
+    }
+    struct __cccc_derive r = {.mark = "destroy", .changes = true};
+    __cccc_put(&r, "");
+    __cccc_release(&r, type, "t", "value");
+    __cccc_bytes_read_function(&g, whole, type, members, hash, r.text);
+    return whole;
+}
+
+// An expression with the bytes of `value`, a `type` with an address, in the `size`
+// bytes at `buf`. As a size_t, it is the size all of it needs.
+[[cccc::comptime]]
+Node *Serialize(Type *type, Node *value, Node *buf, Node *size) {
+    int kind = NodeKind(value);
+    if (kind == NK_NUM || kind == NK_FUNCALL || kind == NK_CAST ||
+        (kind <= NK_LOGOR && kind != NK_MEMBER && kind != NK_DEREF) ||
+        (kind == NK_MEMBER && MemberIsBitfield(NodeMember(value))))
+        MacroErrorAt(value, "Serialize needs a value with an address, such as a "
+                            "variable");
+    return Quote(__cccc_format("%s(&($1), (void *)($2), $3)",
+                               ObjName(__cccc_bytes_function(type, true))),
+                 value, buf, size);
+}
+
+// An expression that reads them into the `type` that `out` points to. It is 0, the
+// position of a mistake counted from 1, or -1 without memory.
+[[cccc::comptime]]
+Node *Deserialize(Type *type, Node *buf, Node *size, Node *out) {
+    return Quote(__cccc_format("%s((const void *)($1), $2, $3)",
+                               ObjName(__cccc_bytes_function(type, false))),
+                 buf, size, out);
 }
 
 #endif // __CCCC_DERIVE_BINARY_H

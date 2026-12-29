@@ -133,6 +133,33 @@ long date_read(const void *b, size_t n, Date *d) {
 into one in the whole record. A type needs both functions for `@binary`. The
 fingerprint has only the name of such a type, so check for changes yourself.
 
+## In your own macros
+
+`Serialize` and `Deserialize` build an expression that does the same for a value of
+any type, such as an `int`, an array, or a struct from a header you can't mark:
+
+```c
+#pragma cccc comptime begin
+@comptime Node *SAVE(Node *value, Node *buf, Node *size) {
+    return Serialize(GetType("Point"), value, buf, size);
+}
+@comptime Node *LOAD(Node *buf, Node *size, Node *out) {
+    return Deserialize(GetType("Point"), buf, size, out);
+}
+#pragma cccc comptime end
+
+size_t size = SAVE(point, buf, sizeof buf);
+long   at   = LOAD(buf, size, &copy);
+```
+
+| Function | Expression |
+|---|---|
+| `Serialize(type, value, buf, size)` | `size_t`, as `a.serialize(buf, size)`. `value` needs an address, such as a variable or `p->x` |
+| `Deserialize(type, buf, size, out)` | `long`, as `T.deserialize(buf, size, out)` |
+
+The bytes are those the marks give. A struct that is marked, or has a `serialize` of
+its own, uses that. A struct that holds a list needs `@destroy`; nothing else does.
+
 ## What is refused
 
 These have to be marked `@skip("serialize")`:

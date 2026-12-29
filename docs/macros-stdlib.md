@@ -84,6 +84,11 @@ The function name suffix is derived from the element type's canonical C name
 (`int`, `ulong`, `double`, etc.) or its user-defined type name for struct/enum
 types.
 
+## `Serialize` and `Deserialize`
+
+From `<cccc/derive/binary.h>`. They build expressions that turn a value of any type
+into bytes, and back. See [derive-binary.md](derive-binary.md#in-your-own-macros).
+
 ## `EnumToString` and `EnumFromString`
 
 From `<cccc/derive/enum.h>`. They build the body of a function that names an
