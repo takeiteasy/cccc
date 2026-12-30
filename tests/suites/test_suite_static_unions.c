@@ -122,3 +122,26 @@ raw_nan();
     AssertTrue(p->word == 0x12345678);
     AssertEq(p->s.i, 0);
 }
+
+// The host takes the bits above a _BitInt's width from its sign.
+static union { unsigned x : 30; _BitInt(17) a; } sign  = {.a = -3};
+static union { unsigned x : 30; _BitInt(17) a; } plain = {.x = 0x3ffffffd};
+static union { unsigned char x[5]; _BitInt(33) a; } bytes = {.a = -3};
+static union { unsigned x : 20; unsigned _BitInt(17) a; } none = {.a = 0x1fffd};
+static union { unsigned x : 7; _BitInt(5) a; _BitInt(6) z; } many[2] = {
+    {.a = -3}, {.z = -3}};
+static struct {
+    char tag;
+    union { unsigned x : 30; _BitInt(17) a[1]; struct { _BitInt(17) a; } s; } u;
+} deep[2] = {{1, {.a = {-3}}}, {2, {.s = {-4}}}};
+
+@test void sign_of_bitint(void) {
+    AssertEq((int)sign.a, -3);
+    AssertEq(plain.x, 0x3ffffffd);
+    AssertEq((long long)bytes.a, -3);
+    AssertEq((unsigned)none.a, 0x1fffd);
+    AssertEq((int)many[0].a, -3);
+    AssertEq((int)many[1].z, -3);
+    AssertEq((int)deep[0].u.a[0], -3);
+    AssertEq((int)deep[1].u.s.a, -4);
+}

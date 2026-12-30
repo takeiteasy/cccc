@@ -1405,8 +1405,7 @@ static void mark_type(KeptBits *k, Type *ty, int offset) {
             return;
         case TY_BITINT:
             mark_kept(k, offset * 8,
-                      !k->names && bitint_is_extended(p, ty) ? ty->size * 8
-                                                             : ty->bit_width);
+                      bitint_is_extended(p, ty) ? ty->size * 8 : ty->bit_width);
             return;
         default:
             mark_kept(k, offset * 8, ty->size * 8);
