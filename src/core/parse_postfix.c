@@ -3224,7 +3224,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // TODO(#685): the tag is the NaN's payload, and is ignored.
+    // TODO(#664): the tag is the NaN's payload, and is ignored.
     // __builtin_nan("tag") / __builtin_nanf("tag") / __builtin_nanl("tag") ->
     // NaN
     if (equal(tok, "__builtin_nan") || equal(tok, "__builtin_nanf") ||
