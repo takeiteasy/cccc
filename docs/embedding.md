@@ -38,7 +38,8 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_fault_message(vm)` | The report of the last fault, or `""` |
 | `cc_register_cfunc` | Make a host function callable from guest code |
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when any part of the program faults, threads and `atexit` handlers included |
-| `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults |
+| `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults, `CC_CALL_EXITED` when it ends the program |
+| `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
 
 `cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
 
@@ -58,6 +59,21 @@ if (cc_compile_string(vm, "score.c", source) != 0) {
 
 When `cc_call` or `cc_run` returns -1 because the guest code faulted, `cc_fault_message` has the report, such as a division by zero. It lasts until the next run or call.[^reports]
 
+## Guest code that exits
+
+`exit` in guest code ends the running `cc_call` or `cc_run`, not the host:
+
+| Guest calls | `cc_call` | `cc_run` |
+|---|---|---|
+| `exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Runs `atexit` handlers and destructors, returns `n` |
+| `quick_exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Runs `at_quick_exit` handlers, returns `n` |
+| `_Exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Returns `n` |
+| `abort()`, a failed `assert` | `CC_CALL_EXITED`, `ret` is 134 | Returns 134 |
+
+After a `cc_call` that exits, globals keep their values, handlers stay registered, and the VM takes further calls.
+
+On a thread the guest code started, `exit` ends that thread and the running call.[^exit-thread] Between calls it ends only the thread.
+
 ## Minimal library
 
 For a host that only needs to compile and run C (a game, say), `make lib MINIMAL=1` (or `./cccc build build.c core_lib_minimal`) builds `libcccc_core_min.a` without:
@@ -76,3 +92,4 @@ Link it the same way as the full library. It has about 23% less code (1.37 MB ag
 The comptime engine, test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library.
 
 [^reports]: Leaks (`CCCC_MEMORY_LEAK_DETECT`) are listed on stdout when the VM is freed. Data races and lock-order reports (`CCCC_THREAD_SAFETY`) go to stderr, as they do not end the run.
+[^exit-thread]: The host's thread stops at its next instruction. If it is blocked in a library function, such as `mtx_lock`, it stops when that returns. Other guest threads go on.

@@ -1269,8 +1269,10 @@ struct VirtualMachine {
     int                  teardown_stop; // other threads stop at their next instruction
     int                  exit_started;       // guest exit() is running
     // exit, _Exit, quick_exit and abort end the run (cc_run returns the
-    // status) instead of the process; a nested VM run sets it.
+    // status) instead of the process; cc_new and a nested VM run set it.
     bool                 exit_ends_run;
+    bool                 in_host_call; // cc_call: exit runs no handlers
+    int                  exit_stops_main; // another thread's exit ends main's run
     bool                 run_ended;     // an exit call has ended the run
     int                  run_end_status; // the first such call's status
     // A runtime error outside main's own call chain ends the process, as
