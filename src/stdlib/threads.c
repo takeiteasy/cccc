@@ -177,6 +177,10 @@ bool cccc_thrd_should_abandon(VirtualMachine *vm) {
     return should_abandon(vm, t_locals.self);
 }
 
+bool cccc_thrd_is_main(void) {
+    return !t_locals.self;
+}
+
 static void forget_cancellation(ThreadRecord *rec) {
     for (CleanupHandler *next; rec->cleanups; rec->cleanups = next) {
         next = rec->cleanups->next;

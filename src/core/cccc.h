@@ -315,8 +315,14 @@ typedef struct CcDiagnostic {
     int         severity; // 0 for an error, 1 for a warning
 } CcDiagnostic;
 
+/*! @brief cc_call's result when the guest code ended itself, as with exit. */
+#define CC_CALL_EXITED 1
+
 /*!
  @brief Make and initialise a VM on the heap.
+ @details Guest code that calls exit, _Exit, quick_exit or abort ends the
+          cc_run or cc_call it is in, not the process (see
+          cc_set_exit_ends_process).
  @param flags Bitwise combination of CCCCFlags (0 for none).
  @return The VM, or NULL when allocation fails or `flags` names a feature
          this library was built without (a minimal library has no safety
@@ -330,6 +336,14 @@ VirtualMachine *cc_new(uint32_t flags);
  @param vm The VM.
 */
 void cc_free(VirtualMachine *vm);
+
+/*!
+ @brief Choose what exit, _Exit, quick_exit and abort in guest code do.
+ @param vm The VM.
+ @param on True to end the whole process, as in a compiled program; false, the
+        default after cc_new, to end the running cc_run or cc_call.
+*/
+void cc_set_exit_ends_process(VirtualMachine *vm, bool on);
 
 /*!
  @brief Preprocess, parse and compile one C source file into the VM.

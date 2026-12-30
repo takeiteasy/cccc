@@ -21,6 +21,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- **Breaking for hosts:** in a VM made with `cc_new`, guest code that calls `exit`, `quick_exit`, `_Exit` or `abort` ends the running call, not the process. `cc_call` returns `CC_CALL_EXITED` with the status in `ret`; `cc_set_exit_ends_process` turns it off. See [embedding.md](docs/embedding.md#guest-code-that-exits).
 - **Breaking for hosts:** a VM made with `cc_new` prints no warnings, errors or fault reports. Read them with `cc_get_diagnostic` and `cc_fault_message`; `cc_print_all_errors` still prints the first two.
 - `stack-canaries`, on from `-1`, also reports writes that jump over the guard word to the saved frame pointer or the return address. The first crashed the VM without a report, the second was found at `-3` only.
 - `-3` no longer stops correct programs that recurse deeply.

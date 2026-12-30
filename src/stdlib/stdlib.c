@@ -221,6 +221,10 @@ static long long end_run(VirtualMachine *vm, int status) {
         vm->run_ended      = true;
         vm->run_end_status = status;
     }
+    if (!cccc_thrd_is_main()) {
+        __atomic_store_n(&vm->exit_stops_main, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&_cccc_any_pending, 1, __ATOMIC_RELAXED);
+    }
     cccc_thread_exit_begin();
     vm->pc = CCCC_INVALID_PC;
     return vm->run_end_status;
@@ -268,6 +272,8 @@ void cccc_thread_fault_report(VirtualMachine *vm, bool host_thread) {
 static long long wrap_exit(long long status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (ends_run(vm)) {
+        if (vm->in_host_call)
+            return end_run(vm, (int)status);
         drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
         drain_destructors_nested(vm);
         return end_run(vm, vm->run_faulted ? 255 : (int)status);
@@ -278,7 +284,9 @@ static long long wrap_exit(long long status) {
 
 static long long wrap_quick_exit(long long status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
-    if (vm)
+    if (ends_run(vm) && vm->in_host_call)
+        return end_run(vm, (int)status);
+    if (vm && !ends_run(vm))
         __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);
     if (vm)
         drain_exit_handlers_nested(vm, &vm->at_quick_exit_handlers,

@@ -516,6 +516,8 @@ void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
 void cccc_thrd_cleanup(VirtualMachine *vm);
 bool cccc_thrd_should_abandon(VirtualMachine *vm);
+// Whether the caller is the thread that runs the VM for its host.
+bool cccc_thrd_is_main(void);
 // The host function `name` is about to be called. True if the thread was
 // cancelled and ends here instead. A sleep is swapped for one that wakes when
 // the thread is cancelled; end it with cccc_thrd_cancel_after_sleep.
