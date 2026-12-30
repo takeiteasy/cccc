@@ -16,6 +16,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A native build on Linux links libatomic for a program that only reads or assigns an `_Atomic` member misaligned by a packed struct. It stopped with `undefined reference to '__atomic_load'`.
 - Arithmetic between a `_BitInt` and another integer gets the right type where they differ little in width: `(_BitInt(65))-3 < (1ull << 63)` was false, and `(unsigned _BitInt(63))1 - 2ll` was unsigned. At the same width the result has the standard type: `_BitInt(64) + 1l` is `long` in either order.
 - Testing a value of more than 64 bits for true or false (`!x`, `x && y`, `x ? a : b`) keeps the operands and arguments next to it under `cccc run`. With `__int128 i = 0`, `g(two, !i)` got the wrong first argument.
+- `(_Bool)` in a constant expression is 1 for every value but 0. `(_Bool)256` was 0, as was a value over 64 bits, and `static int k = (_Bool)&x;` held part of the address.
 
 ## [0.43.0] - 2026-12-29
 

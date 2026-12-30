@@ -30,7 +30,6 @@ arithmetic, so they also show that the three places agree with each other.
 - **Multiplication in the peephole pass, and every division**, are proved for
   operands of 8 bits. The solver does not finish at 64.
 - **Integers up to 64 bits** only. Wider ones and floating point are left out.
-- **Casts to `_Bool` in `eval2`** are left out until `(_Bool)256` is 1 (#633).
 - The folding harnesses cover one operator applied to constants, not the way an
   expression is walked.
 

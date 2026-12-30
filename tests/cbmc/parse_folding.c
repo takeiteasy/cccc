@@ -1,8 +1,6 @@
 // eval2(), which computes constant expressions, gives what C gives, for every
 // operator and integer type of up to 64 bits.
 #include "parse_analysis.c"
-// TODO: prove casts to _Bool once (_Bool)256 is 1 (#633).
-#define NO_CASTS_TO_BOOL
 #include "folding.h"
 
 void cc_stack_check(VirtualMachine *vm, Token *tok) {}

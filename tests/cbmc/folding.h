@@ -54,10 +54,6 @@ static void check_casts(void) {
         for (int to = 0; to < N_TYPES; to++) {
             if (to % SHARDS != SHARD)
                 continue;
-#ifdef NO_CASTS_TO_BOOL
-            if (TYPES[to].kind == TY_BOOL)
-                continue;
-#endif
             Case c;
             set_up(&c, ND_CAST, &TYPES[to], &TYPES[from]);
             c.expected = convert(&TYPES[to], c.a.val);

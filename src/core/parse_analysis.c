@@ -556,9 +556,15 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         case ND_LOGOR:
             return eval_truthy(vm, node->lhs) || eval_truthy(vm, node->rhs);
         case ND_CAST: {
-            if (node->ty->kind == TY_BOOL &&
-                (is_flonum(node->lhs->ty) || is_complex(node->lhs->ty)))
-                return eval_truthy(vm, node->lhs);
+            if (node->ty->kind == TY_BOOL) {
+                char  **address = NULL;
+                int64_t val;
+                if (!label || is_flonum(node->lhs->ty) ||
+                    is_complex(node->lhs->ty) || is_wide_bitint(node->lhs->ty))
+                    return eval_truthy(vm, node->lhs);
+                val = eval2(vm, node->lhs, &address);
+                return address || val;
+            }
             if (is_flonum(node->lhs->ty) && is_integer(node->ty) &&
                 node->ty->is_unsigned && node->ty->size == 8)
                 // an unsigned 64-bit destination saturates against
