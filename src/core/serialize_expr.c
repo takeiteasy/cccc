@@ -646,6 +646,15 @@ static char *block_ancestor_desc_ptr_expr(VirtualMachine   *vm,
                         nested_env_ptr_expr(vm, ctx, from_fn, block_anc));
 }
 
+// Reads `var` through its `void *` field (see nested_upvar_is_untyped()).
+static void serialize_untyped_upvar(FILE *f, VirtualMachine *vm,
+                                    SerializeContext *ctx, Obj *var,
+                                    const char *env_ptr, int idx) {
+    fprintf(f, "(*(");
+    serialize_type_decl(f, ctx, pointer_to(vm, var->ty), "");
+    fprintf(f, ")%s->__uv%d)", env_ptr, idx);
+}
+
 // when `var` is an upvar of the nested function currently being
 // serialized (ctx->current_fn) -- i.e. a local/param owned by one of its
 // ancestors, recorded by serialize_nested_preamble()'s analysis pass --
@@ -653,8 +662,7 @@ static char *block_ancestor_desc_ptr_expr(VirtualMachine   *vm,
 // otherwise print nothing and return false so the caller falls back to the
 // variable's plain name (its own local/param, or a block capture, handled
 // separately above). Every legal upvar reference was already validated
-// (VLA/deferred-VLA-pointer/__block-storage locals rejected, see
-// serialize_nested_preamble()) by the time this ever runs.
+// (see serialize_nested_preamble()) by the time this ever runs.
 static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
                                        SerializeContext *ctx, Obj *var) {
     // is_block reuses is_nested for VM codegen purposes (parse_blocks.c) --
@@ -736,6 +744,8 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
     char *env_ptr = nested_env_ptr_expr(vm, ctx, ctx->current_fn, owner);
     if (var->is_block_var)
         fprintf(f, "(**%s->__uv%d)", env_ptr, idx);
+    else if (nested_upvar_is_untyped(var))
+        serialize_untyped_upvar(f, vm, ctx, var, env_ptr, idx);
     else
         fprintf(f, "(*%s->__uv%d)", env_ptr, idx);
     return true;
@@ -3620,10 +3630,13 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                                 vm, ctx, ctx->current_fn, block_owner),
                             block_idx);
                 } else if (anc_owner && anc_idx >= 0) {
-                    fprintf(f, "(*%s->__uv%d)",
-                            nested_env_ptr_expr(vm, ctx, ctx->current_fn,
-                                                anc_owner),
-                            anc_idx);
+                    char *env_ptr = nested_env_ptr_expr(
+                        vm, ctx, ctx->current_fn, anc_owner);
+                    if (nested_upvar_is_untyped(cap))
+                        serialize_untyped_upvar(f, vm, ctx, cap, env_ptr,
+                                                anc_idx);
+                    else
+                        fprintf(f, "(*%s->__uv%d)", env_ptr, anc_idx);
                 } else if (cap->is_block_var) {
                     // Direct __block local in the enclosing stack: copy its box
                     // pointer verbatim -- the new field is T*, matching it.

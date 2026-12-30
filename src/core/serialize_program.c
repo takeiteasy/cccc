@@ -2716,10 +2716,18 @@ bool nested_upvar_is_deferred(Obj *var) {
 // struct is defined -- so its outermost VLA extent is erased to an
 // incomplete array (`T (*)[]`), the same spelling C already uses for a
 // flexible array member; serialize_type_decl already knows how to print
-// `array_len < 0` that way. record_nested_upvar() rejects the one shape
-// this can't represent (a multi-dimensional VLA, every extent runtime-
-// sized) before it ever reaches here, so nested_upvar_is_deferred() being
-// true is exactly the condition under which the erasure below applies.
+// `array_len < 0` that way. An array with a further runtime extent has no such
+// type, so its field is a `void *` that serialize_nested_upvar_ref() casts.
+bool nested_upvar_is_untyped(Obj *var) {
+    if (var->is_block_var)
+        return false;
+    for (Type *ty = var->ty; ty; ty = ty->base)
+        if ((ty->kind == TY_VLA || ty->kind == TY_ARRAY) &&
+            type_contains_vla(ty->base))
+            return true;
+    return false;
+}
+
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
     // a __block-storage upvar's own C storage is already a pointer
     // to the shared heap box (T *) -- the env field holding its address is
@@ -2728,6 +2736,8 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
     if (var->is_block_var)
         return pointer_to(
             vm, pointer_to(vm, hoist_mutable_type(vm, var->ty)));
+    if (nested_upvar_is_untyped(var))
+        return pointer_to(vm, ty_void);
     if (var->ty && var->ty->kind == TY_VLA)
         return pointer_to(vm, array_of(vm, var->ty->base, -1));
     if (obj_size(var)->deferred_vla_ptr_init)
@@ -2735,6 +2745,9 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
             vm, pointer_to(vm, array_of(vm, var->ty->base->base, -1)));
     return pointer_to(vm, var->ty);
 }
+
+static void collect_vla_extent_refs(VirtualMachine *vm, SerializeContext *ctx,
+                                    Obj *fn, Type *ty);
 
 // `node` (inside nested function `fn`'s own body) reads/writes
 // `var`, which -- per the caller's own scan -- belongs to some ancestor of
@@ -2804,21 +2817,12 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     // array member -- serialize_type_decl's `array_len < 0` case), and the
     // field is assigned there, once `&var` is finally valid, rather than
     // in serialize_function's usual top-of-function loop
-    // (serialize_decl.c). A multi-dimensional VLA (every extent runtime-
-    // sized, `int v[n][m]`) doesn't fit this: the field would need to be
-    // `int (*)[][m]`, a pointer to an array of incomplete element type,
-    // which is illegal C -- still rejected below, tracked as.
+    // (serialize_decl.c). With a second runtime extent (`int v[n][m]`) the uses
+    // spell the whole type, so `fn` needs the extents too.
+    if (nested_upvar_is_untyped(var))
+        for (Type *ty = var->ty; ty; ty = ty->base)
+            collect_vla_extent_refs(vm, ctx, fn, ty);
     if (var->ty && var->ty->kind == TY_VLA) {
-        if (type_contains_vla(var->ty->base)) {
-            error_tok(vm, node->tok ? node->tok : fn->tok,
-                      "cannot serialize to native code: multi-dimensional "
-                      "variable-length-array local '%s' (every dimension "
-                      "runtime-sized), read by a nested function, has no "
-                      "env-struct field type an incomplete array can "
-                      "express",
-                      var->name);
-            return;
-        }
         NestedEnvEntry *e = find_or_create_nested_env(vm, ctx, owner);
         add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
         return;
@@ -2827,19 +2831,8 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     // reads a runtime variable and is likewise emitted in place rather
     // than hoisted -- the env field is `T (**)[]` (one more level
     // of indirection than the VLA-local case, since `var` itself is
-    // already a pointer). Rejected below for the same multi-dimensional
-    // reason as above, on the VLA it points into.
+    // already a pointer).
     if (obj_size(var)->deferred_vla_ptr_init) {
-        if (type_contains_vla(var->ty->base->base)) {
-            error_tok(vm, node->tok ? node->tok : fn->tok,
-                      "cannot serialize to native code: pointer to a "
-                      "multi-dimensional variable-length-array local '%s' "
-                      "(every dimension runtime-sized), read by a nested "
-                      "function, has no env-struct field type an "
-                      "incomplete array can express",
-                      var->name);
-            return;
-        }
         NestedEnvEntry *e = find_or_create_nested_env(vm, ctx, owner);
         add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
         return;

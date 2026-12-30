@@ -16,11 +16,7 @@
 // nested function to `(*env->__uvK)`, needed no change at all: the erased
 // pointer dereferences and decays exactly like the original.
 //
-// A fully multi-dimensional VLA (every extent runtime-sized, `int
-// v[n][m]`) still can't be captured this way -- the field would need to be
-// `int (*)[][m]`, a pointer to an array of incomplete element type, which
-// is illegal C. See test_serialize_nested_fn_vla_multidim.c for that
-// residual.
+// Several runtime sizes are in tests/suites/test_suite_vla_nested.c.
 
 // (a): 1-D VLA local, read only.
 static int outer_1d_read(void) {

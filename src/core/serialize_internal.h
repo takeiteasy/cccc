@@ -429,6 +429,7 @@ void serialize_rename_global(Obj *obj, char *new_name);
 void serialize_shim_fns_invalidate(void);
 TypeName *find_fenv_t_typedef(SerializeContext *ctx, Type *ty);
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var);
+bool nested_upvar_is_untyped(Obj *var);
 TypeName *find_typedef_name(SerializeContext *ctx, Type *ty);
 TypeName *find_typedef_name_exact(SerializeContext *ctx, Type *ty);
 TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
