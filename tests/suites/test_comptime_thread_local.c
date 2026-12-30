@@ -173,7 +173,7 @@ int *ct_flag(void) {
 [[cccc::comptime]]
 int ct_late(void *arg) {
     (void)arg;
-    struct timespec d = {0, 20000000};
+    struct timespec d = {2, 0};
     thrd_sleep(&d, NULL);
     *ct_flag() = 1;
     return 0;
