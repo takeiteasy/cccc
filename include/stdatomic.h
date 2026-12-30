@@ -163,10 +163,18 @@ typedef _Atomic long               atomic_int_least64_t;
 typedef _Atomic unsigned long      atomic_uint_least64_t;
 typedef _Atomic signed char        atomic_int_fast8_t;
 typedef _Atomic unsigned char      atomic_uint_fast8_t;
+/* As the types in <stdint.h>. */
+#ifdef __APPLE__
 typedef _Atomic short              atomic_int_fast16_t;
 typedef _Atomic unsigned short     atomic_uint_fast16_t;
 typedef _Atomic int                atomic_int_fast32_t;
 typedef _Atomic unsigned int       atomic_uint_fast32_t;
+#else
+typedef _Atomic long               atomic_int_fast16_t;
+typedef _Atomic unsigned long      atomic_uint_fast16_t;
+typedef _Atomic long               atomic_int_fast32_t;
+typedef _Atomic unsigned long      atomic_uint_fast32_t;
+#endif
 typedef _Atomic long               atomic_int_fast64_t;
 typedef _Atomic unsigned long      atomic_uint_fast64_t;
 typedef _Atomic long               atomic_intptr_t;

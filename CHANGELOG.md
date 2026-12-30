@@ -53,6 +53,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A quoted function body can declare a variable with the name of a parameter in a native build: `{ int x = 2; return $1 * x; }` in a function that takes an `x`.
 - A native build with gcc stops with `cccc/host layout disagreement` for every struct that gcc lays out differently. Members with a type such as `uint8_t` or `size_t` turned the check off, and the program read wrong values.
 - A nested function can use an array with several runtime sizes, `int v[n][m]`, or a pointer to one, in a native build.
+- `atomic_int_fast16_t`, `atomic_int_fast32_t` and their unsigned forms are `long` on Linux, like the types in `<stdint.h>`.
 
 ## [0.43.0] - 2026-12-29
 
