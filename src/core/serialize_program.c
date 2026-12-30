@@ -3359,6 +3359,9 @@ static Token *token_expansion_site(Token *t) {
 
 bool function_is_header_supplied(VirtualMachine *vm, SerializeContext *ctx,
                                  Obj *obj) {
+    // Quoted code has a file of its own, but the function it is in decides.
+    while (obj->is_nested && obj_fn(obj)->parent_fn)
+        obj = obj_fn(obj)->parent_fn;
     if (!obj_fn(obj)->body || obj->is_macro_generated ||
         obj->is_per_input_static)
         return false;
