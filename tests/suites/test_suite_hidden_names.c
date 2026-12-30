@@ -93,6 +93,31 @@ void test_param_hides_global(void) {
     AssertEq(in_block(2), 42 + 80 + 40);
 }
 
+// A generated function whose body declares its parameters' names again.
+@comptime void make(const char *name, const char *body) {
+    Obj *fn = MakeFunction(name, GetType("int"));
+    FnAddParam(fn, "x", GetType("int"));
+    FnAddParam(fn, "level", GetType("int"));
+    PublishNode(fn);
+    WithFn(fn) {
+        FnSetBody(fn, Quote(body, MakeParamRef(fn, "x"),
+                            MakeParamRef(fn, "level")));
+    }
+}
+make("local_names",
+     "{ int x = 2; { int level = 3; return $1 * x + $2 * level; } }");
+make("static_names",
+     "{ static int x = 2; extern int level; return $1 * x + $2 + level; }");
+make("nested_names",
+     "{ int x = 1; int add(int level) { return level + x; } return add($1) * $2; }");
+
+[[cccc::test]]
+void test_generated_function(void) {
+    AssertEq(local_names(5, 7), 31);
+    AssertEq(static_names(5, 7), 57);
+    AssertEq(nested_names(5, 7), 42);
+}
+
 @comptime Node *add_forty(Node *v) {
     return Quote("({ int k = 40; int add(int a) { return a + k; } add($1); })", v);
 }

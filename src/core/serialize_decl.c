@@ -751,6 +751,11 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next)
             if (var->name)
                 count_local_name(&local_names, var->name, 1);
+        // A generated function's parameters are not among its locals.
+        for (Obj *var = obj_fn(fn)->params; var; var = var->next)
+            if (var->name)
+                count_local_name(&local_names, var->name, 1);
+
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
             // Params are never renamed here -- serialize_function_signature
             // already printed the function's signature (with each param's

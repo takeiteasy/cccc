@@ -50,6 +50,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A native build reads a negative `_BitInt` from a static union that also has a bit-field or bytes. `{.a = -3}` for a `_BitInt(17) a` next to `unsigned x : 30` was 1073741821.
 - A native build includes a nested function that quoted code defines, as in `Quote("({ int f(int a) { ... } f($1); })", v)`. The C compiler stopped at the call to `f`.
 - A native build uses the global in `int f(int z) { { extern int z; return z; } }`. It silently used the parameter.
+- A quoted function body can declare a variable with the name of a parameter in a native build: `{ int x = 2; return $1 * x; }` in a function that takes an `x`.
 
 ## [0.43.0] - 2026-12-29
 
