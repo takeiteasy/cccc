@@ -10,6 +10,7 @@ typedef struct { const int c; int d; } Fixed;
 typedef const int ConstInt;
 typedef _Atomic int AtomicInt;
 enum Color { RED = 3, BLUE };
+typedef struct { _Alignas(32) int x; } Wide;
 
 [[cccc::test]]
 void test_atomic_values(void) {
@@ -108,5 +109,26 @@ void test_floating_captures(void) {
     double q = __builtin_nan("");
     AssertEq(^{ return q != q; }(), 1);
 }
+
+static int aligned(int n) {
+    char pad[8] = {n};
+    int k = 2;
+    __int128 big = 20;
+    Wide wide = {20};
+    int (^b)(void) = ^{
+        if ((unsigned long)&big % 16 || (unsigned long)&wide % 32)
+            return -1;
+        return (int)big + wide.x + k;
+    };
+    AssertEq(b(), 42);
+    int (^outer)(void) = ^{ return ^{ return (unsigned long)&wide % 32 ? -1 : wide.x; }(); };
+    AssertEq(outer(), 20);
+    int nested(void) { return ^{ return (unsigned long)&big % 16 ? -1 : (int)big; }(); }
+    AssertEq(nested(), 20);
+    return n ? aligned(n - 1) : pad[0];
+}
+
+[[cccc::test]]
+void test_aligned_captures(void) { AssertEq(aligned(4), 0); }
 
 #pragma cccc suite end

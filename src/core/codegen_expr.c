@@ -3222,7 +3222,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
 
             // Load address of the pre-allocated stack descriptor slot
             int r_desc = alloc_temp_reg();
-            emit_lea3(vm, r_desc, node_misc(node)->block_desc_var->offset);
+            emit_lea3_var(vm, r_desc, node_misc(node)->block_desc_var);
             frame_range_add_var(vm, node_misc(node)->block_desc_var);
             mark_temp_reg_used(r_desc);
 

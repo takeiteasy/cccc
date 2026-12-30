@@ -189,16 +189,13 @@ static void collect_block_returns(VirtualMachine *vm, Node *node, Node ***out,
 // byte count.
 long cc_block_capture_offset(Obj *block_fn, int idx) {
     long off = 16;
-    for (int i = 0; i < idx; i++) {
-        Obj *cap         = obj_blk(block_fn)->captures[i];
-        int  slot_size   = (cap->is_block_var || cap->ty->kind == TY_VLA)
-                               ? 8
-                               : align_to((int)cap->ty->size, 8);
-        int  slot_align  = (cap->is_block_var || cap->ty->kind == TY_VLA)
-                               ? 8
-                               : MAX(8, cap->ty->align);
-        off              = align_to((int)off, slot_align);
-        off             += slot_size;
+    for (int i = 0; i < obj_blk(block_fn)->num_captures; i++) {
+        Obj *cap     = obj_blk(block_fn)->captures[i];
+        bool pointer = cap->is_block_var || cap->ty->kind == TY_VLA;
+        off = align_to((int)off, pointer ? 8 : MAX(8, cap->ty->align));
+        if (i == idx)
+            break;
+        off += pointer ? 8 : align_to((int)cap->ty->size, 8);
     }
     return off;
 }
@@ -210,6 +207,17 @@ long cc_block_desc_size(Obj *block_fn) {
     long off =
         cc_block_capture_offset(block_fn, obj_blk(block_fn)->num_captures);
     return align_to((int)off, 8);
+}
+
+// The slots are aligned from the descriptor's start, so that has to be aligned
+// as the strictest capture. Block_copy's malloc gives 16 bytes at most.
+static void align_descriptor(Obj *desc, Obj *block_fn) {
+    desc->align = 8;
+    for (int i = 0; i < obj_blk(block_fn)->num_captures; i++) {
+        Obj *cap = obj_blk(block_fn)->captures[i];
+        if (!cap->is_block_var && cap->ty->kind != TY_VLA)
+            desc->align = MAX(desc->align, cap->ty->align);
+    }
 }
 
 // Adds `var` to a finished block literal's captures and grows its descriptor
@@ -234,6 +242,7 @@ void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var) {
         node_misc_mut(vm, lit)->num_block_captures = n + 1;
     node_misc(lit)->block_desc_var->ty =
         array_of(vm, ty_long, (int)(cc_block_desc_size(fn) / 8));
+    align_descriptor(node_misc(lit)->block_desc_var, fn);
 }
 
 // Parse a block literal: ^{ ... } or ^(params){ ... } or ^returntype(params){
@@ -438,6 +447,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     long  desc_bytes  = cc_block_desc_size(block_fn);
     Type *desc_arr_ty = array_of(vm, ty_long, (int)(desc_bytes / 8));
     Obj  *desc_var    = new_lvar(vm, "", 0, desc_arr_ty);
+    align_descriptor(desc_var, block_fn);
     // pure serializer bookkeeping -- see Obj.block_desc_of.
     obj_blk_mut(vm, desc_var)->block_desc_of = block_fn;
 
