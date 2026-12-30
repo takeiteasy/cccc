@@ -458,6 +458,8 @@ Native FFI calls use [libffi](https://github.com/libffi/libffi) by Anthony Green
 
 ## License
 
+Programs you build with cccc are yours to license as you like: the [Built Program Exception](LICENSE-EXCEPTION.md) covers the parts of cccc inside them. An application that embeds cccc's library follows the GPL.
+
 ```text
 cccc
 
