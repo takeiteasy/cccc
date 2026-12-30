@@ -2583,9 +2583,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "(") && equal(tok->next, "{")) {
         // This is a GNU statement expresssion.
-        Node *node = new_node(vm, ND_STMT_EXPR, tok);
+        Node *node        = new_node(vm, ND_STMT_EXPR, tok);
+        Obj  *initialized = vm->compiler.initializing_var;
         node->body =
             cc_stmt_expr_body(vm, compound_stmt(vm, &tok, tok->next->next, NULL));
+        vm->compiler.initializing_var = initialized;
         *rest      = skip(vm, tok, ")");
         return node;
     }

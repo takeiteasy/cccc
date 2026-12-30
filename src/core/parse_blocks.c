@@ -274,6 +274,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // Save current function context
     Obj *outer_fn     = vm->compiler.current_fn;
     Obj *saved_locals = vm->compiler.locals;
+    Obj *initialized  = vm->compiler.initializing_var;
 
     // Create a synthetic function for this block
     char *block_name = new_unique_name(vm);
@@ -420,6 +421,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
     // Restore outer function context
     vm->compiler.current_fn      = outer_fn;
     vm->compiler.locals          = saved_locals;
+    vm->compiler.initializing_var = initialized;
     vm->compiler.objsize_queries = saved_objsize_queries;
 
     // Allocate descriptor storage on the enclosing function's stack frame.

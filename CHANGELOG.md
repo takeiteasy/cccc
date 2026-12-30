@@ -39,6 +39,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `cccc run` cleans up the right `cleanup` variables when a jump and a variable come from different sides of a macro. A `return`, `break`, `continue` or `goto` in a macro argument skipped the variable the macro declares, and a macro with its own loop or label cleaned up the caller's variable twice. A `goto` from a macro to a label in the function runs the cleanups too, and no longer warns.
 - A `goto` back to a label between two `cleanup` variables cleans up the second one under `cccc run`.
 - A macro call may be the value of a block that declares a `cleanup` variable, as in `GUARD(GUARD(x))`. It was an internal error.
+- A `const` variable can be initialized from a statement expression or a block call: `const int k = ({ 42; });` was refused as an assignment.
 
 ## [0.43.0] - 2026-12-29
 
