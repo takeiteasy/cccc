@@ -1769,16 +1769,28 @@ void cccc_slot_saves_unwind_to(CcSlotSave *head) {
     }
 }
 
-int cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp) {
-    CcCallbackFrame *top = t_callback_frame;
-    // Frames of the callback itself lie below its floor.
-    if (!top || target_bp < top->floor_bp)
-        return 0;
-    CcCallbackFrame *outer = top;
-    while (outer->previous && target_bp >= outer->previous->floor_bp)
-        outer = outer->previous;
-    if (!outer->landing)
-        return -1;
+// The outermost callback that a longjmp to `target_bp` leaves, or NULL. Frames
+// of a callback itself lie below its floor.
+static CcCallbackFrame *callback_left(const long long *target_bp) {
+    CcCallbackFrame *outer = NULL;
+    for (CcCallbackFrame *f = t_callback_frame; f && target_bp >= f->floor_bp;
+         f = f->previous)
+        outer = f;
+    return outer;
+}
+
+bool cccc_callback_longjmp_allowed(const long long *target_bp) {
+    for (CcCallbackFrame *f = t_callback_frame; f && target_bp >= f->floor_bp;
+         f = f->previous)
+        if (!f->landing)
+            return false;
+    return true;
+}
+
+void cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp) {
+    CcCallbackFrame *outer = callback_left(target_bp);
+    if (!outer)
+        return;
     cccc_unwind_point_restore_state(vm, &outer->unwind);
     t_callback_frame = outer->previous;
     cccc_eval_landing_jump(outer->landing);
@@ -3108,8 +3120,6 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
 
     vm->pc               = entry;
 
-    // TODO(#693): a cc_call from a host function that guest code called lands
-    // here too and overwrites the running frames.
     // Setup stack — use poolsize_max so sp/bp sit at top of full reservation
     {
         size_t reserved_stack = (size_t)vm->poolsize_max * sizeof(long long);
@@ -3483,7 +3493,19 @@ void cccc_reset_run_state(VirtualMachine *vm) {
     reset_cdata(vm);
 }
 
+// Whether guest code on this thread called the host function that is running.
+static bool called_by_guest(VirtualMachine *vm) {
+    return cccc_gil_held(vm) || cccc_host_call_current(vm);
+}
+
 int cc_run(VirtualMachine *vm, int argc, char **argv) {
+    if (called_by_guest(vm)) {
+        CcHostEntry host = cccc_host_enter(vm);
+        cc_report_err(vm, "error: cc_run in a function that guest code called; "
+                          "use cc_call\n");
+        cccc_host_leave(vm, host);
+        return -1;
+    }
     begin_run(vm, false);
     if (vm->compile_failed) {
         cc_report_err(vm, "error: the program did not compile\n");
@@ -3556,10 +3578,128 @@ static int call_exited(VirtualMachine *vm, long long *ret) {
     return CC_CALL_EXITED;
 }
 
+// Runs `entry` on top of the frames of the guest code that called the host.
+// Returns whether it came back; false after a fault, an exit, or the end of the
+// thread.
+static bool call_on_top(VirtualMachine *vm, Pc entry, const CcArgs *args,
+                        long long *ival, double *fval) {
+    static const CcArgs none;
+    // Without a landing, a longjmp to a frame below the host's is a fault.
+    void *landing = cccc_eval_landing_current();
+    cccc_eval_landing_set(NULL);
+    int rc = cccc_call_guest_function(vm, cc_pc_to_byte_offset(entry),
+                                      args ? args : &none, ival, fval);
+    cccc_eval_landing_set(landing);
+    return rc == 0 && !cccc_thread_exiting();
+}
+
+static bool call_pending_constructors(VirtualMachine *vm) {
+    for (int i = 0; i < vm->compiler.ctor_count; i++) {
+        long long ival;
+        double    fval;
+        if (vm->compiler.ctor_list[i].ran)
+            continue;
+        vm->compiler.ctor_list[i].ran = true;
+        if (!call_on_top(vm, vm->compiler.ctor_list[i].code_addr, NULL, &ival,
+                         &fval))
+            return false;
+    }
+    return true;
+}
+
+static _Thread_local CcNestedCall *cccc_nested_calls;
+
+CcNestedCall *cccc_nested_call_current(const VirtualMachine *vm) {
+    CcNestedCall *call = cccc_nested_calls;
+    while (call && call->vm != vm)
+        call = call->outer;
+    return call;
+}
+
+// cc_call from a host function that guest code called. How this call ends does
+// not end the one below it.
+static int call_nested(VirtualMachine *vm, const char *name, const CcArgs *args,
+                       long long *ret, double *fret) {
+    Pc entry = cc_find_function_entry(vm, name);
+    if (entry == CCCC_INVALID_PC || cccc_thread_exiting())
+        return -1;
+
+    bool        runtime_fault    = vm->runtime_fault;
+    const char *runtime_fault_op = vm->runtime_fault_op;
+    Pc          runtime_fault_pc = vm->runtime_fault_pc;
+    int         host_signal      = vm->dbg.host_fault_signal;
+    Pc          pc               = vm->pc;
+    CcNestedCall call = {.vm = vm, .outer = cccc_nested_calls};
+    cccc_nested_calls = &call;
+
+    long long ival = 0;
+    double    fval = 0;
+    bool returned  = call_pending_constructors(vm) &&
+                    call_on_top(vm, entry, args, &ival, &fval);
+    bool faulted   = cccc_thread_faulted();
+    cccc_nested_calls = call.outer;
+
+    // pthread_exit, a cancellation and an exit on another thread end more than
+    // this call.
+    if (call.exited || faulted || !cccc_thread_exiting()) {
+        cccc_thread_exit_end();
+        vm->pc = pc;
+        if (!returned) {
+            heap_marks_truncate_to(vm, vm->bp);
+            cc_safety_frames_unwind(vm, vm->bp);
+        }
+    }
+    if (faulted) {
+        vm->runtime_fault         = runtime_fault;
+        vm->runtime_fault_op      = runtime_fault_op;
+        vm->runtime_fault_pc      = runtime_fault_pc;
+        vm->dbg.host_fault_signal = host_signal;
+    }
+
+    if (call.exited) {
+        if (ret)
+            *ret = call.status;
+        return CC_CALL_EXITED;
+    }
+    if (!returned)
+        return -1;
+    if (ret)
+        *ret = ival;
+    if (fret)
+        *fret = fval;
+    return 0;
+}
+
+CcHostEntry cccc_host_enter(VirtualMachine *vm) {
+    CcHostEntry entry = {.call = cccc_host_call_current(vm)};
+    if (entry.call)
+        cccc_host_call_end(vm, entry.call);
+    else
+        entry.main = cccc_main_enter(vm);
+    return entry;
+}
+
+void cccc_host_leave(VirtualMachine *vm, CcHostEntry entry) {
+    if (entry.call)
+        cccc_host_call_begin(vm, entry.call);
+    else
+        cccc_main_leave(vm, entry.main);
+}
+
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
             long long *ret, double *fret) {
     if (!vm)
         return -1;
+    if (called_by_guest(vm)) {
+        if (!name || (args && (args->nints > 8 || args->nflts > 8 ||
+                               args->nstack < 0)))
+            return -1;
+        CcHostEntry host = cccc_host_enter(vm);
+        clear_fault_text(vm);
+        int rc = call_nested(vm, name, args, ret, fret);
+        cccc_host_leave(vm, host);
+        return rc;
+    }
     begin_run(vm, true);
     if (vm->compile_failed || !vm->text_seg || !name ||
         (args &&

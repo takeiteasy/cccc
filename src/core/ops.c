@@ -3294,6 +3294,11 @@ static inline int op_LONGJMP_fn(VirtualMachine *vm) {
     // longjmp: jmp_buf address in REG_A0, value in REG_A1
     long long *jmp_buf = (long long *)vm->regs[REG_A0];
     long long  val     = vm->regs[REG_A1];
+    if (!cccc_callback_longjmp_allowed((long long *)jmp_buf[2])) {
+        cc_report_err(vm, "error: longjmp out of a callback with no enclosing "
+                          "guest frame\n");
+        return -1;
+    }
     vm->pc             = (Pc)jmp_buf[0];
     vm->sp             = (long long *)jmp_buf[1];
     vm->bp             = (long long *)jmp_buf[2];
@@ -3312,11 +3317,7 @@ static inline int op_LONGJMP_fn(VirtualMachine *vm) {
 
     // The target may be outside the guest callback this ran in (a qsort
     // comparator, an obstack handler): leave it as C's longjmp would.
-    if (cccc_callback_longjmp_leave(vm, vm->bp) < 0) {
-        cc_report_err(vm, "error: longjmp out of a callback with no enclosing "
-                          "guest frame\n");
-        return -1;
-    }
+    cccc_callback_longjmp_leave(vm, vm->bp);
     return 0;
 }
 

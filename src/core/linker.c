@@ -579,9 +579,11 @@ static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
 static int compile_guarded(VirtualMachine *vm, Preprocess preprocess,
                            const void *a, const void *b) {
     // Guest threads can outlive the call that started them.
-    bool entered = vm->has_program && cccc_main_enter(vm);
-    int  rc      = compile_caught(vm, preprocess, a, b);
-    cccc_main_leave(vm, entered);
+    if (!vm->has_program)
+        return compile_caught(vm, preprocess, a, b);
+    CcHostEntry host = cccc_host_enter(vm);
+    int         rc   = compile_caught(vm, preprocess, a, b);
+    cccc_host_leave(vm, host);
     return rc;
 }
 
