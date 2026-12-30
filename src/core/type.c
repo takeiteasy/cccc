@@ -2563,9 +2563,15 @@ void add_type(VirtualMachine *vm, Node *node) {
             node->ty = ty_void;
             if (node->body) {
                 Node *stmt = node->body;
+                // The block cc_stmt_expr_body() keeps until its value expands.
+                if (stmt->kind == ND_BLOCK && !stmt->next &&
+                    node_ctl(stmt)->cleanup_vars)
+                    stmt = stmt->body;
+                bool kept = stmt != node->body;
                 while (stmt->next)
                     stmt = stmt->next;
-                if (stmt->kind == ND_EXPR_STMT)
+                if (stmt->kind == ND_EXPR_STMT &&
+                    (!kept || is_dependent(stmt->lhs->ty)))
                     node->ty = unqualified(vm, stmt->lhs->ty);
             }
             return;

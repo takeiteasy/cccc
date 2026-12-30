@@ -314,6 +314,7 @@ enum { CC_OPEN_ELEMENT = 1 };
 // `val` of an ND_LT or ND_LE to ty_comptime that `>` or `>=` made.
 enum { CC_OPEN_SWAPPED = 1 };
 Node *cc_retype(VirtualMachine *vm, Node *node);
+Node *cc_stmt_expr_body(VirtualMachine *vm, Node *blk);
 bool cc_call_is_noreturn(VirtualMachine *vm, Node *call);
 Node *cc_unary_plus(VirtualMachine *vm, Node *operand, Token *tok);
 Node *cc_unary_negate(VirtualMachine *vm, Node *operand, Token *tok);

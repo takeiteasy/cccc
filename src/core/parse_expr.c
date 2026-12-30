@@ -1905,6 +1905,12 @@ Node *cc_retype(VirtualMachine *vm, Node *node) {
             else
                 out = cc_unary_plus(vm, l, tok);
             break;
+        case ND_STMT_EXPR:
+            if (node->body->kind == ND_BLOCK && !node->body->next)
+                node->body = cc_stmt_expr_body(vm, node->body);
+            node->ty = NULL;
+            add_type(vm, node);
+            return node;
         default:
             node->ty = NULL;
             add_type(vm, node);

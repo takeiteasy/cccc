@@ -43,6 +43,9 @@ static void note_row(void *p) { note(p); }
     return Quote("({ $1; $2; })", v, CopyNode(v));
 }
 
+@comptime Node *SAME(Node *v) { return v; }
+@comptime Node *TWO_GUARDS(Node *v) { return Quote("GUARD(GUARD($1))", v); }
+
 #pragma cccc comptime end
 
 #pragma cccc suite begin "cleanup_jumps"
@@ -156,6 +159,35 @@ void test_plain_jumps(void) {
     EXPECT_TRACE(siblings(), "13");
     EXPECT_TRACE(for_variable(), "5672");
     EXPECT_TRACE(vla_again(3), "321");
+}
+
+typedef struct { int a, b, c; double d; } Big;
+static Big  big(int a) { return (Big){a, 2, 3, 4.5}; }
+static void nothing(void) {}
+
+[[cccc::test]]
+void test_macro_call_as_the_value(void) {
+    Big    b;
+    double d;
+    int    k, list[3] = {1, 2, 3};
+    const char *s;
+    EXPECT_TRACE(k = GUARD(GUARD(7)), "55");
+    AssertEq(k, 7);
+    EXPECT_TRACE(k = TWO_GUARDS(k), "55");
+    AssertEq(k, 7);
+    EXPECT_TRACE(b = GUARD(GUARD(big(7))), "55");
+    AssertEq(b.a, 7);
+    AssertTrue(b.d == 4.5);
+    EXPECT_TRACE(d = GUARD(GUARD(1.5)) + 1, "55");
+    AssertTrue(d == 2.5);
+    EXPECT_TRACE(s = GUARD(GUARD("abc")), "55");
+    AssertStrEq(s, "abc");
+    EXPECT_TRACE(GUARD(GUARD(nothing())), "55");
+    EXPECT_TRACE(k = ({ int t CLEAN = 6; SAME(k) + SAME(2); }), "6");
+    AssertEq(k, 9);
+    EXPECT_TRACE(k = ({ int t CLEAN = 6; SAME(list); })[2], "6");
+    AssertEq(k, 3);
+    EXPECT_TRACE(({ int t CLEAN = 6; SAME(nothing()); }), "6");
 }
 
 #pragma cccc suite end

@@ -2486,8 +2486,9 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
 // A statement expression whose block declares cleanup vars keeps that block,
 // so its cleanups run, and takes its value from a temporary assigned inside it:
 // `({ s; e; })` becomes `({ { s; tmp = e; } tmp; })`, which copies the value
-// before the cleanups run, as gcc does.
-static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
+// before the cleanups run, as gcc does. A value whose type a comptime call
+// decides waits for cc_retype().
+Node *cc_stmt_expr_body(VirtualMachine *vm, Node *blk) {
     Node *last = blk->body;
     while (last && last->next)
         last = last->next;
@@ -2497,6 +2498,8 @@ static Node *stmt_expr_body(VirtualMachine *vm, Node *blk) {
     add_type(vm, last->lhs);
     Type *ty = last->lhs->ty;
     Node *value;
+    if (is_dependent(ty))
+        return blk;
     if (ty->kind == TY_VOID) {
         value = new_cast(vm, new_num(vm, 0, last->tok), ty_void);
     } else {
@@ -2582,7 +2585,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         // This is a GNU statement expresssion.
         Node *node = new_node(vm, ND_STMT_EXPR, tok);
         node->body =
-            stmt_expr_body(vm, compound_stmt(vm, &tok, tok->next->next, NULL));
+            cc_stmt_expr_body(vm, compound_stmt(vm, &tok, tok->next->next, NULL));
         *rest      = skip(vm, tok, ")");
         return node;
     }
