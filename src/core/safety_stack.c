@@ -129,14 +129,14 @@ static void saved_links_push(VirtualMachine *vm) {
 
 static int stack_overflow_report(VirtualMachine *vm, const char *what,
                                  long long expected, long long found) {
-    printf("\n========== STACK OVERFLOW DETECTED ==========\n");
-    printf("%s\n", what);
-    printf("Expected: 0x%llx\n", expected);
-    printf("Found:    0x%llx\n", found);
-    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("This indicates a stack buffer overflow.\n");
-    printf("=============================================\n");
+    cc_report(vm, "\n========== STACK OVERFLOW DETECTED ==========\n");
+    cc_report(vm, "%s\n", what);
+    cc_report(vm, "Expected: 0x%llx\n", expected);
+    cc_report(vm, "Found:    0x%llx\n", found);
+    cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "This indicates a stack buffer overflow.\n");
+    cc_report(vm, "=============================================\n");
     return -1;
 }
 
@@ -340,19 +340,20 @@ int cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr) {
                            epoch != EPOCH_IN_USE &&
                            !hashmap_get_int(&vm->live_epochs,
                                             (long long)epoch))) {
-        printf("\n========== DANGLING STACK POINTER ==========\n");
-        printf("Dereferenced a pointer to a local whose frame has returned "
-               "or whose block has ended\n");
-        printf("Address:    0x%llx\n", (unsigned long long)p);
+        cc_report(vm, "\n========== DANGLING STACK POINTER ==========\n");
+        cc_report(vm,
+                  "Dereferenced a pointer to a local whose frame has returned "
+                  "or whose block has ended\n");
+        cc_report(vm, "Address:    0x%llx\n", (unsigned long long)p);
         if (range_dangling)
-            printf("Current SP: 0x%llx (address is below live stack -> "
-                   "frame is dead)\n",
-                   (unsigned long long)(uintptr_t)vm->sp);
+            cc_report(vm, "Current SP: 0x%llx (address is below live stack -> "
+                          "frame is dead)\n",
+                          (unsigned long long)(uintptr_t)vm->sp);
         else
-            printf("The scope that owns it is no longer live\n");
-        printf("Current PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("============================================\n");
+            cc_report(vm, "The scope that owns it is no longer live\n");
+        cc_report(vm, "Current PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "============================================\n");
         return -1;
     }
     return 0;
@@ -390,14 +391,14 @@ static int cc_op_CHKI(VirtualMachine *vm) {
     long long addr = (long long)(vm->bp + offset);
     if (hashmap_get_int(&vm->init_state, addr))
         return 0;
-    printf("\n========== UNINITIALIZED VARIABLE READ ==========\n");
-    printf("Attempted to read uninitialized variable\n");
-    printf("Stack offset: %lld\n", offset);
-    printf("Address:      0x%llx\n", addr);
-    printf("BP:           0x%llx\n", (long long)vm->bp);
-    printf("PC:           0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("================================================\n");
+    cc_report(vm, "\n========== UNINITIALIZED VARIABLE READ ==========\n");
+    cc_report(vm, "Attempted to read uninitialized variable\n");
+    cc_report(vm, "Stack offset: %lld\n", offset);
+    cc_report(vm, "Address:      0x%llx\n", addr);
+    cc_report(vm, "BP:           0x%llx\n", (long long)vm->bp);
+    cc_report(vm, "PC:           0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "================================================\n");
     return -1;
 }
 

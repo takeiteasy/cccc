@@ -33,12 +33,30 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 |---|---|
 | `cc_new(flags)` / `cc_free(vm)` | Make and free a VM |
 | `cc_compile_file` / `cc_compile_string` | Compile into the VM; -1 on any error, fatal ones included |
-| `cc_print_all_errors` | Print the collected diagnostics |
+| `cc_get_diagnostic(vm, i, &d)` / `cc_diagnostic_count` | Read the errors and warnings of the last compile |
+| `cc_print_all_errors` | Print them to stderr |
+| `cc_fault_message(vm)` | The report of the last fault, or `""` |
 | `cc_register_cfunc` | Make a host function callable from guest code |
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults |
 
 `cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
+
+## Errors
+
+A compile reports nothing by itself. Read what it found:
+
+```c
+if (cc_compile_string(vm, "score.c", source) != 0) {
+    CcDiagnostic d;
+    for (int i = 0; cc_get_diagnostic(vm, i, &d); i++)
+        printf("%s:%d:%d: %s\n", d.file ? d.file : "?", d.line, d.column, d.message);
+}
+```
+
+`severity` is 0 for an error and 1 for a warning. An error without a position has a `NULL` file and line 0. After a failed compile, `cc_call`, `cc_run` and further compiles return -1: free the VM and make a new one.
+
+When `cc_call` or `cc_run` returns -1 because the guest code faulted, `cc_fault_message` has the report, such as a division by zero. It lasts until the next run or call.[^reports]
 
 ## Minimal library
 
@@ -56,3 +74,5 @@ Link it the same way as the full library. It has about 23% less code (1.37 MB ag
 ## What the core leaves out
 
 The comptime engine, test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library.
+
+[^reports]: Leaks (`CCCC_MEMORY_LEAK_DETECT`) are listed on stdout when the VM is freed. Data races and lock-order reports (`CCCC_THREAD_SAFETY`) go to stderr, as they do not end the run.

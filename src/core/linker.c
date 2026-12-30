@@ -544,18 +544,25 @@ static int compile_guarded(VirtualMachine *vm, int (*fn)(VirtualMachine *, const
     jmp_buf *outer = vm->error_jmp_buf;
     if (outer)
         return fn(vm, a, b);
+    cc_clear_errors(vm);
     jmp_buf                         jb;
-    VirtualMachine *volatile        saved_embed = cc_embed_vm;
+    VirtualMachine *volatile        saved_embed   = cc_embed_vm;
+    volatile bool                   saved_collect = vm->collect_errors;
     volatile int                    rc;
+    vm->collect_errors = true;
     if (setjmp(jb) == 0) {
         vm->error_jmp_buf = &jb;
         cc_embed_vm       = vm;
-        rc                = fn(vm, a, b);
+        if (vm->compile_failed)
+            error_vm(vm, "an earlier compile into this VM failed");
+        rc = fn(vm, a, b);
     } else {
         rc = -1;
     }
-    vm->error_jmp_buf = NULL;
-    cc_embed_vm       = saved_embed;
+    vm->error_jmp_buf  = NULL;
+    cc_embed_vm        = saved_embed;
+    vm->collect_errors = saved_collect;
+    vm->compile_failed = rc != 0;
     return rc;
 }
 

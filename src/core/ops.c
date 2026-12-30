@@ -78,12 +78,12 @@ static inline int op_DIV3_fn(VirtualMachine *vm) {
 
     // Check for division by zero
     if (b == 0) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Attempted division by zero\n");
-        printf("Operands: %lld / 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
+        cc_report(vm, "\n========== DIVISION BY ZERO ==========\n");
+        cc_report(vm, "Attempted division by zero\n");
+        cc_report(vm, "Operands: %lld / 0\n", a);
+        cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -102,12 +102,12 @@ static inline bool fits_signed_width(long long v, int width) {
 static int report_checked_overflow(VirtualMachine *vm, const char *what,
                                    long long a, char op, long long b,
                                    int width) {
-    printf("\n========== INTEGER OVERFLOW ==========\n");
-    printf("%s overflow detected\n", what);
-    printf("Operands: %lld %c %lld (%d-bit)\n", a, op, b, width);
-    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("======================================\n");
+    cc_report(vm, "\n========== INTEGER OVERFLOW ==========\n");
+    cc_report(vm, "%s overflow detected\n", what);
+    cc_report(vm, "Operands: %lld %c %lld (%d-bit)\n", a, op, b, width);
+    cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "======================================\n");
     return -1;
 }
 
@@ -139,12 +139,12 @@ static inline int op_DIVC_fn(VirtualMachine *vm) {
     long long b = vm->regs[rs2];
 
     if (b == 0) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Attempted division by zero\n");
-        printf("Operands: %lld / 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
+        cc_report(vm, "\n========== DIVISION BY ZERO ==========\n");
+        cc_report(vm, "Attempted division by zero\n");
+        cc_report(vm, "Operands: %lld / 0\n", a);
+        cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -166,12 +166,12 @@ static inline int op_MOD3_fn(VirtualMachine *vm) {
 
     // Check for modulo by zero
     if (b == 0) {
-        printf("\n========== MODULO BY ZERO ==========\n");
-        printf("Attempted modulo by zero\n");
-        printf("Operands: %lld %% 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
+        cc_report(vm, "\n========== MODULO BY ZERO ==========\n");
+        cc_report(vm, "Attempted modulo by zero\n");
+        cc_report(vm, "Operands: %lld %% 0\n", a);
+        cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -239,12 +239,12 @@ static inline int op_UDIV3_fn(VirtualMachine *vm) {
     unsigned long long b = (unsigned long long)vm->regs[rs2];
 
     if (b == 0) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Attempted unsigned division by zero\n");
-        printf("Operands: %llu / 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
+        cc_report(vm, "\n========== DIVISION BY ZERO ==========\n");
+        cc_report(vm, "Attempted unsigned division by zero\n");
+        cc_report(vm, "Operands: %llu / 0\n", a);
+        cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -260,12 +260,12 @@ static inline int op_UMOD3_fn(VirtualMachine *vm) {
     unsigned long long b = (unsigned long long)vm->regs[rs2];
 
     if (b == 0) {
-        printf("\n========== MODULO BY ZERO ==========\n");
-        printf("Attempted unsigned modulo by zero\n");
-        printf("Operands: %llu %% 0\n", a);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("======================================\n");
+        cc_report(vm, "\n========== MODULO BY ZERO ==========\n");
+        cc_report(vm, "Attempted unsigned modulo by zero\n");
+        cc_report(vm, "Operands: %llu %% 0\n", a);
+        cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -497,32 +497,33 @@ long long cccc_comptime_cstr_len(VirtualMachine *vm, const void *p,
 
 int cccc_comptime_fault(VirtualMachine *vm, const char *what, const void *p,
                         size_t n, bool write) {
-    printf("\n========== COMPTIME MEMORY ACCESS ==========\n");
+    cc_report(vm, "\n========== COMPTIME MEMORY ACCESS ==========\n");
     if (what)
-        printf("%s: ", what);
-    printf("%s of %zu byte(s) at %p ", write ? "Write" : "Read", n, p);
+        cc_report(vm, "%s: ", what);
+    cc_report(vm, "%s of %zu byte(s) at %p ", write ? "Write" : "Read", n, p);
     HeapBlockInfo b;
     // In VM memory, so it is the heap block that refused it.
     if (!in_vm_heap(vm, p) || comptime_vm_region_left(vm, p, write) < n)
-        printf("is outside VM memory\n");
+        cc_report(vm, "is outside VM memory\n");
     else if (!heap_alloc_find(vm->heap_alloc, p, &b) || b.freed ||
              (size_t)((const char *)p - b.base) > b.requested)
-        printf("is not in a live heap block\n");
+        cc_report(vm, "is not in a live heap block\n");
     else if (n <= b.requested - (size_t)((const char *)p - b.base))
-        printf("starts a string with no NUL in its %zu-byte heap block\n",
-               b.requested);
+        cc_report(vm,
+                  "starts a string with no NUL in its %zu-byte heap block\n",
+                  b.requested);
     else
-        printf("runs past a %zu-byte heap block\n", b.requested);
-    printf("PC: 0x%llx\n", (long long)vm->pc);
-    printf("============================================\n");
+        cc_report(vm, "runs past a %zu-byte heap block\n", b.requested);
+    cc_report(vm, "PC: 0x%llx\n", (long long)vm->pc);
+    cc_report(vm, "============================================\n");
     return -1;
 }
 
 int cccc_comptime_abort(VirtualMachine *vm, const char *msg) {
-    printf("\n========== COMPTIME MEMORY ACCESS ==========\n");
-    printf("%s\n", msg);
-    printf("PC: 0x%llx\n", (long long)vm->pc);
-    printf("============================================\n");
+    cc_report(vm, "\n========== COMPTIME MEMORY ACCESS ==========\n");
+    cc_report(vm, "%s\n", msg);
+    cc_report(vm, "PC: 0x%llx\n", (long long)vm->pc);
+    cc_report(vm, "============================================\n");
     return -1;
 }
 
@@ -980,10 +981,10 @@ static inline int op_FDIV3_fn(VirtualMachine *vm) {
     // abort-on-any-zero-divisor behavior for debugging.
     if ((vm->flags & CCCC_TRAP_FP_DIVZERO) &&
         cccc_freg_get_f64(vm, rs2) == 0.0) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Floating-point division by zero detected!\n");
-        printf("PC offset: %lld\n", (long long)(vm->pc - 1));
-        printf("======================================\n");
+        cc_report(vm, "\n========== DIVISION BY ZERO ==========\n");
+        cc_report(vm, "Floating-point division by zero detected!\n");
+        cc_report(vm, "PC offset: %lld\n", (long long)(vm->pc - 1));
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -1050,10 +1051,10 @@ static inline int op_FDIV3_F32_fn(VirtualMachine *vm) {
     // not UB, so this only traps when explicitly opted in.
     if ((vm->flags & CCCC_TRAP_FP_DIVZERO) &&
         cccc_freg_get_f32(vm, rs2) == 0.0f) {
-        printf("\n========== DIVISION BY ZERO ==========\n");
-        printf("Floating-point division by zero detected!\n");
-        printf("PC offset: %lld\n", (long long)(vm->pc - 1));
-        printf("======================================\n");
+        cc_report(vm, "\n========== DIVISION BY ZERO ==========\n");
+        cc_report(vm, "Floating-point division by zero detected!\n");
+        cc_report(vm, "PC offset: %lld\n", (long long)(vm->pc - 1));
+        cc_report(vm, "======================================\n");
         return -1;
     }
 
@@ -1989,7 +1990,7 @@ static inline int op_CALLI_fn(VirtualMachine *vm) {
     int       rs       = (int)(operands & 0xFF);
     long long ret_addr = (long long)vm->pc;
     if (vm->regs[rs] == 0) {
-        printf("error: call through a null function pointer\n");
+        cc_report(vm, "error: call through a null function pointer\n");
         return -1;
     }
     if (check_stack_overflow(vm, 1))
@@ -1997,7 +1998,8 @@ static inline int op_CALLI_fn(VirtualMachine *vm) {
     *--vm->sp = ret_addr;
     Pc target = cc_byte_offset_to_pc(vm->regs[rs]);
     if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
-        printf("error: invalid indirect call target: %lld\n", vm->regs[rs]);
+        cc_report(vm,
+                  "error: invalid indirect call target: %lld\n", vm->regs[rs]);
         return -1;
     }
     vm->pc = target;
@@ -2061,7 +2063,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
         if (sig_index && (sym || ff->is_dynamic_placeholder)) {
             sig = vm->compiler.ffi_sigs[sig_index - 1];
             if (sig->reject) {
-                printf("error: %s\n", sig->reject);
+                cc_report(vm, "error: %s\n", sig->reject);
                 return -1;
             }
         }
@@ -2073,7 +2075,8 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
         if (actual_nargs > CALLN_STACK_ARG_SLOTS) {
             heap_args = malloc((size_t)actual_nargs * sizeof(long long));
             if (!heap_args) {
-                printf("error: failed to allocate args for native call\n");
+                cc_report(vm,
+                          "error: failed to allocate args for native call\n");
                 return -1;
             }
             args = heap_args;
@@ -2140,7 +2143,7 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
 
     long long ret_addr = (long long)vm->pc;
     if (target_value == 0) {
-        printf("error: call through a null function pointer\n");
+        cc_report(vm, "error: call through a null function pointer\n");
         return -1;
     }
     if (check_stack_overflow(vm, 1))
@@ -2150,7 +2153,8 @@ static inline int op_CALLN_fn(VirtualMachine *vm) {
     if (target == CCCC_INVALID_PC || target > vm->text_ptr)
         target = cc_guest_fn_entry(vm, target_value);
     if (target == CCCC_INVALID_PC) {
-        printf("error: invalid indirect call target: %lld\n", target_value);
+        cc_report(vm,
+                  "error: invalid indirect call target: %lld\n", target_value);
         return -1;
     }
     vm->pc = target;
@@ -2187,17 +2191,19 @@ static inline int op_JMPI_fn(VirtualMachine *vm) {
     // silently calling with zero (and possibly wrong-ABI) arguments.
     if (cccc_find_dynamic_symbol(vm, target_value) ||
         target_value <= CCCC_FFI_TOKEN_BASE) {
-        printf("error: indirect jump target is a foreign function pointer\n");
+        cc_report(vm, "error: indirect jump target is a foreign function "
+                      "pointer\n");
         return -1;
     }
 
     if (target_value == 0) {
-        printf("error: indirect jump to a null address\n");
+        cc_report(vm, "error: indirect jump to a null address\n");
         return -1;
     }
     Pc target = cc_byte_offset_to_pc(target_value);
     if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
-        printf("error: invalid indirect jump target: %lld\n", target_value);
+        cc_report(vm,
+                  "error: invalid indirect jump target: %lld\n", target_value);
         return -1;
     }
     vm->pc = target;
@@ -2361,14 +2367,14 @@ static bool heap_canary_corrupt(VirtualMachine *vm, const HeapBlockInfo *b) {
     memcpy(&rear, b->base + b->requested, CANARY_BYTES);
     if (rear == (long long)STACK_CANARY)
         return false;
-    printf("\n========== HEAP CANARY CORRUPTED ==========\n");
-    printf("Rear canary overwritten: heap overflow past allocation at "
-           "0x%llx\n",
-           (long long)b->base);
-    printf("Allocation size: %zu bytes\n", b->requested);
-    printf("Expected: 0x%llx\n", STACK_CANARY);
-    printf("Found:    0x%llx\n", rear);
-    printf("===========================================\n");
+    cc_report(vm, "\n========== HEAP CANARY CORRUPTED ==========\n");
+    cc_report(vm, "Rear canary overwritten: heap overflow past allocation at "
+                  "0x%llx\n",
+                  (long long)b->base);
+    cc_report(vm, "Allocation size: %zu bytes\n", b->requested);
+    cc_report(vm, "Expected: 0x%llx\n", STACK_CANARY);
+    cc_report(vm, "Found:    0x%llx\n", rear);
+    cc_report(vm, "===========================================\n");
     return true;
 }
 
@@ -2611,10 +2617,10 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
     if (!heap_alloc_find(vm->heap_alloc, ptr, &info) || info.base != ptr ||
         info.freed || info.kind == ALLOC_KIND_FRAME ||
         info.kind == ALLOC_KIND_ALLOCA) {
-        printf("\n========== DOUBLE FREE ==========\n");
-        printf("Pointer already freed or not an allocation: 0x%llx\n",
-               (long long)ptr);
-        printf("===================================\n");
+        cc_report(vm, "\n========== DOUBLE FREE ==========\n");
+        cc_report(vm, "Pointer already freed or not an allocation: 0x%llx\n",
+                      (long long)ptr);
+        cc_report(vm, "===================================\n");
         return -1;
     }
     if (info.canary && heap_canary_corrupt(vm, &info))
@@ -2999,11 +3005,11 @@ static inline int op_CHKP3_fn(VirtualMachine *vm) {
         return 0;
 
     if (ptr == 0) {
-        printf("\n========== NULL POINTER DEREFERENCE ==========\n");
-        printf("Attempted to dereference NULL pointer\n");
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("============================================\n");
+        cc_report(vm, "\n========== NULL POINTER DEREFERENCE ==========\n");
+        cc_report(vm, "Attempted to dereference NULL pointer\n");
+        cc_report(vm, "PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "============================================\n");
         return -1;
     }
     if (vm->flags & CCCC_DANGLING_DETECT) {
@@ -3030,13 +3036,14 @@ static inline int op_CHKA3_fn(VirtualMachine *vm) {
         return 0; // CHKP3 reports NULL
 
     if (alignment > 1 && ((unsigned long long)ptr % alignment) != 0) {
-        printf("\n========== ALIGNMENT ERROR ==========\n");
-        printf("Pointer is misaligned for type\n");
-        printf("Address:       0x%llx\n", ptr);
-        printf("Required alignment: %zu bytes\n", alignment);
-        printf("Current PC:    0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=====================================\n");
+        cc_report(vm, "\n========== ALIGNMENT ERROR ==========\n");
+        cc_report(vm, "Pointer is misaligned for type\n");
+        cc_report(vm, "Address:       0x%llx\n", ptr);
+        cc_report(vm, "Required alignment: %zu bytes\n", alignment);
+        cc_report(vm,
+                  "Current PC:    0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+        cc_report(vm, "=====================================\n");
         return -1;
     }
     return 0;
@@ -3064,16 +3071,16 @@ static inline int chkb_common(VirtualMachine *vm, int rs1, int rs2,
         long long eff = is_sub ? (long long)base_off - scaled_offset
                                : (long long)base_off + scaled_offset;
         if (eff < 0 || eff > (long long)b.requested) {
-            printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-            printf("Array index out of bounds\n");
-            printf("Scaled offset: %lld bytes (base offset %zu)\n",
-                   scaled_offset, base_off);
-            printf("Array size:    %zu bytes\n", b.requested);
-            printf("Base address:  0x%llx\n", base);
-            printf("Allocated at PC offset: %lld\n", b.pc);
-            printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("=========================================\n");
+            cc_report(vm, "\n========== ARRAY BOUNDS ERROR ==========\n");
+            cc_report(vm, "Array index out of bounds\n");
+            cc_report(vm, "Scaled offset: %lld bytes (base offset %zu)\n",
+                          scaled_offset, base_off);
+            cc_report(vm, "Array size:    %zu bytes\n", b.requested);
+            cc_report(vm, "Base address:  0x%llx\n", base);
+            cc_report(vm, "Allocated at PC offset: %lld\n", b.pc);
+            cc_report(vm, "PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                          (long long)vm->pc);
+            cc_report(vm, "=========================================\n");
             return -1;
         }
     }
@@ -3123,16 +3130,17 @@ static inline int op_CHKD_fn(VirtualMachine *vm) {
         return 0;
 
     if ((long long)base_off + access_size > (long long)b.requested) {
-        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-        printf("Dereference out of bounds\n");
-        printf("Access offset: %zu bytes (accessing %lld bytes)\n", base_off,
-               access_size);
-        printf("Array size:    %zu bytes\n", b.requested);
-        printf("Base address:  0x%llx\n", ptr);
-        printf("Allocated at PC offset: %lld\n", b.pc);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=========================================\n");
+        cc_report(vm, "\n========== ARRAY BOUNDS ERROR ==========\n");
+        cc_report(vm, "Dereference out of bounds\n");
+        cc_report(vm,
+                  "Access offset: %zu bytes (accessing %lld bytes)\n", base_off,
+                  access_size);
+        cc_report(vm, "Array size:    %zu bytes\n", b.requested);
+        cc_report(vm, "Base address:  0x%llx\n", ptr);
+        cc_report(vm, "Allocated at PC offset: %lld\n", b.pc);
+        cc_report(vm, "PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "=========================================\n");
         return -1;
     }
     return 0;
@@ -3153,13 +3161,13 @@ static inline int op_CHKBS_fn(VirtualMachine *vm) {
 
     long long off = vm->regs[rs_off];
     if (off < 0 || off > limit) {
-        printf("\n========== ARRAY BOUNDS ERROR ==========\n");
-        printf("Array index out of bounds\n");
-        printf("Scaled offset: %lld bytes\n", off);
-        printf("Largest valid offset: %lld bytes\n", limit);
-        printf("PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("=========================================\n");
+        cc_report(vm, "\n========== ARRAY BOUNDS ERROR ==========\n");
+        cc_report(vm, "Array index out of bounds\n");
+        cc_report(vm, "Scaled offset: %lld bytes\n", off);
+        cc_report(vm, "Largest valid offset: %lld bytes\n", limit);
+        cc_report(vm, "PC: 0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+        cc_report(vm, "=========================================\n");
         return -1;
     }
     return 0;
@@ -3190,16 +3198,19 @@ static inline int op_CHKPA_fn(VirtualMachine *vm) {
         long long end = info->base + (long long)info->size;
         if ((ptr < info->base && !info->shared_base) || ptr > end) {
             const char *origins[] = {"HEAP", "STACK", "GLOBAL"};
-            printf("\n========== INVALID POINTER ARITHMETIC ==========\n");
-            printf("Pointer arithmetic result outside object bounds\n");
-            printf("Origin:      %s\n", origins[info->origin_type]);
-            printf("Object base: 0x%llx\n", info->base);
-            printf("Object size: %zu bytes\n", info->size);
-            printf("Result ptr:  0x%llx\n", ptr);
-            printf("Offset:      %lld bytes from base\n", ptr - info->base);
-            printf("PC:          0x%llx (offset: %lld)\n", (long long)vm->pc,
-                   (long long)vm->pc);
-            printf("===============================================\n");
+            cc_report(vm,
+                      "\n========== INVALID POINTER ARITHMETIC ==========\n");
+            cc_report(vm, "Pointer arithmetic result outside object bounds\n");
+            cc_report(vm, "Origin:      %s\n", origins[info->origin_type]);
+            cc_report(vm, "Object base: 0x%llx\n", info->base);
+            cc_report(vm, "Object size: %zu bytes\n", info->size);
+            cc_report(vm, "Result ptr:  0x%llx\n", ptr);
+            cc_report(vm,
+                      "Offset:      %lld bytes from base\n", ptr - info->base);
+            cc_report(vm,
+                      "PC:          0x%llx (offset: %lld)\n", (long long)vm->pc,
+                      (long long)vm->pc);
+            cc_report(vm, "===============================================\n");
             return -1;
         }
     }
@@ -3236,8 +3247,8 @@ static inline int op_MARKP_fn(VirtualMachine *vm) {
 }
 
 static inline int op_HOLE_fn(VirtualMachine *vm) {
-    printf("\nError: executed reclaimed code at PC %lld\n",
-           (long long)vm->pc - 1);
+    cc_report(vm, "\nError: executed reclaimed code at PC %lld\n",
+                  (long long)vm->pc - 1);
     return -1;
 }
 
@@ -3302,8 +3313,8 @@ static inline int op_LONGJMP_fn(VirtualMachine *vm) {
     // The target may be outside the guest callback this ran in (a qsort
     // comparator, an obstack handler): leave it as C's longjmp would.
     if (cccc_callback_longjmp_leave(vm, vm->bp) < 0) {
-        fprintf(stderr, "error: longjmp out of a callback with no enclosing "
-                        "guest frame\n");
+        cc_report_err(vm, "error: longjmp out of a callback with no enclosing "
+                          "guest frame\n");
         return -1;
     }
     return 0;
@@ -3366,12 +3377,12 @@ static int cccc_handle_ffi_policy_error(VirtualMachine *vm, const char *kind,
                                         const char *name, const char *details) {
     if (!name)
         name = "<anonymous>";
-    printf("\n========== FFI SAFETY ERROR ==========\n");
-    printf("Error type: %s\n", kind);
-    printf("Function:   %s\n", name);
-    printf("Details:    %s\n", details);
-    printf("PC offset:  %u\n", (unsigned)vm->pc);
-    printf("======================================\n");
+    cc_report(vm, "\n========== FFI SAFETY ERROR ==========\n");
+    cc_report(vm, "Error type: %s\n", kind);
+    cc_report(vm, "Function:   %s\n", name);
+    cc_report(vm, "Details:    %s\n", details);
+    cc_report(vm, "PC offset:  %u\n", (unsigned)vm->pc);
+    cc_report(vm, "======================================\n");
     vm->regs[REG_A0] = 0;
     cccc_freg_set_f64(vm, FREG_A0, 0.0);
     return vm->ffi_errors_fatal ? -1 : 0;
@@ -3441,16 +3452,19 @@ static int cccc_check_ffi_policy(VirtualMachine *vm, FfiCalleeKind kind,
     if (vm->enable_ffi_type_checking) {
         if (is_variadic) {
             if (actual_nargs < num_fixed_args) {
-                printf("error: FFI function '%s': argument count mismatch "
-                       "(requires at least %d, called with %d)\n",
-                       name ? name : "<anonymous>", num_fixed_args,
-                       actual_nargs);
+                cc_report(vm,
+                          "error: FFI function '%s': argument count mismatch "
+                          "(requires at least %d, called with %d)\n",
+                          name ? name : "<anonymous>", num_fixed_args,
+                          actual_nargs);
                 return -1;
             }
         } else if (actual_nargs != num_fixed_args) {
-            printf("error: FFI function '%s': argument count mismatch "
-                   "(requires %d, called with %d)\n",
-                   name ? name : "<anonymous>", num_fixed_args, actual_nargs);
+            cc_report(vm,
+                      "error: FFI function '%s': argument count mismatch "
+                      "(requires %d, called with %d)\n",
+                      name ? name : "<anonymous>", num_fixed_args,
+                      actual_nargs);
             return -1;
         }
     }
@@ -3882,13 +3896,13 @@ static void ffi_msan_unpoison_written(VirtualMachine *vm, const char *name,
 static void *next_return_buffer(VirtualMachine *vm) {
     int count = vm->compiler.return_buffer_count;
     if (count <= 0 || count > RETURN_BUFFER_POOL_SIZE) {
-        printf("error: invalid return buffer pool metadata\n");
+        cc_report(vm, "error: invalid return buffer pool metadata\n");
         return NULL;
     }
     int   idx = vm->runtime_return_buffer_index % count;
     void *buf = vm->compiler.return_buffer_pool[idx];
     if (!buf) {
-        printf("error: return buffer pool was never allocated\n");
+        cc_report(vm, "error: return buffer pool was never allocated\n");
         return NULL;
     }
     vm->runtime_return_buffer_index = (idx + 1) % count;
@@ -3967,13 +3981,13 @@ static const struct {
 
 static int report_format_error(VirtualMachine *vm, const char *fn,
                                const char *fmt, const char *what) {
-    printf("\n========== FORMAT STRING ERROR ==========\n");
-    printf("%s: %s\n", fn, what);
+    cc_report(vm, "\n========== FORMAT STRING ERROR ==========\n");
+    cc_report(vm, "%s: %s\n", fn, what);
     if (fmt)
-        printf("Format:   \"%s\"\n", fmt);
-    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("=========================================\n");
+        cc_report(vm, "Format:   \"%s\"\n", fmt);
+    cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "=========================================\n");
     return -1;
 }
 
@@ -4082,8 +4096,8 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
                               int num_fixed_args, const FfiSig *sig,
                               bool release_gil, FfiVerdict *verdict) {
     if (!func_ptr) {
-        printf("error: native function '%s' not resolved\n",
-               name ? name : "<anonymous>");
+        cc_report(vm, "error: native function '%s' not resolved\n",
+                      name ? name : "<anonymous>");
         return -1;
     }
 
@@ -4640,13 +4654,13 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
     uint64_t float_arg_mask  = (uint64_t)cc_read_i64(vm);
 
     if (func_idx < 0 || func_idx >= vm->compiler.ffi_count) {
-        printf("error: invalid FFI function index: %d\n", func_idx);
+        cc_report(vm, "error: invalid FFI function index: %d\n", func_idx);
         return -1;
     }
 
     ForeignFunc *ff = &vm->compiler.ffi_table[func_idx];
     if (!ff->func_ptr) {
-        printf("error: FFI function '%s' not resolved\n", ff->name);
+        cc_report(vm, "error: FFI function '%s' not resolved\n", ff->name);
         return -1;
     }
 
@@ -4664,7 +4678,7 @@ static inline int op_CALLF_fn(VirtualMachine *vm) {
     if (actual_nargs > CALLF_STACK_ARG_SLOTS) {
         heap_args = malloc((size_t)actual_nargs * sizeof(long long));
         if (!heap_args) {
-            printf("error: failed to allocate args for FFI\n");
+            cc_report(vm, "error: failed to allocate args for FFI\n");
             return -1;
         }
         args = heap_args;
@@ -4712,7 +4726,7 @@ static inline int op_BTRAP_fn(VirtualMachine *vm) {
         cc_debug_stop(vm, &(DbgStop){.reason = DBG_STOP_TRAP});
         return 0;
     }
-    fprintf(stderr, "BTRAP: trap executed at PC %u\n", vm->pc);
+    cc_report_err(vm, "BTRAP: trap executed at PC %u\n", vm->pc);
     return -1;
 }
 
@@ -4807,9 +4821,10 @@ static inline int op_VRAISE_fn(VirtualMachine *vm) {
         case 2: { /* VM handler: push return address and jump to handler */
             Pc target = cc_guest_fn_entry(vm, slot->handler_fn);
             if (target == CCCC_INVALID_PC || target > vm->text_ptr) {
-                fprintf(stderr,
-                        "error: invalid signal handler address for sig %d\n",
-                        sig);
+                cc_report_err(vm,
+                              "error: invalid signal handler address for "
+                              "sig %d\n",
+                              sig);
                 return -1;
             }
             if (check_stack_overflow(vm, 1))

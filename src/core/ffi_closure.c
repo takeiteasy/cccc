@@ -283,13 +283,13 @@ int cc_ffi_callback_arg(VirtualMachine *vm, long long value,
     }
     const char *callee = passed_to ? passed_to : "<anonymous>";
     if (proto->reject) {
-        printf("error: a guest function cannot be passed to '%s': %s\n",
-               callee, proto->reject);
+        cc_report(vm, "error: a guest function cannot be passed to '%s': %s\n",
+                      callee, proto->reject);
         return -1;
     }
     *out = guest_closure(vm, value, proto, callee);
     if (!*out) {
-        printf("error: cannot make a host callback for '%s'\n", callee);
+        cc_report(vm, "error: cannot make a host callback for '%s'\n", callee);
         return -1;
     }
     return 0;

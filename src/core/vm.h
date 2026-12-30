@@ -1279,6 +1279,10 @@ struct VirtualMachine {
     bool                 fault_ends_process;
     void               (*on_fault_exit)(int status);
     bool                 run_faulted; // some part of the program has faulted
+    bool                 compile_failed; // the host's first compile did; no code to run
+    bool                 keeps_fault_text; // fault reports go to fault_text
+    char                *fault_text; // NULL when nothing was reported
+    size_t               fault_text_len;
 
     // Threading safety diagnostics (CCCC_THREAD_SAFETY)
     // Lock graph for lock-order inversion detection: parallel arrays of

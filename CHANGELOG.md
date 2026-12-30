@@ -21,12 +21,20 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Changed
 
+- **Breaking for hosts:** a VM made with `cc_new` prints no warnings, errors or fault reports. Read them with `cc_get_diagnostic` and `cc_fault_message`; `cc_print_all_errors` still prints the first two.
 - `stack-canaries`, on from `-1`, also reports writes that jump over the guard word to the saved frame pointer or the return address. The first crashed the VM without a report, the second was found at `-3` only.
 - `-3` no longer stops correct programs that recurse deeply.
 - A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
 
+### Added
+
+- A host program can read what went wrong: `cc_diagnostic_count` and `cc_get_diagnostic` give the message, file, line and column of each error and warning, `cc_fault_message` the report of a run-time fault. See [embedding.md](docs/embedding.md#errors).
+
 ### Fixed
 
+- `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.
+- `cc_call` returns -1 after a failed compile and for a function that is only declared. It hung or crashed.
+- "undefined function" and "undefined global" show the line that uses the name.
 - A native build no longer reads one `const` struct array through the type of another.
 - A static `_BitInt` stores only the bits of its type: `static unsigned _BitInt(20) f = -1;` held `0xffffffff`. Native builds read a wrong value, and under `cccc run` a compare-exchange or `memcmp` against it failed.
 - Arithmetic on `_BitInt(8)` and `_BitInt(16)` wraps in native builds as it does under `cccc run`. `k + k` for an `unsigned _BitInt(8) k = 200` was 400 instead of 144, also in conditions and `switch`.

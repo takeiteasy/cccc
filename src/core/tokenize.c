@@ -3264,6 +3264,27 @@ void cc_clear_errors(VirtualMachine *vm) {
     vm->error_message = NULL;
 }
 
+int cc_diagnostic_count(VirtualMachine *vm) {
+    int n = 0;
+    for (CompileError *e = vm ? vm->errors : NULL; e; e = e->next)
+        n++;
+    return n;
+}
+
+bool cc_get_diagnostic(VirtualMachine *vm, int index, CcDiagnostic *out) {
+    CompileError *e = vm && index >= 0 ? vm->errors : NULL;
+    while (e && index--)
+        e = e->next;
+    if (!e || !out)
+        return false;
+    *out = (CcDiagnostic){.message  = e->text ? e->text : e->message,
+                          .file     = e->filename,
+                          .line     = e->line_no,
+                          .column   = e->col_no,
+                          .severity = e->severity};
+    return true;
+}
+
 void cc_print_all_errors(VirtualMachine *vm) {
     if (!vm || !vm->errors)
         return;
