@@ -449,7 +449,7 @@ DebugSymbol *cc_lookup_symbol(VirtualMachine *vm, const char *name) {
 // hold the paused program's stack, and pushes a return sentinel below vm->sp
 // as a nested call does.
 int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
-                         double *fval, const long long *a0) {
+                         double *fval, const long long *args, int nargs) {
     long long saved_regs[NUM_REGS];
     FReg      saved_fregs[NUM_REGS];
     memcpy(saved_regs, vm->regs, sizeof(saved_regs));
@@ -465,8 +465,8 @@ int cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
     // carry no live epoch tag.
     vm->flags &= ~(CCCC_ENABLE_DEBUGGER | CCCC_DANGLING_DETECT);
     vm->dbg.debugger_attached               = 0;
-    if (a0)
-        vm->regs[REG_A0] = *a0;
+    for (int i = 0; i < nargs; i++)
+        vm->regs[REG_A0 + i] = args[i];
     *--vm->sp      = 0; // sentinel return address
     vm->pc         = (Pc)obj_fn(fn)->code_addr;
     // vm_eval returns the wrapper's value on success, so a negative value is
@@ -532,6 +532,7 @@ typedef struct {
 
 extern int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);
 extern int local_align_log(Obj *var); // codegen_emit.c
+extern int static_link_hop_bytes(VirtualMachine *vm); // codegen_addr.c
 
 // Handlers owed by frames 0..last_frame, innermost frame first and latest
 // declared first within a frame. A frame is owed those whose range covers the
@@ -575,6 +576,17 @@ static Obj *handler_definition(VirtualMachine *vm, Obj *handler) {
     return NULL;
 }
 
+// The frame of the nested handler's parent: the frame that owes the handler, or
+// one its static links lead to.
+static long long *frame_of_parent(VirtualMachine *vm, const DbgOwed *o,
+                                  Obj *handler) {
+    long long *bp = o->bp;
+    for (Obj *fn = o->fn; fn && fn != obj_fn(handler)->parent_fn;
+         fn      = obj_fn(fn)->parent_fn)
+        bp = *(long long **)((char *)bp + static_link_hop_bytes(vm));
+    return bp;
+}
+
 // Runs one handler on its variable, as the frame's own exit code would.
 static int run_owed(VirtualMachine *vm, const DbgOwed *o) {
     Obj  *var       = o->var;
@@ -601,8 +613,11 @@ static int run_owed(VirtualMachine *vm, const DbgOwed *o) {
         return -1;
     long long ival;
     double    fval;
-    int rc = cc_debug_run_wrapper(vm, def, &ival, &fval, &arg);
-    return rc;
+    long long args[] = {arg, arg};
+    if (def->is_nested)
+        args[0] = (long long)frame_of_parent(vm, o, def);
+    return cc_debug_run_wrapper(vm, def, &ival, &fval, args,
+                                def->is_nested ? 2 : 1);
 }
 
 // Frames 0..last_frame are about to be popped. Runs the handlers they owe, or

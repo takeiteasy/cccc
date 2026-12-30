@@ -71,22 +71,42 @@ typedef struct {
     SerializeContext *ctx;
 } GuardWalk;
 
+static bool needs_cleanup_guard(Node *opening) {
+    Obj *var = node_ctl(opening)->cleanup_open;
+    if (!var || obj_attr(var)->cleanup_fn->is_nested)
+        return var != NULL;
+    bool jump = false;
+    // Such a pointer is declared together with its initializer.
+    if (!obj_size(var)->deferred_vla_ptr_init)
+        serialize_ast_walk(opening->lhs, note_jump, &jump);
+    return jump;
+}
+
 static void note_cleanup_guard(Node *node, void *walk) {
+    if (node->kind == ND_FOR && node_ctl(node)->init &&
+        node_ctl(node)->init->kind == ND_BLOCK) {
+        // Its variables are all declared ahead of the first initializer, so one
+        // guard among them would run out of order.
+        bool any = false;
+        for (Node *s = node_ctl(node)->init->body; s; s = s->next)
+            any |= needs_cleanup_guard(s);
+        for (Node *s = node_ctl(node)->init->body; s && any; s = s->next)
+            if (node_ctl(s)->cleanup_open)
+                node_ctl(s)->cleanup_open->cleanup_guarded = true;
+    }
     Obj *var = node_ctl(node)->cleanup_open;
     if (!var)
         return;
     GuardWalk        *w       = walk;
     SerializeContext *ctx     = w->ctx;
     Obj              *handler = obj_attr(var)->cleanup_fn;
-    bool              jump    = false;
-    // Such a pointer is declared together with its initializer.
-    if (!obj_size(var)->deferred_vla_ptr_init)
-        serialize_ast_walk(node->lhs, note_jump, &jump);
-    var->cleanup_guarded = jump;
-    if (!jump || obj_vec_contains(&ctx->guarded_cleanups, handler))
+    bool              nested  = handler->is_nested;
+    var->cleanup_guarded |= needs_cleanup_guard(node);
+    if (!var->cleanup_guarded ||
+        obj_vec_contains(&ctx->guarded_cleanups, handler))
         return;
     if (!ctx->guarded_cleanups.len)
-        fprintf(w->f, "struct __cccc_guard { void *var; };\n");
+        fprintf(w->f, "struct __cccc_guard { void *var, *env; };\n");
     obj_vec_push(&ctx->guarded_cleanups, handler);
     Node callee = {.kind = ND_VAR,
                    .var  = handler,
@@ -96,13 +116,15 @@ static void note_cleanup_guard(Node *node, void *walk) {
             "static void __cccc_guard_%s(struct __cccc_guard *guard) {\n    ",
             handler->name);
     serialize_expr(w->f, w->vm, ctx, &callee, 0);
-    fprintf(w->f, "(guard->var);\n}\n\n");
+    fprintf(w->f, "(%sguard->var);\n}\n\n", nested ? "guard->env, " : "");
 }
 
-// A variable is declared before the statement that initializes it. The host
-// would clean it up when that initializer jumps away, so such a variable gets a
-// guard after it, whose cleanup calls the variable's own. Prints what the guards
-// in `fn` need at file scope.
+// Some variables cannot carry the host's cleanup attribute, and get a guard
+// after them whose cleanup calls theirs:
+// - A nested function takes its parent's frame as a hidden first argument.
+// - A variable is declared before the statement that initializes it, and the
+//   host would clean it up when that initializer jumps away.
+// Prints what the guards in `fn` need at file scope.
 void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                               Obj *fn) {
     if (!obj_fn(fn)->body || !fn_has_any_cleanup_vars(fn))
@@ -111,12 +133,20 @@ void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx
     serialize_ast_walk(obj_fn(fn)->body, note_cleanup_guard, &walk);
 }
 
-static void serialize_cleanup_guard(FILE *f, int indent, Obj *var) {
+static void serialize_cleanup_guard(FILE *f, VirtualMachine *vm,
+                                    SerializeContext *ctx, int indent,
+                                    Obj *var) {
+    Obj *handler = obj_attr(var)->cleanup_fn;
     print_indent_level(f, indent);
     fprintf(f,
             "struct __cccc_guard __cccc_guard_of_%s "
-            "__attribute__((cleanup(__cccc_guard_%s))) = {(void *)&%s};\n",
-            var->name, obj_attr(var)->cleanup_fn->name, var->name);
+            "__attribute__((cleanup(__cccc_guard_%s))) = {(void *)&%s, ",
+            var->name, handler->name, var->name);
+    if (handler->is_nested)
+        serialize_nested_env_arg(f, vm, ctx, handler);
+    else
+        fprintf(f, "0");
+    fprintf(f, "};\n");
 }
 
 // `var` just came into existence at its own in-place declaration
@@ -773,7 +803,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     }
     Obj *opened = node_ctl(node)->cleanup_open;
     if (opened && opened->cleanup_guarded)
-        serialize_cleanup_guard(f, indent, opened);
+        serialize_cleanup_guard(f, vm, ctx, indent, opened);
 }
 
 // serialize one statement in a *list* context (a function body or an

@@ -435,6 +435,8 @@ TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
 TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx,
                                             Type             *ty);
 unsigned __int128 decode_wide_digits(const char *digits, int base);
+void serialize_nested_env_arg(FILE *f, VirtualMachine *vm,
+                              SerializeContext *ctx, Obj *callee);
 void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                               Obj *fn);
 void collect_generated_call_targets(Node *node, ObjVec *out);

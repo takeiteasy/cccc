@@ -6,7 +6,8 @@ Scope-exit cleanup and program-lifetime hooks.
 
 Registers a scope-exit callback `fn` for a local variable. When the variable
 goes out of scope, `fn(&var)` is called automatically. `fn` must have the
-signature `void fn(T *)` where `T` is the type of the variable.
+signature `void fn(T *)` where `T` is the type of the variable. It may be
+nested in the function that uses it, and then sees that function's variables.
 
 ```c
 void cleanup_free(int **p) { free(*p); }
@@ -67,17 +68,19 @@ calls, the return value is preserved across cleanup invocations. For integer or
 pointer returns, the value is saved via a stack push; for float/double returns,
 a dedicated stack slot is used.
 
-Under a native build, `--emit=expanded` and `--emit=lowered`, a cleanup variable is declared
-where it appears in the source with the host compiler's own `cleanup`
-attribute, so the native program runs the same cleanups. If its initializer contains a
-jump, a guard variable after it carries the attribute instead.
+Under a native build, `--emit=expanded` and `--emit=lowered`, a cleanup variable
+is declared where it appears in the source with the host compiler's own
+`cleanup` attribute, so the native program runs the same cleanups. A guard
+variable after it carries the attribute instead if its initializer contains a
+jump or its cleanup function is nested.
 
 **Static inline cleanup functions** referenced only through the attribute are
 kept alive (not dead-stripped) by the liveness pass.
 
 **Jumps:** a jump cleans up exactly the variables it leaves behind, latest
 first: those initialized before the jump that are not alive at its target. A
-jump out of a variable's own initializer does not clean it up. The same holds for a jump into a sibling block, for a `goto` back to a label between two
+jump out of a variable's own initializer does not clean it up. The same holds
+for a jump into a sibling block, for a `goto` back to a label between two
 variables, and when a macro supplies the jump, the variable or the label.
 Jumping *into* the scope of a cleanup variable (past its declaration) is
 ill-formed C and is diagnosed under `-Wattributes`, since the variable would be
@@ -86,6 +89,8 @@ uninitialized when its cleanup runs.
 **Limitations:**
 
 - `longjmp` does not trigger cleanup, matching GCC C-mode behavior.
+- In a block `^{ ... }`, a nested cleanup function has to be defined in the same
+  block, as for a call.
 
 **`__has_attribute`:** returns `1` for `cleanup`.
 

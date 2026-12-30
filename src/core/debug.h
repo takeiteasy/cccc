@@ -68,7 +68,7 @@ void *cc_debug_symbol_address(VirtualMachine *vm, DebugSymbol *sym);
 // False, with a diagnostic, once a host fault has ended execution.
 bool  cc_debug_can_resume(VirtualMachine *vm, const char *what);
 int   cc_debug_run_wrapper(VirtualMachine *vm, Obj *fn, long long *ival,
-                           double *fval, const long long *a0);
+                           double *fval, const long long *args, int nargs);
 // Runs the [[cleanup]] handlers frames 0..last_frame owe (or, with `run`
 // false, warns about them); -1 when one fails.
 int   cc_debug_finish_frames(VirtualMachine *vm, int last_frame, bool run);

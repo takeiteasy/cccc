@@ -2864,6 +2864,29 @@ static void record_nested_upvar(VirtualMachine *vm, SerializeContext *ctx,
     add_nested_upvar(&e->upvars, &e->upvars_len, &e->upvars_cap, var);
 }
 
+// Rejects a call from `fn` to a nested function that can only be reached by
+// climbing out of a block: it needs the frame around the block, which the
+// block's descriptor does not store, since a heap copy may outlive it.
+static void check_nested_callee(VirtualMachine *vm, Obj *fn, Obj *callee,
+                                Token *tok) {
+    if (obj_fn(callee)->parent_fn == fn)
+        return;
+    if (fn->is_block)
+        error_tok(vm, tok, CC_BLOCK_CALLS_NESTED, callee->name);
+    if (!fn->is_nested)
+        return;
+    for (Obj *anc = obj_fn(fn)->parent_fn;
+         anc && anc != obj_fn(callee)->parent_fn; anc = obj_fn(anc)->parent_fn)
+        if (anc->is_block) {
+            error_tok(vm, tok,
+                      "cannot serialize to native code: calling "
+                      "nested function '%s', whose own parent is "
+                      "beyond a block ancestor, is not supported",
+                      callee->name);
+            break;
+        }
+}
+
 // walks `fn`'s own body (a nested function) looking for two things:
 // a reference to a local/param owned by an ancestor (an "upvar", handed to
 // record_nested_upvar()), and a bare reference to another nested function's
@@ -2922,35 +2945,13 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
             node->lhs->kind == ND_VAR && node->lhs->var &&
             node->lhs->var->is_function && node->lhs->var->is_nested &&
             !node->lhs->var->is_block;
-        // residual (tracked separately, not fixed here): calling a
-        // nested function whose own parent sits beyond a block ancestor of
-        // `fn` (a sibling/cousin call reached only by climbing OUT of a
-        // block first) needs the block's *enclosing frame*, which a
-        // heap-copyable block's descriptor deliberately never stores (the
-        // same reason a plain variable read through such a chain is
-        // rejected in codegen -- see emit_static_chain_var_addr's own
-        // fix, codegen_addr.c). serialize_expr's ND_FUNCALL case
-        // (nested_env_ptr_expr) has no equivalent fix, so reject here
-        // rather than let it cast a block descriptor as if it were an
-        // ordinary nested-function env struct.
-        if (lhs_is_direct_nested_call && fn->is_block &&
-            obj_fn(node->lhs->var)->parent_fn != fn)
-            error_tok(vm, node->tok ? node->tok : fn->tok,
-                      CC_BLOCK_CALLS_NESTED, node->lhs->var->name);
-        if (lhs_is_direct_nested_call && fn->is_nested && !fn->is_block &&
-            obj_fn(node->lhs->var)->parent_fn != fn) {
-            for (Obj *anc = obj_fn(fn)->parent_fn;
-                 anc && anc != obj_fn(node->lhs->var)->parent_fn;
-                 anc = obj_fn(anc)->parent_fn)
-                if (anc->is_block) {
-                    error_tok(vm, node->tok ? node->tok : fn->tok,
-                              "cannot serialize to native code: calling "
-                              "nested function '%s', whose own parent is "
-                              "beyond a block ancestor, is not supported",
-                              node->lhs->var->name);
-                    break;
-                }
-        }
+        if (lhs_is_direct_nested_call)
+            check_nested_callee(vm, fn, node->lhs->var,
+                                node->tok ? node->tok : fn->tok);
+        Obj *opened = node_ctl(node)->cleanup_open;
+        if (opened && obj_attr(opened)->cleanup_fn->is_nested)
+            check_nested_callee(vm, fn, obj_attr(opened)->cleanup_fn,
+                                opened->tok);
         bool discarded_name = node->kind == ND_CAST &&
                               node->ty->kind == TY_VOID &&
                               node->lhs->kind == ND_VAR &&

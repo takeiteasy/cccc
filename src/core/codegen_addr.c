@@ -105,7 +105,12 @@ static void emit_one_cleanup(VirtualMachine *vm, CleanupVar *cv, bool early) {
     // pointer; the cleanup gets the storage's own address.
     if (cv->var->ty->kind == TY_VLA || cv->var->is_block_var)
         emit_rr(vm, LDR_D, r_addr, r_addr);
-    emit_mov3(vm, REG_A0, r_addr);
+    if (cv->cleanup_fn->is_nested) {
+        emit_mov3(vm, REG_A1, r_addr);
+        emit_static_link(vm, cv->cleanup_fn, cv->var->tok);
+    } else {
+        emit_mov3(vm, REG_A0, r_addr);
+    }
     free_temp_reg(r_addr);
     emit(vm, CALL);
     Pc patch            = emit_word_ptr(vm);
@@ -564,6 +569,40 @@ Obj *find_static_link_var(Obj *fn) {
 // static_link->offset carries, without depending on any ancestor's codegen.
 int static_link_hop_bytes(VirtualMachine *vm) {
     return -(1 + frame_canary_bias(vm)) * 8;
+}
+
+// Loads REG_A0 with the frame of the nested function `callee`'s parent, which
+// its code takes as a hidden first argument.
+void emit_static_link(VirtualMachine *vm, Obj *callee, Token *tok) {
+    Obj *callee_parent = obj_fn(callee)->parent_fn;
+    Obj *current_fn    = vm->compiler.current_fn;
+
+    if (callee_parent == current_fn || !current_fn) {
+        emit_lea3(vm, REG_A0, 0); // our own bp
+        return;
+    }
+    // The descriptor does not store the enclosing frame.
+    if (current_fn->is_block)
+        error_tok(vm, tok, CC_BLOCK_CALLS_NESTED, callee->name);
+    Obj *static_link = find_static_link_var(current_fn);
+    if (!static_link) {
+        emit_lea3(vm, REG_A0, 0);
+        return;
+    }
+    emit_lea3(vm, REG_A0, static_link->offset);
+    emit_rr(vm, LDR_D, REG_A0, REG_A0);
+    int hop = static_link_hop_bytes(vm);
+    for (Obj *fn = obj_fn(current_fn)->parent_fn; fn && fn != callee_parent;
+         fn      = obj_fn(fn)->parent_fn) {
+        // A block's own slot holds its descriptor, not the frame it is in: a
+        // block copied to the heap may outlive that frame.
+        if (fn->is_block)
+            error_tok(vm, tok,
+                      "calling a nested function whose parent is beyond a "
+                      "block ancestor is not supported");
+        emit_addi3(vm, REG_A0, REG_A0, hop);
+        emit_rr(vm, LDR_D, REG_A0, REG_A0);
+    }
 }
 
 // Return the index of var in block_fn->captures (0-based), or -1 if not

@@ -41,6 +41,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A macro call may be the value of a block that declares a `cleanup` variable, as in `GUARD(GUARD(x))`. It was an internal error.
 - A `const` variable can be initialized from a statement expression or a block call: `const int k = ({ 42; });` was refused as an assignment.
 - A jump out of a `cleanup` variable's own initializer, `int t CLEANUP = ({ if (c) return 1; 5; });`, does not clean it up: it has no value yet. `cccc run` and native builds both did.
+- A `cleanup` function nested in the function that uses it works: `cccc run` crashed when it read its parent's variables, and native builds did not compile.
 
 ## [0.43.0] - 2026-12-29
 

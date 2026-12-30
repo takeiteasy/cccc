@@ -597,6 +597,27 @@ static char *nested_env_ptr_expr(VirtualMachine *vm, SerializeContext *ctx,
     return expr;
 }
 
+// The hidden first argument of a call to the nested function `callee`.
+void serialize_nested_env_arg(FILE *f, VirtualMachine *vm,
+                              SerializeContext *ctx, Obj *callee) {
+    Obj *callee_parent = obj_fn(callee)->parent_fn;
+    Obj *current_fn    = ctx->current_fn;
+    fprintf(f, "(void *)");
+    if (callee_parent == current_fn)
+        fprintf(f, "&__cccc_nenv");
+    else if (current_fn && current_fn->is_nested &&
+             !current_fn->is_block)
+        fprintf(f, "%s",
+                nested_env_ptr_expr(vm, ctx, current_fn,
+                                    callee_parent));
+    else
+        // Unreachable in valid C (a nested function's name has
+        // block scope, only visible inside its own parent's nest)
+        // -- mirror codegen_expr.c's identical fallback rather than
+        // emit nothing.
+        fprintf(f, "&__cccc_nenv");
+}
+
 // builds a C expression, of type `<block_anc's own descriptor
 // struct> *`, giving block_anc's real descriptor pointer as seen from
 // inside from_fn's own serialized body. from_fn must be nested and
@@ -3087,22 +3108,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             if (node->lhs && node->lhs->kind == ND_VAR && node->lhs->var &&
                 node->lhs->var->is_function && node->lhs->var->is_nested &&
                 !node->lhs->var->is_block) {
-                Obj *callee_parent = obj_fn(node->lhs->var)->parent_fn;
-                Obj *current_fn    = ctx->current_fn;
-                fprintf(f, "(void *)");
-                if (callee_parent == current_fn)
-                    fprintf(f, "&__cccc_nenv");
-                else if (current_fn && current_fn->is_nested &&
-                         !current_fn->is_block)
-                    fprintf(f, "%s",
-                            nested_env_ptr_expr(vm, ctx, current_fn,
-                                                callee_parent));
-                else
-                    // Unreachable in valid C (a nested function's name has
-                    // block scope, only visible inside its own parent's nest)
-                    // -- mirror codegen_expr.c's identical fallback rather than
-                    // emit nothing.
-                    fprintf(f, "&__cccc_nenv");
+                serialize_nested_env_arg(f, vm, ctx, node->lhs->var);
                 if (node->args)
                     fprintf(f, ", ");
             }

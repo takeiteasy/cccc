@@ -2638,69 +2638,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (arg_array)
                 free(arg_array);
 
-            // For nested function calls, set up REG_A0 with static link
-            // The static link is the callee's parent's frame pointer
-            if (calling_nested) {
-                Obj *callee        = node->lhs->var;
-                Obj *callee_parent = obj_fn(callee)->parent_fn;
-                Obj *current_fn    = vm->compiler.current_fn;
-
-                // Determine the static link value based on relationship
-                // Static-link/bp passing for nested calls is compiler-internal
-                // ABI plumbing, not a user-visible &local: skip
-                // recording.
-                if (callee_parent == current_fn) {
-                    // Calling our own nested function - pass our bp
-                    emit_lea3(vm, REG_A0,
-                              0); // LEA3 with offset 0 = current bp
-                } else if (current_fn && current_fn->is_block) {
-                    // The descriptor does not store the enclosing frame.
-                    error_tok(vm, node->tok, CC_BLOCK_CALLS_NESTED,
-                              callee->name);
-                } else if (current_fn && current_fn->is_nested) {
-                    // We're nested and calling a sibling or parent's nested
-                    // function Walk our static chain to find callee's parent's
-                    // bp
-                    Obj *static_link = find_static_link_var(current_fn);
-                    if (static_link) {
-                        emit_lea3(vm, REG_A0, static_link->offset);
-                        emit_rr(vm, LDR_D, REG_A0, REG_A0);
-                        // Walk chain if needed.
-                        int hop = static_link_hop_bytes(vm);
-                        for (Obj *fn = obj_fn(current_fn)->parent_fn;
-                             fn && fn != callee_parent; fn = obj_fn(fn)->parent_fn) {
-                            // residual (tracked separately, not fixed
-                            // here): this hop reads `fn`'s own __static_link
-                            // slot expecting the next ancestor's bp -- true
-                            // for a genuine nested function, but a block's
-                            // own slot holds its descriptor pointer instead
-                            // (emit_static_chain_var_addr, codegen_addr.c,
-                            // has the fix for a plain VARIABLE read through
-                            // a block ancestor; a CALL to a nested function
-                            // whose parent sits beyond a block ancestor has
-                            // no equivalent -- it would need the block's
-                            // *enclosing frame*, which a heap-copied block's
-                            // descriptor deliberately never stores). Reject
-                            // with a diagnostic instead of silently chasing
-                            // descriptor bytes as a frame pointer.
-                            if (fn->is_block)
-                                error_tok(vm, node->tok,
-                                          "calling a nested function whose "
-                                          "parent is beyond a block ancestor "
-                                          "is not supported");
-                            emit_addi3(vm, REG_A0, REG_A0, hop);
-                            emit_rr(vm, LDR_D, REG_A0, REG_A0);
-                        }
-                    } else {
-                        // Fallback: use current bp
-                        emit_lea3(vm, REG_A0, 0);
-                    }
-                } else {
-                    // Fallback: use current bp (shouldn't happen if parser is
-                    // correct)
-                    emit_lea3(vm, REG_A0, 0);
-                }
-            }
+            if (calling_nested)
+                emit_static_link(vm, node->lhs->var, node->tok);
 
             // Call function
             if (direct) {

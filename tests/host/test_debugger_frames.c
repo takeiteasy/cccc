@@ -538,6 +538,28 @@ static void test_cleanup(void) {
     CHECK(eval("rs()") == 1, "restart ran the abandoned frame's handler");
     CHECK(*(int *)ln == 2, "and the re-entered body its own: %d", *(int *)ln);
 
+    // A nested handler gets its parent's frame, also from a frame further in.
+    decl("int nh(int n){ int t = n * 10;"
+         " void w(int *p){ lg[ln++] = *p + t; }"
+         " int in(void){ __attribute__((cleanup(w))) int b = 2; hook();"
+         " return b; }"
+         " __attribute__((cleanup(w))) int a = 1; return in() + a; }");
+    RESET();
+    CHECK(eval("nh(3)") == 3, "no op");
+    CHECK(*(int *)ln == 2 && LOG(0) == 32 && LOG(1) == 31,
+          "natural exit: %d %d %d", *(int *)ln, LOG(0), LOG(1));
+    RESET();
+    arm(1, "9");
+    CHECK(eval("nh(4)") == 9, "return from the parent");
+    CHECK(*(int *)ln == 2 && LOG(0) == 42 && LOG(1) == 41,
+          "nested handlers ran: %d %d %d", *(int *)ln, LOG(0), LOG(1));
+    RESET();
+    arm(0, NULL);
+    CHECK(eval("nh(5)") == 3, "restart of the nested function");
+    CHECK(*(int *)ln == 3 && LOG(0) == 52 && LOG(1) == 52 && LOG(2) == 51,
+          "abandoned frame's handler ran: %d %d %d %d", *(int *)ln, LOG(0),
+          LOG(1), LOG(2));
+
     // -n skips them.
     RESET();
     arm(0, "9");

@@ -209,6 +209,9 @@ static void init_goto(int c) {
 static void init_for(int c) {
     for (int i CLEAN = ({ if (c) return; 0; }), n = 2; i < n; i++) { int k CLEAN = 7; }
 }
+static void init_for_several(int c) {
+    for (int i CLEAN = 7, j CLEAN = ({ if (c) return; 9; }), k CLEAN = 3; i < 8; i++) {}
+}
 static void init_vla(int n, int c) {
     int v[n] __attribute__((cleanup(note_row)));
     v[0] = 4;
@@ -232,6 +235,8 @@ void test_jump_out_of_initializer(void) {
     EXPECT_TRACE(init_goto(0), "5");
     EXPECT_TRACE(init_for(1), "");
     EXPECT_TRACE(init_for(0), "772");
+    EXPECT_TRACE(init_for_several(1), "7");
+    EXPECT_TRACE(init_for_several(0), "398");
     EXPECT_TRACE(init_vla(3, 0), "24");
     EXPECT_TRACE(init_vla(3, 1), "04");
     EXPECT_TRACE(AssertEq(init_nested(1), 9), "2");

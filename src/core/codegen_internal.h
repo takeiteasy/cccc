@@ -296,6 +296,7 @@ void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 int checked_width(Type *ty);
 bool cleanup_var_in_scope(const CleanupScopeEntry *scope, const Obj *var);
 void emit_open_cleanups(VirtualMachine *vm, int kept);
+void emit_static_link(VirtualMachine *vm, Obj *callee, Token *tok);
 void resolve_cleanup_jumps(VirtualMachine *vm, Obj *fn);
 void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
                         bool dangling_check);

@@ -1685,7 +1685,7 @@ static bool debugger_eval(VirtualMachine *vm, const char *src, DbgExprUse *use,
         return false;
     *(void **)(vm->data_seg + cc_tooling(vm)->dbg_frame_var->offset) =
         f.bp ? f.bp : vm->bp;
-    int rc = cc_debug_run_wrapper(vm, wrapper, ival, fval, NULL);
+    int rc = cc_debug_run_wrapper(vm, wrapper, ival, fval, NULL, 0);
     cc_code_discard(vm, &mark);
     if (rc < 0)
         fprintf(stderr, "error: evaluating '%s' failed\n", src);
@@ -1805,7 +1805,7 @@ static bool debugger_exec_condition_wrapper(VirtualMachine *vm, Obj *fn,
                                             Type *cond_ty) {
     long long ival;
     double    fval;
-    if (cc_debug_run_wrapper(vm, fn, &ival, &fval, NULL) < 0) {
+    if (cc_debug_run_wrapper(vm, fn, &ival, &fval, NULL, 0) < 0) {
         printf("Error: Condition evaluation failed\n");
         return false;
     }
@@ -1869,7 +1869,7 @@ int cc_debug_return(VirtualMachine *vm, int frame, const char *expr,
         Obj *frame_var = cc_tooling(vm)->dbg_frame_var;
         *(void **)(vm->data_seg + frame_var->offset) =
             (void *)(f.bp ? f.bp : vm->bp);
-        int run_rc = cc_debug_run_wrapper(vm, wrapper, &ival, &fval, NULL);
+        int run_rc = cc_debug_run_wrapper(vm, wrapper, &ival, &fval, NULL, 0);
         cc_code_discard(vm, &mark);
         if (run_rc < 0) {
             fprintf(stderr, "error: evaluating the return value failed\n");
