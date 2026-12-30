@@ -580,6 +580,7 @@ static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
 
 static int compile_guarded(VirtualMachine *vm, Preprocess preprocess,
                            const void *a, const void *b) {
+    cc_forget_declarations(vm);
     // Guest threads can outlive the call that started them.
     if (!vm->has_program)
         return compile_caught(vm, preprocess, a, b);

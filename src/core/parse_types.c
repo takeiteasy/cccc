@@ -2070,8 +2070,9 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         if (i++ > 0)
             tok = skip(vm, tok, ",");
 
-        char *name        = get_ident(vm, tok);
-        int   name_len    = tok->len;
+        char  *name       = get_ident(vm, tok);
+        int    name_len   = tok->len;
+        Token *name_tok   = tok;
         tok               = tok->next;
 
         VarAttr enum_attr = {};
@@ -2139,6 +2140,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
             VarScope *sc             = push_scope(vm, name, name_len);
             sc->enum_ty              = ty;
             sc->enum_val             = val;
+            sc->tok                  = name_tok;
             sc->enum_layout_ty       = val_layout_ty;
             sc->enum_layout_is_align = val_layout_is_align;
             sc->is_deprecated        = enum_attr.is_deprecated;

@@ -125,6 +125,31 @@ cc_compile_string(vm, "v.c", "#include <SDL3/SDL.h>\n"
 
 `cc_include_after` is for a system's directory, such as the one of the macOS SDK: cccc's own `<stdio.h>` and other [standard headers](headers.md) stay in use.
 
+## Declarations
+
+A host can read what the source and its headers declare, for example to make bindings:
+
+```c
+cc_compile_string(vm, "b.c", "#include <SDL3/SDL.h>");
+CcDeclaration d;
+for (int i = 0; cc_get_declaration(vm, i, &d); i++)
+    if (d.kind == CC_DECLARATION_FUNCTION && !d.is_static)
+        printf("%s, from %s:%d\n", d.name, d.file, d.line);
+```
+
+| Call | Gives |
+|---|---|
+| `cc_declaration_count(vm)` | How many there are. Each compile changes it |
+| `cc_get_declaration(vm, i, &d)` | A function, variable, typedef, tag, enumerator or macro, with its file, line and type |
+| `cc_get_type(vm, type, &info)` | Kind, size, signedness, and what it points to or returns |
+| `cc_get_member(vm, type, i, &m)` | A struct member with its offset, or a parameter |
+
+A macro has a value when it is a string, or a constant expression of numbers, types and enumerators. Any other, or one with a pragma or `__COUNTER__`, has a `NULL` type. Strings and types last until `cc_free`.
+
+## Heap checks
+
+`CCCC_BOUNDS_CHECKS` and `CCCC_UAF_DETECTION` see only memory from the [VM heap](vm-heap.md), which `cc_new` does not turn on by itself: use `cc_new(CCCC_POINTER_CHECKS | CCCC_VM_HEAP)`. Memory that guest code allocates from it can be freed only by guest code.
+
 ## Calls from host functions
 
 A host function that guest code calls can use `cc_call`, `cc_compile_string` and `cc_compile_file` on the same VM, to any depth:

@@ -484,6 +484,13 @@ typedef struct {
  @param vm The CCCC instance. vm->compiler.scope must be non-NULL.
 */
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm);
+void cc_forget_declarations(VirtualMachine *vm);
+// Calls fn with each macro that the source defines, include guards left out.
+void cc_foreach_macro(VirtualMachine *vm,
+                      void (*fn)(void *user, char *name, Token *at,
+                                 bool is_function_like),
+                      void *user);
+bool cc_macro_has_effect(VirtualMachine *vm, const char *name);
 
 /*!
  @brief Free the bucket-array copies taken by cc_expr_snapshot, for a unit

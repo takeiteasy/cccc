@@ -2052,6 +2052,7 @@ void cc_destroy(VirtualMachine *vm) {
     strarray_free(&vm->compiler.library_dirs);
     // The libraries stay loaded: they may have threads and exit handlers.
     free(vm->compiler.linked_libs);
+    cc_forget_declarations(vm);
 
     // Free input files array
     if (vm->compiler.input_files)

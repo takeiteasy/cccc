@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- A host can read what a program and its headers declare, with types, struct layouts and the values of constants and macros: `cc_get_declaration`, `cc_get_type` and `cc_get_member`. See [embedding.md](docs/embedding.md#declarations).
 - `cc_interrupt` stops a running `cc_call` or `cc_run` from a signal handler or another thread, and a handler can let it go on. `cc_interrupt_on_signal` ties it to Ctrl-C. See [embedding.md](docs/embedding.md#interrupts).
 - A host's program can use shared libraries: `cc_link_library`, or `#pragma cccc link` in its source, ties the functions and variables that the source declares to the library's. `cc_library_dir` and `cc_include_after` add places to look. See [embedding.md](docs/embedding.md#libraries).
 - Programs built with cccc can have any license: an [exception](LICENSE-EXCEPTION.md) to the GPLv3 covers the parts of cccc inside them.

@@ -188,6 +188,7 @@ Token *parse_typedef(VirtualMachine *vm, Token *tok, Type *basety,
         check_typedef_redefinition(vm, ty, dn.tok, name);
         VarScope *sc       = push_scope(vm, name, dn.tok->len);
         sc->type_def       = ty;
+        sc->tok            = dn.tok;
         sc->is_deprecated  = ty->is_deprecated;
         sc->deprecated_msg = type_attrs(ty)->deprecated_msg;
         record_type_name(vm, ty, name, dn.tok->len, false, dn.tok);

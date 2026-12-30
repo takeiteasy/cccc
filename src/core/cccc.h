@@ -320,6 +320,74 @@ typedef struct CcDiagnostic {
     int         severity; // 0 for an error, 1 for a warning
 } CcDiagnostic;
 
+typedef enum CcDeclarationKind {
+    CC_DECLARATION_FUNCTION   = 0,
+    CC_DECLARATION_VARIABLE   = 1,
+    CC_DECLARATION_TYPEDEF    = 2,
+    CC_DECLARATION_TAG        = 3, // struct, union or enum
+    CC_DECLARATION_ENUMERATOR = 4,
+    CC_DECLARATION_MACRO      = 5,
+} CcDeclarationKind;
+
+typedef enum CcTypeKind {
+    CC_TYPE_OTHER    = 0, // _Complex, _BitInt, vectors, blocks and so on
+    CC_TYPE_VOID     = 1,
+    CC_TYPE_BOOL     = 2,
+    CC_TYPE_INTEGER  = 3, // enums too
+    CC_TYPE_FLOAT    = 4,
+    CC_TYPE_POINTER  = 5,
+    CC_TYPE_ARRAY    = 6,
+    CC_TYPE_STRUCT   = 7,
+    CC_TYPE_UNION    = 8,
+    CC_TYPE_FUNCTION = 9,
+} CcTypeKind;
+
+/*! @brief A C type; read it with cc_get_type and cc_get_member. */
+typedef struct CcType CcType;
+
+/*!
+ @brief A name at file scope, or a macro.
+ @details Everything it points to belongs to the VM and lasts until cc_free.
+*/
+typedef struct CcDeclaration {
+    const char   *name;
+    const char   *file;   // where it is declared
+    const char   *symbol; // of asm("symbol"), as written; else NULL
+    const CcType *type;   // of a macro: NULL when it is no constant
+    long long     integer; // value of an enumerator or integer macro
+    double        real;    // value of a floating macro
+    const char   *string;  // value of a string macro; else NULL
+    int           line;    // from 1
+    int           kind;    // CcDeclarationKind
+    bool          has_body; // defined, not only declared
+    bool          is_static;
+    bool          is_function_like; // a macro with parameters
+} CcDeclaration;
+
+/*! @brief What a type is. The strings last until cc_free. */
+typedef struct CcTypeInfo {
+    const char *name;    // struct, union or enum: its tag or typedef; or NULL
+    const CcType *base;  // pointed to, element or result type; else NULL
+    long long size;      // in bytes; 0 when unknown
+    int       align;
+    int       count;     // members, parameters or elements; -1 when unknown
+    int       kind;      // CcTypeKind
+    bool      is_unsigned;
+    bool      is_char;   // plain char, neither signed char nor unsigned char
+    bool      is_const;
+    bool      is_variadic;
+    bool      is_complete; // false for a struct that is only declared
+} CcTypeInfo;
+
+/*! @brief A struct or union member, or a parameter. */
+typedef struct CcMember {
+    const char   *name; // NULL without a name
+    const CcType *type;
+    long long     offset;     // in bytes, of the unit that holds a bit-field
+    int           bit_offset; // from the lowest bit
+    int           bit_width;  // 0 unless a bit-field
+} CcMember;
+
 /*! @brief cc_call's result when the guest code ended itself, as with exit. */
 #define CC_CALL_EXITED 1
 /*! @brief cc_call's result when cc_interrupt ended it. */
@@ -382,6 +450,42 @@ VirtualMachine *cc_new(uint32_t flags);
  @param vm The VM.
 */
 void cc_free(VirtualMachine *vm);
+
+/*!
+ @brief Read what the program declares: functions, variables, types,
+        enumerators and macros, with what its headers declare.
+ @details A macro has a value when it expands to a string, or to a constant
+          expression of numbers, types and enumerators, and holds no pragma or
+          __LINE__, __COUNTER__ and the like. cccc's own macros,
+          those of the command line and include guards are left out.
+ @param vm The VM.
+ @return How many there are; the next compile changes it.
+*/
+int cc_declaration_count(VirtualMachine *vm);
+
+/*!
+ @brief Read one declaration.
+ @param vm The VM.
+ @param index From 0: the names in the order of the source, then the macros in
+        no order.
+ @param out Filled in on success.
+ @return False when there is no such declaration.
+*/
+bool cc_get_declaration(VirtualMachine *vm, int index, CcDeclaration *out);
+
+/*!
+ @brief Read what a type is.
+ @return False when type is NULL.
+*/
+bool cc_get_type(VirtualMachine *vm, const CcType *type, CcTypeInfo *out);
+
+/*!
+ @brief Read one member of a struct or union, or one parameter of a function.
+ @param index From 0, in the order of the source.
+ @return False when there is no such member.
+*/
+bool cc_get_member(VirtualMachine *vm, const CcType *type, int index,
+                   CcMember *out);
 
 /*!
  @brief Choose what exit, _Exit, quick_exit and abort in guest code do.

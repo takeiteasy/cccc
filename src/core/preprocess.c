@@ -9587,6 +9587,53 @@ Token *preprocess(VirtualMachine *vm, Token *tok) {
     return tok;
 }
 
+// A pragma, __COUNTER__ or the like, which a look at the value would run.
+static bool has_effect(VirtualMachine *vm, Macro *m, HashMap *seen) {
+    if (m->handler)
+        return true;
+    if (hashmap_get(seen, m->name))
+        return false;
+    hashmap_put(seen, m->name, m);
+    for (Token *t = m->body; t && t->kind != TK_EOF; t = t->next) {
+        if (equal(t, "_Pragma") || equal(t, "__pragma"))
+            return true;
+        Macro *inner = find_macro(vm, t);
+        if (inner && has_effect(vm, inner, seen))
+            return true;
+    }
+    return false;
+}
+
+bool cc_macro_has_effect(VirtualMachine *vm, const char *name) {
+    Macro  *m      = hashmap_get(&vm->compiler.macros, name);
+    HashMap seen   = {0};
+    bool    effect = m && has_effect(vm, m, &seen);
+    hashmap_deinit(&seen);
+    return effect;
+}
+
+typedef struct {
+    void (*fn)(void *, char *, Token *, bool);
+    void *user;
+} MacroVisit;
+
+static int visit_macro(char *key, int keylen, void *val, void *user_data) {
+    (void)key, (void)keylen;
+    Macro      *m = val;
+    MacroVisit *v = user_data;
+    if (m->define_tok && !m->handler && !m->is_guard)
+        v->fn(v->user, m->name, m->define_tok, !m->is_objlike);
+    return 0;
+}
+
+void cc_foreach_macro(VirtualMachine *vm,
+                      void (*fn)(void *user, char *name, Token *at,
+                                 bool is_function_like),
+                      void *user) {
+    MacroVisit v = {fn, user};
+    hashmap_foreach(&vm->compiler.macros, visit_macro, &v);
+}
+
 // Expands object- and function-like macros of the live macro table in `tok`
 // (the debugger's `fix` text). Directives are rejected.
 Token *cc_expand_macros_only(VirtualMachine *vm, Token *tok) {

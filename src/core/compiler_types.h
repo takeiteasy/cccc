@@ -571,6 +571,7 @@ typedef struct VarScopeNode {
     Type    *fn_ty; /**< Block-scope function declaration's own type (NULL means
                        var->ty). */
     struct Node *quoted; /**< The argument a `$k` stands for in a quote. */
+    Token       *tok;    /**< Name of a typedef or enumerator. */
     // Additional fields for linked list
     char                *name;     /**< Variable or typedef name. */
     int                  name_len; /**< Length of name. */

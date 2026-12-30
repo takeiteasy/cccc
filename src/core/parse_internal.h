@@ -79,6 +79,7 @@ typedef struct {
     // NULL means var->ty.
     Type *fn_ty;
     struct Node *quoted; // the argument a `$k` stands for in a quote
+    Token *tok; // a typedef's or enumerator's name; a variable has its Obj's
     // every field above must appear in VarScopeNode (compiler_types.h), same
     // order, as a leading prefix -- push_scope() (parse_core.c) allocates a
     // VarScopeNode and callers cast it to VarScope*. See VarScopeNode's own

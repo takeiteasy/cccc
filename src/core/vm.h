@@ -637,6 +637,9 @@ typedef struct Compiler {
                                            // that cccc has itself
     StringArray       library_dirs;    // Where cc_link_library looks first
     void            **linked_libs;     // Handles of cc_link_library
+    CcDeclaration    *declarations;    // of cc_declaration_count, once read
+    int               declaration_count;
+    bool              declarations_read;
     int               linked_libs_count;
     int               opened_link_libs; // of pragma_link_libs
     bool              rebind_externs;  // a library came after its prototypes
