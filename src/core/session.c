@@ -121,6 +121,7 @@ static void compile_more_job(void *p) {
     Node *expr;
     switch (cc_parse_repl_unit(vm, tok, &expr)) {
     case REPL_UNIT_EMPTY:
+        cc_link_program(vm, vm->compiler.globals);
         return;
     case REPL_UNIT_DECL:
         break;
@@ -128,6 +129,7 @@ static void compile_more_job(void *p) {
         error_tok(vm, expr->tok, "expected a declaration, not an expression");
     }
     cc_stop_after_errors(vm, 0);
+    cc_link_program(vm, vm->compiler.globals);
     cc_repl_compile_new_marked(vm, j->snap->globals_head, j->mark);
 }
 
@@ -163,6 +165,7 @@ void cc_compile_more(VirtualMachine *vm,
     bool                redefine = vm->compiler.allow_fn_redefinition;
     jmp_buf             jb;
     MoreJob job = {vm, preprocess, a, b, &snap, &mark};
+    CcLinkState         linked   = cc_link_state(vm);
 
     vm->error_jmp_buf                  = &jb;
     vm->compiler.current_fn            = NULL;
@@ -182,7 +185,9 @@ void cc_compile_more(VirtualMachine *vm,
         cc_code_discard(vm, &mark);
         cc_expr_snapshot_restore(vm, &snap);
         cc_preprocessor_restore(vm, pp);
+        cc_link_restore(vm, linked);
     } else {
+        cc_patch_new_cdata_relocs(vm, linked.data_relocs);
         add_new_functions(vm, &snap);
         cc_expr_snapshot_discard(&snap);
         cc_preprocessor_discard(&pp);

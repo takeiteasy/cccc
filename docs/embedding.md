@@ -39,6 +39,8 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_print_all_errors` | Print them to stderr |
 | `cc_fault_message(vm)` | The report of the last fault, or `""` |
 | `cc_register_cfunc` | Make a host function callable from guest code |
+| `cc_link_library(vm, name)` | Let the source use a shared library; see [Libraries](#libraries) |
+| `cc_include` / `cc_include_after` | Add a header directory, before or after all others |
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when there is no `main` or any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults, `CC_CALL_EXITED` when it ends the program |
 | `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
@@ -71,6 +73,30 @@ cc_call(vm, "twice", &hours, &ret, NULL);                                  // us
 Variables keep their values. Functions registered with `cc_register_cfunc` between compiles are visible to the next one.
 
 A *first* compile that fails leaves the VM unusable. Compile an empty string first when the source may be wrong, as in an interactive host.
+
+## Libraries
+
+Link a library, and what the source declares and does not define is the library's. Its functions need no `cc_register_cfunc`:
+
+```c
+cc_library_dir(vm, "/opt/homebrew/lib");
+cc_include_after(vm, "/opt/homebrew/include");
+if (cc_link_library(vm, "SDL3") != 0)              // libSDL3.dylib or libSDL3.so
+    return 1;
+cc_compile_string(vm, "v.c", "#include <SDL3/SDL.h>\n"
+                             "int version(void) { return SDL_GetVersion(); }");
+```
+
+| | |
+|---|---|
+| Name | `SDL3`, a file name such as `libSDL3.so.0`, or a path |
+| Search | The `cc_library_dir` directories in order, then the system's own places. On Linux `libSDL3.so.0` serves when there is no `libSDL3.so` |
+| In the source | `#pragma cccc link("SDL3")` does the same. A library that does not load is a compile error |
+| Calls | Structs by value, variadic functions and callbacks work as [with `-l`](ffi.md#by-value-structs) |
+| Not from a library | The C library's own functions, which a library also brings: include their header |
+| Same name in the program | The program's own function wins |
+
+`cc_include_after` is for a system's directory, such as the one of the macOS SDK: cccc's own `<stdio.h>` and other [standard headers](headers.md) stay in use.
 
 ## Calls from host functions
 
@@ -116,6 +142,7 @@ When `cc_call` or `cc_run` returns -1 because the guest code faulted, `cc_fault_
 | Guest calls | `cc_call` | `cc_run` |
 |---|---|---|
 | `exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Runs `atexit` handlers and destructors, returns `n` |
+| `_exit(n)` of `<unistd.h>` | As `_Exit(n)` | As `_Exit(n)` |
 | `quick_exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Runs `at_quick_exit` handlers, returns `n` |
 | `_Exit(n)` | `CC_CALL_EXITED`, `ret` is `n` | Returns `n` |
 | `abort()`, a failed `assert` | `CC_CALL_EXITED`, `ret` is 134 | Returns 134 |

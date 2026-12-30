@@ -31,6 +31,7 @@
 #include "exec.h"
 #include <fenv.h>   // host fenv.h, cc_run's pre-execution reset
 #if !defined(_WIN32) && !defined(_WIN64)
+#include <dirent.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -1796,6 +1797,13 @@ void cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp) {
     cccc_eval_landing_jump(outer->landing);
 }
 
+static void strarray_free(StringArray *arr) {
+    for (int i = 0; i < arr->len; i++)
+        free(arr->data[i]);
+    free(arr->data);
+    *arr = (StringArray){0};
+}
+
 void cc_destroy(VirtualMachine *vm) {
     if (!vm)
         return;
@@ -2018,12 +2026,11 @@ void cc_destroy(VirtualMachine *vm) {
 
     vm->error_message = NULL; // arena memory
 
-    // Free include paths
-    if (vm->compiler.include_paths.data) {
-        for (int i = 0; i < vm->compiler.include_paths.len; i++)
-            free(vm->compiler.include_paths.data[i]);
-        free(vm->compiler.include_paths.data);
-    }
+    strarray_free(&vm->compiler.include_paths);
+    strarray_free(&vm->compiler.after_include_paths);
+    strarray_free(&vm->compiler.library_dirs);
+    // The libraries stay loaded: they may have threads and exit handlers.
+    free(vm->compiler.linked_libs);
 
     // Free input files array
     if (vm->compiler.input_files)
@@ -2206,6 +2213,14 @@ void cc_destroy(VirtualMachine *vm) {
 
 void cc_include(VirtualMachine *vm, const char *path) {
     strarray_push(&vm->compiler.include_paths, strdup(path));
+}
+
+void cc_include_after(VirtualMachine *vm, const char *path) {
+    strarray_push(&vm->compiler.after_include_paths, strdup(path));
+}
+
+void cc_library_dir(VirtualMachine *vm, const char *path) {
+    strarray_push(&vm->compiler.library_dirs, strdup(path));
 }
 
 void cc_define(VirtualMachine *vm, char *name, char *buf) {
@@ -2453,7 +2468,11 @@ void cc_add_cdata_reloc(VirtualMachine *vm, HostDataReloc reloc) {
 }
 
 void cc_patch_cdata_relocs(VirtualMachine *vm) {
-    for (int i = 0; i < vm->compiler.cdata_reloc_count; i++) {
+    cc_patch_new_cdata_relocs(vm, 0);
+}
+
+void cc_patch_new_cdata_relocs(VirtualMachine *vm, int first) {
+    for (int i = first; i < vm->compiler.cdata_reloc_count; i++) {
         HostDataReloc *r    = &vm->compiler.cdata_relocs[i];
         void          *addr = vm->compiler.cdata_table[r->cdata].addr;
         if (!addr)
@@ -2759,6 +2778,17 @@ int cc_load_libc(VirtualMachine *vm) {
 int         ffi_index_for_obj(VirtualMachine *vm, Obj *obj);
 const char *obj_external_name(Obj *obj);
 
+// The name of `obj` for dlsym, which takes an __asm__ label without the
+// underscore of Mach-O.
+static const char *symbol_name(Obj *obj) {
+    const char *name = obj_external_name(obj);
+#ifdef __APPLE__
+    if (name && obj_attr(obj)->asm_label && name[0] == '_')
+        name++;
+#endif
+    return name;
+}
+
 static bool links_libc(VirtualMachine *vm) {
     if (vm->compiler.libc_requested)
         return true;
@@ -2796,10 +2826,143 @@ bool cc_libc_has(const char *name) {
 #endif
 }
 
-// FFI slot of the extern function `fn`, bound to its libc symbol now when
-// `#pragma cccc link("c")` is in effect, or -1. Comptime code runs before a
-// linked library loads, so it binds the symbols it calls here.
-int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
+#ifndef _WIN32
+static void *try_library(const char *dir, const char *file) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", dir, file);
+    return dlopen(path, RTLD_LAZY);
+}
+
+// lib<name>.so belongs to the development package and can be a linker script;
+// a machine that only runs programs has lib<name>.so.<version>.
+static void *try_versions(const char *dir, const char *file) {
+    void          *handle = NULL;
+    size_t         len    = strlen(file);
+    DIR           *d      = opendir(dir);
+    struct dirent *e;
+    while (d && !handle && (e = readdir(d)))
+        if (!strncmp(e->d_name, file, len) && e->d_name[len] == '.')
+            handle = try_library(dir, e->d_name);
+    if (d)
+        closedir(d);
+    return handle;
+}
+
+static void *open_library(VirtualMachine *vm, const char *name) {
+    if (strchr(name, '/'))
+        return dlopen(name, RTLD_LAZY);
+    char file[NAME_MAX + 1];
+#ifdef __APPLE__
+    bool whole = strstr(name, ".dylib");
+    snprintf(file, sizeof file, whole ? "%s" : "lib%s.dylib", name);
+#else
+    bool whole = strstr(name, ".so");
+    snprintf(file, sizeof file, whole ? "%s" : "lib%s.so", name);
+#endif
+    StringArray *dirs = &vm->compiler.library_dirs;
+    for (int i = 0; i < dirs->len; i++) {
+        void *handle = try_library(dirs->data[i], file);
+#ifndef __APPLE__
+        if (!handle && !whole)
+            handle = try_versions(dirs->data[i], file);
+#else
+        (void)try_versions;
+#endif
+        if (handle)
+            return handle;
+    }
+    return dlopen(file, RTLD_LAZY);
+}
+#endif
+
+int cc_link_library(VirtualMachine *vm, const char *name) {
+    if (!vm || !name)
+        return -1;
+#ifdef _WIN32
+    return -1;
+#else
+    void *handle = open_library(vm, name);
+    if (!handle)
+        return -1;
+    for (int i = 0; i < vm->compiler.linked_libs_count; i++)
+        if (vm->compiler.linked_libs[i] == handle)
+            return 0;
+    void **grown =
+        realloc(vm->compiler.linked_libs,
+                (size_t)(vm->compiler.linked_libs_count + 1) * sizeof *grown);
+    if (!grown)
+        return -1;
+    vm->compiler.linked_libs = grown;
+    grown[vm->compiler.linked_libs_count++] = handle;
+    vm->compiler.rebind_externs             = true;
+    return 0;
+#endif
+}
+
+static void *linked_symbol(VirtualMachine *vm, const char *name) {
+#ifndef _WIN32
+    // dlsym also searches what a library depends on. libc's functions, such as
+    // exit, must come from cccc's own headers.
+    void *libc = libc_handle();
+    if (libc && dlsym(libc, name))
+        return NULL;
+    for (int i = 0; i < vm->compiler.linked_libs_count; i++) {
+        void *sym = dlsym(vm->compiler.linked_libs[i], name);
+        if (sym)
+            return sym;
+    }
+#endif
+    return NULL;
+}
+
+CcLinkState cc_link_state(VirtualMachine *vm) {
+    return (CcLinkState){.pragma_libs = vm->compiler.pragma_link_libs.len,
+                         .opened_libs = vm->compiler.opened_link_libs,
+                         .linked_libs = vm->compiler.linked_libs_count,
+                         .functions   = vm->compiler.ffi_count,
+                         .data        = vm->compiler.cdata_count,
+                         .data_relocs = vm->compiler.cdata_reloc_count,
+                         .rebind      = vm->compiler.rebind_externs};
+}
+
+void cc_link_restore(VirtualMachine *vm, CcLinkState saved) {
+    StringArray *libs = &vm->compiler.pragma_link_libs;
+    while (libs->len > saved.pragma_libs)
+        free(libs->data[--libs->len]);
+    while (vm->compiler.ffi_count > saved.functions)
+        free(vm->compiler.ffi_table[--vm->compiler.ffi_count].name);
+    while (vm->compiler.cdata_count > saved.data) {
+        HostData *hd = &vm->compiler.cdata_table[--vm->compiler.cdata_count];
+        if (hd->init) {
+            free(hd->addr);
+            free(hd->init);
+        }
+        free(hd->name);
+    }
+    vm->compiler.opened_link_libs  = saved.opened_libs;
+    vm->compiler.linked_libs_count = saved.linked_libs;
+    vm->compiler.cdata_reloc_count = saved.data_relocs;
+    vm->compiler.rebind_externs    = saved.rebind;
+}
+
+void cc_link_program(VirtualMachine *vm, Obj *prog) {
+    StringArray *libs = &vm->compiler.pragma_link_libs;
+    while (vm->compiler.opened_link_libs < libs->len) {
+        const char *name = libs->data[vm->compiler.opened_link_libs];
+        if (strcmp(name, "c") && cc_link_library(vm, name) != 0)
+            error_vm(vm, "cannot load library '%s'", name);
+        vm->compiler.opened_link_libs++;
+    }
+    if (vm->compiler.rebind_externs || !vm->has_program)
+        cc_bind_externs(vm, prog, NULL);
+    vm->compiler.rebind_externs = false;
+}
+
+// FFI slot of the extern function `fn`, bound now to its symbol in a linked
+// library, or in libc when `#pragma cccc link("c")` is in effect, or -1.
+// Comptime code runs before a -l library loads, so it binds the symbols it
+// calls here.
+int cc_bind_extern(VirtualMachine *vm, Obj *fn) {
     int idx = ffi_index_for_obj(vm, fn);
     if (idx >= 0)
         return idx;
@@ -2808,10 +2971,15 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
 #else
     const char *name = obj_external_name(fn);
     if (!fn->is_function || (obj_fn(fn)->body && !fn->is_gnu_inline) || !name ||
-        cc_is_vm_intrinsic(name) || !links_libc(vm))
+        cc_is_vm_intrinsic(name))
         return -1;
-    void *libc = libc_handle();
+    void *libc = links_libc(vm) ? libc_handle() : NULL;
     void *sym  = libc ? dlsym(libc, name) : NULL;
+    // Library functions of a header's link("c"); an explicit -lc is the
+    // program's own request.
+    int hidden = sym && !vm->compiler.libc_requested;
+    if (!sym)
+        sym = linked_symbol(vm, symbol_name(fn));
     if (!sym)
         return -1;
     int   nargs = 0;
@@ -2819,10 +2987,11 @@ int cc_bind_libc_extern(VirtualMachine *vm, Obj *fn) {
         nargs++;
     Type *ret    = fn->ty->return_ty;
     int   double_ret = ret->kind == TY_FLOAT ? 2 : is_flonum(ret);
-    // Library functions of a header's link("c"); an explicit -lc is the
-    // program's own request.
-    int hidden = !vm->compiler.libc_requested;
     vm->compiler.registering_stdlib += hidden;
+    if (hidden && cc_register_exit_function(vm, name)) {
+        vm->compiler.registering_stdlib -= hidden;
+        return vm->compiler.ffi_count - 1;
+    }
     if (fn->ty->is_variadic)
         cc_register_variadic_cfunc(vm, name, sym, nargs, double_ret);
     else
@@ -2846,11 +3015,12 @@ void cc_external_definitions(HashMap *names, Obj *prog) {
 }
 
 // Binds what the objects of `prog` before `stop` leave undefined (functions
-// and data) to the symbols libc has, for `#pragma cccc link("c")`. A name libc
-// lacks stays undefined, so it fails at its use like any other undefined name.
-void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
+// and data) to the symbols of the linked libraries, and of libc for `#pragma
+// cccc link("c")`. A name they lack stays undefined, so it fails at its use like
+// any other undefined name.
+void cc_bind_externs(VirtualMachine *vm, Obj *prog, Obj *stop) {
 #ifndef _WIN32
-    if (!links_libc(vm))
+    if (!links_libc(vm) && !vm->compiler.linked_libs_count)
         return;
     // A name the program defines, even one a comptime function generated, is
     // not libc's.
@@ -2861,22 +3031,20 @@ void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop) {
             bool declared = !obj_fn(obj)->body && !obj->is_definition;
             if ((declared || obj->is_gnu_inline) &&
                 !hashmap_get(&defined, obj->name))
-                cc_bind_libc_extern(vm, obj);
+                cc_bind_extern(vm, obj);
             continue;
         }
-        const char *name = obj_external_name(obj);
+        const char *name = symbol_name(obj);
         if (!name || obj->is_static || obj->is_tls || obj->is_definition ||
             obj->is_tentative || obj->init_data)
             continue;
-#ifdef __APPLE__
-        if (obj_attr(obj)->asm_label && name[0] == '_')
-            name++;
-#endif
-        void *libc = libc_handle();
-        void *addr = libc ? dlsym(libc, name) : NULL;
+        void *libc   = links_libc(vm) ? libc_handle() : NULL;
+        void *addr   = libc ? dlsym(libc, name) : NULL;
+        int   hidden = addr && !vm->compiler.libc_requested;
+        if (!addr)
+            addr = linked_symbol(vm, name);
         HostData *known = find_cdata(vm, name);
         if (addr && (!known || (vm->compiler.libc_requested && known->is_stdlib))) {
-            int hidden = !vm->compiler.libc_requested;
             vm->compiler.registering_stdlib += hidden;
             HostData *hd = new_cdata(vm, name);
             vm->compiler.registering_stdlib -= hidden;
