@@ -84,7 +84,8 @@ Pc cc_find_function_entry(VirtualMachine *vm, const char *name) {
     for (Obj *fn = vm->compiler.globals; fn; fn = fn->next) {
         if (fn->is_function && fn->name && strlen(fn->name) == strlen(name) &&
             strncmp(fn->name, name, strlen(name)) == 0) {
-            if (obj_fn(fn)->code_addr >= 0) {
+            // 0: declared, not compiled.
+            if (obj_fn(fn)->code_addr > 0) {
                 return (Pc)obj_fn(fn)->code_addr;
             }
         }

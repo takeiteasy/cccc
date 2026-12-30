@@ -90,20 +90,21 @@ int cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr) {
     bool          found = heap_alloc_find(vm->heap_alloc, (void *)ptr, &info);
     if (found && !info.freed)
         return 0;
-    printf("\n========== USE-AFTER-FREE DETECTED ==========\n");
+    cc_report(vm, "\n========== USE-AFTER-FREE DETECTED ==========\n");
     if (found) {
-        printf("Attempted to access freed memory\n");
-        printf("Address:     0x%llx\n", ptr);
-        printf("Block:       0x%llx, %zu bytes\n", (long long)info.base,
-               info.requested);
-        printf("Allocated at PC offset: %lld\n", info.pc);
+        cc_report(vm, "Attempted to access freed memory\n");
+        cc_report(vm, "Address:     0x%llx\n", ptr);
+        cc_report(vm, "Block:       0x%llx, %zu bytes\n", (long long)info.base,
+                      info.requested);
+        cc_report(vm, "Allocated at PC offset: %lld\n", info.pc);
     } else {
-        printf("Attempted to access heap memory that is not allocated\n");
-        printf("Address:     0x%llx\n", ptr);
+        cc_report(vm,
+                  "Attempted to access heap memory that is not allocated\n");
+        cc_report(vm, "Address:     0x%llx\n", ptr);
     }
-    printf("Current PC:  0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("============================================\n");
+    cc_report(vm, "Current PC:  0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "============================================\n");
     return -1;
 }
 
@@ -243,14 +244,14 @@ static int op_chkt3(VirtualMachine *vm) {
             return 0;
     if (actual == (unsigned char)kind)
         return 0;
-    printf("\n========== TYPE MISMATCH DETECTED ==========\n");
-    printf("Pointer type mismatch on dereference\n");
-    printf("Address:  0x%llx\n", ptr);
-    printf("Expected: %s\n", type_name(kind));
-    printf("Actual:   %s\n", type_name(actual));
-    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-           (long long)vm->pc);
-    printf("============================================\n");
+    cc_report(vm, "\n========== TYPE MISMATCH DETECTED ==========\n");
+    cc_report(vm, "Pointer type mismatch on dereference\n");
+    cc_report(vm, "Address:  0x%llx\n", ptr);
+    cc_report(vm, "Expected: %s\n", type_name(kind));
+    cc_report(vm, "Actual:   %s\n", type_name(actual));
+    cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "============================================\n");
     return -1;
 }
 

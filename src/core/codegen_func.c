@@ -732,7 +732,10 @@ void gen(VirtualMachine *vm, Obj *prog) {
             // the symbol exists.
             if (vm->compiler.compile_only && fn_name)
                 continue;
-            error("undefined function: %s", fn_name);
+            hashmap_deinit(&fn_defs);
+            hashmap_deinit(&static_defs);
+            cc_undefined_error(vm, vm->compiler.call_patches[i].tok,
+                               "undefined function: %s", fn_name);
         }
 
         vm->text_seg[loc] = (Pc)obj_fn(fn_def)->code_addr;
@@ -764,8 +767,13 @@ void gen(VirtualMachine *vm, Obj *prog) {
             }
             else if (cc_is_weak_undefined(vm, target))
                 cc_write_i64_at(vm, loc, 0);
-            else if (!vm->compiler.compile_only)
-                error("undefined function: %s", obj_external_name(target));
+            else if (!vm->compiler.compile_only) {
+                hashmap_deinit(&fn_defs);
+                hashmap_deinit(&static_defs);
+                cc_undefined_error(vm, vm->compiler.func_addr_patches[i].tok,
+                                   "undefined function: %s",
+                                   obj_external_name(target));
+            }
             // else: -c/--compile defers to the host linker, as above.
         }
     }
@@ -800,7 +808,8 @@ void gen(VirtualMachine *vm, Obj *prog) {
             continue;
         if (vm->compiler.compile_only || cc_cdata_index_for_obj(vm, var) >= 0)
             continue;
-        error("undefined global: %s", obj_external_name(var));
+        cc_undefined_error(vm, var->tok, "undefined global: %s",
+                           obj_external_name(var));
     }
 
     apply_global_relocations(vm, prog, NULL);

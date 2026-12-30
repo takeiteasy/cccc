@@ -304,6 +304,18 @@ typedef struct CcArgs {
 } CcArgs;
 
 /*!
+ @brief An error or warning of the last compile.
+ @details The strings belong to the VM and last until cc_free.
+*/
+typedef struct CcDiagnostic {
+    const char *message;  // the text alone, without position or source line
+    const char *file;     // NULL when the error has no position
+    int         line;     // from 1; 0 without a position
+    int         column;   // from 1; 0 without a position
+    int         severity; // 0 for an error, 1 for a warning
+} CcDiagnostic;
+
+/*!
  @brief Make and initialise a VM on the heap.
  @param flags Bitwise combination of CCCCFlags (0 for none).
  @return The VM, or NULL when allocation fails or `flags` names a feature
@@ -323,8 +335,8 @@ void cc_free(VirtualMachine *vm);
  @brief Preprocess, parse and compile one C source file into the VM.
  @param vm The VM.
  @param path The source file.
- @return 0, or -1 when errors were collected (see cc_print_all_errors). A
-         fatal error returns -1 too; the VM compiles nothing more after one.
+ @return 0, or -1 on any error; cc_get_diagnostic says which. After a failure
+         the VM compiles nothing more, and cc_call and cc_run return -1.
 */
 int cc_compile_file(VirtualMachine *vm, const char *path);
 
@@ -333,7 +345,7 @@ int cc_compile_file(VirtualMachine *vm, const char *path);
  @param vm The VM.
  @param name The name diagnostics report for the source.
  @param source The source text (NUL-terminated).
- @return 0, or -1 when errors were collected (see cc_print_all_errors).
+ @return As cc_compile_file.
 */
 int cc_compile_string(VirtualMachine *vm, const char *name, const char *source);
 
@@ -357,6 +369,30 @@ void cc_destroy(VirtualMachine *vm);
  @return True if errors exist, false otherwise.
 */
 bool cc_has_errors(VirtualMachine *vm);
+
+/*!
+ @brief How many errors and warnings the last compile gave.
+ @param vm The VM.
+*/
+int cc_diagnostic_count(VirtualMachine *vm);
+
+/*!
+ @brief Read one error or warning of the last compile.
+ @param vm The VM.
+ @param index From 0, in the order they were found.
+ @param out Filled in on success.
+ @return False when there is no such diagnostic.
+*/
+bool cc_get_diagnostic(VirtualMachine *vm, int index, CcDiagnostic *out);
+
+/*!
+ @brief The report of the last fault, such as a division by zero.
+ @details For a VM made with cc_new, which prints no such report itself.
+ @param vm The VM.
+ @return The text, or "" when the last cc_run or cc_call had no fault. It lasts
+         until the next one.
+*/
+const char *cc_fault_message(VirtualMachine *vm);
 
 /*!
  @brief Clear all collected errors and warnings.

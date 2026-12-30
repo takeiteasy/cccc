@@ -592,6 +592,50 @@ static __attribute__((noinline, cold)) bool vm_fault_trap(VirtualMachine *vm) {
     return true;
 }
 
+static void report_text(VirtualMachine *vm, FILE *to, const char *fmt,
+                        va_list ap) {
+    if (!vm->keeps_fault_text) {
+        vfprintf(to, fmt, ap);
+        return;
+    }
+    va_list measure;
+    va_copy(measure, ap);
+    int len = vsnprintf(NULL, 0, fmt, measure);
+    va_end(measure);
+    if (len < 0)
+        return;
+    char *text = realloc(vm->fault_text, vm->fault_text_len + (size_t)len + 1);
+    if (!text)
+        return;
+    vsnprintf(text + vm->fault_text_len, (size_t)len + 1, fmt, ap);
+    vm->fault_text      = text;
+    vm->fault_text_len += (size_t)len;
+}
+
+void cc_report(VirtualMachine *vm, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    report_text(vm, stdout, fmt, ap);
+    va_end(ap);
+}
+
+void cc_report_err(VirtualMachine *vm, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    report_text(vm, stderr, fmt, ap);
+    va_end(ap);
+}
+
+static void clear_fault_text(VirtualMachine *vm) {
+    free(vm->fault_text);
+    vm->fault_text     = NULL;
+    vm->fault_text_len = 0;
+}
+
+const char *cc_fault_message(VirtualMachine *vm) {
+    return vm && vm->fault_text ? vm->fault_text : "";
+}
+
 int cc_safety_exec_ops(VirtualMachine *vm, int op);
 
 int cccc_vm_eval_dispatch(VirtualMachine *vm, volatile Pc *current_pc) {
@@ -700,8 +744,9 @@ dispatch:
                 /* VM handler: push return address and jump to handler */
                 Pc _target = cc_guest_fn_entry(vm, _slot->handler_fn);
                 if (_target == CCCC_INVALID_PC || _target > vm->text_ptr) {
-                    fprintf(stderr,
-                            "error: invalid signal handler for sig %d\n", _sig);
+                    cc_report_err(vm,
+                                  "error: invalid signal handler for sig %d\n",
+                                  _sig);
                     VM_TRAP_OR_RETURN(-1);
                 }
                 if (check_stack_overflow(vm, 1))
@@ -780,7 +825,7 @@ dispatch:
                 op < 0 || op >= (int)(sizeof(op_table) / sizeof(op_table[0])) ||
                     !op_table[op],
                 0)) {
-            printf("unknown instruction:%d\n", op);
+            cc_report(vm, "unknown instruction:%d\n", op);
             cccc_vm_note_fault(vm, "<unknown>");
             VM_TRAP_OR_RETURN(-1);
         }
@@ -1752,6 +1797,8 @@ void cc_destroy(VirtualMachine *vm) {
 
     if ((vm->flags & CCCC_MEMORY_LEAK_DETECT) && vm->heap_alloc)
         report_leaks(vm);
+
+    clear_fault_text(vm);
 
     // Release reserved virtual ranges (base pointers never moved)
     if (vm->text_seg)
@@ -3390,6 +3437,11 @@ void cccc_reset_run_state(VirtualMachine *vm) {
 }
 
 int cc_run(VirtualMachine *vm, int argc, char **argv) {
+    clear_fault_text(vm);
+    if (vm->compile_failed) {
+        cc_report_err(vm, "error: the program did not compile\n");
+        return -1;
+    }
     cccc_reset_run_state(vm);
     tls_reset(vm);
 
@@ -3442,7 +3494,10 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
 
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
             long long *ret, double *fret) {
-    if (!vm || !vm->text_seg || !name || (args && (args->nints > 8 || args->nflts > 8 || args->nstack < 0)))
+    if (!vm)
+        return -1;
+    clear_fault_text(vm);
+    if (vm->compile_failed || !vm->text_seg || !name || (args && (args->nints > 8 || args->nflts > 8 || args->nstack < 0)))
         return -1;
     Pc entry = cc_find_function_entry(vm, name);
     if (entry == CCCC_INVALID_PC)
@@ -3630,8 +3685,10 @@ VirtualMachine *cc_new(uint32_t flags) {
         return NULL;
     }
     VirtualMachine *vm = calloc(1, sizeof *vm);
-    if (vm)
-        cc_init(vm, flags);
+    if (!vm)
+        return NULL;
+    cc_init(vm, flags);
+    vm->keeps_fault_text = true;
     return vm;
 }
 
