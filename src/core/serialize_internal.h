@@ -203,6 +203,7 @@ typedef struct {
     // serialize_expr's own ND_VAR/ND_FUNCALL arms never need to re-derive
     // "is this reference legal", only "what does a known-legal one print
     // as".
+    bool            atomic_library; // CCCC_SHIM_atomic_library is printed
     ObjVec          guarded_cleanups; // cleanup functions with a guard
     NestedEnvEntry *nested_envs;
     int             nested_envs_len;
@@ -437,6 +438,8 @@ TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx,
 unsigned __int128 decode_wide_digits(const char *digits, int base);
 void serialize_nested_env_arg(FILE *f, VirtualMachine *vm,
                               SerializeContext *ctx, Obj *callee);
+void serialize_misaligned_atomics(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Obj *fn);
 void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                               Obj *fn);
 void collect_generated_call_targets(Node *node, ObjVec *out);

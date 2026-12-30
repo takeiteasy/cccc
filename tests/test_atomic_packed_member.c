@@ -1,5 +1,4 @@
 // _Atomic members that a packed struct misaligns, across a 16-byte boundary.
-// CCCC_NATIVE_GCC_MACOS_SKIP: gcc's own code for such an object faults
 #include <stdatomic.h>
 
 struct four {

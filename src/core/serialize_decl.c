@@ -616,6 +616,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     if (!fn->is_definition && !obj_fn(fn)->body)
         return;
 
+    serialize_misaligned_atomics(f, vm, ctx, fn);
     serialize_cleanup_guards(f, vm, ctx, fn);
 
     // suppress the asm-label on a body-having signature -- see

@@ -42,7 +42,7 @@ if gcc=$(find_family gcc gcc-16 gcc-15 gcc-14 gcc-13 gcc /opt/homebrew/bin/gcc-1
     check_host gcc "$gcc"
 fi
 
-# The step that tells clang an element is aligned is left out for a packed one.
+# A packed element goes to the library by name.
 cat >packed.c <<'EOS'
 struct [[gnu::packed]] Packed { char pad; _Atomic int ints[2]; int plain[2]; } p;
 void set(int i) { p.ints[i] = 3; }
@@ -55,7 +55,7 @@ exec "$(real_cc)" "\$@"
 EOS
 chmod +x keep.sh
 CCCC_NATIVE_CC=$TMP/keep.sh expect_exit 0 "$CCCC" -c packed.c -o packed.o
-grep -q '__packed__)) { _Atomic int __cccc_m; } \*)((char \*)' lowered.c ||
-    fail "no packed element access"
-! grep -q '(void \*)' lowered.c || fail "a packed element is taken for aligned"
+grep -q '__cccc_atomic_store(.*ints' lowered.c &&
+    grep -q '__cccc_atomic_compare_exchange(sizeof.*, (void' lowered.c ||
+    fail "a packed element is taken for aligned"
 echo "ok: packed"

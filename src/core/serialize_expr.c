@@ -24,6 +24,7 @@
 #include "codegen_internal.h" // is_extern_func_name
 #include "parse_internal.h"   // node_has_side_effects
 #include "serialize_internal.h"
+#include "shims.h"
 #include "host.h"
 
 // Operator precedence (higher = binds tighter)
@@ -943,50 +944,11 @@ void note_wide_atomic(VirtualMachine *vm, Type *ty) {
         vm->compiler.wide_atomics = true;
 }
 
-// Notes that the host may call libatomic where a member is read or assigned
-// plainly.
-static void note_atomic_member(VirtualMachine *vm, Node *member) {
-    if (member->ty && member->ty->is_atomic && is_misaligned(member, true))
-        vm->compiler.wide_atomics = true;
-}
-
 // A copy of `ty` to requalify and print, which no typedef name matches.
 static Type *respelled_type(VirtualMachine *vm, Type *ty) {
     Type *copy   = copy_type(vm, ty);
     copy->origin = NULL;
     return copy;
-}
-
-// Prints `(T *)` for a pointer that may be misaligned, as the address of a
-// packed struct's member: from the type of a pointer, clang takes the object to
-// be aligned. serialize_misaligned_end() goes after the operand.
-static void serialize_misaligned_begin(FILE *f, VirtualMachine *vm,
-                                       SerializeContext *ctx, Type *obj) {
-    Type *member     = respelled_type(vm, obj);
-    member->is_const = false;
-    fprintf(f, "(&((struct __attribute__((__packed__)) { ");
-    serialize_type_decl(f, ctx, member, "__cccc_m");
-    fprintf(f, "; } *)");
-}
-
-static void serialize_misaligned_end(FILE *f) {
-    fprintf(f, ")->__cccc_m)");
-}
-
-// The address of an object no builtin takes as declared _Atomic.
-static void serialize_plain_object_addr(FILE *f, VirtualMachine *vm,
-                                        SerializeContext *ctx, Node *addr,
-                                        int prec) {
-    if (!is_misaligned_address(addr)) {
-        serialize_expr(f, vm, ctx, addr, prec);
-        return;
-    }
-    serialize_misaligned_begin(f, vm, ctx, unqualified(vm, addr->ty->base));
-    if (addr->kind == ND_VAR)
-        fprintf(f, "%s", addr->var->name);
-    else
-        serialize_expr(f, vm, ctx, addr, get_precedence(ND_CAST));
-    serialize_misaligned_end(f);
 }
 
 // Atomic access for the types the host's __atomic_*_n builtins do not take. An
@@ -1001,6 +963,26 @@ static Node *declared_atomic(VirtualMachine *vm, Node *addr) {
                                             unqualified(vm, addr->ty->base))
                ? declared
                : NULL;
+}
+
+// Prints an atomic operation's address, after its name and size when the
+// address may be misaligned.
+static void serialize_atomic_call(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, const char *op,
+                                  const char *builtin, Node *addr) {
+    if (declared_atomic(vm, addr))
+        note_wide_atomic(vm, addr->ty->base);
+    else
+        vm->compiler.wide_atomics = true;
+    if (ctx->atomic_library && is_misaligned_address(addr)) {
+        fprintf(f, "__cccc_atomic_%s(sizeof(__cccc_atomic_v), (void *)(", op);
+        serialize_expr(f, vm, ctx, addr, 0);
+    } else {
+        // Parentheses keep the commas of a compound literal out of a macro's.
+        fprintf(f, "%s((", builtin);
+        serialize_expr(f, vm, ctx, addr, 0);
+    }
+    fprintf(f, ")");
 }
 
 static void serialize_atomic_temp(FILE *f, VirtualMachine *vm,
@@ -1019,10 +1001,9 @@ void serialize_atomic_object_load(FILE *f, VirtualMachine *vm,
         fprintf(f, "))");
         return;
     }
-    vm->compiler.wide_atomics = true;
     serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
-    fprintf(f, "; __atomic_load(");
-    serialize_plain_object_addr(f, vm, ctx, node->lhs, 2);
+    fprintf(f, "; ");
+    serialize_atomic_call(f, vm, ctx, "load", "__atomic_load", node->lhs);
     fprintf(f, ", &__cccc_atomic_v, %s); __cccc_atomic_v; })",
             atomic_mo_name(node->atomic_mo, 0));
 }
@@ -1039,72 +1020,139 @@ void serialize_atomic_object_store(FILE *f, VirtualMachine *vm,
         fprintf(f, ")");
         return;
     }
-    vm->compiler.wide_atomics = true;
     serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
     fprintf(f, " = ");
     serialize_expr(f, vm, ctx, node->rhs, 2);
-    fprintf(f, "; __atomic_store(");
-    serialize_plain_object_addr(f, vm, ctx, node->lhs, 2);
+    fprintf(f, "; ");
+    serialize_atomic_call(f, vm, ctx, "store", "__atomic_store", node->lhs);
     fprintf(f, ", &__cccc_atomic_v, %s); __cccc_atomic_v; })",
             atomic_mo_name(node->atomic_mo, 1));
-}
-
-// The address of an object declared _Atomic, or NULL for any other; notes that
-// libatomic may be needed.
-static Node *note_atomic_object_addr(VirtualMachine *vm, Node *addr) {
-    Node *declared = declared_atomic(vm, addr);
-    if (declared)
-        note_wide_atomic(vm, declared->ty->base);
-    else
-        vm->compiler.wide_atomics = true;
-    return declared;
 }
 
 static void serialize_atomic_object_exchange(FILE *f, VirtualMachine *vm,
                                              SerializeContext *ctx,
                                              Node *node) {
-    Node *declared = note_atomic_object_addr(vm, node->lhs);
+    Node *declared = declared_atomic(vm, node->lhs);
     serialize_atomic_temp(f, vm, ctx, node->lhs->ty->base);
     fprintf(f, " = ");
     serialize_expr(f, vm, ctx, node->rhs, 2);
-    // Parentheses keep the commas of a compound literal out of the macro's.
-    fprintf(f, ", __cccc_atomic_o; %s((",
-            declared ? "__CCCC_ATOMIC_EXCHANGE" : "__atomic_exchange");
-    serialize_plain_object_addr(f, vm, ctx, declared ? declared : node->lhs, 0);
-    fprintf(f, "), &__cccc_atomic_v, &__cccc_atomic_o, %s); __cccc_atomic_o; })",
+    fprintf(f, ", __cccc_atomic_o; ");
+    serialize_atomic_call(
+        f, vm, ctx, "exchange",
+        declared ? "__CCCC_ATOMIC_EXCHANGE" : "__atomic_exchange",
+        declared ? declared : node->lhs);
+    fprintf(f, ", &__cccc_atomic_v, &__cccc_atomic_o, %s); __cccc_atomic_o; })",
             atomic_mo_name(node->atomic_mo, 2));
 }
 
 static void serialize_atomic_object_cas(FILE *f, VirtualMachine *vm,
                                         SerializeContext *ctx, Node *node) {
     const NodeAtom *atom     = node_atom(node);
-    Node           *declared = note_atomic_object_addr(vm, atom->cas_addr);
+    Node           *declared = declared_atomic(vm, atom->cas_addr);
     Type           *obj      = atom->cas_addr->ty->base;
     const char     *succ, *fail;
     atomic_cas_mo_names(node, &succ, &fail);
     serialize_atomic_temp(f, vm, ctx, obj);
     fprintf(f, " = ");
     serialize_expr(f, vm, ctx, atom->cas_new, 2);
-    fprintf(f, "; %s((",
-            declared                  ? "__CCCC_ATOMIC_CAS"
-            : atomic_in_register(obj) ? "__atomic_compare_exchange"
-                                      : "__CCCC_ATOMIC_CAS_PLAIN");
-    serialize_plain_object_addr(f, vm, ctx,
-                                declared ? declared : atom->cas_addr, 0);
-    fprintf(f, "), ((__typeof__(__cccc_atomic_v) *)");
+    fprintf(f, "; ");
+    serialize_atomic_call(f, vm, ctx, "compare_exchange",
+                          declared                  ? "__CCCC_ATOMIC_CAS"
+                          : atomic_in_register(obj) ? "__atomic_compare_exchange"
+                                                    : "__CCCC_ATOMIC_CAS_PLAIN",
+                          declared ? declared : atom->cas_addr);
+    fprintf(f, ", ((__typeof__(__cccc_atomic_v) *)");
     serialize_expr(f, vm, ctx, atom->cas_old, get_precedence(ND_CAST));
-    fprintf(f, "), &__cccc_atomic_v, %d, %s, %s); })",
-            node->atomic_weak ? 1 : 0, succ, fail);
+    fprintf(f, "), &__cccc_atomic_v, ");
+    if (!ctx->atomic_library || !is_misaligned_address(atom->cas_addr))
+        fprintf(f, "%d, ", node->atomic_weak ? 1 : 0);
+    fprintf(f, "%s, %s); })", succ, fail);
 }
 
-// Prints the step that hides the `char *` of serialize_offset_cast_type() from
-// clang, which would take the alignment of an atomic access from it and call
-// libatomic. A misaligned object needs that call.
-static void serialize_atomic_align(FILE *f, VirtualMachine *vm, Node *addr) {
-    if (is_misaligned_address(addr))
-        vm->compiler.wide_atomics = true;
-    else
-        fprintf(f, "(void *)");
+// ---- Misaligned atomics ----
+//
+// The host compilers may use instructions that fault on a misaligned address,
+// and clang takes the address of a builtin to be aligned. The library functions
+// behind the builtins take any address, so those are called by name.
+
+typedef struct {
+    VirtualMachine *vm;
+    NodeSet         targets; // named for their address, not their value
+    bool            found, changed;
+} MisalignedWalk;
+
+static bool is_misaligned_atomic(Node *n) {
+    return n && (n->kind == ND_MEMBER || n->kind == ND_DEREF) && n->ty &&
+           n->ty->is_atomic && is_misaligned(n, true);
+}
+
+static void find_misaligned(Node *n, void *walk) {
+    MisalignedWalk *w = walk;
+    switch (n->kind) {
+        case ND_ASSIGN:
+            // The address a read-modify-write loop keeps in a temporary.
+            if (n->lhs->kind == ND_VAR && n->lhs->ty->kind == TY_PTR &&
+                !n->lhs->var->name[0] && !n->lhs->var->holds_misaligned &&
+                is_misaligned_address(n->rhs))
+                n->lhs->var->holds_misaligned = w->changed = true;
+            // fallthrough
+        case ND_ADDR:
+            node_set_add(&w->targets, n->lhs);
+            break;
+        case ND_ASM:
+            for (Node *a = n->args; a; a = a->next)
+                node_set_add(&w->targets, a);
+            break;
+        case ND_ALOAD:
+        case ND_ASTORE:
+        case ND_EXCH:
+            w->found |= is_misaligned_address(n->lhs);
+            break;
+        case ND_CAS:
+            w->found |= is_misaligned_address(node_atom(n)->cas_addr);
+            break;
+        default:
+            break;
+    }
+    w->found |= is_misaligned_atomic(n);
+}
+
+// Spells a plain read or assignment as the operation it stands for.
+static void name_misaligned(Node *n, void *walk) {
+    MisalignedWalk *w  = walk;
+    VirtualMachine *vm = w->vm;
+    if (n->kind == ND_ASSIGN && is_misaligned_atomic(n->lhs)) {
+        n->kind = ND_ASTORE;
+        n->lhs  = new_unary(vm, ND_ADDR, n->lhs, n->tok);
+        n->lhs->ty = pointer_to(vm, n->lhs->lhs->ty);
+    } else if (is_misaligned_atomic(n) && node_set_add(&w->targets, n)) {
+        Node *object = new_node(vm, n->kind, n->tok);
+        *object      = *n;
+        object->next = NULL;
+        node_set_add(&w->targets, object);
+        n->kind    = ND_ALOAD;
+        n->rhs     = NULL;
+        n->lhs     = new_unary(vm, ND_ADDR, object, n->tok);
+        n->lhs->ty = pointer_to(vm, object->ty);
+    }
+}
+
+void serialize_misaligned_atomics(FILE *f, VirtualMachine *vm,
+                                  SerializeContext *ctx, Obj *fn) {
+    if (!obj_fn(fn)->body || vm->compiler.emit_cbmc)
+        return;
+    MisalignedWalk walk = {.vm = vm};
+    do {
+        walk.changed = false;
+        serialize_ast_walk(obj_fn(fn)->body, find_misaligned, &walk);
+    } while (walk.changed);
+    if (walk.found) {
+        serialize_ast_walk(obj_fn(fn)->body, name_misaligned, &walk);
+        if (!ctx->atomic_library)
+            fprintf(f, "%s\n", CCCC_SHIM_atomic_library);
+        ctx->atomic_library = true;
+    }
+    free(walk.targets.slots);
 }
 
 // Whether `addr` goes through `(T *)((char *)ptr + off)`.
@@ -1130,7 +1178,7 @@ void serialize_atomic_addr(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     serialize_type(f, ctx, pointee);
     fprintf(f, " *)");
     if (is_offset_address(addr))
-        serialize_atomic_align(f, vm, addr);
+        fprintf(f, "(void *)"); // hides the char * from clang
     // Same comma-guarded argument position the bare operand occupied
     // before ((b)).
     serialize_expr(f, vm, ctx, addr, 2);
@@ -1348,8 +1396,7 @@ static void serialize_addr_comma(FILE *f, VirtualMachine *vm,
 // `volatile` and `_Atomic` decide how the element is accessed, so they stay.
 // The origin is cut so that find_typedef_name_exact() cannot spell a const
 // typedef again.
-// True when serialize_misaligned_end() has to follow the operand.
-static bool serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
+static void serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
                                        SerializeContext *ctx, Type *ty,
                                        Node *ptr_operand) {
     // A pointer to an anonymous aggregate with no tag or typedef name would
@@ -1362,14 +1409,8 @@ static bool serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
         serialize_expr(f, vm, ctx, ptr_operand, 0);
         fprintf(f, "))");
         if (ty->base->is_atomic)
-            serialize_atomic_align(f, vm, ptr_operand);
-        return false;
-    }
-    if (ty && ty->base && ty->base->is_atomic &&
-        is_misaligned_address(ptr_operand)) {
-        vm->compiler.wide_atomics = true;
-        serialize_misaligned_begin(f, vm, ctx, ty->base);
-        return true;
+            fprintf(f, "(void *)"); // hides the char * from clang
+        return;
     }
     bool is_array = ty && (ty->kind == TY_ARRAY || ty->kind == TY_VLA);
     bool to_const = ty && ty->base && ty->base->is_const;
@@ -1393,7 +1434,6 @@ static bool serialize_offset_cast_type(FILE *f, VirtualMachine *vm,
     fprintf(f, ")");
     if (ty && ty->base && ty->base->is_atomic)
         fprintf(f, "(void *)");
-    return false;
 }
 
 // Print indentation
@@ -2349,12 +2389,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_VAR:
-            if (node->var && node->var->holds_misaligned) {
-                serialize_misaligned_begin(f, vm, ctx, node->ty->base);
-                fprintf(f, "%s", node->var->name);
-                serialize_misaligned_end(f);
-                break;
-            }
             if (node->var) {
                 // A dotted `.L..N` name means "anonymous global"
                 // (new_anon_gvar, parse.c) -- shared by string literals, static
@@ -2461,15 +2495,12 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // same fix applies.
                 // the cast-back drops pointee qualifiers -- see
                 // serialize_offset_cast_type().
-                bool misaligned =
-                    serialize_offset_cast_type(f, vm, ctx, node->ty, node->lhs);
+                serialize_offset_cast_type(f, vm, ctx, node->ty, node->lhs);
                 fprintf(f, "((char *)");
                 serialize_expr(f, vm, ctx, node->lhs, 14);
                 fprintf(f, " %s ", get_binary_op_str(node->kind));
                 serialize_expr(f, vm, ctx, rhs_inner, node_prec + 1);
                 fprintf(f, ")");
-                if (misaligned)
-                    serialize_misaligned_end(f);
                 break;
             }
 
@@ -2481,15 +2512,12 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // same array-cast fix as the ptr+num arm above;
                 // extends it to TY_VLA (a cast to `int[n]` is equally invalid
                 // C).: qualifier-stripping cast-back, as above.
-                bool misaligned =
-                    serialize_offset_cast_type(f, vm, ctx, node->ty, node->rhs);
+                serialize_offset_cast_type(f, vm, ctx, node->ty, node->rhs);
                 fprintf(f, "((char *)");
                 serialize_expr(f, vm, ctx, node->rhs, 14);
                 fprintf(f, " + ");
                 serialize_expr(f, vm, ctx, lhs_inner, node_prec + 1);
                 fprintf(f, ")");
-                if (misaligned)
-                    serialize_misaligned_end(f);
                 break;
             }
 
@@ -2565,17 +2593,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_fail(vm, node->tok, "cannot serialize a non-zero "
                                "initializer of a host-owned type in native "
                                "mode: its layout is the host's, not cccc's");
-            // The address a read-modify-write loop keeps in a temporary.
-            if (node->lhs->kind == ND_VAR && node->lhs->ty->kind == TY_PTR &&
-                !strncmp(node->lhs->var->name, "__cccc_tmp", 10) &&
-                is_misaligned_address(node->rhs) &&
-                !type_needs_anon_aggregate(ctx, node->lhs->ty)) {
-                fprintf(f, "%s", node->lhs->var->name);
-                node->lhs->var->holds_misaligned = true;
-                if (node->lhs->ty->base->is_atomic)
-                    vm->compiler.wide_atomics = true;
-            } else
-                serialize_assign_target(f, vm, ctx, node->lhs, node_prec);
+            serialize_assign_target(f, vm, ctx, node->lhs, node_prec);
             fprintf(f, " %s ", get_binary_op_str(node->kind));
             serialize_value_expr(f, vm, ctx, node->rhs, node_prec + 1);
             break;
@@ -3147,7 +3165,6 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
             break;
 
         case ND_MEMBER:
-            note_atomic_member(vm, node);
             serialize_expr(f, vm, ctx, node->lhs, node_prec);
             if (node->member && node->member->name)
                 fprintf(f, ".%.*s", node->member->name->len,

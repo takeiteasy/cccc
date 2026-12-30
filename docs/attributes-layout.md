@@ -51,7 +51,7 @@ struct __attribute__((packed)) {
 | Enums | A packed enum uses the smallest of 1, 2, 4 or 8 bytes that holds every enumerator, signed only if one is negative; `enum __attribute__((packed)) E { A, B }` is 1 byte. A `: type` base wins. Enumerators stay `int` |
 | `@packed` | Applies to the struct, union or enum being defined when written before the keyword, after it or after the closing `}`. So does `@aligned(N)`: `@aligned(16) struct S { ... } v;` aligns `S`. Without a body, `@aligned(32) struct S v;` aligns `v`, and `@packed` is ignored with a `-Wunknown-attributes` warning |
 | `[[gnu::packed]]` | Same as `__attribute__`, but not after a definition's closing `}`, where GCC ignores it with a warning, nor before the keyword |
-| `_Atomic` members | Work where packing misaligns them. A native build with gcc on aarch64 can still fault on one that crosses 16 bytes, because gcc uses instructions that need alignment |
+| `_Atomic` members | Work where packing misaligns them. A native build calls the atomic library for each access, which is slower than an aligned one |
 | Native output | Kept in a native build, `--emit=expanded` and `--emit=lowered`, so layouts agree |
 
 `#pragma pack(N)` is different: it caps a following aggregate's alignment at `N` rather than forcing 1, and the cap applies even to an explicit member `aligned(N)` or `_Alignas(N)` request. Bit-fields under it are laid out back to back, as in a packed struct.
