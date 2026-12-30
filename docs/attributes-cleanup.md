@@ -69,14 +69,15 @@ a dedicated stack slot is used.
 
 Under a native build, `--emit=expanded` and `--emit=lowered`, a cleanup variable is declared
 where it appears in the source with the host compiler's own `cleanup`
-attribute, so the native program runs the same cleanups.
+attribute, so the native program runs the same cleanups. If its initializer contains a
+jump, a guard variable after it carries the attribute instead.
 
 **Static inline cleanup functions** referenced only through the attribute are
 kept alive (not dead-stripped) by the liveness pass.
 
 **Jumps:** a jump cleans up exactly the variables it leaves behind, latest
-first: those declared before the jump that are not alive at its target. That
-holds for a jump into a sibling block, for a `goto` back to a label between two
+first: those initialized before the jump that are not alive at its target. A
+jump out of a variable's own initializer does not clean it up. The same holds for a jump into a sibling block, for a `goto` back to a label between two
 variables, and when a macro supplies the jump, the variable or the label.
 Jumping *into* the scope of a cleanup variable (past its declaration) is
 ill-formed C and is diagnosed under `-Wattributes`, since the variable would be

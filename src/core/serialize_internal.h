@@ -203,6 +203,7 @@ typedef struct {
     // serialize_expr's own ND_VAR/ND_FUNCALL arms never need to re-derive
     // "is this reference legal", only "what does a known-legal one print
     // as".
+    ObjVec          guarded_cleanups; // cleanup functions with a guard
     NestedEnvEntry *nested_envs;
     int             nested_envs_len;
     int             nested_envs_cap;
@@ -434,6 +435,8 @@ TypeName *find_typedef_name_exact_vis(SerializeContext *ctx, Type *ty,
 TypeName *find_generated_uncaptured_typedef(SerializeContext *ctx,
                                             Type             *ty);
 unsigned __int128 decode_wide_digits(const char *digits, int base);
+void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                              Obj *fn);
 void collect_generated_call_targets(Node *node, ObjVec *out);
 void collect_obj_types(SerializeContext *ctx, Obj *obj);
 void collect_static_assert_types(SerializeContext *ctx, Node *cond);

@@ -6178,6 +6178,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         free(ctx.typedefs);
         free(ctx.captured_paths);
         free(ctx.block_envs);
+        free(ctx.guarded_cleanups.data);
         free_nested_envs(&ctx);
         free(ctx.hoisted.data);
         free(ctx.emitted_defs.data);
@@ -6833,6 +6834,7 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
     free(ctx.typedefs);
     free(ctx.captured_paths);
     free(ctx.block_envs);
+    free(ctx.guarded_cleanups.data);
     free_nested_envs(&ctx);
     free(ctx.hoisted.data);
     free(ctx.emitted_defs.data);

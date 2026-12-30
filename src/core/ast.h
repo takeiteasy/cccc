@@ -1384,6 +1384,9 @@ struct Obj {
     // sizeof/typeof.
     bool is_referenced       : 1;
     bool holds_misaligned    : 1; // temporary pointer to a misaligned _Atomic
+    // The lowered C cleans up this local through a guard declared after its
+    // initializer, not through an attribute of its own.
+    bool cleanup_guarded     : 1;
     bool is_compound_literal : 1; // anonymous global holding a compound
                                   // literal's value
     bool is_anon_synthesized : 1; // anonymous global the compiler itself

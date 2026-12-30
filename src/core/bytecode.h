@@ -528,6 +528,13 @@ static inline bool node_is_cleanup_decl(Node *n) {
            n->lhs && n->lhs->kind == ND_NULL_EXPR;
 }
 
+static inline bool fn_has_any_cleanup_vars(Obj *fn) {
+    for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
+        if (obj_attr(v)->cleanup_fn)
+            return true;
+    return false;
+}
+
 static inline bool block_defines_vla(Node *blk) {
     if (!blk || blk->kind != ND_BLOCK)
         return false;

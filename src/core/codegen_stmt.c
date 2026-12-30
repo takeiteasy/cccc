@@ -960,13 +960,6 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
     }
 }
 
-static bool fn_has_any_cleanup_vars(Obj *fn) {
-    for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
-        if (obj_attr(v)->cleanup_fn)
-            return true;
-    return false;
-}
-
 typedef struct {
     Node             *node;
     CleanupChainNode *open;

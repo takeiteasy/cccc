@@ -46,6 +46,79 @@
 // mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
+static void serialize_cleanup_attr(FILE *f, VirtualMachine *vm,
+                                   SerializeContext *ctx, Obj *var) {
+    if (!obj_attr(var)->cleanup_fn || var->cleanup_guarded)
+        return;
+    Node fn = {.kind = ND_VAR,
+               .var  = obj_attr(var)->cleanup_fn,
+               .ty   = obj_attr(var)->cleanup_fn->ty,
+               .tok  = var->tok};
+    fprintf(f, " __attribute__((cleanup(");
+    serialize_expr(f, vm, ctx, &fn, 0);
+    fprintf(f, ")))");
+}
+
+static void note_jump(Node *node, void *found) {
+    if (node->kind == ND_GOTO || node->kind == ND_GOTO_EXPR ||
+        node->kind == ND_RETURN)
+        *(bool *)found = true;
+}
+
+typedef struct {
+    FILE             *f;
+    VirtualMachine   *vm;
+    SerializeContext *ctx;
+} GuardWalk;
+
+static void note_cleanup_guard(Node *node, void *walk) {
+    Obj *var = node_ctl(node)->cleanup_open;
+    if (!var)
+        return;
+    GuardWalk        *w       = walk;
+    SerializeContext *ctx     = w->ctx;
+    Obj              *handler = obj_attr(var)->cleanup_fn;
+    bool              jump    = false;
+    // Such a pointer is declared together with its initializer.
+    if (!obj_size(var)->deferred_vla_ptr_init)
+        serialize_ast_walk(node->lhs, note_jump, &jump);
+    var->cleanup_guarded = jump;
+    if (!jump || obj_vec_contains(&ctx->guarded_cleanups, handler))
+        return;
+    if (!ctx->guarded_cleanups.len)
+        fprintf(w->f, "struct __cccc_guard { void *var; };\n");
+    obj_vec_push(&ctx->guarded_cleanups, handler);
+    Node callee = {.kind = ND_VAR,
+                   .var  = handler,
+                   .ty   = handler->ty,
+                   .tok  = var->tok};
+    fprintf(w->f,
+            "static void __cccc_guard_%s(struct __cccc_guard *guard) {\n    ",
+            handler->name);
+    serialize_expr(w->f, w->vm, ctx, &callee, 0);
+    fprintf(w->f, "(guard->var);\n}\n\n");
+}
+
+// A variable is declared before the statement that initializes it. The host
+// would clean it up when that initializer jumps away, so such a variable gets a
+// guard after it, whose cleanup calls the variable's own. Prints what the guards
+// in `fn` need at file scope.
+void serialize_cleanup_guards(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
+                              Obj *fn) {
+    if (!obj_fn(fn)->body || !fn_has_any_cleanup_vars(fn))
+        return;
+    GuardWalk walk = {f, vm, ctx};
+    serialize_ast_walk(obj_fn(fn)->body, note_cleanup_guard, &walk);
+}
+
+static void serialize_cleanup_guard(FILE *f, int indent, Obj *var) {
+    print_indent_level(f, indent);
+    fprintf(f,
+            "struct __cccc_guard __cccc_guard_of_%s "
+            "__attribute__((cleanup(__cccc_guard_%s))) = {(void *)&%s};\n",
+            var->name, obj_attr(var)->cleanup_fn->name, var->name);
+}
+
 // `var` just came into existence at its own in-place declaration
 // (the VLA/pointer-to-VLA sites below, `ctx->current_fn` is `var`'s owning
 // function throughout its body). If some nested descendant reads `var`
@@ -59,19 +132,6 @@
 // the same reason -- a nested function that cannot see `var` in its own
 // lexical scope can never reach a call that would read this field, either
 // before it's first assigned or after `var`'s scope ends.
-static void serialize_cleanup_attr(FILE *f, VirtualMachine *vm,
-                                   SerializeContext *ctx, Obj *var) {
-    if (!obj_attr(var)->cleanup_fn)
-        return;
-    Node fn = {.kind = ND_VAR,
-               .var  = obj_attr(var)->cleanup_fn,
-               .ty   = obj_attr(var)->cleanup_fn->ty,
-               .tok  = var->tok};
-    fprintf(f, " __attribute__((cleanup(");
-    serialize_expr(f, vm, ctx, &fn, 0);
-    fprintf(f, ")))");
-}
-
 static void emit_deferred_nested_upvar_store(FILE *f, VirtualMachine *vm,
                                              SerializeContext *ctx, int indent,
                                              Obj *var) {
@@ -213,6 +273,18 @@ static void serialize_case_value(FILE *f, SerializeContext *ctx, long v) {
         fprintf(f, "(-9223372036854775807LL - 1)");
     else
         fprintf(f, "%ld", v);
+}
+
+static bool init_needs_block(Node *init) {
+    if (!init || block_defines_vla(init))
+        return init != NULL;
+    if (init->kind == ND_BLOCK)
+        for (Node *s = init->body; s; s = s->next) {
+            Obj *opened = node_ctl(s)->cleanup_open;
+            if (opened && opened->cleanup_guarded)
+                return true;
+        }
+    return false;
 }
 
 static bool block_declares_cleanup_var(Node *blk) {
@@ -424,12 +496,11 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             break;
 
         case ND_FOR: {
-            // A VLA is a real declaration, which an init clause of
-            // comma-joined expressions can't hold: emit the whole init in
-            // order inside a block that scopes the VLA to the loop.
-            bool vla_init =
-                node_ctl(node)->init && block_defines_vla(node_ctl(node)->init);
-            if (vla_init) {
+            // A VLA and a cleanup guard are real declarations, which an init
+            // clause of comma-joined expressions can't hold: emit the whole
+            // init in order inside a block that scopes them to the loop.
+            bool own_block = init_needs_block(node_ctl(node)->init);
+            if (own_block) {
                 print_indent_level(f, indent++);
                 fprintf(f, "{\n");
                 for (Node *s = node_ctl(node)->init->body; s; s = s->next)
@@ -456,7 +527,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // (`for (i = 0; ...)`) is a bare ND_EXPR_STMT (expr_stmt(),
             // parse.c) and serializes the same way.
             if (node_ctl(node)->init) {
-                if (vla_init) {
+                if (own_block) {
                     // Already emitted above.
                 } else if (node_ctl(node)->init->kind == ND_BLOCK) {
                     bool first_init = true;
@@ -495,7 +566,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // a jump frame lets a break/continue in the body resolve
             // back to this loop -- see the ND_GOTO arm below.
             serialize_loop_body(f, vm, ctx, node, indent);
-            if (vla_init) {
+            if (own_block) {
                 print_indent_level(f, --indent);
                 fprintf(f, "}\n");
             }
@@ -700,6 +771,9 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             fprintf(f, ";\n");
             break;
     }
+    Obj *opened = node_ctl(node)->cleanup_open;
+    if (opened && opened->cleanup_guarded)
+        serialize_cleanup_guard(f, indent, opened);
 }
 
 // serialize one statement in a *list* context (a function body or an

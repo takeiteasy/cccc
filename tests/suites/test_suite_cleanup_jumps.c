@@ -3,6 +3,8 @@
 #include <cccc/reflection.h>
 #include <string.h>
 
+typedef struct { int a, b; } Pair;
+
 static char trace[64];
 static int  used;
 
@@ -188,6 +190,52 @@ void test_macro_call_as_the_value(void) {
     EXPECT_TRACE(k = ({ int t CLEAN = 6; SAME(list); })[2], "6");
     AssertEq(k, 3);
     EXPECT_TRACE(({ int t CLEAN = 6; SAME(nothing()); }), "6");
+}
+
+static int init_return(int c) {
+    int a CLEAN = 1, t CLEAN = ({ if (c) return 9; 5; });
+    return t;
+}
+static void init_loop(int c) {
+    for (int i = 0; i < 2; i++) {
+        const int t CLEAN = ({ if (c == 1) break; if (c == 2) continue; i; });
+        int u CLEAN = 9;
+    }
+}
+static void init_goto(int c) {
+    { Pair p __attribute__((cleanup(note_row))) = {({ if (c) goto out; 5; }), 4}; }
+    out:;
+}
+static void init_for(int c) {
+    for (int i CLEAN = ({ if (c) return; 0; }), n = 2; i < n; i++) { int k CLEAN = 7; }
+}
+static void init_vla(int n, int c) {
+    int v[n] __attribute__((cleanup(note_row)));
+    v[0] = 4;
+    int w[n] __attribute__((cleanup(note_row))) = {};
+    w[0] = ({ if (c) return; 2; });
+}
+static int init_nested(int c) {
+    int t CLEAN = ({ int z CLEAN = 2; if (c) return 9; z + 1; });
+    int u CLEAN = ({ int s = 0; for (;;) if (s++ > 3) break; s; });
+    return u;
+}
+
+[[cccc::test]]
+void test_jump_out_of_initializer(void) {
+    EXPECT_TRACE(AssertEq(init_return(1), 9), "1");
+    EXPECT_TRACE(AssertEq(init_return(0), 5), "51");
+    EXPECT_TRACE(init_loop(0), "9091");
+    EXPECT_TRACE(init_loop(1), "");
+    EXPECT_TRACE(init_loop(2), "");
+    EXPECT_TRACE(init_goto(1), "");
+    EXPECT_TRACE(init_goto(0), "5");
+    EXPECT_TRACE(init_for(1), "");
+    EXPECT_TRACE(init_for(0), "772");
+    EXPECT_TRACE(init_vla(3, 0), "24");
+    EXPECT_TRACE(init_vla(3, 1), "04");
+    EXPECT_TRACE(AssertEq(init_nested(1), 9), "2");
+    EXPECT_TRACE(AssertEq(init_nested(0), 5), "253");
 }
 
 #pragma cccc suite end
