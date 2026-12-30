@@ -55,3 +55,24 @@ int main(void) { return 42; }
 EOS2
 expect_exit 0 "$CCCC" --emit=lowered -o derived.gen.c derived.c
 expect_exit 0 "$(real_cc)" -w -c -o derived.o derived.gen.c
+
+# Nested functions and blocks in the body of a generated one are printed too.
+cat >nested.c <<'EOS2'
+#include <cccc/reflection.h>
+@comptime void gen(void) {
+    Obj *fn = MakeFunction("outer", GetType("int"));
+    FnAddParam(fn, "x", GetType("int"));
+    PublishNode(fn);
+    WithFn(fn) {
+        FnSetBody(fn, Quote("{ int inner(int a) { return ^{ return a + $1; }(); }"
+                            "  return inner(1) + ^{ int deep(void) { return 0; } return deep(); }(); }",
+                            MakeParamRef(fn, "x")));
+    }
+}
+gen();
+int main(void) { return outer(41); }
+EOS2
+expect_exit 0 "$CCCC" --emit=lowered -o nested_gen.c nested.c
+for name in inner deep __cccc_block_0 __cccc_block_1; do
+    grep -q "static int $name(.*) {" nested_gen.c || fail "$name is missing"
+done

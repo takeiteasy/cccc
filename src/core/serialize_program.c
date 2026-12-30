@@ -2710,14 +2710,7 @@ bool nested_upvar_is_deferred(Obj *var) {
            obj_size(var)->deferred_vla_ptr_init != NULL || obj_attr(var)->cleanup_fn;
 }
 
-// the env-struct field type for upvar `var`. A VLA (or pointer-to-
-// VLA) upvar can't use its own declared type as the field type -- the
-// length expression it embeds isn't in scope at file scope, where the env
-// struct is defined -- so its outermost VLA extent is erased to an
-// incomplete array (`T (*)[]`), the same spelling C already uses for a
-// flexible array member; serialize_type_decl already knows how to print
-// `array_len < 0` that way. An array with a further runtime extent has no such
-// type, so its field is a `void *` that serialize_nested_upvar_ref() casts.
+// An array (or a pointer to one) with a runtime extent past the first.
 bool nested_upvar_is_untyped(Obj *var) {
     if (var->is_block_var)
         return false;
@@ -2728,6 +2721,14 @@ bool nested_upvar_is_untyped(Obj *var) {
     return false;
 }
 
+// the env-struct field type for upvar `var`. A VLA (or pointer-to-
+// VLA) upvar can't use its own declared type as the field type -- the
+// length expression it embeds isn't in scope at file scope, where the env
+// struct is defined -- so its outermost VLA extent is erased to an
+// incomplete array (`T (*)[]`), the same spelling C already uses for a
+// flexible array member; serialize_type_decl already knows how to print
+// `array_len < 0` that way. An array with a further runtime extent has no such
+// type, so its field is a `void *` that serialize_nested_upvar_ref() casts.
 Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
     // a __block-storage upvar's own C storage is already a pointer
     // to the shared heap box (T *) -- the env field holding its address is

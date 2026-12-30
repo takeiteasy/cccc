@@ -6,7 +6,9 @@
 
 #pragma cccc suite begin "hidden_names"
 
+typedef struct { int x[2]; } Row;
 int  level = 40;
+Row  rows[2] = {{{1, 2}}, {{3, 4}}};
 int  size  = 3;
 long wide  = 7;
 int  twice(int n) { return n * 2; }
@@ -74,6 +76,8 @@ static int aligned(Aligned level) {
     { extern int level; return low + level; }
 }
 
+static int typedef_and_param(int Row) { return rows[Row].x[1]; }
+
 static int in_block(int level) {
     int (^b)(void) = ^{ int own = level; { extern int level; return own + level; } };
     int nested(void) { int own = level; { extern int level; return own * level; } }
@@ -90,6 +94,7 @@ void test_param_hides_global(void) {
     AssertEq(call_variadic(2, 10, 20), 73);
     AssertEq(bound(5, grid), 54);
     AssertEq(aligned((Aligned){1}), 41);
+    AssertEq(typedef_and_param(1), 4);
     AssertEq(in_block(2), 42 + 80 + 40);
 }
 
@@ -111,11 +116,18 @@ make("static_names",
 make("nested_names",
      "{ int x = 1; int add(int level) { return level + x; } return add($1) * $2; }");
 
+make("param_in_nested",
+     "{ int add(int a) { return a + $1; } return add($2) + add(1); }");
+make("param_in_block",
+     "{ int (^b)(int) = ^int(int a) { return ^int{ return a + $1; }(); }; return b($2); }");
+
 [[cccc::test]]
 void test_generated_function(void) {
     AssertEq(local_names(5, 7), 31);
     AssertEq(static_names(5, 7), 57);
     AssertEq(nested_names(5, 7), 42);
+    AssertEq(param_in_nested(5, 7), 18);
+    AssertEq(param_in_block(5, 7), 12);
 }
 
 @comptime Node *add_forty(Node *v) {

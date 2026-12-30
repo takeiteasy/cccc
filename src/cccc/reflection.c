@@ -3670,6 +3670,31 @@ Node *__builtin_ast_publish_type(Type *ty, Token *tok) {
     return reflect_noop_node(vm);
 }
 
+#define CCCC_FN_CONTEXT_STACK_DEPTH 16
+static Obj *_fn_context_stack[CCCC_FN_CONTEXT_STACK_DEPTH];
+static Obj
+    *_fn_locals_stack[CCCC_FN_CONTEXT_STACK_DEPTH]; // saved vm->compiler.locals
+static int _fn_context_depth = 0;
+
+// Where fn's locals are: inside WithFn(fn) the live list stands in for them.
+static Obj **fn_locals_list(VirtualMachine *vm, Obj *fn) {
+    if (vm->compiler.current_fn == fn)
+        return &vm->compiler.locals;
+    for (int i = _fn_context_depth - 1; i >= 0; i--)
+        if (_fn_context_stack[i] == fn)
+            return &_fn_locals_stack[i];
+    return &obj_fn_mut(vm, fn)->locals;
+}
+
+// Puts fn's parameters in place of `old` at the end of its locals, where the
+// parser has them. The two lists share their last links.
+static void set_param_locals(VirtualMachine *vm, Obj *fn, Obj *old) {
+    Obj **link = fn_locals_list(vm, fn);
+    while (*link && *link != old)
+        link = &(*link)->next;
+    *link = obj_fn(fn)->params;
+}
+
 CC_BUILTIN(__builtin_ast_function_add_param, 3);
 void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -3685,8 +3710,11 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
         ty->params         = NULL;
         fn->ty             = ty;
         fn->params_restart = false;
-        if (obj_fn(fn)->params)
+        if (obj_fn(fn)->params) {
+            Obj *old                   = obj_fn(fn)->params;
             obj_fn_mut(vm, fn)->params = NULL;
+            set_param_locals(vm, fn, old);
+        }
     }
 
     // Create parameter local variable
@@ -3711,6 +3739,7 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     param->offset = -(param_count + 1);
     if (obj_fn(fn)->params == NULL) {
         obj_fn_mut(vm, fn)->params = param;
+        set_param_locals(vm, fn, NULL);
     } else {
         Obj *last = obj_fn(fn)->params;
         while (last->next)
@@ -3733,6 +3762,19 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
     }
 }
 
+static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
+                                        Obj *fn);
+
+// Without it, --emit=lowered would print the calls but not the function.
+static void mark_nested_generated(VirtualMachine *vm, Obj *fn) {
+    for (Obj *c = obj_fn(fn)->nested_children; c;
+         c      = obj_fn(c)->next_nested_sibling) {
+        c->is_macro_generated = true;
+        mark_nested_generated(vm, c);
+        relink_orphan_block_parents(vm, obj_fn(c)->body, c);
+    }
+}
+
 // a block literal (^{... }) lifted while building fn's body outside a
 // WithFn(fn) block never learns its enclosing function -- block_literal()
 // (src/parse.c) sets block_fn->parent_fn from vm->compiler.current_fn at
@@ -3743,6 +3785,7 @@ void __builtin_ast_function_add_param(Obj *fn, const char *name, Type *type) {
 // belongs_to_outer_function()/calculate_chain_depth() (src/codegen.c) find a
 // captured outer variable through the static chain. Mirrors the traversal
 // shape of collect_node_types() (src/serialize_type.c).
+// TODO(#690): a parameter of fn the block names was not captured either.
 static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
                                         Obj *fn) {
     if (!node)
@@ -3769,10 +3812,12 @@ static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
         // block_fn->body) so a block nested inside another generated block
         // is propagated too.
         node_misc(node)->block_fn->is_macro_generated |= fn->is_macro_generated;
-        if (fn->is_macro_generated)
+        if (fn->is_macro_generated) {
             relink_orphan_block_parents(vm,
                                         obj_fn(node_misc(node)->block_fn)->body,
                                         node_misc(node)->block_fn);
+            mark_nested_generated(vm, node_misc(node)->block_fn);
+        }
     }
 
     if (node->kind == ND_SWITCH) {
@@ -3832,12 +3877,6 @@ static void node_children(Node *n, void (*visit)(void *, Node *), void *ctx) {
     for (Node *c = n->args; c; c = c->next)
         visit(ctx, c);
 }
-
-#define CCCC_FN_CONTEXT_STACK_DEPTH 16
-static Obj *_fn_context_stack[CCCC_FN_CONTEXT_STACK_DEPTH];
-static Obj
-    *_fn_locals_stack[CCCC_FN_CONTEXT_STACK_DEPTH]; // saved vm->compiler.locals
-static int _fn_context_depth = 0;
 
 // Functions given a body by the comptime run in progress.
 static Obj **_set_bodies;
@@ -3932,24 +3971,15 @@ static void adopt_body_locals(VirtualMachine *vm, Obj *fn) {
     LocalWalk w = {};
     local_walk(&w, obj_fn(fn)->body);
 
-    // Inside WithFn(fn) the live list stands in for fn->locals.
-    Obj **into = NULL;
-    if (vm->compiler.current_fn == fn)
-        into = &vm->compiler.locals;
-    for (int i = _fn_context_depth - 1; !into && i >= 0; i--)
-        if (_fn_context_stack[i] == fn)
-            into = &_fn_locals_stack[i];
-    Obj *own = into ? *into : obj_fn(fn)->locals;
+    Obj **into = fn_locals_list(vm, fn);
+    Obj  *own  = *into;
 
     claim_locals(vm, fn, &w, &vm->compiler.locals, vm->compiler.current_fn,
                  &own);
     for (int i = _fn_context_depth - 1; i >= 0; i--)
         claim_locals(vm, fn, &w, &_fn_locals_stack[i], _fn_context_stack[i],
                      &own);
-    if (into)
-        *into = own;
-    else
-        obj_fn_mut(vm, fn)->locals = own;
+    *into = own;
 
     free(w.stack);
     hashmap_deinit(&w.seen);
@@ -4012,6 +4042,9 @@ void __builtin_ast_function_set_body(Obj *fn, Node *body) {
     // A block literal lifted while parsing the body learns its enclosing
     // function, and that it is generated, only here.
     relink_orphan_block_parents(vm, obj_fn(fn)->body, fn);
+
+    if (fn->is_macro_generated)
+        mark_nested_generated(vm, fn);
 
     // Mark as having a definition
     fn->is_definition = true;

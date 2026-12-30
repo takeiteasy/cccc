@@ -601,15 +601,39 @@ static void collect_referenced_globals(Node *n, void *vctx) {
     rg->refs[rg->len++] = n->var;
 }
 
+static bool hides_typedef(SerializeContext *ctx, Obj *fn, const char *name) {
+    ensure_file_typedef_name_index(ctx);
+    if (hashmap_get(&ctx->file_typedef_names, name))
+        return true;
+    for (int i = 0; i < ctx->typedefs_len; i++)
+        if (ctx->typedefs[i].owner_fn == fn &&
+            strcmp(ctx->typedefs[i].name, name) == 0)
+            return true;
+    return false;
+}
+
+static void rename_param(VirtualMachine *vm, SerializeContext *ctx,
+                         Obj *param) {
+    param->name = arena_format(vm, "%s__cccc_%d", param->name,
+                               ctx->anon_local_counter++);
+}
+
 // `int f(int z) { { extern int z; return z; } }`: a parameter that hides a
-// global the body uses gets another name, before the signature is printed.
+// global the body uses, or a typedef the printed casts may name, gets another
+// name before the signature is printed.
 static void rename_hiding_params(VirtualMachine *vm, SerializeContext *ctx,
                                  Obj *fn) {
     ReferencedGlobals used       = {0};
     bool              used_built = false;
     ensure_global_name_index(vm, ctx);
     for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-        if (!param->name || !hashmap_get(&ctx->global_names, param->name))
+        if (!param->name || !param->name[0])
+            continue;
+        if (hides_typedef(ctx, fn, param->name)) {
+            rename_param(vm, ctx, param);
+            continue;
+        }
+        if (!hashmap_get(&ctx->global_names, param->name))
             continue;
         if (!used_built)
             serialize_ast_walk(obj_fn(fn)->body, collect_referenced_globals,
@@ -617,8 +641,7 @@ static void rename_hiding_params(VirtualMachine *vm, SerializeContext *ctx,
         used_built = true;
         for (int i = 0; i < used.len; i++)
             if (!strcmp(used.refs[i]->name, param->name)) {
-                param->name = arena_format(vm, "%s__cccc_%d", param->name,
-                                           ctx->anon_local_counter++);
+                rename_param(vm, ctx, param);
                 break;
             }
     }
@@ -751,11 +774,6 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next)
             if (var->name)
                 count_local_name(&local_names, var->name, 1);
-        // A generated function's parameters are not among its locals.
-        for (Obj *var = obj_fn(fn)->params; var; var = var->next)
-            if (var->name)
-                count_local_name(&local_names, var->name, 1);
-
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
             // Params are never renamed here -- serialize_function_signature
             // already printed the function's signature (with each param's
@@ -894,17 +912,7 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 if (renamed_again)
                     continue;
 
-                ensure_file_typedef_name_index(ctx);
-                bool typedef_collision =
-                    hashmap_get(&ctx->file_typedef_names, var->name) != NULL;
-                if (!typedef_collision)
-                    for (int i = 0; i < ctx->typedefs_len; i++)
-                        if (ctx->typedefs[i].owner_fn == fn &&
-                            strcmp(ctx->typedefs[i].name, var->name) == 0) {
-                            typedef_collision = true;
-                            break;
-                        }
-                if (typedef_collision) {
+                if (hides_typedef(ctx, fn, var->name)) {
                     var->name     = arena_format(vm, "%s__cccc_%d", var->name,
                                                  ctx->anon_local_counter++);
                     renamed_again = true;
@@ -930,10 +938,9 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // initializer to anchor the in-place declaration to (see the
             // ND_EXPR_STMT case below, and Obj.deferred_vla_ptr_init in
             // ast.h); a pointer-to-VLA local declared with no initializer
-            // falls through to the normal hoist below, which re-emits a
-            // declarator referencing a not-yet-declared variable and fails
-            // to compile -- a pre-existing gap this fix doesn't widen,
-            // tracked separately rather than fixed here.
+            // falls through to the normal hoist below.
+            // TODO(#688): that leaves the sizes out, which C allows for one
+            // (`int (*p)[]`) but not for two.
             if (obj_size(var)->deferred_vla_ptr_init)
                 continue;
 

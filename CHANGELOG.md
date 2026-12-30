@@ -48,11 +48,12 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A native build accepts a block that uses a `const` variable of the function around it, or a struct with a `const` member.
 - A block without a written return type returns `int` for `return n;` with an `_Atomic int n`. It was an error to assign it to `int (^)(void)`.
 - A native build reads a negative `_BitInt` from a static union that also has a bit-field or bytes. `{.a = -3}` for a `_BitInt(17) a` next to `unsigned x : 30` was 1073741821.
-- A native build includes a nested function that quoted code defines, as in `Quote("({ int f(int a) { ... } f($1); })", v)`. The C compiler stopped at the call to `f`.
-- A native build uses the global in `int f(int z) { { extern int z; return z; } }`. It silently used the parameter.
+- A native build includes a nested function that quoted code defines, as in `Quote("({ int f(int a) { ... } f($1); })", v)`, and so does `--emit=lowered`. The C compiler stopped at the call to `f`.
+- A native build uses the global in `int f(int z) { { extern int z; return z; } }`. It silently used the parameter. A parameter may also have the name of a typedef.
 - A quoted function body can declare a variable with the name of a parameter in a native build: `{ int x = 2; return $1 * x; }` in a function that takes an `x`.
 - A native build with gcc stops with `cccc/host layout disagreement` for every struct that gcc lays out differently. Members with a type such as `uint8_t` or `size_t` turned the check off, and the program read wrong values.
 - A nested function can use an array with several runtime sizes, `int v[n][m]`, or a pointer to one, in a native build.
+- A block or nested function in the body of a generated function can use that function's parameters. A block read 0 under `cccc run`, and native builds refused both.
 - `atomic_int_fast16_t`, `atomic_int_fast32_t` and their unsigned forms are `long` on Linux, like the types in `<stdint.h>`.
 
 ## [0.43.0] - 2026-12-29

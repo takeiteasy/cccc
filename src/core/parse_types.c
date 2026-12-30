@@ -879,6 +879,7 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
             ty2            = ty_int;
             tok            = tok->next;
         } else {
+            // TODO(#691): refuse _Alignas here; it is accepted and ignored.
             ty2 = declspec(vm, &tok, tok, &attr);
             if (attr.auto_tok && !attr.is_auto &&
                 vm->compiler.c_std >= CCCC_STD_C23)

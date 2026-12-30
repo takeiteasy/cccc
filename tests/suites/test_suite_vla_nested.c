@@ -64,11 +64,11 @@ void test_pointers(void) {
 static int from_params(int n, int m, int grid[n][m], int (*p)[n][m]) {
     int v[n + 1][m * 2];
     int use(void) {
-        v[n][m * 2 - 1] = 5;
-        return v[n][m * 2 - 1] + grid[1][2] + (*p)[1][2] +
+        v[2][5] = 5;
+        return v[2][5] + grid[1][2] + (*p)[1][2] +
                (int)(sizeof v / sizeof(int));
     }
-    n += 0;
+    n = m = 50;
     return use();
 }
 
