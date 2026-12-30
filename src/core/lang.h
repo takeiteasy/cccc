@@ -232,6 +232,7 @@ void cc_reject_nested_value(VirtualMachine *vm, Obj *fn, Token *tok);
     "a block cannot call nested function '%s', which is defined outside it"
 // Points every use of an alias at its target and drops the alias from `prog`.
 Obj *cc_resolve_aliases(VirtualMachine *vm, Obj *prog);
+Node *addressed_lvalue(Node *ptr);
 // The parse-time handlers the registry rows name (src/core/parse_types.c).
 AttrApplyFn attr_optimize, attr_cleanup, attr_packed, attr_aligned,
     attr_nonnull, attr_returns_nonnull, attr_sentinel, attr_alloc_size,

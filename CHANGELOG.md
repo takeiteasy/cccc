@@ -43,6 +43,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A jump out of a `cleanup` variable's own initializer, `int t CLEANUP = ({ if (c) return 1; 5; });`, does not clean it up: it has no value yet. `cccc run` and native builds both did.
 - A `cleanup` function nested in the function that uses it works: `cccc run` crashed when it read its parent's variables, and native builds did not compile.
 - `_Atomic` members that a packed struct misaligns no longer crash in native builds with gcc on aarch64.
+- `cccc run -3` no longer reports `atomic_fetch_add` on a misaligned `float`, `double` or 16-byte `_Atomic` member.
 
 ## [0.43.0] - 2026-12-29
 

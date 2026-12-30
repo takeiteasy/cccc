@@ -640,6 +640,13 @@ static bool same_elements(Type *a, Type *b) {
            a->base->align == b->base->align;
 }
 
+// The `x` of an address `&x`, looking through casts that keep its elements.
+Node *addressed_lvalue(Node *ptr) {
+    while (ptr->kind == ND_CAST && same_elements(ptr->ty, ptr->lhs->ty))
+        ptr = ptr->lhs;
+    return ptr->kind == ND_ADDR ? ptr->lhs : NULL;
+}
+
 // The alignment lvalue `n` is known to have, at most its type's: a member of a
 // packed struct has less.
 static int lvalue_align(Node *n) {
@@ -675,6 +682,14 @@ static int lvalue_align(Node *n) {
             break;
     }
     return known < natural ? known : natural;
+}
+
+// The alignment that what `ptr` points to is known to have, or 0.
+int pointee_align(Node *ptr) {
+    if (node_chk(ptr)->rmw_lvalue)
+        return lvalue_align(node_chk(ptr)->rmw_lvalue);
+    ptr = addressed_lvalue(ptr);
+    return ptr ? lvalue_align(ptr) : 0;
 }
 
 static bool is_bitfield_member(Node *n) {

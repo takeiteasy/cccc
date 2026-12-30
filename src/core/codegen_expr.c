@@ -3011,9 +3011,12 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // An aggregate's value is its address.
                 if (is_struct_or_union(base_ty))
                     emit_mov3(vm, dest_reg, r_addr);
-                else
+                else {
+                    vm->compiler.access_align = pointee_align(node->lhs);
                     emit_load_ex(vm, unqualified(vm, base_ty), dest_reg, r_addr,
                                  atomic_pointer_checked(vm, node->lhs));
+                    vm->compiler.access_align = 0;
+                }
             }
             free_temp_reg(r_addr);
             return;
@@ -3060,8 +3063,10 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_rri(vm, ASTR, r_val, r_addr, width_enc);
             } else {
                 emit_race_atomic(vm, base_ty, r_addr, RACE_STORE, node->atomic_mo);
+                vm->compiler.access_align = pointee_align(node->lhs);
                 emit_store_ex(vm, unqualified(vm, base_ty), r_val, r_addr,
                               atomic_pointer_checked(vm, node->lhs));
+                vm->compiler.access_align = 0;
             }
             if (dest_reg != r_val)
                 emit_mov3(vm, dest_reg, r_val);

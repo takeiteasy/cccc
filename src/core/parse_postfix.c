@@ -2427,6 +2427,7 @@ static Node *build_atomic_fetch_op(VirtualMachine *vm, Token *tok, Node *obj,
     Node *first_load      = new_node(vm, ND_ALOAD, tok);
     first_load->lhs       = new_var_node(vm, addr, tok);
     first_load->atomic_mo = atomic_load_order(mo);
+    node_chk_mut(vm, first_load->lhs)->rmw_lvalue = addressed_lvalue(obj);
     cur = cur->next = new_unary(
         vm, ND_EXPR_STMT,
         new_binary(vm, ND_ASSIGN, new_var_node(vm, old, tok), first_load, tok),
