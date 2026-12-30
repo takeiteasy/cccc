@@ -360,6 +360,8 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
                                                   rets[i]->lhs->var->is_string_literal
                                                   ? unqualified(vm, inferred->base)
                                                   : inferred->base);
+                else
+                    inferred = atomic_value_type(vm, inferred);
                 // The bounds of what is returned may name the block's locals.
                 if (type_attrs(inferred)->custom_attrs) {
                     inferred = copy_type(vm, inferred);

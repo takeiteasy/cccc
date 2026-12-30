@@ -2161,7 +2161,7 @@ bool check_aggregate_conversion(VirtualMachine *vm, Node *value, Type *to,
 }
 
 // The type of a value read from or written to an atomic object of type `obj`.
-static Type *atomic_value_type(VirtualMachine *vm, Type *obj) {
+Type *atomic_value_type(VirtualMachine *vm, Type *obj) {
     Type *ty = unqualified(vm, obj);
     // A typedef such as atomic_int would spell the value as atomic.
     for (Type *o = ty->origin; o; o = o->origin)

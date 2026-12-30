@@ -12,6 +12,41 @@ typedef _Atomic int AtomicInt;
 enum Color { RED = 3, BLUE };
 
 [[cccc::test]]
+void test_atomic_values(void) {
+    _Atomic int n = 42;
+    atomic_int t = 2;
+    AtomicInt u = 1;
+    const _Atomic long a = 7;
+    _Atomic double d = 1.5;
+    _Atomic enum Color e = BLUE;
+    int target = 9;
+    int *_Atomic q = &target;
+    _Atomic(Plain) s;
+    Plain init = {40};
+    s = init;
+
+    int (^b)(void) = ^{ return n; };
+    AssertEq(b(), 42);
+    AssertEq(^{ return t; }(), 2);
+    long (^l)(void) = ^{ return a; };
+    AssertEq(l(), 7);
+    double (^f)(void) = ^{ return d; };
+    AssertEq(f() == 1.5, 1);
+    enum Color (^c)(void) = ^{ return e; };
+    AssertEq(c(), BLUE);
+    int *(^p)(void) = ^{ return q; };
+    AssertEq(*p(), 9);
+    Plain (^g)(void) = ^{ return s; };
+    AssertEq(g().x, 40);
+
+    int (^first)(int) = ^(int k) { if (k) return u; return target; };
+    int (^second)(int) = ^(int k) { if (k) return target; return u; };
+    AssertEq(first(1) + first(0), 10);
+    AssertEq(second(1) + second(0), 10);
+    _Static_assert(_Generic(^{ return n; }, int (^)(void): 1, default: 0));
+}
+
+[[cccc::test]]
 void test_const_captures(void) {
     const int k = 1;
     ConstInt named = 2;
