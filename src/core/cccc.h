@@ -322,6 +322,47 @@ typedef struct CcDiagnostic {
 
 /*! @brief cc_call's result when the guest code ended itself, as with exit. */
 #define CC_CALL_EXITED 1
+/*! @brief cc_call's result when cc_interrupt ended it. */
+#define CC_CALL_INTERRUPTED 2
+
+/*!
+ @brief Decides what cc_interrupt does to the running code.
+ @details It runs on the thread that made the call, with all guest code paused,
+          and may use cc_call and cc_compile_string on the same VM.
+ @return 0 to go on where the code was, anything else to end the call.
+*/
+typedef int (*CcInterruptHandler)(VirtualMachine *vm, void *user);
+
+/*!
+ @brief Interrupt the running cc_call or cc_run.
+ @details Safe in a signal handler and from any thread, as long as the VM lives.
+          The guest code stops at its next instruction; a function of the host
+          or of a library that it is in returns first. Then the handler of
+          cc_set_interrupt_handler decides; without one the call ends. Nothing
+          happens when no call is running.
+ @param vm The VM.
+*/
+void cc_interrupt(VirtualMachine *vm);
+
+/*!
+ @brief Set the function that decides about an interrupt.
+ @param vm The VM.
+ @param handler The function, or NULL to end the call.
+ @param user Passed to it.
+*/
+void cc_set_interrupt_handler(VirtualMachine *vm, CcInterruptHandler handler,
+                              void *user);
+
+/*!
+ @brief Let a signal, such as SIGINT, interrupt the call that runs on the
+        thread it arrives at.
+ @details The handler that was there runs too. Without one, the signal keeps its
+          default action while no call is running. Call it again after something
+          else has set a handler.
+ @param sig The signal.
+ @return 0 on success, -1 on failure and on Windows.
+*/
+int cc_interrupt_on_signal(int sig);
 
 /*!
  @brief Make and initialise a VM on the heap.
@@ -709,7 +750,8 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv);
  @param args Its arguments, or NULL for none.
  @param ret Receives the integer return value, or the exit status; may be NULL.
  @param fret Receives the floating return value; may be NULL.
- @return 0, CC_CALL_EXITED when the guest code ended itself, or -1 when the
+ @return 0, CC_CALL_EXITED when the guest code ended itself,
+         CC_CALL_INTERRUPTED when cc_interrupt ended it, or -1 when the
          function is missing or the call faults.
 */
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,

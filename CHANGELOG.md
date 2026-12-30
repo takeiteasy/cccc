@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- `cc_interrupt` stops a running `cc_call` or `cc_run` from a signal handler or another thread, and a handler can let it go on. `cc_interrupt_on_signal` ties it to Ctrl-C. See [embedding.md](docs/embedding.md#interrupts).
 - A host's program can use shared libraries: `cc_link_library`, or `#pragma cccc link` in its source, ties the functions and variables that the source declares to the library's. `cc_library_dir` and `cc_include_after` add places to look. See [embedding.md](docs/embedding.md#libraries).
 - Programs built with cccc can have any license: an [exception](LICENSE-EXCEPTION.md) to the GPLv3 covers the parts of cccc inside them.
 - A host program can read what went wrong: `cc_diagnostic_count` and `cc_get_diagnostic` give the message, file, line and column of each error and warning, `cc_fault_message` the report of a run-time fault. See [embedding.md](docs/embedding.md#errors).
@@ -42,6 +43,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - The first source that a host compiles can call the functions of the POSIX headers, such as `getpid`.
 - `_exit` of `<unistd.h>` ends the call, not the host, in a VM made with `cc_new`.
 - A static initializer in a host's program can hold the address of a library's variable, such as `environ`.
+- `cc_call`, `cc_compile_string` and `cc_free` no longer hang while a guest thread runs a loop that never waits.
 - `cc_call` works in a host function that guest code called. It overwrote the frames of the outer call, which then returned a wrong value.
 - `cc_call` returns -1 after a failed compile and for a function that is only declared. It hung or crashed.
 - "undefined function" and "undefined global" show the line that uses the name.

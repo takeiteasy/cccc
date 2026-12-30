@@ -583,6 +583,7 @@ static void *vm_thread_start(void *arg) {
     // The host would end the thread with the GIL held.
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
     t_locals.self = rec;
+    cccc_interrupt_thread_begin(vm);
     jmp_buf ended;
     t_ended_jmp = &ended;
     if (setjmp(ended) != 0)
@@ -855,7 +856,7 @@ void cccc_thrd_call_adopted(VirtualMachine *vm, long long fn_value,
                             double *out_fval) {
     int host_cancel_state;
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &host_cancel_state);
-    cccc_gil_acquire(vm);
+    cccc_gil_acquire_for_host(vm);
     ThreadRecord *rec = adopt_thread(vm);
     if (!rec) {
         fprintf(stderr, "error: out of memory for a library thread's stack\n");
@@ -1147,13 +1148,14 @@ static bool timespec_less(const struct timespec *a, const struct timespec *b) {
                                   : a->tv_nsec < b->tv_nsec;
 }
 
-// nanosleep, but 0 as soon as the calling thread is cancelled. Runs without
+// nanosleep, but 0 as soon as the calling thread is cancelled, and EINTR when
+// cc_interrupt asks for it: its signal can fall between two slices. Runs without
 // the GIL, on the thread's own record.
 static int cancellable_nanosleep(const struct timespec *wait,
                                  struct timespec       *left) {
-    ThreadRecord *rec = t_locals.self;
+    ThreadRecord   *rec = t_locals.self;
+    VirtualMachine *vm  = rec ? NULL : current_vm();
     if (!rec) {
-        VirtualMachine *vm = current_vm();
         if (vm && vm->thread_state)
             rec = &vm->thread_state->main_thread;
     }
@@ -1164,6 +1166,12 @@ static int cancellable_nanosleep(const struct timespec *wait,
     while (timespec_less(&slice, &rest)) {
         if (cancel_pending(rec))
             return 0;
+        if (vm && __atomic_load_n(&vm->interrupt_requested, __ATOMIC_ACQUIRE)) {
+            if (left)
+                *left = rest;
+            errno = EINTR;
+            return -1;
+        }
         struct timespec slept_short = {0, 0};
         int             rc = nanosleep(&slice, &slept_short), err = errno;
         long            slept = CANCEL_SLICE_NS -
@@ -1565,6 +1573,11 @@ static void yield_gil(VirtualMachine *vm) {
     save_and_release_gil(vm, &pause);
     cccc_gil_let_waiter_in(pause.gil, pause.gil_takes);
     acquire_and_restore_gil(vm, &pause);
+}
+
+void cccc_thrd_let_main_in(VirtualMachine *vm) {
+    if (cccc_gil_wanted(vm))
+        yield_gil(vm);
 }
 
 // A thread holding the GIL never gives it up by itself, so a plain
@@ -2522,7 +2535,7 @@ void cccc_thrd_cleanup(VirtualMachine *vm) {
         vm->thread_state ? &vm->thread_state->main_thread : NULL;
     bool entered = vm->gil_initialized && !cccc_gil_held(vm);
     if (entered)
-        cccc_gil_acquire(vm);
+        cccc_gil_acquire_for_host(vm);
     // A thread whose comptime call ended stops when it next takes the GIL.
     for (int waited = 0; entered && waited < CCCC_ENDED_GRACE_MS &&
                          ended_comptime_running(vm, main_thread);

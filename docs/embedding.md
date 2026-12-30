@@ -43,6 +43,7 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_include` / `cc_include_after` | Add a header directory, before or after all others |
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when there is no `main` or any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults, `CC_CALL_EXITED` when it ends the program |
+| `cc_interrupt(vm)` | Stop the running call from a signal handler or another thread; see [Interrupts](#interrupts) |
 | `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
 
 `cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors, and the first one after a later compile the new ones; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
@@ -73,6 +74,32 @@ cc_call(vm, "twice", &hours, &ret, NULL);                                  // us
 Variables keep their values. Functions registered with `cc_register_cfunc` between compiles are visible to the next one.
 
 A *first* compile that fails leaves the VM unusable. Compile an empty string first when the source may be wrong, as in an interactive host.
+
+## Interrupts
+
+`cc_interrupt` stops guest code at its next instruction. A handler decides whether it goes on:
+
+```c
+static int ask(VirtualMachine *vm, void *user) {
+    return !user_wants_to_continue();              // 0 goes on, anything else ends the call
+}
+
+cc_set_interrupt_handler(vm, ask, NULL);
+cc_interrupt_on_signal(SIGINT);                    // Ctrl-C calls cc_interrupt
+if (cc_call(vm, "work", NULL, &ret, NULL) == CC_CALL_INTERRUPTED)
+    puts("stopped");
+```
+
+| | |
+|---|---|
+| Without a handler | The call ends |
+| After an end | Globals keep their values and the VM takes further calls. `cc_run` returns 130 |
+| In the handler | All guest threads are paused. `cc_call` and `cc_compile_string` work on the same VM |
+| Nested calls | Only the innermost call ends |
+| In a host or library function | The guest code stops when the function returns. A signal wakes one that returns on `EINTR` |
+| No call running | Nothing happens. A signal keeps the action it had |
+
+`cc_interrupt_on_signal` keeps the handler that was there and runs it too. The signal must arrive at the thread that made the call.
 
 ## Libraries
 

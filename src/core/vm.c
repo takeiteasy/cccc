@@ -679,7 +679,8 @@ dispatch:
     /* Poll pending signals (fast path: branch predicted not-taken) */
     if (__builtin_expect(
             __atomic_load_n(&_cccc_any_pending, __ATOMIC_RELAXED) != 0, 0)) {
-        __atomic_store_n(&_cccc_any_pending, 0, __ATOMIC_RELAXED);
+        // Ordered before the checks: a request made during them raises it again.
+        __atomic_exchange_n(&_cccc_any_pending, 0, __ATOMIC_SEQ_CST);
         bool _still_pending = false;
         /* a handler asked this thread to unwind; here no host code is
            mid-way through. Another thread's request stays raised. */
@@ -722,6 +723,16 @@ dispatch:
                 return 0;
             }
             _still_pending = true;
+        }
+        switch (cccc_interrupt_poll(vm)) {
+        case CC_INTERRUPT_NONE:
+            break;
+        case CC_INTERRUPT_WAITING:
+            _still_pending = true;
+            break;
+        case CC_INTERRUPT_ENDS:
+            vm->pc = CCCC_INVALID_PC;
+            return 0;
         }
         if (__builtin_expect(
                 __atomic_load_n(&vm->teardown_stop, __ATOMIC_RELAXED), 0)) {
@@ -1647,10 +1658,20 @@ void cccc_gil_let_waiter_in(Gil *gil, unsigned takes) {
 #endif
 }
 
+bool cccc_gil_wanted(const VirtualMachine *vm) {
+#if !defined(_WIN32) && !defined(_WIN64)
+    Gil *gil = vm->gil_mutex;
+    return vm->gil_initialized && atomic_load(&gil->waiting);
+#else
+    (void)vm;
+    return false;
+#endif
+}
+
 bool cccc_main_enter(VirtualMachine *vm) {
     if (cccc_gil_held(vm))
         return false;
-    cccc_gil_acquire(vm);
+    cccc_gil_acquire_for_host(vm);
     cccc_thrd_main_reclaim(vm);
     return true;
 }
@@ -1750,7 +1771,7 @@ void cccc_unwind_point_restore(VirtualMachine *vm, const CcUnwindPoint *p) {
         cccc_thrd_main_unwinding(vm);
     cccc_unwind_point_restore_state(vm, p);
     unwind_point_restore_chains(p);
-    cc_running_vm = NULL;
+    __atomic_store_n(&cc_running_vm, NULL, __ATOMIC_RELAXED);
     cccc_ffi_vm_reset();
     // Last: another thread may run as soon as the GIL is free.
     cccc_gil_release_to(vm, p->gil_depth);
@@ -3273,8 +3294,8 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
         error("VM not initialized - call cc_compile first");
     }
     cccc_thread_exit_end();
-    cc_running_vm = vm;
-    cccc_gil_acquire(vm);
+    __atomic_store_n(&cc_running_vm, vm, __ATOMIC_RELAXED);
+    cccc_gil_acquire_for_host(vm);
     if (vm->gil_depth == 1)
         cccc_thrd_main_reclaim(vm);
     vm->dbg.host_fault_signal = 0;
@@ -3366,7 +3387,7 @@ static int cc_run_at_regs(VirtualMachine *vm, Pc entry, long long a0,
     if (vm->gil_depth == 1)
         cccc_thrd_main_unwinding(vm);
     cccc_gil_release(vm);
-    cc_running_vm = NULL;
+    __atomic_store_n(&cc_running_vm, NULL, __ATOMIC_RELAXED);
     return rc;
 }
 
@@ -3570,17 +3591,18 @@ int cccc_call_guest_function(VirtualMachine *vm, long long fn_value,
 // (stdlib.c) sets is read and written under the GIL.
 static void begin_run(VirtualMachine *vm, bool host_call) {
     clear_fault_text(vm);
-    cccc_gil_acquire(vm);
+    cccc_gil_acquire_for_host(vm);
     vm->run_ended      = false;
     vm->run_end_status = 0;
     vm->run_faulted    = false;
+    vm->run_interrupted = false;
     vm->in_host_call   = host_call;
     __atomic_store_n(&vm->exit_stops_main, 0, __ATOMIC_RELAXED);
     cccc_gil_release(vm);
 }
 
 static bool run_ended(VirtualMachine *vm) {
-    cccc_gil_acquire(vm);
+    cccc_gil_acquire_for_host(vm);
     bool ended = vm->run_ended;
     cccc_gil_release(vm);
     return ended;
@@ -3666,7 +3688,16 @@ static bool called_by_guest(VirtualMachine *vm) {
     return cccc_gil_held(vm) || cccc_host_call_current(vm);
 }
 
+static int run_program(VirtualMachine *vm, int argc, char **argv);
+
 int cc_run(VirtualMachine *vm, int argc, char **argv) {
+    VirtualMachine *outer = cccc_interruptible_begin(vm);
+    int             rc    = run_program(vm, argc, argv);
+    cccc_interruptible_end(vm, outer);
+    return rc;
+}
+
+static int run_program(VirtualMachine *vm, int argc, char **argv) {
     if (called_by_guest(vm)) {
         CcHostEntry host = cccc_host_enter(vm);
         cc_report_err(vm, "error: cc_run in a function that guest code called; "
@@ -3741,6 +3772,8 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
 
 // Ends a cc_call that exit ended.
 static int call_exited(VirtualMachine *vm, long long *ret) {
+    if (vm->run_interrupted)
+        return CC_CALL_INTERRUPTED;
     if (ret)
         *ret = vm->run_end_status;
     return CC_CALL_EXITED;
@@ -3809,7 +3842,7 @@ static int call_nested(VirtualMachine *vm, const char *name, const CcArgs *args,
 
     // pthread_exit, a cancellation and an exit on another thread end more than
     // this call.
-    if (call.exited || faulted || !cccc_thread_exiting()) {
+    if (call.exited || call.interrupted || faulted || !cccc_thread_exiting()) {
         cccc_thread_exit_end();
         vm->pc = pc;
         if (!returned) {
@@ -3824,6 +3857,8 @@ static int call_nested(VirtualMachine *vm, const char *name, const CcArgs *args,
         vm->dbg.host_fault_signal = host_signal;
     }
 
+    if (call.interrupted)
+        return CC_CALL_INTERRUPTED;
     if (call.exited) {
         if (ret)
             *ret = call.status;
@@ -3854,10 +3889,21 @@ void cccc_host_leave(VirtualMachine *vm, CcHostEntry entry) {
         cccc_main_leave(vm, entry.main);
 }
 
+static int call_function(VirtualMachine *vm, const char *name,
+                         const CcArgs *args, long long *ret, double *fret);
+
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
             long long *ret, double *fret) {
     if (!vm)
         return -1;
+    VirtualMachine *outer = cccc_interruptible_begin(vm);
+    int             rc    = call_function(vm, name, args, ret, fret);
+    cccc_interruptible_end(vm, outer);
+    return rc;
+}
+
+static int call_function(VirtualMachine *vm, const char *name,
+                         const CcArgs *args, long long *ret, double *fret) {
     if (called_by_guest(vm)) {
         if (!name || (args && (args->nints > 8 || args->nflts > 8 ||
                                args->nstack < 0)))

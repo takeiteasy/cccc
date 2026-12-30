@@ -360,9 +360,27 @@ typedef struct CcNestedCall {
     VirtualMachine      *vm;
     struct CcNestedCall *outer;
     bool                 exited;
+    bool                 interrupted;
     int                  status;
 } CcNestedCall;
 CcNestedCall *cccc_nested_call_current(const VirtualMachine *vm);
+
+// interrupt.c. A cc_call or cc_run is between begin, which returns what end
+// takes, and end. A guest thread only names its VM.
+VirtualMachine *cccc_interruptible_begin(VirtualMachine *vm);
+void cccc_interruptible_end(VirtualMachine *vm, VirtualMachine *outer);
+void cccc_interrupt_thread_begin(VirtualMachine *vm);
+typedef enum {
+    CC_INTERRUPT_NONE,
+    CC_INTERRUPT_WAITING, // keep polling
+    CC_INTERRUPT_ENDS,    // the thread is set to unwind
+} CcInterruptPoll;
+CcInterruptPoll cccc_interrupt_poll(VirtualMachine *vm);
+// Takes the GIL for a call from the host, also from a guest thread that spins.
+void cccc_gil_acquire_for_host(VirtualMachine *vm);
+// Hands the GIL over if a thread waits for it. For a guest thread that sees an
+// interrupt or a waiting host.
+void cccc_thrd_let_main_in(VirtualMachine *vm);
 // Takes the GIL for a host that uses the API, also from a function that guest
 // code called.
 typedef struct {
@@ -398,6 +416,7 @@ bool cccc_gil_held(const VirtualMachine *vm);
 // After a release that returned `takes`: returns once no
 // thread waits for it, or one has taken it.
 void cccc_gil_let_waiter_in(Gil *gil, unsigned takes);
+bool cccc_gil_wanted(const VirtualMachine *vm); // a thread waits for it
 bool cccc_gil_try_acquire(VirtualMachine *vm);
 // Brackets host-side work on a VM whose guest threads outlive it (a REPL
 // session): no thread runs inside, and main gets its execution state back.

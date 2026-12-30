@@ -1280,6 +1280,12 @@ struct VirtualMachine {
     // status) instead of the process; cc_new and a nested VM run set it.
     bool                 exit_ends_run;
     bool                 in_host_call; // cc_call: exit runs no handlers
+    int                  interruptible; // calls that cc_interrupt can reach
+    int                  interrupt_requested;
+    int                  host_waiting; // threads in cccc_gil_acquire_for_host
+    bool                 run_interrupted;
+    CcInterruptHandler   interrupt_handler;
+    void                *interrupt_user;
     int                  exit_stops_main; // another thread's exit ends main's run
     bool                 run_ended;     // an exit call has ended the run
     int                  run_end_status; // the first such call's status
