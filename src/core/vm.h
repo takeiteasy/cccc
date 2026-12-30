@@ -1300,7 +1300,7 @@ struct VirtualMachine {
     // Race detection shadow map: address -> last thread that wrote without a
     // lock. Value is ThreadRecord* for worker threads or (void*)1 for main
     // thread.
-    HashMap provenance; // pointer -> ProvenanceInfo (--safety=provenance)
+    HashMap provenance; // pointer -> ProvenanceInfo (--safety=arith)
 
     // --safety=uninit: stack slots written so far, keyed by address.
     HashMap init_state;

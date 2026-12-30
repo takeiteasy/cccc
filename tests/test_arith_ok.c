@@ -1,5 +1,5 @@
-// CCCC_NATIVE_SKIP: provenance tracking is VM-only
-// CCCC_FLAGS: --safety=provenance,arith
+// CCCC_NATIVE_SKIP: VM-only safety check
+// CCCC_FLAGS: --safety=arith
 // CCCC_REJECT_STDOUT: INVALID POINTER ARITHMETIC
 // One past the end is a valid result, and so are subtracting back from it and
 // stepping through the object.

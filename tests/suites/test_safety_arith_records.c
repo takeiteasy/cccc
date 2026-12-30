@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --testing --safety=provenance,arith
+// CCCC_FLAGS: --testing --safety=arith
 // CCCC_NATIVE_SKIP: --safety is VM-only
 // What `&x` records for --safety=arith belongs to the frame that owns x.
 #include <cccc/testing.h>

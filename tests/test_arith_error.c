@@ -1,5 +1,5 @@
-// CCCC_NATIVE_SKIP: provenance tracking is VM-only
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=provenance,arith
+// CCCC_NATIVE_SKIP: VM-only safety check
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=arith
 // CCCC_EXPECT_STDOUT: INVALID POINTER ARITHMETIC
 // CCCC_EXPECT_STDOUT: Origin:      STACK
 // CCCC_EXPECT_STDOUT: Object size: 16 bytes

@@ -23,9 +23,9 @@ A NULL dereference is also reported.
 
 `--safety=alignment` traps a load or store through an address that is not a multiple of the type's alignment, such as a cast of `char *` to `int *` at an odd offset. A member of a packed struct accessed by name (`p.i`, `q->i`) needs only the alignment the struct gives it; the same member through an `int *` needs that of `int`.
 
-## Provenance
+## Pointer arithmetic
 
-`--safety=provenance` records the object a pointer to a whole object points at (`&a`), and `--safety=arith` checks that arithmetic on that pointer stays inside the object. One past the end is allowed. The record of a local ends when its function returns.
+`--safety=arith` records the object a pointer to a whole object points at (`&a`), and checks that arithmetic on that pointer stays inside the object. One past the end is allowed. The record of a local ends when its function returns.
 
 ```c
 int a[4];

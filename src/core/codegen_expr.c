@@ -644,10 +644,10 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->lhs->kind == ND_DEREF && !node->is_rmw_temp_addr)
                 node->lhs->no_deref_access = true;
             gen_addr(vm, node->lhs, dest_reg);
-            // Track an explicit `&local` for --safety=provenance.
+            // Track an explicit `&local` for --safety=arith.
             if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
                 !node->lhs->var->is_block_var && !node->rmw_addr_feeds_temp &&
-                (vm->flags & CCCC_PROVENANCE_TRACK)) {
+                (vm->flags & CCCC_INVALID_ARITH)) {
                 size_t var_size =
                     node->lhs->var->ty ? node->lhs->var->ty->size : 8;
                 emit_markp(vm, dest_reg, dest_reg,
@@ -1187,8 +1187,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // --safety=arith: the result must stay inside the object the
                 // pointer was recorded for (CHKPA also passes the record on).
                 if (is_ptr_arith && !is_ptr_diff &&
-                    (vm->flags & CCCC_INVALID_ARITH) &&
-                    (vm->flags & CCCC_PROVENANCE_TRACK)) {
+                    (vm->flags & CCCC_INVALID_ARITH)) {
                     emit(vm, CHKPA);
                     emit_word(vm, ENCODE_RR(r_lhs_op, r_rhs_op) |
                                       (node->kind == ND_SUB ? CHKPA_SUB : 0));

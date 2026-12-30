@@ -41,8 +41,7 @@ Each level adds detectors and cost. `-2` suits development and testing.
 | `poison` | `-2` | Fills new heap memory with `0xCD` and freed memory with `0xDD` | [safety-memory.md](safety-memory.md#poisoning) |
 | `dangling` | `-3` | A pointer to a local used after its frame returned or its block ended | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
 | `alignment` | `-3` | Misaligned loads and stores | [safety-bounds.md](safety-bounds.md#alignment) |
-| `provenance` | `-3` | Pointer arithmetic that leaves its origin object | [safety-bounds.md](safety-bounds.md#provenance) |
-| `arith` | `-3` | Invalid pointer arithmetic | [safety-bounds.md](safety-bounds.md#provenance) |
+| `arith` | `-3` | Arithmetic on `&x` that leaves `x` | [safety-bounds.md](safety-bounds.md#pointer-arithmetic) |
 | `stack` | `-3` | Stack use above 75% | [safety-dangling.md](safety-dangling.md#stack-use) |
 | `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-use) |
 | `random-canaries` | `-3` | A fresh random canary value per run | [safety-dangling.md](safety-dangling.md#stack-canaries) |
@@ -102,7 +101,7 @@ The last write to a key wins. An explicit `-N` or `--safety=` on the command lin
 | Page | Covers |
 |---|---|
 | [safety-memory.md](safety-memory.md) | Heap canaries, poisoning, leaks, use after free |
-| [safety-bounds.md](safety-bounds.md) | Bounds, alignment, provenance, invalid arithmetic |
+| [safety-bounds.md](safety-bounds.md) | Bounds, alignment, pointer arithmetic |
 | [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
 | [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |
 | [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers, stack use, CFI |

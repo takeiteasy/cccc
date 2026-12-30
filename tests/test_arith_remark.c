@@ -1,5 +1,5 @@
 // CCCC_FLAGS: -3
-// Taking the same address again under provenance tracking replaces its entry.
+// Taking the same address again under the arith check replaces its entry.
 int main(void) {
     int  x   = 0;
     int *p[2] = {0, 0};

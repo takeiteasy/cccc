@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=provenance,arith
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=arith
 // A record holds while its frame is live, in the functions it calls too.
 static int *past(int *p) {
     int local = 1, *q = &local;

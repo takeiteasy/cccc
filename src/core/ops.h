@@ -353,7 +353,7 @@
     XS(MULC, 1)                                                                   \
     XS(DIVC, 1)                                                                   \
     /* Pointer checks, emitted under --safety=bounds, uaf, types, dangling,      \
-       alignment, provenance and arith. */                                       \
+       alignment and arith. */                                       \
     XS(CHKP3, 1) /* Check pointer validity: regs[rs] */                           \
     XS(CHKA3, 3) /* Check alignment: regs[rs], immediate alignment */             \
     XS(CHKB, 1)  /* Check `p + n` against p's allocation: [rs1:base, rs2:off] */  \

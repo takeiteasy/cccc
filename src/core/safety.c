@@ -27,7 +27,6 @@ static const SafetyName safety_names[] = {
     D("stack-errors", CCCC_STACK_INSTR_ERRORS, 3),
     D("dangling", CCCC_DANGLING_DETECT, 3),
     D("alignment", CCCC_ALIGNMENT_CHECKS, 3),
-    D("provenance", CCCC_PROVENANCE_TRACK, 3),
     D("arith", CCCC_INVALID_ARITH, 3),
     D("format", CCCC_FORMAT_STR_CHECKS, 1),
     D("random-canaries", CCCC_RANDOM_CANARIES, 3),

@@ -3176,8 +3176,7 @@ static inline int op_CHKPA_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rs1, rs2);
     bool is_sub = (operands & CHKPA_SUB) != 0;
 
-    if (!(vm->flags & CCCC_INVALID_ARITH) ||
-        !(vm->flags & CCCC_PROVENANCE_TRACK))
+    if (!(vm->flags & CCCC_INVALID_ARITH))
         return 0;
 
     long long from = vm->regs[rs1];
@@ -3216,7 +3215,7 @@ static inline int op_MARKP_fn(VirtualMachine *vm) {
     long long origin   = cc_read_word(vm);
     size_t size        = (size_t)cc_read_i64(vm);
 
-    if (!(vm->flags & CCCC_PROVENANCE_TRACK))
+    if (!(vm->flags & CCCC_INVALID_ARITH))
         return 0;
 
     long long       ptr  = vm->regs[rs_ptr];
