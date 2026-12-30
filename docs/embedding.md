@@ -146,7 +146,7 @@ for (int i = 0; cc_get_declaration(vm, i, &d); i++)
 | `cc_get_type(vm, type, &info)` | Kind, size, signedness, and what it points to or returns |
 | `cc_get_member(vm, type, i, &m)` | A struct member with its offset, or a parameter |
 
-A macro has a value when it is a string, or a constant expression of numbers, types and enumerators. Any other, or one with a pragma or `__COUNTER__`, has a `NULL` type. Strings and types last until `cc_free`.
+A function that [comptime code](#comptime) makes has the file and line of the call that made it. A macro has a value when it is a string, or a constant expression of numbers, types and enumerators. Any other, or one with a pragma or `__COUNTER__`, has a `NULL` type. Strings and types last until `cc_free`.
 
 ## Heap checks
 
@@ -200,7 +200,7 @@ A crash in a VM made with `cc_new` is a fault too, with the address and the line
 | Any other library function, such as `printf` | A line on stderr names the function and the source line, and the process ends |
 | A host function, or the host itself | The host's own signal handler, or the end of the process |
 
-The first `cc_call` or `cc_run` of the process installs handlers for these signals, and they stay. They pass on what is not the guest's to the handlers that were there before.[^handlers] A handler that the host installs later replaces them: guest crashes then go to it.
+The first `cc_call` or `cc_run` of the process, or the first compile that runs [comptime code](#comptime), installs handlers for these signals, and they stay. They pass on what is not the guest's to the handlers that were there before.[^handlers] A handler that the host installs later replaces them: guest crashes then go to it.
 
 The guest's own `signal(SIGSEGV, f)` comes first for crashes in guest code.
 
@@ -238,7 +238,7 @@ cc_compile_string(vm, "p.c",
 | `libcccc_comptime.a`, linked before the core | `make comptime` | `comptime_lib` |
 | The shared library with the engine inside | `make shared COMPTIME=1` | `core_lib_shared_comptime` |
 
-The engine needs the full core, not the [minimal library](#minimal-library). It is on for every VM made after the call, and those VMs know all [standard functions](#libraries) from the start, also without their headers.
+The engine needs the full core, not the [minimal library](#minimal-library). It is on for every VM made after the call, and those VMs know all standard functions from the start, also without their headers. A function of the host with the same name replaces the standard one; a [library's](#libraries) does not.
 
 Later sources see the comptime functions and variables of earlier ones. A source with an error leaves none behind.
 

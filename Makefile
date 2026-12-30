@@ -128,8 +128,8 @@ CORE_OBJS := $(patsubst %.c,$(CORE_OUT)/%.o,$(CORE_SRCS))
 COMPTIME ?= 0
 COMPTIME_SRCS := $(addprefix src/cccc/,macros.c reflection.c syntax.c comptime_args.c comptime_policy.c comptime_unit.c std_headers.c)
 COMPTIME_LIB := build/libcccc_comptime.a
-COMPTIME_OBJS := $(patsubst %.c,build/comptime/%.o,$(COMPTIME_SRCS))
-COMPTIME_PIC_OBJS := $(patsubst %.c,build/comptime_pic/%.o,$(COMPTIME_SRCS))
+COMPTIME_OBJS := $(patsubst %.c,$(CORE_OUT)_comptime/%.o,$(COMPTIME_SRCS))
+COMPTIME_PIC_OBJS := $(patsubst %.c,$(CORE_OUT)_comptime_pic/%.o,$(COMPTIME_SRCS))
 # `make shared`: the core with libffi and libbacktrace inside, exporting what
 # cccc.h declares.
 PIC_OBJS := $(patsubst %.c,$(CORE_OUT)_pic/%.o,$(CORE_SRCS))
@@ -162,11 +162,11 @@ $(filter $(CORE_OUT)_pic/%,$(PIC_OBJS)): $(CORE_OUT)_pic/%.o: %.c $(ALL_HDRS) sr
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
 
-$(COMPTIME_OBJS): build/comptime/%.o: %.c $(ALL_HDRS) $(HEADERS)
+$(COMPTIME_OBJS): $(CORE_OUT)_comptime/%.o: %.c $(ALL_HDRS) $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(COMPTIME_PIC_OBJS): build/comptime_pic/%.o: %.c $(ALL_HDRS) $(HEADERS)
+$(COMPTIME_PIC_OBJS): $(CORE_OUT)_comptime_pic/%.o: %.c $(ALL_HDRS) $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
 

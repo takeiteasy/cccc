@@ -149,6 +149,12 @@ static void test_engine(void) {
               "    FnSetBody(fn, MakeReturn(MakeIntLiteral(5)));\n"
               "}\nmake();\n") == 0);
     CHECK(call(vm, "made", 1) == 5);
+    CcDeclaration d = {0};
+    for (int i = 0; cc_get_declaration(vm, i, &d); i++)
+        if (!strcmp(d.name, "made"))
+            break;
+    CHECK(d.name && !strcmp(d.name, "made") && d.has_body && d.line == 6 &&
+          !strcmp(d.file, "t.c"));
 
     // Two definitions in one source are an error, as without the engine.
     CHECK(fails("int d(int x) { return 1; }\nint d(int x) { return 2; }",

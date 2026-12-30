@@ -9,6 +9,9 @@ typedef struct {
     VirtualMachine *vm;
     CcDeclaration  *data;
     int             len, cap;
+    // The functions that comptime code made, by name. The parser sees one
+    // through a forward declaration, which has neither its body nor its place.
+    HashMap         generated;
 } List;
 
 static char *copy_name(VirtualMachine *vm, const char *s, int len) {
@@ -58,12 +61,21 @@ static void add_name(List *l, VarScopeNode *n) {
         return;
     }
     Obj *o = n->var;
-    if (!o || o->is_implicit || o->is_hidden_builtin || !has_place(o->tok) ||
-        *n->name == '.')
+    if (!o || o->is_implicit || o->is_hidden_builtin || *n->name == '.')
+        return;
+    Token *at  = o->tok;
+    Obj   *def = o->is_function && !o->is_definition
+                     ? hashmap_get(&l->generated, o->name)
+                     : NULL;
+    if (def) {
+        o  = def;
+        at = obj_fn(def)->gen_site;
+    }
+    if (!has_place(at))
         return;
     CcDeclaration *d = add(l, o->is_function ? CC_DECLARATION_FUNCTION
                                              : CC_DECLARATION_VARIABLE,
-                           n->name, n->name_len, o->tok, o->ty);
+                           n->name, n->name_len, at, o->ty);
     d->has_body  = o->is_definition;
     d->is_static = o->is_static;
     d->symbol    = obj_attr(o)->asm_label;
@@ -156,6 +168,10 @@ static void read_job(void *p) {
     List           *l     = p;
     VirtualMachine *vm    = l->vm;
     Scope          *scope = vm->compiler.scope;
+    for (Obj *o = vm->compiler.globals; o; o = o->next)
+        if (o->is_macro_generated && o->is_function && o->is_definition &&
+            obj_fn(o)->gen_site && !hashmap_get(&l->generated, o->name))
+            hashmap_put(&l->generated, o->name, o);
     for (VarScopeNode *n = scope->vars; n; n = n->next)
         // A name declared again has more than one node.
         if ((VarScope *)n == scope_find_var(scope, n->name, n->name_len))
@@ -201,6 +217,7 @@ static void read_declarations(VirtualMachine *vm) {
     vm->compiler.warnings     = 0;
     cc_embed_vm               = vm;
     cc_on_large_stack(vm, read_job, &l);
+    hashmap_deinit(&l.generated);
     cc_embed_vm                    = embed;
     vm->compiler.warnings          = warnings;
     vm->collect_errors             = collect;
