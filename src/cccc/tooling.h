@@ -304,6 +304,56 @@ SyntaxReg   *cc_syntax_since(VirtualMachine *vm, const CcSyntaxMark *m);
 /*! @brief Drop the registrations made after `m`. */
 void         cc_syntax_rollback(VirtualMachine *vm, const CcSyntaxMark *m);
 
+/*!
+ @brief One unit of source being added to a live program: what its comptime code
+        may change, as it was before.
+ @details The caller snapshots the program, then calls begin, tokens, parses,
+          parsed, cc_session_expand_macros, cc_session_comptime_end, generates
+          code and commits. An error longjmps to its handler, which calls abort,
+          reports it, calls cc_session_comptime_end, discards the unit's code
+          (found by its functions' addresses) and only then calls rollback.
+*/
+typedef struct {
+    const char      *name;
+    int              input;
+    MacroFn         *fns;
+    ComptimeVar     *vars;
+    int              pending;
+    struct Obj      *macro_globals;
+    int              forwards;
+    int              outer_input;
+    int              passes[CC_PASS_KINDS];
+    CcComptimeReload reload;
+    CcSyntaxMark     syntax;
+    CcRegionCarry    regions;
+    HashMap         *deps;
+} CcComptimeUnit;
+
+/*! @brief Start a unit called `name`, whose registrations go to `input`. */
+CcComptimeUnit cc_comptime_unit_begin(VirtualMachine *vm, const char *name,
+                                      int input);
+
+/*!
+ @brief Build the comptime code of the unit's preprocessed tokens and expand
+        its syntax macros and, if asked, its file-scope calls.
+ @return The tokens to parse.
+*/
+Token *cc_comptime_unit_tokens(VirtualMachine *vm, CcComptimeUnit *u,
+                               Token *tok, bool file_scope_calls);
+
+/*!
+ @brief After the parse, add the definitions the expansion generated to the
+        program.
+ @return Whether there were any.
+*/
+bool cc_comptime_unit_parsed(VirtualMachine *vm, CcComptimeUnit *u);
+
+/*! @brief Keep a unit that succeeded; `tok` is what was parsed. */
+void cc_comptime_unit_commit(VirtualMachine *vm, CcComptimeUnit *u,
+                             Token *tok);
+void cc_comptime_unit_abort(VirtualMachine *vm, CcComptimeUnit *u);
+void cc_comptime_unit_rollback(VirtualMachine *vm, CcComptimeUnit *u);
+
 /*! @brief What a file re-read by a reload had registered. */
 typedef struct {
     SyntaxReg  *syntax, *pragma;
