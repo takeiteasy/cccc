@@ -490,6 +490,14 @@ static const int    temp_reg_map[]  = {REG_T0, REG_T1, REG_T2, REG_T3,
                                        REG_T8, REG_T9, REG_T10};
 #define NUM_TEMP_REGS 11
 
+bool is_temp_reg(int reg) {
+    for (int i = 0; i < NUM_TEMP_REGS; i++) {
+        if (temp_reg_map[i] == reg)
+            return true;
+    }
+    return false;
+}
+
 int alloc_temp_reg(void) {
     for (int i = 0; i < NUM_TEMP_REGS; i++) {
         if (!(temp_reg_in_use & (1 << i))) {
@@ -542,6 +550,17 @@ int temp_regs_free(void) {
         if (temp_reg_in_use & (1 << i))
             used++;
     return NUM_TEMP_REGS - used;
+}
+
+// Evaluates `node` for its effects. An assignment takes a register for the
+// discarded value: under pressure it borrows `spare`, which the caller has not
+// written yet.
+void gen_discarded(VirtualMachine *vm, Node *node, int spare) {
+    Type *ty     = node->ty;
+    bool  borrow = temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD &&
+                  is_temp_reg(spare) && ty &&
+                  (is_numeric(ty) || ty->kind == TY_PTR);
+    gen_expr(vm, node, borrow ? spare : REG_ZERO);
 }
 
 // When free temps drop to this many, the binary-op path stops reserving a

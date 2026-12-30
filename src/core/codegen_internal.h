@@ -88,9 +88,9 @@ typedef struct CleanupScopeEntry {
 } CleanupScopeEntry;
 extern CleanupScopeEntry *g_cleanup_scope;
 
-// Register-allocator spill threshold for the reg-heavy binary-op path.
-// Defined in codegen_regalloc.c, used from codegen_expr.c.
-#define TEMP_REG_SPILL_THRESHOLD 2
+// With this few temporaries left, operands wait on the stack. A bit-field stored
+// in several pieces needs four, with the safety checks on.
+#define TEMP_REG_SPILL_THRESHOLD 4
 
 // Flags that emit checks on the plain address / multiply / add paths. The
 // fused indexed and multiply-add opcodes skip those checks, so codegen fuses
@@ -184,6 +184,8 @@ bool is_wide_bitint(Type *ty);
 bool is_zero_size_aggregate(Type *ty);
 const char *obj_external_name(Obj *obj);
 int alloc_temp_reg(void);
+bool is_temp_reg(int reg);
+void gen_discarded(VirtualMachine *vm, Node *node, int spare);
 bool reserve_temp_reg(int reg);
 int assign_stack_offsets(VirtualMachine *vm, Obj *fn);
 int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);

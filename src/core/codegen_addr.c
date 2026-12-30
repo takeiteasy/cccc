@@ -1232,8 +1232,10 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             return;
         }
         case ND_ASSIGN: {
-            // A call in the address overwrites the value's registers.
-            bool spill = contains_funcall(node->lhs);
+            // A call in the address overwrites the value's registers, and a
+            // deep expression needs them.
+            bool spill = contains_funcall(node->lhs) ||
+                         temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD;
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
             int       r_addr = alloc_temp_reg();
             long long offset = 0;
@@ -1241,10 +1243,14 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
                 offset = alloc_wide_bitint_temp(vm, (node->ty->size + 7) / 8);
                 emit_lea3(vm, r_addr, offset);
                 emit_complex_store(vm, node->ty, real_reg, imag_reg, r_addr);
+                free_temp_reg(real_reg);
+                free_temp_reg(imag_reg);
             }
             gen_addr(vm, node->lhs, r_addr);
             if (spill) {
                 mark_temp_reg_used(r_addr);
+                mark_temp_reg_used(real_reg);
+                mark_temp_reg_used(imag_reg);
                 int r_tmp = alloc_temp_reg();
                 emit_lea3(vm, r_tmp, offset);
                 emit_complex_load(vm, node->ty, real_reg, imag_reg, r_tmp);
@@ -1257,7 +1263,7 @@ void gen_complex_expr(VirtualMachine *vm, Node *node, int real_reg,
             return;
         }
         case ND_COMMA:
-            gen_expr(vm, node->lhs, REG_ZERO);
+            gen_discarded(vm, node->lhs, real_reg);
             gen_complex_expr(vm, node->rhs, real_reg, imag_reg);
             return;
         case ND_STMT_EXPR:

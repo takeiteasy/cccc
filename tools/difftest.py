@@ -33,9 +33,7 @@ MODES = {
 }
 
 # Failures that already have a ticket: counted, not kept.
-KNOWN = [
-    (r"out of temporary registers", "#565"),
-]
+KNOWN = []
 # Wrong results have no message to match: programs of the default run that
 # show a known one.
 KNOWN_PROGRAMS = {}

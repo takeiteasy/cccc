@@ -1083,7 +1083,13 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     int r_rhs = -1;
                     if (!rhs_has_call)
                         r_rhs = promoted_operand_reg(vm, node->rhs);
-                    if (r_rhs < 0) {
+                    if (r_rhs < 0 && r_lhs_prom >= 0 && dest_reg != REG_ZERO &&
+                        dest_reg != r_lhs_prom) {
+                        // dest_reg is free: the LHS stays in its own register.
+                        gen_expr(vm, node->rhs, dest_reg);
+                        mark_temp_reg_used(dest_reg);
+                        r_rhs = dest_reg;
+                    } else if (r_rhs < 0) {
                         r_rhs = alloc_temp_reg();
                         if (rhs_has_call && r_lhs_prom < 0) {
                             // Save LHS to stack before function call in RHS
@@ -1097,7 +1103,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     }
                     r_lhs_op = r_lhs_prom >= 0 ? r_lhs_prom : dest_reg;
                     r_rhs_op = r_rhs;
-                    r_free   = r_rhs;
+                    r_free   = r_rhs == dest_reg ? REG_ZERO : r_rhs;
                 }
 
                 int  op;
@@ -1257,7 +1263,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 node->lhs->member->is_bitfield &&
                 is_wide_bitint(node->lhs->member->ty)) {
                 Member *mem   = node->lhs->member;
-                int     r_src = alloc_temp_reg();
+                bool    own   = !is_temp_reg(dest_reg);
+                int     r_src = own ? alloc_temp_reg() : dest_reg;
                 gen_expr(vm, node->rhs, r_src); // RHS is address (wide _BitInt)
                 mark_temp_reg_used(r_src);
 
@@ -1269,9 +1276,10 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // needed) the assignment's own result value.
                 long long r_src_spill = alloc_wide_bitint_temp(vm, 1);
                 emit_local_store(vm, ty_long, r_src, r_src_spill);
-                free_temp_reg(r_src);
+                if (own)
+                    free_temp_reg(r_src);
 
-                int r_dest = alloc_temp_reg();
+                int r_dest = own ? alloc_temp_reg() : dest_reg;
                 gen_addr(vm, node->lhs,
                          r_dest); // struct base + mem->offset (byte, not bit)
                 mark_temp_reg_used(r_dest);
@@ -1292,7 +1300,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit_wide_helper(vm, "__cccc_bitfield_insert", 4);
 
                 free_temp_reg(r_val);
-                free_temp_reg(r_dest);
+                if (own)
+                    free_temp_reg(r_dest);
 
                 // The result is the right side cut to the field's width.
                 if (dest_reg != REG_ZERO) {
@@ -1317,31 +1326,30 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                  node->ty->is_vector || is_wide_bitint(node->ty))) {
                 // Struct/union/wide-_BitInt assignment: memcpy from RHS to
                 // LHS
-                int r_src = alloc_temp_reg();
+                bool own_src = !is_temp_reg(dest_reg);
+                int  r_src   = own_src ? alloc_temp_reg() : dest_reg;
                 gen_expr(vm, node->rhs, r_src); // RHS is address
                 mark_temp_reg_used(r_src);
 
-                // If the LHS address expression contains a call, gen_addr below
-                // will clobber every caller-saved temp at runtime, destroying
-                // the RHS address held in r_src (e.g. `arr[f()] =
-                // some_struct;`). Spill it across the address computation and
-                // reload afterwards.
-                bool      src_has_call = contains_funcall(node->lhs);
-                long long r_src_spill  = 0;
-                if (src_has_call) {
+                // As for scalars below, the source waits in a stack slot while
+                // a call or a deep expression computes the destination.
+                bool spill = contains_funcall(node->lhs) ||
+                             temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD;
+                long long r_src_spill = 0;
+                if (spill) {
                     r_src_spill = alloc_wide_bitint_temp(vm, 1);
                     emit_local_store(vm, ty_long, r_src, r_src_spill);
                 }
 
-                int r_dest = alloc_temp_reg();
+                int r_dest = alloc_temp_reg(); // not r_src, still in use
+                if (spill)
+                    free_temp_reg(r_src);
                 gen_addr(vm, node->lhs, r_dest); // LHS address
 
-                if (src_has_call) {
+                if (spill) {
                     mark_temp_reg_used(r_dest);
-                    int r_reload = alloc_temp_reg();
-                    emit_local_load(vm, ty_long, r_reload, r_src_spill);
-                    free_temp_reg(r_src);
-                    r_src = r_reload;
+                    mark_temp_reg_used(r_src);
+                    emit_local_load(vm, ty_long, r_src, r_src_spill);
                 }
 
                 // Struct/union/wide-_BitInt assignment reaches memory only
@@ -1375,7 +1383,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 emit(vm, MCPY);
                 emit_mem_shadow(vm, CHKT3_MODE_MCPY);
 
-                free_temp_reg(r_src);
+                if (own_src)
+                    free_temp_reg(r_src);
                 free_temp_reg(r_dest);
 
                 // Assignment expression result is the destination address
@@ -1386,16 +1395,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             }
 
             // First, evaluate RHS into a temporary or dest_reg
-            int  r_val     = dest_reg;
-            bool need_free = false;
-            // Use a temp reg if dest_reg is zero or if we need to preserve it
-            // (though dest_reg is output) But critically, if LHS is a bitfield,
-            // we definitely need temp regs for RMW
-            if (dest_reg == REG_ZERO || (node->lhs->kind == ND_MEMBER &&
-                                         node->lhs->member->is_bitfield)) {
-                r_val     = alloc_temp_reg();
-                need_free = true;
-            }
+            bool need_free = dest_reg == REG_ZERO;
+            int  r_val     = need_free ? alloc_temp_reg() : dest_reg;
             gen_expr(vm, node->rhs, r_val);
 
             // CRITICAL: If RHS contained a function call, reset_temp_regs() was
@@ -1406,16 +1407,14 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             // Fused local store: skip LEA3+STR for simple locals
             bool lhs_fused = node->lhs->kind == ND_VAR &&
                              is_simple_local_scalar(vm, node->lhs);
-            // If the LHS address expression itself contains a function call
-            // (e.g. `form[strlen(form) - 1] = 's'`), that call clobbers every
-            // caller-saved temp register at runtime — including the one holding
-            // the already-evaluated RHS in r_val. (reset_temp_regs() inside the
-            // call's codegen mirrors this real clobber.) Spill r_val to a
-            // one-word stack slot across the address computation and reload it
-            // afterwards so the store sees the correct value.
-            bool      lhs_has_call = !lhs_fused && contains_funcall(node->lhs);
-            long long r_val_spill  = 0;
-            if (lhs_has_call) {
+            // A call in the LHS address (`form[strlen(form) - 1] = 's'`)
+            // clobbers r_val, so it waits in a stack slot. Under register
+            // pressure it does too, which frees its register for the address.
+            bool spill = !lhs_fused &&
+                         (contains_funcall(node->lhs) ||
+                          temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD);
+            long long r_val_spill = 0;
+            if (spill) {
                 r_val_spill = alloc_wide_bitint_temp(vm, 1);
                 emit_local_store(vm, node->ty, r_val, r_val_spill);
             }
@@ -1427,23 +1426,17 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (!lhs_fused && !lhs_indexed) {
                 // Now compute LHS address (after any function calls in RHS are
                 // done)
-                r_addr = alloc_temp_reg();
+                r_addr = alloc_temp_reg(); // not r_val, which is still in use
+                if (spill)
+                    free_temp_reg(r_val);
                 gen_addr(vm, node->lhs, r_addr);
             }
 
-            if (lhs_has_call) {
-                // The address is now in r_addr; reload r_val into a fresh temp
-                // that is guaranteed distinct from r_addr. (The old r_val
-                // register was clobbered by the call and its allocator bit
-                // cleared by the reset.)
+            if (spill) {
                 if (r_addr >= 0)
                     mark_temp_reg_used(r_addr);
-                int r_reload = alloc_temp_reg();
-                emit_local_load(vm, node->ty, r_reload, r_val_spill);
-                if (need_free)
-                    free_temp_reg(r_val);
-                r_val     = r_reload;
-                need_free = true;
+                mark_temp_reg_used(r_val);
+                emit_local_load(vm, node->ty, r_val, r_val_spill);
             }
 
             bool lhs_saved_union_flag = vm->compiler.in_union_member_access;
@@ -1526,7 +1519,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_COMMA:
-            gen_expr(vm, node->lhs, REG_ZERO); // Discard result
+            gen_discarded(vm, node->lhs, dest_reg);
             gen_expr(vm, node->rhs, dest_reg);
             return;
 
@@ -1693,7 +1686,11 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_li3(vm, REG_A4, !dst->is_unsigned);
                         emit_wide_helper(vm, "__cccc_bitint_from_double", 5);
                     } else {
-                        gen_expr(vm, node->lhs, REG_A1); // narrow int value
+                        // Nested in REG_A1, each level would take a register.
+                        int r_val = is_temp_reg(dest_reg) ? dest_reg : REG_A1;
+                        gen_expr(vm, node->lhs, r_val); // narrow int value
+                        if (r_val != REG_A1)
+                            emit_mov3(vm, REG_A1, r_val);
                         emit_lea3(vm, REG_A0, dst_offset); // a call resets it
                         emit_li3(vm, REG_A2, dst->size / 8); // words
                         emit_li3(vm, REG_A3, dst->bit_width);
@@ -1708,10 +1705,12 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     return;
                 } else if (!is_wide_bitint(dst) && is_wide_bitint(src)) {
                     // Wide _BitInt → narrow int/float
-                    int r_src = alloc_temp_reg();
+                    bool own   = !is_temp_reg(dest_reg);
+                    int  r_src = own ? alloc_temp_reg() : dest_reg;
                     gen_expr(vm, node->lhs, r_src); // address of wide value
                     emit_mov3(vm, REG_A0, r_src);
-                    free_temp_reg(r_src);
+                    if (own)
+                        free_temp_reg(r_src);
                     emit_li3(vm, REG_A1, src->size / 8); // words
                     emit_li3(vm, REG_A2, src->bit_width);
                     emit_li3(vm, REG_A3, !src->is_unsigned);
@@ -1757,11 +1756,13 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     int       words_dst = dst->size / 8;
                     long long dst_offset =
                         alloc_wide_bitint_temp(vm, words_dst);
-                    int r_src = alloc_temp_reg();
+                    bool own   = !is_temp_reg(dest_reg);
+                    int  r_src = own ? alloc_temp_reg() : dest_reg;
                     gen_expr(vm, node->lhs, r_src);
                     emit_lea3(vm, REG_A0, dst_offset);
                     emit_mov3(vm, REG_A1, r_src);
-                    free_temp_reg(r_src);
+                    if (own)
+                        free_temp_reg(r_src);
                     emit_li3(vm, REG_A2, words_src);
                     emit_li3(vm, REG_A3, src->bit_width);
                     emit_li3(vm, REG_A4, words_dst);
@@ -2154,6 +2155,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     return;
                 }
             }
+
+            // The call overwrites every temporary, so none holds a live value.
+            reset_temp_regs();
 
             // Check for FFI call - foreign functions use register-based calling
             // convention with operand-based metadata (ffi_idx, nargs,
@@ -3447,6 +3451,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             // 2. Load function pointer from descriptor[0]
             // 3. Pass descriptor in A0 (as __static_link for captured vars)
             // 4. Pass user arguments in A1-A7
+
+            // The call overwrites every temporary, so none holds a live value.
+            reset_temp_regs();
 
             // First, evaluate block expression to get descriptor address. A
             // call in an argument clobbers every register, so the descriptor

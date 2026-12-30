@@ -1408,7 +1408,7 @@ static bool match_indexed_addr(VirtualMachine *vm, Node *deref,
 bool gen_indexed_regs(VirtualMachine *vm, Node *deref, IndexedRegs *out) {
     IndexedAddr a;
     if (is_tagged_atomic(vm, deref->ty) ||
-        temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 2 ||
+        temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD ||
         !match_indexed_addr(vm, deref, &a))
         return false;
     // A promoted base or index is read from its register: the access only
@@ -1965,7 +1965,7 @@ bool gen_imm_operand_op(VirtualMachine *vm, Node *node, int dest_reg) {
 
 bool gen_fused_muladd(VirtualMachine *vm, Node *node, int dest_reg) {
     if (dest_reg == REG_ZERO || (vm->flags & CCCC_FUSION_UNSAFE_FLAGS) ||
-        temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 3 || !node->ty ||
+        temp_regs_free() <= TEMP_REG_SPILL_THRESHOLD + 1 || !node->ty ||
         contains_funcall(node->lhs) || contains_funcall(node->rhs))
         return false;
     if (is_flonum(node->ty))
