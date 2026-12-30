@@ -46,6 +46,7 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_enable_comptime()` | Let programs use [comptime code](#comptime); false without the engine |
 | `cc_comptime_allow(vm, "fs")` | Let comptime code do more than compute |
 | `cc_interrupt(vm)` | Stop the running call from a signal handler or another thread; see [Interrupts](#interrupts) |
+| `cc_set_native_output` / `cc_write_native_c` / `cc_native_flag` | Write the program as C for another compiler; see [Native code](#native-code) |
 | `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
 
 `cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors, and the first one after a later compile the new ones; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
@@ -251,13 +252,36 @@ Comptime code runs in the host's process while `cc_compile_string` runs:
 | Uses a [bad pointer](#bad-pointers) | A compile error where a call would have a fault; otherwise the process ends |
 | Runs when `cc_interrupt` is called | A compile error, unless the [handler](#interrupts) lets it go on |
 
+## Native code
+
+A host can write a program as plain C and build it with the system's C compiler:
+
+```c
+VirtualMachine *vm = cc_new(0);
+cc_set_native_output(vm);                 // before the source
+cc_compile_string(vm, "app.c", source);
+cc_write_native_c(vm, "app.gen.c");       // GNU C11, comptime code expanded
+for (int i = 0; cc_native_flag(vm, i); i++)
+    puts(cc_native_flag(vm, i));          // -fwrapv, -I..., -l...
+```
+
+| | |
+|---|---|
+| Sources | One for each VM. A second one is an error |
+| `cc_call`, `cc_run` | Return -1: this VM only compiles |
+| Flags | What gives the C [the VM's meaning](native-differences.md), the `cc_include` directories, and the libraries of `#pragma cccc link`. Those of `cc_link_library` are the host's to add |
+| Headers | The output includes the system's own, so its compiler must find them |
+| Division by zero | Prints a report and calls `exit(255)`. Define `__CCCC_DIV_BY_ZERO` as the name of a `void f(int mod, long long value)` to have that called first |
+
+`cccc file.c` does all of this in one step; see [native.md](native.md).
+
 ## Minimal library
 
 For a host that only needs to compile and run C (a game, say), `make lib MINIMAL=1` (or `./cccc build build.c core_lib_minimal`) builds `libcccc_core_min.a` without:
 
 | Left out | Effect in the host |
 |---|---|
-| Serializer and native backend | No lowered C, native builds or `-fasm-passthru`; the last reports an error |
+| Serializer and native backend | No lowered C, native builds or `-fasm-passthru`; the last reports an error. `cc_write_native_c` returns -1 |
 | VM safety detectors | `cc_new` returns NULL for a safety flag (`CCCC_BOUNDS_CHECKS`, ...) and prints why; `#pragma cccc config(bounds)` is an error |
 | Debugger engine | `cc_new(CCCC_ENABLE_DEBUGGER)` returns NULL and prints why |
 | libbacktrace | Host crashes print no symbolised trace |

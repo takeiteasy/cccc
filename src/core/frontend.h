@@ -303,6 +303,12 @@ int cc_var_init_exprs(Obj *var, Node **out, int capacity);
 void cc_serialize_program(FILE *f, VirtualMachine *vm, Obj *prog,
                           bool generated_only, bool emit_test_harness);
 
+// Runs `fn` so that a fatal error returns -1 instead of exiting the host.
+int  cc_guard_errors(VirtualMachine *vm, int (*fn)(VirtualMachine *, void *),
+                     void *arg);
+// Appends the flags that give lowered C the VM's meaning; the caller frees them.
+void cc_native_semantic_flags(VirtualMachine *vm, Obj *prog, StringArray *out);
+
 /*!
  @brief Link multiple parsed programs (Obj lists) into a single program.
  @details Takes an array of Obj* programs and combines them into one

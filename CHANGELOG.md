@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- `cc_set_native_output`, `cc_write_native_c` and `cc_native_flag`: a host writes its program as C for another compiler. See [embedding.md](docs/embedding.md#native-code).
 - A host's program can use comptime code, and headers made of it such as `<cccc/derive.h>`: link `libcccc_comptime.a` (`make comptime`) and call `cc_enable_comptime` before `cc_new`. `cc_comptime_allow` is the host's `--comptime-allow`. See [embedding.md](docs/embedding.md#comptime).
 - A host can read what a program and its headers declare, with types, struct layouts and the values of constants and macros: `cc_get_declaration`, `cc_get_type` and `cc_get_member`. See [embedding.md](docs/embedding.md#declarations).
 - `cc_interrupt` stops a running `cc_call` or `cc_run` from a signal handler or another thread, and a handler can let it go on. `cc_interrupt_on_signal` ties it to Ctrl-C. See [embedding.md](docs/embedding.md#interrupts).

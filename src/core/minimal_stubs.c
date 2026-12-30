@@ -109,3 +109,15 @@ void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
                            size_t len) {
     (void)vm, (void)dst, (void)src, (void)len;
 }
+
+void cc_set_native_output(VirtualMachine *vm) { (void)vm; }
+
+int cc_write_native_c(VirtualMachine *vm, const char *path) {
+    (void)vm, (void)path;
+    return -1;
+}
+
+const char *cc_native_flag(VirtualMachine *vm, int index) {
+    (void)vm, (void)index;
+    return NULL;
+}

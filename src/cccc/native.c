@@ -8,9 +8,6 @@
 #include "driver.h"
 #include <unistd.h>
 
-// Defined in src/core/codegen_regalloc.c.
-int find_ffi_function(VirtualMachine *vm, const char *name);
-
 // The serializer emits GNU C11 whatever --std= names.
 #define NATIVE_STD_PROBE_FLAGS                                                 \
     (CCCC_STD_PROBE_PREFER_GNU | CCCC_STD_PROBE_C11_FLOOR)
@@ -204,25 +201,10 @@ int cc_native_build(VirtualMachine *vm, Obj *prog, const CcNativeBuild *b) {
         if (vm->compiler.wide_atomics && cccc_host_has_library(cc, "atomic"))
             argv_push(&cc_args, "-latomic");
     }
-    // The VM's semantics: signed plain char, no FMA contraction, wrapping
-    // signed overflow, no strict aliasing.
-    argv_push(&cc_args, "-fsigned-char");
-    argv_push(&cc_args, "-ffp-contract=off");
-    argv_push(&cc_args, "-fwrapv");
-    argv_push(&cc_args, "-fno-strict-aliasing");
-    if (vm->compiler.ms_extensions)
-        argv_push(&cc_args, "-fms-extensions");
-    if (vm->compiler.freestanding)
-        argv_push(&cc_args, "-ffreestanding");
-    // The front end already warned under cccc's own -W options.
-    argv_push(&cc_args, "-w");
-    // A program's own definition of a library function replaces the library
-    // one, so the host compiler must not expand calls to it as its builtin.
-    for (Obj *obj = prog; obj; obj = obj->next)
-        if (obj->is_function && obj_fn(obj)->body && !obj->is_static &&
-            (find_ffi_function(vm, obj->name) >= 0 ||
-             !strcmp(obj->name, "alloca")))
-            push_owned_flag(&cc_args, &owned, "-fno-builtin-", obj->name);
+    int at = owned.len;
+    cc_native_semantic_flags(vm, prog, &owned);
+    for (; at < owned.len; at++)
+        argv_push(&cc_args, owned.data[at]);
     // The caller's own flags go last, so they can override the ones above.
     for (int i = 0; i < b->ncc_args; i++)
         argv_push(&cc_args, b->cc_args[i]);

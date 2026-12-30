@@ -519,6 +519,30 @@ int cc_compile_file(VirtualMachine *vm, const char *path);
 int cc_compile_string(VirtualMachine *vm, const char *name, const char *source);
 
 /*!
+ @brief Make a VM for writing its program as C for another compiler.
+ @details Call it before the only source is compiled. The program cannot run.
+ @param vm The VM.
+*/
+void cc_set_native_output(VirtualMachine *vm);
+
+/*!
+ @brief Write the program as GNU C11, comptime code expanded.
+ @param vm A VM that cc_set_native_output was called for and that has a program.
+ @param path The file to write.
+ @return 0, or -1 on any error; cc_get_diagnostic says which.
+*/
+int cc_write_native_c(VirtualMachine *vm, const char *path);
+
+/*!
+ @brief Read one flag that the compiler of that C needs.
+ @details Call it after cc_write_native_c, which can add flags.
+ @param vm The VM.
+ @param index From 0.
+ @return Such as "-fwrapv", or NULL after the last. It lasts as long as the VM.
+*/
+const char *cc_native_flag(VirtualMachine *vm, int index);
+
+/*!
  @brief Initialise a VM in memory the caller provides.
  @details For code that sees the private layout; a host program uses cc_new.
  @param vm The memory to initialise.

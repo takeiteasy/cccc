@@ -559,12 +559,10 @@ static int compile_source(VirtualMachine *vm, Preprocess preprocess,
     return 0;
 }
 
-// Runs compile_source so that a fatal error returns -1 instead of exiting the
-// host.
-static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
-                          const void *a, const void *b) {
+int cc_guard_errors(VirtualMachine *vm, int (*fn)(VirtualMachine *, void *),
+                    void *arg) {
     if (vm->error_jmp_buf)
-        return compile_source(vm, preprocess, a, b);
+        return fn(vm, arg);
     cc_clear_errors(vm);
     jmp_buf                  jb;
     VirtualMachine *volatile saved_embed   = cc_embed_vm;
@@ -576,12 +574,38 @@ static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
         cc_embed_vm       = vm;
         if (vm->compile_failed)
             error_vm(vm, "an earlier compile into this VM failed");
-        rc = compile_source(vm, preprocess, a, b);
+        rc = fn(vm, arg);
     }
     vm->error_jmp_buf  = NULL;
     cc_embed_vm        = saved_embed;
     vm->collect_errors = saved_collect;
-    vm->compile_failed = !vm->has_program;
+    return rc;
+}
+
+typedef struct {
+    Preprocess  preprocess;
+    const void *a, *b;
+} CompileJob;
+
+static int compile_job(VirtualMachine *vm, void *arg) {
+    CompileJob *job = arg;
+    if (vm->compiler.native_output) {
+        if (vm->has_program)
+            error_vm(vm, "a program for native output has one source");
+        // The serializer replays the directives of the input files.
+        hashmap_put_borrowed(&vm->compiler.command_line_inputs,
+                             arena_strdup(vm, job->a), (void *)1);
+    }
+    return compile_source(vm, job->preprocess, job->a, job->b);
+}
+
+static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
+                          const void *a, const void *b) {
+    CompileJob job   = {preprocess, a, b};
+    bool       outer = vm->error_jmp_buf;
+    int        rc    = cc_guard_errors(vm, compile_job, &job);
+    if (!outer)
+        vm->compile_failed = !vm->has_program;
     return rc;
 }
 

@@ -2064,6 +2064,7 @@ void cc_destroy(VirtualMachine *vm) {
 
     strarray_free(&vm->compiler.include_paths);
     strarray_free(&vm->compiler.after_include_paths);
+    strarray_free(&vm->compiler.native_flags);
     strarray_free(&vm->compiler.library_dirs);
     // The libraries stay loaded: they may have threads and exit handlers.
     free(vm->compiler.linked_libs);
@@ -3791,6 +3792,8 @@ int cc_run(VirtualMachine *vm, int argc, char **argv) {
 }
 
 static int run_program(VirtualMachine *vm, int argc, char **argv) {
+    if (vm->compiler.native_output)
+        return -1;
     if (called_by_guest(vm)) {
         CcHostEntry host = cccc_host_enter(vm);
         cc_report_err(vm, "error: cc_run in a function that guest code called; "
@@ -3997,6 +4000,8 @@ int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
 
 static int call_function(VirtualMachine *vm, const char *name,
                          const CcArgs *args, long long *ret, double *fret) {
+    if (vm->compiler.native_output)
+        return -1;
     if (called_by_guest(vm)) {
         if (!name || (args && (args->nints > 8 || args->nflts > 8 ||
                                args->nstack < 0)))

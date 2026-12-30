@@ -941,6 +941,8 @@ typedef struct Compiler {
     int counter_macro_value;  // __COUNTER__ macro value
 
     bool        native_mode;       // True when compile_format == COMPILE_NATIVE
+    bool        native_output;     // cc_set_native_output: a host writes the C
+    StringArray native_flags;      // cc_native_flag's
     bool        serializes_output; // a native build, -m or --lowered: the AST is
                                    // emitted as C, not run by the VM
     const char *vm_flags_ignored_in; // "a native build" and the like: the mode

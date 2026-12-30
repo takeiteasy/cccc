@@ -776,8 +776,14 @@ void serialize_overflow_shim(FILE *f, VirtualMachine *vm) {
 }
 
 // Integer division the way the VM does it; see src/shims/int_ub/div.c.
-void serialize_int_ub_shims(FILE *f) {
+void serialize_int_ub_shims(FILE *f, VirtualMachine *vm) {
     fprintf(f, "%s\n", CCCC_SHIM_int_ub_div);
+    if (vm->compiler.native_output)
+        fprintf(f, "#ifdef __CCCC_DIV_BY_ZERO\n"
+                   "extern void __CCCC_DIV_BY_ZERO(int mod, long long a);\n"
+                   "#define __cccc_div_by_zero(mod, a) \\\n"
+                   "    (__CCCC_DIV_BY_ZERO(mod, a), __cccc_div_by_zero(mod, a))\n"
+                   "#endif\n");
 }
 
 // C23 memory functions under a native build: the shared runtime
