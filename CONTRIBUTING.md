@@ -137,5 +137,6 @@ large platform matrices on tags or by hand.
 - Agent instruction files such as `CLAUDE.md` and `AGENTS.md` are not part of the
   repository. The rules for everyone are on this page.
 
-Contributions are under the project's [license](LICENSE). A vendored component needs its
+Contributions are under the project's [license](LICENSE), with its
+[exception for built programs](LICENSE-EXCEPTION.md). A vendored component needs its
 license text in `THIRD_PARTY_NOTICES.md`.

@@ -92,7 +92,7 @@ jobs:
           NAME="cccc-${VERSION}-linux-x86_64"
           mkdir "$NAME"
           cp build/cccc-release "$NAME/cccc"
-          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$NAME/"
+          cp LICENSE LICENSE-EXCEPTION.md THIRD_PARTY_NOTICES.md README.md "$NAME/"
           tar czf "$NAME.tar.gz" "$NAME"
       - uses: actions/upload-artifact@v4
         with:
@@ -136,7 +136,7 @@ jobs:
           NAME="cccc-${VERSION}-linux-aarch64"
           mkdir "$NAME"
           cp build/cccc-release "$NAME/cccc"
-          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$NAME/"
+          cp LICENSE LICENSE-EXCEPTION.md THIRD_PARTY_NOTICES.md README.md "$NAME/"
           tar czf "$NAME.tar.gz" "$NAME"
       - uses: actions/upload-artifact@v4
         with:
@@ -169,7 +169,7 @@ jobs:
           NAME="cccc-${VERSION}-macos-arm64"
           mkdir "$NAME"
           cp build/cccc-release "$NAME/cccc"
-          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$NAME/"
+          cp LICENSE LICENSE-EXCEPTION.md THIRD_PARTY_NOTICES.md README.md "$NAME/"
           tar czf "$NAME.tar.gz" "$NAME"
       - uses: actions/upload-artifact@v4
         with:

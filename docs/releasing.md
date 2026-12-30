@@ -120,7 +120,7 @@ they are only exercised at release time.
 (linux-amd64, linux-aarch64, macos-arm64) each bootstrap,
 build the `release` target, run the full test suite against that exact
 release binary, then package `cccc-<version>-<os>-<arch>.tar.gz` (binary +
-`LICENSE` + `THIRD_PARTY_NOTICES.md` + `README.md`), emit `SHA256SUMS`, and publish everything to the
+`LICENSE` + `LICENSE-EXCEPTION.md` + `THIRD_PARTY_NOTICES.md` + `README.md`), emit `SHA256SUMS`, and publish everything to the
 GitHub release for that tag. This is the only place the compiler is built and
 tested in CI — `ci.yml` only builds and publishes the Doxygen docs, so there is
 no per-push coverage between releases.

@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- Programs built with cccc can have any license: an [exception](LICENSE-EXCEPTION.md) to the GPLv3 covers the parts of cccc inside them.
 - A host program can read what went wrong: `cc_diagnostic_count` and `cc_get_diagnostic` give the message, file, line and column of each error and warning, `cc_fault_message` the report of a run-time fault. See [embedding.md](docs/embedding.md#errors).
 - A host program can compile C without a `main` and call its functions with `cc_call`. `cc_run` returns -1 without one.
 - `cc_compile_file` and `cc_compile_string` add to a VM that already holds a program. A later source sees the earlier ones and can define a function again; one with an error changes nothing. See [embedding.md](docs/embedding.md#adding-code).
@@ -37,6 +38,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.
+- `cc_call` works in a host function that guest code called. It overwrote the frames of the outer call, which then returned a wrong value.
 - `cc_call` returns -1 after a failed compile and for a function that is only declared. It hung or crashed.
 - "undefined function" and "undefined global" show the line that uses the name.
 - A native build no longer reads one `const` struct array through the type of another.
