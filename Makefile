@@ -123,9 +123,22 @@ CORE_LIB := build/libcccc_core.a
 CORE_CFLAGS = $(filter-out -Isrc/cccc,$(CFLAGS))
 endif
 CORE_OBJS := $(patsubst %.c,$(CORE_OUT)/%.o,$(CORE_SRCS))
+# `make comptime`: the comptime engine, for hosts that call cc_enable_comptime.
+# `make shared COMPTIME=1` puts it inside the shared library.
+COMPTIME ?= 0
+COMPTIME_SRCS := $(addprefix src/cccc/,macros.c reflection.c syntax.c comptime_args.c comptime_policy.c comptime_unit.c std_headers.c)
+COMPTIME_LIB := build/libcccc_comptime.a
+COMPTIME_OBJS := $(patsubst %.c,build/comptime/%.o,$(COMPTIME_SRCS))
+COMPTIME_PIC_OBJS := $(patsubst %.c,build/comptime_pic/%.o,$(COMPTIME_SRCS))
 # `make shared`: the core with libffi and libbacktrace inside, exporting what
 # cccc.h declares.
 PIC_OBJS := $(patsubst %.c,$(CORE_OUT)_pic/%.o,$(CORE_SRCS))
+ifeq ($(COMPTIME),1)
+ifeq ($(MINIMAL),1)
+$(error COMPTIME=1 needs the full core, not MINIMAL=1)
+endif
+PIC_OBJS := $(filter-out $(CORE_OUT)_pic/src/core/no_comptime.o,$(PIC_OBJS)) $(COMPTIME_PIC_OBJS)
+endif
 ifeq ($(UNAME_S),Darwin)
 SHARED_LIB := $(CORE_LIB:.a=.dylib)
 SHARED_LDFLAGS := -dynamiclib -install_name @rpath/$(notdir $(SHARED_LIB)) -Wl,-exported_symbol,_cc_*
@@ -135,18 +148,31 @@ SHARED_LDFLAGS := -shared -Wl,--exclude-libs,ALL
 endif
 ALL_HDRS := $(wildcard $(addsuffix /*.h,$(SRC_DIRS)))
 
-.PHONY: default lib shared
+.PHONY: default lib shared comptime
 default: $(if $(filter 1,$(MINIMAL)),$(CORE_LIB),cccc$(EXE))
 lib: $(CORE_LIB)
 shared: $(SHARED_LIB)
+comptime: $(COMPTIME_LIB)
 
 $(CORE_OBJS): $(CORE_OUT)/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -c -o $@ $<
 
-$(PIC_OBJS): $(CORE_OUT)_pic/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
+$(filter $(CORE_OUT)_pic/%,$(PIC_OBJS)): $(CORE_OUT)_pic/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
+
+$(COMPTIME_OBJS): build/comptime/%.o: %.c $(ALL_HDRS) $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(COMPTIME_PIC_OBJS): build/comptime_pic/%.o: %.c $(ALL_HDRS) $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
+
+$(COMPTIME_LIB): $(COMPTIME_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 
 $(CORE_OUT)/src/core/std_table.o $(CORE_OUT)_pic/src/core/std_table.o: $(HEADERS)
 $(CORE_OUT)/src/core/shim_table.o $(CORE_OUT)_pic/src/core/shim_table.o: $(SHIMS)

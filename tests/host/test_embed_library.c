@@ -185,8 +185,12 @@ int main(void) {
     CHECK(add("int o(void) { return other_one(); }") == 0);
     CHECK(call("o") == 1);
     // Not libc's exit, which the library depends on and would end the host.
-    CHECK(refused("void exit(int); void e(void) { exit(3); }",
-                  "undefined function"));
+    if (cc_enable_comptime())
+        CHECK(add("void exit(int); void e(void) { exit(3); }") == 0 &&
+              cc_call(vm, "e", NULL, NULL, NULL) == CC_CALL_EXITED);
+    else
+        CHECK(refused("void exit(int); void e(void) { exit(3); }",
+                      "undefined function"));
     // The library's data in an initializer, which runs once.
     CHECK(add("extern int shapes_count; int *count = &shapes_count;\n"
               "int read(void) { int n = *count; count = &n; return n; }\n"

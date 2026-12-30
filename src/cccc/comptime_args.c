@@ -1664,7 +1664,9 @@ static bool hook_is_builtin(const void *func_ptr) {
 }
 
 static bool hook_is_host_api(const char *name) {
-    return cccc_build_runtime_loaded() && !strncmp(name, "__builtin_build_", 16);
+    return cccc_comptime_tool.build_loaded &&
+           cccc_comptime_tool.build_loaded() &&
+           !strncmp(name, "__builtin_build_", 16);
 }
 
 static int hook_ffi_check(VirtualMachine *vm, const void *func_ptr,
@@ -1702,6 +1704,43 @@ static void hook_ffi_result(VirtualMachine *vm, const void *func_ptr,
     cccc_comptime_after_call(vm, name, args, nargs, result);
 }
 
+static void *hook_unit_begin(VirtualMachine *vm, const char *name) {
+    CcComptimeUnit *u = malloc(sizeof *u);
+    if (!u)
+        error("out of memory for a comptime unit");
+    // A program that grows has no unit passes, like the REPL's.
+    cc_tooling(vm)->repl = true;
+    *u = cc_comptime_unit_begin(vm, arena_strdup(vm, name), CC_SESSION_INPUT);
+    return u;
+}
+
+static Token *hook_unit_tokens(VirtualMachine *vm, void *unit, Token *tok) {
+    return cc_comptime_unit_tokens(vm, unit, tok, true);
+}
+
+static bool hook_unit_parsed(VirtualMachine *vm, void *unit,
+                             const CcExprSnapshot *snap) {
+    return cc_comptime_unit_parsed(vm, unit, snap);
+}
+
+static void hook_unit_expand(VirtualMachine *vm, Obj *old_globals) {
+    cc_session_expand_macros(vm, old_globals, NULL);
+}
+
+static void hook_unit_commit(VirtualMachine *vm, void *unit, Token *tok) {
+    cc_comptime_unit_commit(vm, unit, tok);
+    free(unit);
+}
+
+static void hook_unit_abort(VirtualMachine *vm, void *unit) {
+    cc_comptime_unit_abort(vm, unit);
+}
+
+static void hook_unit_rollback(VirtualMachine *vm, void *unit) {
+    cc_comptime_unit_rollback(vm, unit);
+    free(unit);
+}
+
 static const ComptimeVmHooks comptime_vm_hooks = {
     .registry_init   = hook_registry_init,
     .registry_free   = hook_registry_free,
@@ -1715,9 +1754,37 @@ static const ComptimeVmHooks comptime_vm_hooks = {
     .ffi_check       = hook_ffi_check,
     .ffi_result      = hook_ffi_result,
     .quoted_arg_use  = cccc_quoted_arg_use,
+    .unit_begin      = hook_unit_begin,
+    .unit_tokens     = hook_unit_tokens,
+    .unit_parsed     = hook_unit_parsed,
+    .unit_expand     = hook_unit_expand,
+    .unit_end        = cc_session_comptime_end,
+    .unit_commit     = hook_unit_commit,
+    .unit_abort      = hook_unit_abort,
+    .unit_rollback   = hook_unit_rollback,
 };
 
-__attribute__((constructor)) static void install_comptime_vm_hooks(void) {
+CcComptimeTool cccc_comptime_tool;
+
+static pthread_once_t enable_once = PTHREAD_ONCE_INIT;
+
+static void enable_comptime(void) {
     cc_comptime_hooks_default = &comptime_vm_hooks;
+    cc_parse_site_default     = cccc_comptime_parse_site;
     cccc_register_private_headers();
+}
+
+bool cc_enable_comptime(void) {
+    pthread_once(&enable_once, enable_comptime);
+    return true;
+}
+
+bool cc_comptime_allow(VirtualMachine *vm, const char *classes) {
+    unsigned mask = 0;
+    char     bad[64];
+    if (!vm || !cc_tooling(vm) || !classes ||
+        !cccc_comptime_parse_classes(classes, &mask, bad, sizeof bad))
+        return false;
+    cc_tooling(vm)->comptime_allow |= mask;
+    return true;
 }

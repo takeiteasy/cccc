@@ -346,7 +346,8 @@ Token *cc_comptime_unit_tokens(VirtualMachine *vm, CcComptimeUnit *u,
         program.
  @return Whether there were any.
 */
-bool cc_comptime_unit_parsed(VirtualMachine *vm, CcComptimeUnit *u);
+bool cc_comptime_unit_parsed(VirtualMachine *vm, CcComptimeUnit *u,
+                             const CcExprSnapshot *snap);
 
 /*! @brief Keep a unit that succeeded; `tok` is what was parsed. */
 void cc_comptime_unit_commit(VirtualMachine *vm, CcComptimeUnit *u,
@@ -611,6 +612,18 @@ typedef struct {
 
 void cc_load_build_runtime(VirtualMachine *vm);
 bool cccc_build_runtime_loaded(void);
+
+/*!
+ @brief What the engine asks of the program around it. Empty in a host's; the
+        cccc command fills it in (comptime_tool.c).
+*/
+typedef struct {
+    bool (*build_loaded)(void); // a build script's natives may be called
+    const char *(*plugin_option)(const char *key);
+} CcComptimeTool;
+extern CcComptimeTool cccc_comptime_tool;
+
+void cccc_comptime_parse_site(VirtualMachine *vm, ParseSite *site);
 /*!
  @brief Run a [[cccc::build]] script's build graph.
  @param vm The CCCC instance.

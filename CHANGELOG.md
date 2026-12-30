@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Added
 
+- A host's program can use comptime code, and headers made of it such as `<cccc/derive.h>`: link `libcccc_comptime.a` (`make comptime`) and call `cc_enable_comptime` before `cc_new`. `cc_comptime_allow` is the host's `--comptime-allow`. See [embedding.md](docs/embedding.md#comptime).
 - A host can read what a program and its headers declare, with types, struct layouts and the values of constants and macros: `cc_get_declaration`, `cc_get_type` and `cc_get_member`. See [embedding.md](docs/embedding.md#declarations).
 - `cc_interrupt` stops a running `cc_call` or `cc_run` from a signal handler or another thread, and a handler can let it go on. `cc_interrupt_on_signal` ties it to Ctrl-C. See [embedding.md](docs/embedding.md#interrupts).
 - A host's program can use shared libraries: `cc_link_library`, or `#pragma cccc link` in its source, ties the functions and variables that the source declares to the library's. `cc_library_dir` and `cc_include_after` add places to look. See [embedding.md](docs/embedding.md#libraries).
@@ -41,6 +42,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Two definitions of one function in the same later source of a host's program are an error. The second one won.
 - `--emit=decls` crashed on a struct that points to itself. A struct or union behind a pointer is printed by its name, without its members.
 - `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.
 - The first source that a host compiles can call the functions of the POSIX headers, such as `getpid`.

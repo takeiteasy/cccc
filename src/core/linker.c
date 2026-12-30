@@ -533,9 +533,16 @@ typedef Token *(*Preprocess)(VirtualMachine *, const void *, const void *);
 
 static int compile_source(VirtualMachine *vm, Preprocess preprocess,
                           const void *a, const void *b) {
-    if (vm->has_program) {
+    // With the comptime engine, the first source is an addition too: to an
+    // empty program.
+    if (vm->has_program || vm->comptime_hooks) {
+        if (!vm->has_program)
+            cc_begin_program(vm);
         cc_compile_more(vm, preprocess, a, b);
-        return cc_has_errors(vm) ? -1 : 0;
+        if (cc_has_errors(vm))
+            return -1;
+        vm->has_program = true;
+        return 0;
     }
     Token *tok = preprocess(vm, a, b);
     if (cc_has_errors(vm))
@@ -584,8 +591,11 @@ static int compile_guarded(VirtualMachine *vm, Preprocess preprocess,
     // Guest threads can outlive the call that started them.
     if (!vm->has_program)
         return compile_caught(vm, preprocess, a, b);
-    CcHostEntry host = cccc_host_enter(vm);
-    int         rc   = compile_caught(vm, preprocess, a, b);
+    CcHostEntry  host  = cccc_host_enter(vm);
+    CcOuterFault fault = cccc_outer_fault_save(vm);
+    int          rc    = compile_caught(vm, preprocess, a, b);
+    if (host.call || !host.main)
+        cccc_outer_fault_restore(vm, fault);
     cccc_host_leave(vm, host);
     return rc;
 }

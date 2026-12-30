@@ -1009,6 +1009,8 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     bool is_reload = fn && fn->is_function && fn->is_definition &&
                      equal(tok, "{") && vm->compiler.allow_fn_redefinition &&
                      !is_nested;
+    if (is_reload && cc_defined_in_source(vm, fn))
+        error_tok(vm, dn.tok, "redefinition of '%s'", name_str);
     if (is_reload) {
         bool new_static =
             attr->is_static || (attr->is_inline && !attr->is_extern);

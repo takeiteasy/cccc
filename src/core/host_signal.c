@@ -497,6 +497,15 @@ static int eval_with_landing(VirtualMachine *vm, volatile Pc *current_pc,
     return rc;
 }
 
+void *cccc_run_guard_current(void) {
+    return run_guard();
+}
+
+void cccc_run_guard_restore(void *guard) {
+    if (__atomic_load_n(&catching, __ATOMIC_ACQUIRE))
+        run_guard_set(guard);
+}
+
 // Runs guest code, and ends the run as at any other fault if it crashes.
 static int eval_catching(VirtualMachine *vm, volatile Pc *current_pc) {
     RunGuard     guard  = {.vm = vm, .previous = run_guard()};
@@ -515,7 +524,7 @@ int vm_eval(VirtualMachine *vm) {
 
     bool contained         = vm->dbg.evaluating;
     bool debugger          = !contained && host_signal_debug_active(vm);
-    if (!debugger && !contained && !vm->comptime_depth)
+    if (!debugger && !contained && (!vm->comptime_depth || vm->embedded))
         return vm->embedded ? eval_catching(vm, &current_pc)
                             : eval_with_landing(vm, &current_pc, NULL);
 
@@ -589,6 +598,14 @@ int vm_eval(VirtualMachine *vm) {
 _Thread_local CcNativeCall cccc_native;
 
 void cccc_catch_faults(void) {}
+
+void *cccc_run_guard_current(void) {
+    return NULL;
+}
+
+void cccc_run_guard_restore(void *guard) {
+    (void)guard;
+}
 
 void *cccc_eval_landing_current(void) {
     return NULL;

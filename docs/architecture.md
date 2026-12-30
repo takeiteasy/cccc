@@ -34,9 +34,15 @@ The core reaches the layer through tables of functions only:
 `-Isrc/cccc`, so including a header of the layer is a compile error.
 `tests/smoke/core_seam.sh` fails when a core object needs a symbol the layer defines.
 
+The comptime engine is a library of its own for embedding hosts. It uses nothing else of
+the layer: the command hands it what it needs from there in `cccc_comptime_tool`
+(`src/cccc/comptime_tool.c`), and turns the engine on with a constructor. A host calls
+`cc_enable_comptime`, for which the core has a weak stand-in (`src/core/no_comptime.c`).
+
 | Build | Gives |
 |---|---|
 | `make lib`, `core_lib` in `build.c` | The core library |
+| `make comptime`, `comptime_lib` | The comptime engine, to link beside it |
 | `make lib MINIMAL=1`, `core_lib_minimal` | The same for embedding, without native output, the safety heap, the debugger and libbacktrace. `minimal_stubs.c` stands in, and `CCCC_BUILT_FLAGS` masks the flags it lacks |
 
 ## Two builds

@@ -9,6 +9,8 @@
 void  cccc_host_signal_unwind_thread(void);
 void *cccc_eval_landing_current(void);
 void  cccc_eval_landing_set(void *landing);
+void *cccc_run_guard_current(void);
+void  cccc_run_guard_restore(void *guard);
 _Noreturn void cccc_eval_landing_jump(void *landing);
 void           cccc_ffi_vm_set(VirtualMachine *vm);
 
@@ -66,6 +68,10 @@ void  walk_memo_reset(void);
 // An error raised inside is re-raised on the caller's stack. A call made from
 // that stack runs directly.
 void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg);
+// From a job on a large stack whose caller holds the VM's GIL: runs `fn` on the
+// caller's thread, which waits for the job. Returns false, having run nothing,
+// anywhere else. `fn` must return.
+bool cc_on_gil_thread(VirtualMachine *vm, void (*fn)(void *), void *arg);
 
 // Report "nesting too deep" at tok when the calling thread's stack is nearly
 // used up. Called at the recursion points of the parser.

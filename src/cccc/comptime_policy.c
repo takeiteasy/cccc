@@ -804,6 +804,13 @@ void cccc_comptime_enforce(VirtualMachine *vm, const void *func_ptr,
                                           : cccc_comptime_class_of(name);
     if (class_allowed(cc_tooling(vm)->comptime_allow, cls))
         return;
+    if (vm->embedded)
+        error("comptime call to '%s' denied (%s%s); the host can allow it "
+              "with cc_comptime_allow(vm, \"%s\")",
+              name ? name : "<anonymous>",
+              cls < 0 ? "not in any capability " : "",
+              cls < 0 ? "class" : cccc_comptime_class_name(cls),
+              cls < 0 ? "all" : cccc_comptime_class_name(cls));
     if (cls < 0)
         error("error: comptime call to '%s' denied (not in any capability "
               "class); "

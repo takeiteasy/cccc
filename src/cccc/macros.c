@@ -2086,6 +2086,16 @@ static void run_comptime_var_initializers(VirtualMachine *vm, Obj *macro_prog) {
         printf("__builtin_comptime_init completed.\n");
 }
 
+// For a host among its diagnostics, else to stderr.
+static void warn_comptime_var(VirtualMachine *vm, const ComptimeVar *cv,
+                              const char *problem) {
+    if (vm->embedded)
+        warn_tok(vm, cv->decl_tokens, CCCC_WARN_CPP, "comptime var '%s' %s",
+                 cv->name, problem);
+    else
+        fprintf(stderr, "Warning: comptime var '%s' %s\n", cv->name, problem);
+}
+
 static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
     for (ComptimeVar *cv = vm->compiler.comptime.comptime_vars; cv; cv = cv->next) {
         if (cv->is_evaluated)
@@ -2093,19 +2103,16 @@ static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
 
         Obj *obj = find_macro_global(macro_prog, cv->name);
         if (!obj) {
-            fprintf(stderr,
-                    "Warning: comptime var '%s' not found in macro program\n",
-                    cv->name);
+            warn_comptime_var(vm, cv, "not found in macro program");
             continue;
         }
 
         // Pointer vars create relocations — rejected at preprocess time, but
         // guard here too in case something slips through.
         if (obj_init(obj)->rel) {
-            fprintf(stderr,
-                    "Warning: comptime var '%s' has a relocation "
-                    "(pointer/string vars are not yet supported)\n",
-                    cv->name);
+            warn_comptime_var(vm, cv,
+                              "has a relocation (pointer/string vars are "
+                              "not yet supported)");
             continue;
         }
 
@@ -2116,11 +2123,10 @@ static void evaluate_comptime_vars(VirtualMachine *vm, Obj *macro_prog) {
             // into the data segment, so init_data is NULL — that is expected.
             // Non-routed vars (constant path): init_data must be present.
             if (!obj->init_data && !comptime_var_uses_init_fn(cv)) {
-                fprintf(stderr,
-                        "Warning: comptime struct/union var '%s' has a "
-                        "non-constant initializer that could not be routed "
-                        "through __builtin_comptime_init\n",
-                        cv->name);
+                warn_comptime_var(vm, cv,
+                                  "is a struct or union with a non-constant "
+                                  "initializer that could not be routed "
+                                  "through __builtin_comptime_init");
                 continue;
             }
 
@@ -4321,8 +4327,11 @@ bool cc_comptime_reload(VirtualMachine *vm, MacroFn *old_fns,
             return true;
         }
         cc_comptime_reload_rollback(vm, st);
-        fprintf(stderr, "error: %sthe comptime code does not compile\n",
-                prefix);
+        if (!vm->embedded)
+            fprintf(stderr, "error: %sthe comptime code does not compile\n",
+                    prefix);
+        else if (vm->error_count == errors)
+            error_vm(vm, "the comptime code does not compile");
         return false;
     }
     if (indexed)
@@ -7103,7 +7112,7 @@ void __builtin_register_constructor(Obj *fn) {
 }
 
 // The parser's comptime entry (see src/core/parse_site.c).
-static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
+void cccc_comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
     switch (site->kind) {
         case SITE_CONST_EXPR:
             site->node = comptime_expand_const(vm, site->node);
@@ -7137,8 +7146,4 @@ static void comptime_parse_site(VirtualMachine *vm, ParseSite *site) {
             cccc_comptime_handle_add(vm, site->ptr, site->handle_kind);
             break;
     }
-}
-
-__attribute__((constructor)) static void install_parse_site(void) {
-    cc_parse_site_default = comptime_parse_site;
 }

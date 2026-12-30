@@ -901,13 +901,9 @@ static int repl_run_unit(VirtualMachine *vm, const char *text, bool decls_only,
         Node        *expr_node = NULL;
         ReplUnitKind kind      = cc_parse_repl_unit(vm, tok, &expr_node);
 
-        if (cc_comptime_unit_parsed(vm, &unit) && kind == REPL_UNIT_EMPTY)
+        if (cc_comptime_unit_parsed(vm, &unit, &snap) &&
+            kind == REPL_UNIT_EMPTY)
             kind = REPL_UNIT_DECL;
-
-        for (int i = 0; i < snap.num_uninit; i++)
-            if (cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] &&
-                snap.uninit[i].obj->init_data)
-                snap.uninit[i].obj->init_added = true;
 
         if (expand_macros)
             cc_pass_input_new(vm,

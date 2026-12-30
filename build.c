@@ -524,10 +524,23 @@ BuildTarget *core_lib(Builder *ctx) {
                          false);
 }
 
-// The core with its tables, libffi and libbacktrace inside, exporting what
-// cccc.h declares (make shared).
+static const char *const comptime_sources[] = {
+    "src/cccc/macros.c",          "src/cccc/reflection.c",
+    "src/cccc/syntax.c",          "src/cccc/comptime_args.c",
+    "src/cccc/comptime_policy.c", "src/cccc/comptime_unit.c", NULL};
+
+// The comptime engine, for hosts that call cc_enable_comptime (make comptime).
+// Its header table is in libembedded.a.
 @build
-BuildTarget *core_lib_shared(Builder *ctx) {
+BuildTarget *comptime_lib(Builder *ctx) {
+    BuildTarget *lib = StaticLib(ctx, "cccc_comptime");
+    for (int i = 0; comptime_sources[i]; i++)
+        AddSource(lib, comptime_sources[i]);
+    add_cccc_flags(ctx, lib, make_libbacktrace(ctx));
+    return lib;
+}
+
+static BuildTarget *make_core_shared(Builder *ctx, bool comptime) {
     bool         mac = strcmp(BuildHost(ctx), "darwin") == 0;
     BuildTarget *t   = DynamicLib(ctx, "cccc_core");
     AddSourcesGlob(t, "src/core/*.c");
@@ -536,12 +549,30 @@ BuildTarget *core_lib_shared(Builder *ctx) {
     ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
     ExcludeSource(t, "src/core/shim_table.c");
     ExcludeSource(t, "src/core/minimal_stubs.c");
+    if (comptime) {
+        ExcludeSource(t, "src/core/no_comptime.c");
+        for (int i = 0; comptime_sources[i]; i++)
+            AddSource(t, comptime_sources[i]);
+    }
     add_cccc_flags(ctx, t, make_libbacktrace(ctx));
     AddCFlag(t, "-fPIC");
     AddCFlag(t, "-fvisibility=hidden");
     // The archives inside are built with every symbol visible.
     AddLdFlag(t, mac ? "-Wl,-exported_symbol,_cc_*" : "-Wl,--exclude-libs,ALL");
     return t;
+}
+
+// The core with its tables, libffi and libbacktrace inside, exporting what
+// cccc.h declares (make shared).
+@build
+BuildTarget *core_lib_shared(Builder *ctx) {
+    return make_core_shared(ctx, false);
+}
+
+// The same with the comptime engine (make shared COMPTIME=1).
+@build
+BuildTarget *core_lib_shared_comptime(Builder *ctx) {
+    return make_core_shared(ctx, true);
 }
 
 // tests/smoke/core_shared.sh: a host that loads the library by name.
@@ -811,14 +842,20 @@ BuildTarget *clean(Builder *ctx) {
 // RunCustom shell has no variables or exit-code capture to accumulate a
 // fail flag across commands the way the Makefile's `for` loop does.
 
+static void add_host_test_run(char *cmd, size_t cap, BuildTarget *t) {
+    size_t len = strlen(cmd);
+    snprintf(cmd + len, cap - len, "%senv CCCC_NO_CONFIG=1 %s </dev/null",
+             len ? " && " : "", TargetOutput(t));
+}
+
 static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
                                     BuildTarget *cccc) {
     const char **files = GlobFiles(ctx, "tests/host/test_*.c");
     BuildTarget *tests[256];
     int          n = 0;
-    char         cmd[8192];
+    char         cmd[16384];
     cmd[0] = '\0';
-    for (int i = 0; files[i] && n < 256; i++) {
+    for (int i = 0; files[i] && n < 255; i++) {
         const char *path  = files[i];
         const char *slash = strrchr(path, '/');
         const char *base  = slash ? slash + 1 : path;
@@ -834,13 +871,20 @@ static BuildTarget *make_host_tests(Builder *ctx, BuildTarget *bt,
         add_cccc_sources(ctx, t);
         ExcludeSource(t, "src/cccc/main.c");
         add_cccc_flags(ctx, t, bt);
-
-        if (n > 0)
-            strncat(cmd, " && ", sizeof(cmd) - strlen(cmd) - 1);
-        strncat(cmd, "env CCCC_NO_CONFIG=1 ", sizeof(cmd) - strlen(cmd) - 1);
-        strncat(cmd, TargetOutput(t), sizeof(cmd) - strlen(cmd) - 1);
-        strncat(cmd, " </dev/null", sizeof(cmd) - strlen(cmd) - 1);
+        add_host_test_run(cmd, sizeof cmd, t);
         tests[n++] = t;
+
+        // Those have the comptime engine; a host may link the core alone.
+        if (!strncmp(base, "test_embed_", 11)) {
+            strcat(name, "_core");
+            t = Executable(ctx, name);
+            SetOutput(t, name);
+            AddSource(t, path);
+            LinkWith(t, make_core_lib(ctx, bt, "-O0", false, NULL, false));
+            add_cccc_flags(ctx, t, bt);
+            add_host_test_run(cmd, sizeof cmd, t);
+            tests[n++] = t;
+        }
     }
     if (n == 0) {
         fprintf(stderr,

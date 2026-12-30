@@ -58,17 +58,23 @@ typedef struct {
     void          (*fn)(void *);
     void           *arg;
     volatile bool   failed;
+    bool            caller_holds_gil;
+    pthread_mutex_t lock;
+    pthread_cond_t  changed;
+    void          (*call)(void *); // for the caller to run, under `lock`
+    void           *call_arg;
+    bool            done;
 } LargeStackJob;
 
-static _Thread_local bool      t_on_large_stack;
+static _Thread_local LargeStackJob *t_job;
 static _Thread_local uintptr_t t_stack_floor;
 static _Thread_local bool      t_stack_floor_known;
 
 static void *large_stack_thread(void *p) {
     LargeStackJob *job = p;
     jmp_buf        jb;
-    t_on_large_stack = true;
-    cc_embed_vm      = job->embed_vm;
+    t_job       = job;
+    cc_embed_vm = job->embed_vm;
     if (job->vm->error_jmp_buf)
         job->vm->error_jmp_buf = &jb;
     if (setjmp(jb) == 0)
@@ -77,15 +83,56 @@ static void *large_stack_thread(void *p) {
         job->failed = true;
         walk_memo_reset();
     }
+    pthread_mutex_lock(&job->lock);
+    job->done = true;
+    pthread_cond_broadcast(&job->changed);
+    pthread_mutex_unlock(&job->lock);
     return NULL;
 }
 
+// Waits for the job's end, running what it asks for meanwhile.
+static void serve_job(LargeStackJob *job) {
+    pthread_mutex_lock(&job->lock);
+    while (!job->done) {
+        if (!job->call) {
+            pthread_cond_wait(&job->changed, &job->lock);
+            continue;
+        }
+        pthread_mutex_unlock(&job->lock);
+        job->call(job->call_arg);
+        pthread_mutex_lock(&job->lock);
+        job->call = NULL;
+        pthread_cond_broadcast(&job->changed);
+    }
+    pthread_mutex_unlock(&job->lock);
+}
+
+bool cc_on_gil_thread(VirtualMachine *vm, void (*fn)(void *), void *arg) {
+    LargeStackJob *job = t_job;
+    if (!job || job->vm != vm || !job->caller_holds_gil)
+        return false;
+    pthread_mutex_lock(&job->lock);
+    job->call_arg = arg;
+    job->call     = fn;
+    pthread_cond_broadcast(&job->changed);
+    while (job->call)
+        pthread_cond_wait(&job->changed, &job->lock);
+    pthread_mutex_unlock(&job->lock);
+    return true;
+}
+
 void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
-    if (t_on_large_stack) {
+    if (t_job) {
         fn(arg);
         return;
     }
-    LargeStackJob  job   = {.vm = vm, .embed_vm = cc_embed_vm, .fn = fn, .arg = arg};
+    LargeStackJob  job   = {.vm               = vm,
+                            .embed_vm         = cc_embed_vm,
+                            .fn               = fn,
+                            .arg              = arg,
+                            .caller_holds_gil = cccc_gil_held(vm),
+                            .lock             = PTHREAD_MUTEX_INITIALIZER,
+                            .changed          = PTHREAD_COND_INITIALIZER};
     jmp_buf       *saved = vm->error_jmp_buf;
     // A failed job can leave these pointing at scopes on its freed stack.
     Scope *scope      = vm->compiler.scope;
@@ -103,7 +150,10 @@ void cc_on_large_stack(VirtualMachine *vm, void (*fn)(void *), void *arg) {
         fn(arg);
         return;
     }
+    serve_job(&job);
     pthread_join(tid, NULL);
+    pthread_cond_destroy(&job.changed);
+    pthread_mutex_destroy(&job.lock);
     vm->error_jmp_buf = saved;
     if (job.failed) {
         vm->compiler.scope              = scope;

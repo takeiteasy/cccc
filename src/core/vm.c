@@ -633,6 +633,19 @@ static void clear_fault_text(VirtualMachine *vm) {
     vm->fault_text_len = 0;
 }
 
+CcOuterFault cccc_outer_fault_save(VirtualMachine *vm) {
+    return (CcOuterFault){vm->runtime_fault, vm->runtime_fault_op,
+                          vm->runtime_fault_pc, vm->dbg.host_fault_signal};
+}
+
+void cccc_outer_fault_restore(VirtualMachine *vm, CcOuterFault f) {
+    vm->runtime_fault         = f.fault;
+    vm->runtime_fault_op      = f.op;
+    vm->runtime_fault_pc      = f.pc;
+    vm->dbg.host_fault_signal = f.signal;
+    clear_fault_text(vm);
+}
+
 const char *cc_fault_message(VirtualMachine *vm) {
     return vm && vm->fault_text ? vm->fault_text : "";
 }
@@ -1746,6 +1759,7 @@ void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p) {
     p->callback_frame        = t_callback_frame;
     p->eval_landing          = cccc_eval_landing_current();
     p->slot_saves            = cccc_slot_saves;
+    p->run_guard             = cccc_run_guard_current();
 }
 
 void cccc_unwind_point_restore_state(VirtualMachine       *vm,
@@ -1759,6 +1773,7 @@ static void unwind_point_restore_chains(const CcUnwindPoint *p) {
     t_callback_frame = p->callback_frame;
     cccc_eval_landing_set(p->eval_landing);
     cccc_slot_saves = p->slot_saves;
+    cccc_run_guard_restore(p->run_guard);
 }
 
 void cccc_unwind_point_resume(VirtualMachine *vm, const CcUnwindPoint *p) {
@@ -3177,8 +3192,29 @@ static void fenv_barrier_end(int saved_round) {
     fesetround(saved_round);
 }
 
-int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
-                    void *setup_data, long long *ret, bool *failed) {
+static _Thread_local CcNestedCall *cccc_nested_calls;
+
+// Comptime code in a host's program: how it ends is the compile's to report,
+// not the host's or the outer call's.
+static int eval_for_host(VirtualMachine *vm) {
+    CcNestedCall call = {.vm = vm, .outer = cccc_nested_calls};
+    cccc_catch_faults();
+    cccc_nested_calls = &call;
+    int rc            = vm_eval(vm);
+    cccc_nested_calls = call.outer;
+    if (!call.exited && !call.interrupted)
+        return rc;
+    cccc_thread_exit_end();
+    Token *tok = vm->compiler.comptime.macro_call_tok;
+    if (!tok)
+        error_vm(vm, call.exited ? "comptime code ended the program"
+                                 : "comptime code was interrupted");
+    error_tok(vm, tok, call.exited ? "comptime code ended the program"
+                                   : "comptime code was interrupted");
+}
+
+static int run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
+                        void *setup_data, long long *ret, bool *failed) {
     // A compile-time run holds no GIL; a thread the comptime code starts
     // hands it back and forth. Everything below is the running thread's.
     bool took_gil = !cccc_gil_held(vm);
@@ -3235,8 +3271,12 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     // may be paused below it, so put everything back first.
     CcUnwindPoint unwind;
     cccc_unwind_point_save(vm, &unwind);
-    VirtualMachine *saved_ffi_vm = cccc_current_ffi_vm();
-    jmp_buf        *outer        = vm->error_jmp_buf;
+    CcNativeCall    native = cccc_native;
+    jmp_buf        *outer  = vm->error_jmp_buf;
+    CcNestedCall   *calls  = cccc_nested_calls;
+    // cc_interrupt reaches a host's comptime code, which can loop forever.
+    VirtualMachine *interruptible =
+        vm->embedded ? cccc_interruptible_begin(vm) : NULL;
     jmp_buf         jb;
     volatile int    eval_rc = 0;
     *failed                 = false;
@@ -3244,14 +3284,17 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
         eval_rc = vm_eval(vm);
     } else if (setjmp(jb) == 0) {
         vm->error_jmp_buf = &jb;
-        eval_rc           = vm_eval(vm);
+        eval_rc           = vm->embedded ? eval_for_host(vm) : vm_eval(vm);
     } else {
         *failed = true;
         unwind_point_restore_chains(&unwind);
-        cccc_ffi_vm_set(saved_ffi_vm);
+        cccc_native       = native;
+        cccc_nested_calls = calls;
         heap_marks_truncate_to(vm, base_sp);
     }
     vm->error_jmp_buf = outer;
+    if (vm->embedded)
+        cccc_interruptible_end(vm, interruptible);
     if (cccc_thread_take_fault())
         eval_rc = -1;
     // A thread of this run (or an outer one) failed; a fault it hit is the
@@ -3291,6 +3334,30 @@ int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
     if (*failed && !outer)
         exit(1);
     return eval_rc;
+}
+
+typedef struct {
+    VirtualMachine *vm;
+    Pc              entry;
+    CcRunSetup      setup;
+    void           *setup_data;
+    long long      *ret;
+    bool           *failed;
+    int             rc;
+} ComptimeJob;
+
+static void comptime_job(void *p) {
+    ComptimeJob *j = p;
+    j->rc = run_comptime(j->vm, j->entry, j->setup, j->setup_data, j->ret,
+                         j->failed);
+}
+
+int cc_run_comptime(VirtualMachine *vm, Pc entry, CcRunSetup setup,
+                    void *setup_data, long long *ret, bool *failed) {
+    ComptimeJob job = {vm, entry, setup, setup_data, ret, failed, 0};
+    if (!cc_on_gil_thread(vm, comptime_job, &job))
+        comptime_job(&job);
+    return job.rc;
 }
 
 static void read_run_result(VirtualMachine *vm, CcRunResult *result) {
@@ -3836,8 +3903,6 @@ static bool call_pending_constructors(VirtualMachine *vm) {
     return true;
 }
 
-static _Thread_local CcNestedCall *cccc_nested_calls;
-
 CcNestedCall *cccc_nested_call_current(const VirtualMachine *vm) {
     CcNestedCall *call = cccc_nested_calls;
     while (call && call->vm != vm)
@@ -4143,6 +4208,9 @@ VirtualMachine *cc_new(uint32_t flags) {
     vm->exit_ends_run                = true;
     vm->embedded                     = true;
     vm->compiler.test.entry_optional = true;
+    // Comptime code calls the library before its headers register it.
+    if (vm->comptime_hooks)
+        cc_load_stdlib(vm);
     return vm;
 }
 

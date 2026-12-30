@@ -111,26 +111,37 @@ typedef struct {
     const void     *a, *b;
     CcExprSnapshot *snap;
     CcCodeMark     *mark;
+    void           *unit; // the comptime engine's
+    Token          *tok;
 } MoreJob;
 
 static void compile_more_job(void *p) {
     MoreJob        *j   = p;
     VirtualMachine *vm  = j->vm;
-    Token          *tok = cc_drop_emit_markers(j->preprocess(vm, j->a, j->b));
+    const ComptimeVmHooks *ct = vm->comptime_hooks;
+    Token *tok = j->preprocess(vm, j->a, j->b);
     cc_stop_after_errors(vm, 0);
-    Node *expr;
-    switch (cc_parse_repl_unit(vm, tok, &expr)) {
-    case REPL_UNIT_EMPTY:
-        cc_link_program(vm, vm->compiler.globals);
-        return;
-    case REPL_UNIT_DECL:
-        break;
-    default:
-        error_tok(vm, expr->tok, "expected a declaration, not an expression");
+    if (ct) {
+        tok = ct->unit_tokens(vm, j->unit, tok);
+        cc_stop_after_errors(vm, 0);
     }
+    j->tok = tok = cc_drop_emit_markers(tok);
+    Node        *expr;
+    ReplUnitKind kind = cc_parse_repl_unit(vm, tok, &expr);
+    if (ct && ct->unit_parsed(vm, j->unit, j->snap) && kind == REPL_UNIT_EMPTY)
+        kind = REPL_UNIT_DECL;
+    if (kind != REPL_UNIT_EMPTY && kind != REPL_UNIT_DECL)
+        error_tok(vm, expr->tok, "expected a declaration, not an expression");
     cc_stop_after_errors(vm, 0);
+    if (ct) {
+        if (kind == REPL_UNIT_DECL)
+            ct->unit_expand(vm, j->snap->globals_head);
+        ct->unit_end(vm);
+        cc_stop_after_errors(vm, 0);
+    }
     cc_link_program(vm, vm->compiler.globals);
-    cc_repl_compile_new_marked(vm, j->snap->globals_head, j->mark);
+    if (kind == REPL_UNIT_DECL)
+        cc_repl_compile_new_marked(vm, j->snap->globals_head, j->mark);
 }
 
 static void add_new_functions(VirtualMachine *vm, const CcExprSnapshot *snap) {
@@ -152,6 +163,27 @@ static void add_new_functions(VirtualMachine *vm, const CcExprSnapshot *snap) {
     free(fns);
 }
 
+bool cc_defined_in_source(VirtualMachine *vm, const Obj *fn) {
+    const CcExprSnapshot *start = vm->compiler.source_start;
+    if (!start)
+        return false;
+    for (Obj *o = vm->compiler.globals; o && o != start->globals_head;
+         o = o->next)
+        if (o == fn)
+            return true;
+    for (int i = 0; i < start->num_bodiless; i++)
+        if (start->bodiless[i] == fn)
+            return true;
+    return false;
+}
+
+void cc_begin_program(VirtualMachine *vm) {
+    Token *eof = tokenize_string(vm, "<start>", "");
+    convert_pp_tokens(vm, eof);
+    parse(vm, eof);
+    cc_repl_compile_new(vm, NULL);
+}
+
 void cc_compile_more(VirtualMachine *vm,
                      Token *(*preprocess)(VirtualMachine *, const void *,
                                           const void *),
@@ -164,13 +196,19 @@ void cc_compile_more(VirtualMachine *vm,
     Obj                *locals   = vm->compiler.locals;
     bool                redefine = vm->compiler.allow_fn_redefinition;
     jmp_buf             jb;
-    MoreJob job = {vm, preprocess, a, b, &snap, &mark};
     CcLinkState         linked   = cc_link_state(vm);
+
+    const ComptimeVmHooks *ct = vm->comptime_hooks;
+    MoreJob job = {vm, preprocess, a, b, &snap, &mark, NULL, NULL};
+    // Both preprocess callbacks take the source's name first.
+    if (ct)
+        job.unit = ct->unit_begin(vm, a);
 
     vm->error_jmp_buf                  = &jb;
     vm->compiler.current_fn            = NULL;
     vm->compiler.locals                = NULL;
-    vm->compiler.allow_fn_redefinition = true;
+    vm->compiler.allow_fn_redefinition = vm->has_program;
+    vm->compiler.source_start          = &snap;
     volatile bool failed               = true;
     if (setjmp(jb) == 0) {
         cc_on_large_stack(vm, compile_more_job, &job);
@@ -178,17 +216,26 @@ void cc_compile_more(VirtualMachine *vm,
     }
     vm->error_jmp_buf                  = outer;
     vm->compiler.allow_fn_redefinition = redefine;
+    vm->compiler.source_start          = NULL;
     vm->compiler.current_fn            = fn;
     vm->compiler.locals                = locals;
     if (failed) {
-        // First the code: it is found by the refused functions' addresses.
+        if (ct) {
+            ct->unit_abort(vm, job.unit);
+            ct->unit_end(vm);
+        }
+        // Before the globals: it is found by the refused functions' addresses.
         cc_code_discard(vm, &mark);
+        if (ct)
+            ct->unit_rollback(vm, job.unit);
         cc_expr_snapshot_restore(vm, &snap);
         cc_preprocessor_restore(vm, pp);
         cc_link_restore(vm, linked);
     } else {
         cc_patch_new_cdata_relocs(vm, linked.data_relocs);
         add_new_functions(vm, &snap);
+        if (ct)
+            ct->unit_commit(vm, job.unit, job.tok);
         cc_expr_snapshot_discard(&snap);
         cc_preprocessor_discard(&pp);
     }

@@ -25,7 +25,7 @@ cc_free(vm);
 
 `./cccc build build.c core_lib` (or `make lib`) builds the core as a static library with no `src/cccc` headers on its include path. Link it with libffi, the std table archive and `-pthread` (`-lm` on Linux). `./cccc build build.c embed_example` does all of that for the example.
 
-For a host that loads libraries at run time, such as another language's foreign-function interface, `make shared` (or `./cccc build build.c core_lib_shared`) builds `libcccc_core.dylib` or `libcccc_core.so`. It needs no other library of cccc's and exports only what `cccc.h` declares.
+For a host that loads libraries at run time, such as another language's foreign-function interface, `make shared` (or `./cccc build build.c core_lib_shared`) builds `libcccc_core.dylib` or `libcccc_core.so`. It needs no other library of cccc's and exports only what `cccc.h` declares. Source with [comptime code](#comptime) needs one more library.
 
 Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the public API and keeps `VirtualMachine` opaque.
 
@@ -43,6 +43,8 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | `cc_include` / `cc_include_after` | Add a header directory, before or after all others |
 | `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when there is no `main` or any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults, `CC_CALL_EXITED` when it ends the program |
+| `cc_enable_comptime()` | Let programs use [comptime code](#comptime); false without the engine |
+| `cc_comptime_allow(vm, "fs")` | Let comptime code do more than compute |
 | `cc_interrupt(vm)` | Stop the running call from a signal handler or another thread; see [Interrupts](#interrupts) |
 | `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
 
@@ -218,6 +220,37 @@ After a `cc_call` that exits, globals keep their values, handlers stay registere
 
 On a thread the guest code started, `exit` ends that thread and the running call.[^exit-thread] Between calls it ends only the thread.
 
+## Comptime
+
+The core has no comptime engine. Without it, `[[cccc::comptime]]`, `#pragma cccc comptime` and headers such as `<cccc/derive.h>` are errors that say so. To use them, link the engine and turn it on before `cc_new`:
+
+```c
+cc_enable_comptime();                    // false when the engine is not linked
+VirtualMachine *vm = cc_new(0);
+cc_compile_string(vm, "p.c",
+    "#include <cccc/derive/equality.h>\n"
+    "@equals typedef struct { int x, y; } Point;\n"
+    "int same(Point *a, Point *b) { return *a == *b; }");
+```
+
+| Library | Command | In `build.c` |
+|---|---|---|
+| `libcccc_comptime.a`, linked before the core | `make comptime` | `comptime_lib` |
+| The shared library with the engine inside | `make shared COMPTIME=1` | `core_lib_shared_comptime` |
+
+The engine needs the full core, not the [minimal library](#minimal-library). It is on for every VM made after the call, and those VMs know all [standard functions](#libraries) from the start, also without their headers.
+
+Later sources see the comptime functions and variables of earlier ones. A source with an error leaves none behind.
+
+Comptime code runs in the host's process while `cc_compile_string` runs:
+
+| Comptime code | Result |
+|---|---|
+| Calls a function outside the [safe set](comptime-policy.md), such as `fopen` | A compile error, unless `cc_comptime_allow(vm, "fs")` allows its class |
+| Calls `exit` or `abort` | A compile error |
+| Uses a [bad pointer](#bad-pointers) | A compile error where a call would have a fault; otherwise the process ends |
+| Runs when `cc_interrupt` is called | A compile error, unless the [handler](#interrupts) lets it go on |
+
 ## Minimal library
 
 For a host that only needs to compile and run C (a game, say), `make lib MINIMAL=1` (or `./cccc build build.c core_lib_minimal`) builds `libcccc_core_min.a` without:
@@ -233,7 +266,7 @@ Link it the same way as the full library. It has about 23% less code (1.37 MB ag
 
 ## What the core leaves out
 
-The comptime engine, test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library.
+Test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library. The [comptime engine](#comptime) is a library of its own.
 
 [^reports]: Leaks (`CCCC_MEMORY_LEAK_DETECT`) are listed on stdout when the VM is freed. Data races and lock-order reports (`CCCC_THREAD_SAFETY`) go to stderr, as they do not end the run.
 [^handlers]: They run on the thread's alternate signal stack if the host gave it one.

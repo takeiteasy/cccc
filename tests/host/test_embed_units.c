@@ -121,6 +121,10 @@ static void redefinition(void) {
     add(vm, "int count(int unused) { return calls; }\n");
     CHECK(call(vm, "count", 0) == 13);
     refuse(vm, "long f(long n) { return n; }\n", "different signature");
+    refuse(vm, "int d(int n) { return 1; }\nint d(int n) { return 2; }\n",
+           "redefinition of 'd'");
+    refuse(vm, "int f(int n) { return 1; }\nint f(int n) { return 2; }\n",
+           "redefinition of 'f'");
     CHECK(call(vm, "g", 1) == 60);
     cc_free(vm);
 }

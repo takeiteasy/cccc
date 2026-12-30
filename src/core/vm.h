@@ -1014,6 +1014,7 @@ typedef struct Compiler {
     // Fuzzing / compile-only mode
     bool compile_only; // If true, compile to bytecode but do not require main()
                        // or execute (used by AFL++ and other fuzzers)
+    const struct CcExprSnapshot *source_start; // what cc_compile_more adds to
     bool allow_fn_redefinition; // REPL/cc_redefine_function: a second function
                                 // definition reloads the first
 } Compiler;

@@ -254,6 +254,7 @@ typedef struct MissedLookup {
 typedef void (*ParseSiteFn)(VirtualMachine *vm, ParseSite *site);
 extern ParseSiteFn cc_parse_site_default; // installed by the comptime engine
 
+struct CcExprSnapshot;
 // What the VM asks of the comptime engine while comptime code runs. A NULL
 // table leaves the VM with no comptime; the engine installs one, as it does
 // the ParseSiteFn.
@@ -285,6 +286,23 @@ typedef struct ComptimeVmHooks {
                        long long *result);
     // An evaluated `$k` of a quote template: the node to parse on with.
     struct Node *(*quoted_arg_use)(VirtualMachine *vm, struct Node *use);
+
+    // The comptime side of adding a unit of source to a live program, in the
+    // order cc_compile_more calls it. `unit` is what unit_begin returned;
+    // commit or rollback frees it.
+    void *(*unit_begin)(VirtualMachine *vm, const char *name);
+    // Builds the unit's comptime code; returns the tokens to parse.
+    struct Token *(*unit_tokens)(VirtualMachine *vm, void *unit,
+                                 struct Token *tok);
+    // Adds what expansion generated; returns whether there was any.
+    bool (*unit_parsed)(VirtualMachine *vm, void *unit,
+                        const struct CcExprSnapshot *snap);
+    void (*unit_expand)(VirtualMachine *vm, struct Obj *old_globals);
+    void (*unit_end)(VirtualMachine *vm); // no more comptime; may repeat
+    void (*unit_commit)(VirtualMachine *vm, void *unit, struct Token *tok);
+    // After an error: abort, end, the caller drops the code, rollback.
+    void (*unit_abort)(VirtualMachine *vm, void *unit);
+    void (*unit_rollback)(VirtualMachine *vm, void *unit);
 } ComptimeVmHooks;
 extern const ComptimeVmHooks *cc_comptime_hooks_default;
 

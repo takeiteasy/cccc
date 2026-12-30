@@ -31,7 +31,10 @@ int main(int argc, char **argv) {
     USE(cc_get_diagnostic);
     USE(cc_register_cfunc);
     USE(cc_call);
+    USE(cc_enable_comptime);
 
+    if (p_cc_enable_comptime() != (argc > 2))
+        return fprintf(stderr, "FAIL: the comptime engine\n"), 1;
     int             ok = 1;
     long long       ret = 0;
     CcDiagnostic    d = {0};
@@ -58,6 +61,16 @@ int main(int argc, char **argv) {
                 "a missing header comes back");
     ok &= check(p_cc_call(vm, "f", NULL, &ret, NULL) == 0 && ret == 42,
                 "the program still runs");
+    if (argc > 2)
+        ok &= check(
+            p_cc_compile_string(
+                vm, "d.c",
+                "#pragma cccc comptime include <cccc/reflection.h>\n"
+                "[[cccc::comptime]] Node *n(void) {"
+                " return MakeIntLiteral(7); }\n"
+                "int seven(void) { return n(); }\n") == 0 &&
+                p_cc_call(vm, "seven", NULL, &ret, NULL) == 0 && ret == 7,
+            "comptime code runs");
     p_cc_free(vm);
     return ok ? 0 : 1;
 }

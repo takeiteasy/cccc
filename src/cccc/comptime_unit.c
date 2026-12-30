@@ -1,5 +1,6 @@
-// The comptime side of adding one unit of source to a live program, for the REPL
-// and `fix`: what it saves, the steps around the parse, and the undoing.
+// The comptime side of adding one unit of source to a live program, for the
+// REPL, `fix` and embedding hosts: what it saves, the steps around the parse,
+// and the undoing.
 
 #include "tooling.h"
 
@@ -56,7 +57,13 @@ Token *cc_comptime_unit_tokens(VirtualMachine *vm, CcComptimeUnit *u,
     return tok;
 }
 
-bool cc_comptime_unit_parsed(VirtualMachine *vm, CcComptimeUnit *u) {
+bool cc_comptime_unit_parsed(VirtualMachine *vm, CcComptimeUnit *u,
+                             const CcExprSnapshot *snap) {
+    for (int i = 0; i < snap->num_uninit; i++)
+        if (cc_tooling(vm)->num_passes[CC_PASS_VARIABLE] &&
+            snap->uninit[i].obj->init_data)
+            snap->uninit[i].obj->init_added = true;
+
     // The parse takes over the statics the calls named.
     Obj *generated = vm->compiler.comptime.macro_globals;
     vm->compiler.comptime.macro_globals = u->macro_globals;

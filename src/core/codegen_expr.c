@@ -2051,7 +2051,9 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
 
             // When CCCC_VM_HEAP is set, route malloc/free/calloc/realloc
             // through VM heap opcodes instead of system allocators via FFI.
-            if (vm->flags & CCCC_VM_HEAP) {
+            // Comptime code may touch only VM memory.
+            if (vm->flags & CCCC_VM_HEAP ||
+                vm->compiler.comptime.in_macro_mode) {
                 if (is_extern_func_name(node->lhs, "malloc")) {
                     if (!node->args)
                         error_tok(vm, node->tok,

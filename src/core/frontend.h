@@ -346,6 +346,12 @@ void cc_repl_compile_new(VirtualMachine *vm, Obj *old_head);
 */
 void cc_add_program_functions(VirtualMachine *vm, Obj **fns, int count);
 
+// Whether the source that cc_compile_more is adding defines `fn`.
+bool cc_defined_in_source(VirtualMachine *vm, const Obj *fn);
+
+// Opens an empty program for cc_compile_more to add the first source to.
+void cc_begin_program(VirtualMachine *vm);
+
 /*!
  @brief Parse and compile the source `preprocess` returns into a VM whose
            program is compiled, and may be running; the caller holds the
@@ -460,7 +466,7 @@ typedef struct {
     CleanupChainNode     *cur_cleanup_chain;
 } CcParseTransient;
 
-typedef struct {
+typedef struct CcExprSnapshot {
     CcParseTransient transient;
     Scope        *scope;
     HashMap       var_map_snap;

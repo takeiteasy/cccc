@@ -388,6 +388,16 @@ typedef struct {
     bool        main;
 } CcHostEntry;
 CcHostEntry cccc_host_enter(VirtualMachine *vm);
+// The running call's faults, kept apart from those of comptime code that a
+// compile inside it runs.
+typedef struct {
+    bool        fault;
+    const char *op;
+    Pc          pc;
+    int         signal;
+} CcOuterFault;
+CcOuterFault cccc_outer_fault_save(VirtualMachine *vm);
+void         cccc_outer_fault_restore(VirtualMachine *vm, CcOuterFault f);
 void cccc_host_leave(VirtualMachine *vm, CcHostEntry entry);
 // Runs guest function `fn_value` on a host thread with no guest frame (a
 // library's own thread), giving the thread a stack and thread-local storage
@@ -507,6 +517,7 @@ typedef struct {
     void       *callback_frame;
     void       *eval_landing;
     CcSlotSave *slot_saves;
+    void       *run_guard;
 } CcUnwindPoint;
 
 void cccc_unwind_point_save(VirtualMachine *vm, CcUnwindPoint *p);

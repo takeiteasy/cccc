@@ -235,7 +235,9 @@ const char *__builtin_gensym(const char *prefix) {
 
 CC_BUILTIN_CSTR(__builtin_plugin_option, 1);
 const char *__builtin_plugin_option(const char *key) {
-    return cccc_plugin_opt_get(key);
+    return cccc_comptime_tool.plugin_option
+               ? cccc_comptime_tool.plugin_option(key)
+               : NULL;
 }
 
 CC_BUILTIN(__builtin_ast_current_token, 0);

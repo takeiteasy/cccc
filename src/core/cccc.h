@@ -823,6 +823,23 @@ int cc_dlopen(VirtualMachine *vm, const char *lib_path);
 int cc_load_libc(VirtualMachine *vm);
 
 /*!
+ @brief Let the programs of VMs made from now on use comptime code.
+ @details Needs the engine: link libcccc_comptime.a before libcccc_core.a, or
+          use a shared library built with it. Call it before cc_new.
+ @return False when this program does not have the engine.
+*/
+bool cc_enable_comptime(void);
+
+/*!
+ @brief Let comptime code call functions outside the safe set.
+ @param vm The VM, made after cc_enable_comptime.
+ @param classes A comma-separated list as for the command's --comptime-allow,
+                such as "fs,process". It adds to what is allowed.
+ @return False, changing nothing, for an unknown class or a VM without comptime.
+*/
+bool cc_comptime_allow(VirtualMachine *vm, const char *classes);
+
+/*!
  @brief Execute the compiled program within the VM.
  @param vm The VM, holding compiled bytecode.
  @param argc Argument count to pass to the program's main().

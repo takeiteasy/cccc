@@ -20,7 +20,7 @@ cccc run --comptime-allow=all prog.c     # everything the VM registers
 | `thread` | Threads and locks | `thrd_create`, `mtx_lock` |
 | `all` | Every class, plus functions no class lists | |
 
-`--comptime-allow` takes a comma-separated list and can be repeated. An unknown class is an error.
+`--comptime-allow` takes a comma-separated list and can be repeated. An unknown class is an error. A program that [embeds cccc](embedding.md#comptime) calls `cc_comptime_allow(vm, "fs,process")` instead.
 
 ## When a call is denied
 
