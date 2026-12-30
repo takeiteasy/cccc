@@ -247,6 +247,7 @@ typedef struct {
     long long code_addr; // Address in text_seg where the function starts
     int       priority;  // CCCC_NO_INIT_PRIORITY unless explicitly given
     int       seq;       // Declaration order, for a stable sort tie-break
+    bool      ran;       // a constructor: in the current run
 } CCCCInitEntry;
 
 typedef struct MemberAlias {
@@ -351,7 +352,7 @@ typedef struct {
             *test_setups; // Linked list of [[cccc::test_setup/teardown]] records
         BuildTargetFnRecord *
             build_target_fns; // Linked list of [[cccc::build]] factory names
-        bool  entry_optional; // The program needs no entry function (a build script)
+        bool  entry_optional; // The program needs no entry function
         bool  testing_mode;  // True when running under --testing (no main required)
         char *current_suite; // Active suite path ("a/b/c") set by nested #pragma
                              // cccc suite begin
@@ -1281,6 +1282,7 @@ struct VirtualMachine {
     bool                 fault_ends_process;
     void               (*on_fault_exit)(int status);
     bool                 run_faulted; // some part of the program has faulted
+    bool                 has_program; // the host has compiled into the VM
     bool                 compile_failed; // the host's first compile did; no code to run
     bool                 keeps_fault_text; // fault reports go to fault_text
     char                *fault_text; // NULL when nothing was reported

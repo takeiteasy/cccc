@@ -541,6 +541,28 @@ static void sort_init_entries(CCCCInitEntry *list, int count, bool ascending) {
     }
 }
 
+static void add_init_entries(VirtualMachine *vm, Obj *fn, int seq) {
+    CCCCInitEntry e = {.code_addr = obj_fn(fn)->code_addr,
+                       .priority  = obj_attr(fn)->init_priority,
+                       .seq       = seq};
+    if (fn->is_constructor) {
+        PATCH_GROW(vm, ctor_list, ctor_count, ctor_capacity);
+        vm->compiler.ctor_list[vm->compiler.ctor_count++] = e;
+    }
+    if (fn->is_destructor) {
+        PATCH_GROW(vm, dtor_list, dtor_count, dtor_capacity);
+        vm->compiler.dtor_list[vm->compiler.dtor_count++] = e;
+    }
+}
+
+static const char *entry_name(const VirtualMachine *vm) {
+    return vm->compiler.entry_name ? vm->compiler.entry_name : "main";
+}
+
+static bool is_entry_function(const VirtualMachine *vm, const Obj *fn) {
+    return fn->is_function && !strcmp(fn->name, entry_name(vm));
+}
+
 // Allocate the RETBUF rotating pool (struct/union/wide-_BitInt
 // returns) at the current end of the data segment. Idempotent -- guarded on
 // slot 0 being unset -- so it is safe to call from gen()'s whole-program
@@ -827,47 +849,47 @@ void gen(VirtualMachine *vm, Obj *prog) {
     // reset the lists each time rather than appending across runs.
     vm->compiler.ctor_count = 0;
     vm->compiler.dtor_count = 0;
-    {
-        int seq = 0;
-        for (Obj *fn = prog; fn; fn = fn->next) {
-            if (!fn->is_function)
-                continue;
-            if (fn->is_constructor) {
-                PATCH_GROW(vm, ctor_list, ctor_count, ctor_capacity);
-                CCCCInitEntry *e =
-                    &vm->compiler.ctor_list[vm->compiler.ctor_count++];
-                e->code_addr = obj_fn(fn)->code_addr;
-                e->priority  = obj_attr(fn)->init_priority;
-                e->seq       = seq;
-            }
-            if (fn->is_destructor) {
-                PATCH_GROW(vm, dtor_list, dtor_count, dtor_capacity);
-                CCCCInitEntry *e =
-                    &vm->compiler.dtor_list[vm->compiler.dtor_count++];
-                e->code_addr = obj_fn(fn)->code_addr;
-                e->priority  = obj_attr(fn)->init_priority;
-                e->seq       = seq;
-            }
-            seq++;
-        }
-    }
+    int seq = 0;
+    for (Obj *fn = prog; fn; fn = fn->next)
+        if (fn->is_function)
+            add_init_entries(vm, fn, seq++);
     sort_init_entries(vm->compiler.ctor_list, vm->compiler.ctor_count, true);
     sort_init_entries(vm->compiler.dtor_list, vm->compiler.dtor_count, false);
 
-    // Find entry function and store its address in text_seg[0]
-    const char *entry =
-        vm->compiler.entry_name ? vm->compiler.entry_name : "main";
-    for (Obj *fn = prog; fn; fn = fn->next) {
-        if (fn->is_function &&
-            strncmp(fn->name, entry, strlen(entry) + 1) == 0) {
+    for (Obj *fn = prog; fn; fn = fn->next)
+        if (is_entry_function(vm, fn)) {
             vm->text_seg[0] = obj_fn(fn)->code_addr;
             return;
         }
-    }
 
     if (!vm->compiler.compile_only && !vm->compiler.test.testing_mode &&
         !vm->compiler.test.entry_optional)
-        error("%s() function not found", entry);
+        error("%s() function not found", entry_name(vm));
+}
+
+static int last_init_seq(const CCCCInitEntry *list, int count) {
+    int last = -1;
+    for (int i = 0; i < count; i++)
+        if (list[i].seq > last)
+            last = list[i].seq;
+    return last;
+}
+
+void cc_add_program_functions(VirtualMachine *vm, Obj **fns, int count) {
+    Compiler *c    = &vm->compiler;
+    int       ctor = last_init_seq(c->ctor_list, c->ctor_count);
+    int       dtor = last_init_seq(c->dtor_list, c->dtor_count);
+    int       seq  = (ctor > dtor ? ctor : dtor) + 1;
+    for (int i = 0; i < count; i++) {
+        // What a redefinition replaces jumps to the new body.
+        if (obj_fn(fns[i])->reload_of)
+            continue;
+        add_init_entries(vm, fns[i], seq++);
+        if (is_entry_function(vm, fns[i]))
+            vm->text_seg[0] = obj_fn(fns[i])->code_addr;
+    }
+    sort_init_entries(c->ctor_list, c->ctor_count, true);
+    sort_init_entries(c->dtor_list, c->dtor_count, false);
 }
 
 // A function whose body this unit supplies. Besides the Objs prepended since

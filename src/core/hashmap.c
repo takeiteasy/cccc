@@ -468,3 +468,27 @@ void hashmap_foreach(HashMap *map, HashMapIterator iter, void *user_data) {
             break; // User requested stop
     }
 }
+
+HashMap hashmap_snapshot_borrowed(const HashMap *map) {
+    HashMap snap = *map;
+    if (map->capacity > 0) {
+        snap.buckets = malloc((size_t)map->capacity * sizeof(HashEntry));
+        if (!snap.buckets) {
+            fprintf(stderr,
+                    "FATAL: out of memory in hashmap_snapshot_borrowed\n");
+            exit(1);
+        }
+        memcpy(snap.buckets, map->buckets,
+               (size_t)map->capacity * sizeof(HashEntry));
+    }
+    return snap;
+}
+
+void hashmap_discard_borrowed(HashMap *snap) {
+    free(snap->buckets);
+}
+
+void hashmap_restore_borrowed(HashMap *map, HashMap snapshot) {
+    free(map->buckets); // only the bucket array is owned; keys are borrowed
+    *map = snapshot;
+}

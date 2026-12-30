@@ -1,6 +1,6 @@
 # Embedding the core
 
-Link the compiler and VM into a host program, compile C source at run time, and call it.
+Link the compiler and VM into a host program, compile C source at run time, and call it. The source needs no `main`, and more can be added while the program lives.
 
 ## Example
 
@@ -25,6 +25,8 @@ cc_free(vm);
 
 `./cccc build build.c core_lib` (or `make lib`) builds the core as a static library with no `src/cccc` headers on its include path. Link it with libffi, the std table archive and `-pthread` (`-lm` on Linux). `./cccc build build.c embed_example` does all of that for the example.
 
+For a host that loads libraries at run time, such as another language's foreign-function interface, `make shared` (or `./cccc build build.c core_lib_shared`) builds `libcccc_core.dylib` or `libcccc_core.so`. It needs no other library of cccc's and exports only what `cccc.h` declares.
+
 Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the public API and keeps `VirtualMachine` opaque.
 
 ## API
@@ -32,16 +34,47 @@ Include `cccc.h` only, with `-Isrc/core` on the include path. It holds the publi
 | Call | Does |
 |---|---|
 | `cc_new(flags)` / `cc_free(vm)` | Make and free a VM |
-| `cc_compile_file` / `cc_compile_string` | Compile into the VM; -1 on any error, fatal ones included |
+| `cc_compile_file` / `cc_compile_string` | Compile into the VM, or add to what it holds; -1 on any error, fatal ones included |
 | `cc_get_diagnostic(vm, i, &d)` / `cc_diagnostic_count` | Read the errors and warnings of the last compile |
 | `cc_print_all_errors` | Print them to stderr |
 | `cc_fault_message(vm)` | The report of the last fault, or `""` |
 | `cc_register_cfunc` | Make a host function callable from guest code |
-| `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when any part of the program faults, threads and `atexit` handlers included |
+| `cc_run(vm, argc, argv)` | Run `main` and the program's constructors and destructors; -1 when there is no `main` or any part of the program faults, threads and `atexit` handlers included |
 | `cc_call(vm, name, args, &ret, &fret)` | Call a function by name; -1 when it is missing or faults, `CC_CALL_EXITED` when it ends the program |
 | `cc_set_exit_ends_process(vm, true)` | Let `exit` and `abort` in guest code end the host |
 
-`cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
+`cc_call` takes up to 8 integer and 8 floating arguments in registers, and further words in `CcArgs.stack`. The first call runs the constructors, and the first one after a later compile the new ones; destructors and `atexit` handlers run only through `cc_run`. Globals and thread-locals keep their values from call to call; `cc_run` resets thread-locals only.
+
+## Adding code
+
+Compile again into the same VM to add to the program:
+
+```c
+cc_compile_string(vm, "a.c", "int rate = 3;\nint pay(int h) { return h * rate; }");
+cc_call(vm, "pay", &hours, &ret, NULL);
+
+cc_compile_string(vm, "b.c", "int twice(int h) { return pay(h) * 2; }");   // sees a.c
+cc_compile_string(vm, "c.c", "int pay(int h) { return h * rate + 1; }");   // replaces pay
+cc_call(vm, "twice", &hours, &ret, NULL);                                  // uses the new pay
+```
+
+| Later source | Result |
+|---|---|
+| Uses a type, macro, function or variable of an earlier one | Works, `static` ones included: all share one file scope |
+| Defines a function again | Replaces it for all callers and function pointers |
+| Defines a function again with another signature | Error |
+| Calls a function that nothing defines yet | Error, also in the first compile |
+| Has an error | -1, and the program stays as it was: functions, variables and macros |
+| Has an expression at file scope | Error |
+| Adds a thread-local variable while guest threads run | Error |
+
+Variables keep their values. Functions registered with `cc_register_cfunc` between compiles are visible to the next one.
+
+A *first* compile that fails leaves the VM unusable. Compile an empty string first when the source may be wrong, as in an interactive host.
+
+## Limitations
+
+A host function that guest code calls must not use `cc_call` or `cc_run` on the same VM: the outer call then returns wrong values (#693).
 
 ## Errors
 
@@ -55,7 +88,7 @@ if (cc_compile_string(vm, "score.c", source) != 0) {
 }
 ```
 
-`severity` is 0 for an error and 1 for a warning. An error without a position has a `NULL` file and line 0. After a failed compile, `cc_call`, `cc_run` and further compiles return -1: free the VM and make a new one.
+`severity` is 0 for an error and 1 for a warning. An error without a position has a `NULL` file and line 0. After a failed first compile, `cc_call`, `cc_run` and further compiles return -1: free the VM and make a new one. A later compile that fails [changes nothing](#adding-code).
 
 When `cc_call` or `cc_run` returns -1 because the guest code faulted, `cc_fault_message` has the report, such as a division by zero. It lasts until the next run or call.[^reports]
 

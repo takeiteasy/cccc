@@ -33,6 +33,11 @@
 extern "C" {
 #endif
 
+// The shared library exports these declarations and hides the rest.
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)
+#endif
+
 /*!
  @brief Bitwise flags for CCCC runtime features.
  @details
@@ -347,18 +352,23 @@ void cc_set_exit_ends_process(VirtualMachine *vm, bool on);
 
 /*!
  @brief Preprocess, parse and compile one C source file into the VM.
+ @details Nothing runs, and the source needs no main. Another call adds to the
+          program: it sees the types, macros, functions and variables of the
+          earlier ones and may define a function again, with the same
+          signature, for the earlier callers too.
  @param vm The VM.
  @param path The source file.
- @return 0, or -1 on any error; cc_get_diagnostic says which. After a failure
-         the VM compiles nothing more, and cc_call and cc_run return -1.
+ @return 0, or -1 on any error; cc_get_diagnostic says which. A failed call
+         adds nothing. When it is the first, the VM compiles nothing more, and
+         cc_call and cc_run return -1.
 */
 int cc_compile_file(VirtualMachine *vm, const char *path);
 
 /*!
  @brief Preprocess, parse and compile C source held in memory.
  @param vm The VM.
- @param name The name diagnostics report for the source.
- @param source The source text (NUL-terminated).
+ @param name The name diagnostics report for the source; copied.
+ @param source The source text (NUL-terminated); copied.
  @return As cc_compile_file.
 */
 int cc_compile_string(VirtualMachine *vm, const char *name, const char *source);
@@ -645,9 +655,9 @@ int cc_load_libc(VirtualMachine *vm);
  @param vm The VM, holding compiled bytecode.
  @param argc Argument count to pass to the program's main().
  @param argv Argument vector (NUL-terminated array of strings).
- @return Program exit code returned by main(), or -1 when a runtime error
-         stopped any part of the program: main(), a callback, a thread, a
-         constructor or an atexit handler.
+ @return Program exit code returned by main() or given to exit(), or -1 when
+         there is no main() or a runtime error stopped any part of the program:
+         main(), a callback, a thread, a constructor or an atexit handler.
 */
 int cc_run(VirtualMachine *vm, int argc, char **argv);
 
@@ -663,17 +673,23 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv);
 
 /*!
  @brief Call a compiled function by name as a top-level run.
+ @details First runs the constructors that have not run yet: all of them on the
+          first call, the new ones after a later compile. Destructors and
+          atexit handlers do not run.
  @param vm The VM, holding compiled bytecode.
  @param name The function to call.
  @param args Its arguments, or NULL for none.
- @param ret Receives the integer return value; may be NULL.
+ @param ret Receives the integer return value, or the exit status; may be NULL.
  @param fret Receives the floating return value; may be NULL.
- @return 0, or -1 when the function is missing or the call faults. The first
-         call runs the program's constructors; destructors and atexit
-         handlers do not run.
+ @return 0, CC_CALL_EXITED when the guest code ended itself, or -1 when the
+         function is missing or the call faults.
 */
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
             long long *ret, double *fret);
+
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 
 #ifdef __cplusplus
 }
