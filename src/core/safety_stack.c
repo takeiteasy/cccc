@@ -99,63 +99,68 @@ static void frame_epoch_truncate_to(VirtualMachine *vm, long long *new_bp) {
         frame_epoch_pop(vm);
 }
 
-// ---- control-flow integrity (--safety=cfi) ----
+// ---- saved registers (--safety=stack-canaries) ----
 //
-// FRMENT records the return address a frame entered with and FRMEXIT compares
-// it with the slot as the frame leaves, so an overwritten return address is
-// caught before LEV3 jumps through it. Entries are keyed by bp: a tail call
-// reuses the frame (its callee pushes a fresh entry at the same bp), and
-// longjmp and the debugger drop the frames they discard.
+// A write can jump over the canary to the saved bp or the return address.
+// FRMENT records both and FRMEXIT compares them before LEV3 uses them. Entries
+// are keyed by bp: a tail call reuses the frame (its callee pushes a fresh
+// entry at the same bp), and longjmp and the debugger drop the frames they
+// discard.
 
-static void cfi_shadow_push(VirtualMachine *vm) {
-    ShadowStack *sh = &vm->cfi_shadow;
-    while (sh->count > 0 && sh->bps[sh->count - 1] <= vm->bp)
-        sh->count--; // a dead frame at or below this one
+static void saved_links_push(VirtualMachine *vm) {
+    SavedLinks *sl = &vm->saved_links;
+    while (sl->count > 0 && sl->at[sl->count - 1].bp <= vm->bp)
+        sl->count--; // a dead frame at or below this one
     if (vm->bp + 1 >= vm->initial_sp)
         return; // entered from the host: no return slot
-    if (sh->count == sh->capacity) {
-        int         cap   = sh->capacity ? sh->capacity * 2 : 64;
-        long long **nbps  = realloc(sh->bps, (size_t)cap * sizeof *nbps);
-        if (nbps)
-            sh->bps = nbps;
-        long long *nrets = realloc(sh->rets, (size_t)cap * sizeof *nrets);
-        if (nrets)
-            sh->rets = nrets;
-        if (!nbps || !nrets)
+    if (sl->count == sl->capacity) {
+        int   cap = sl->capacity ? sl->capacity * 2 : 64;
+        void *at  = realloc(sl->at, (size_t)cap * sizeof *sl->at);
+        if (!at)
             return; // unchecked frame
-        sh->capacity = cap;
+        sl->at       = at;
+        sl->capacity = cap;
     }
-    sh->bps[sh->count]  = vm->bp;
-    sh->rets[sh->count] = vm->bp[1];
-    sh->count++;
+    typeof(*sl->at) *link = &sl->at[sl->count++];
+    link->bp              = vm->bp;
+    link->caller_bp       = vm->bp[0];
+    link->ret             = vm->bp[1];
 }
 
-static int cfi_shadow_check(VirtualMachine *vm) {
-    ShadowStack *sh = &vm->cfi_shadow;
-    if (sh->count == 0 || sh->bps[sh->count - 1] != vm->bp)
-        return 0;
-    sh->count--;
-    long long expected = sh->rets[sh->count];
-    long long actual   = vm->bp[1];
-    if (expected == actual)
-        return 0;
-    printf("\n========== CFI VIOLATION ==========\n");
-    printf("Control flow integrity violation detected!\n");
-    printf("Expected return address: 0x%llx\n", expected);
-    printf("Actual return address:   0x%llx\n", actual);
-    printf("Current PC offset:       %lld\n", (long long)vm->pc);
-    printf("This indicates a ROP attack or stack corruption.\n");
-    printf("====================================\n");
+static int stack_overflow_report(VirtualMachine *vm, const char *what,
+                                 long long expected, long long found) {
+    printf("\n========== STACK OVERFLOW DETECTED ==========\n");
+    printf("%s\n", what);
+    printf("Expected: 0x%llx\n", expected);
+    printf("Found:    0x%llx\n", found);
+    printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+           (long long)vm->pc);
+    printf("This indicates a stack buffer overflow.\n");
+    printf("=============================================\n");
     return -1;
+}
+
+static int saved_links_check(VirtualMachine *vm) {
+    SavedLinks *sl = &vm->saved_links;
+    if (sl->count == 0 || sl->at[sl->count - 1].bp != vm->bp)
+        return 0;
+    typeof(*sl->at) *link = &sl->at[--sl->count];
+    if (vm->bp[0] != link->caller_bp)
+        return stack_overflow_report(vm, "Saved frame pointer overwritten!",
+                                     link->caller_bp, vm->bp[0]);
+    if (vm->bp[1] != link->ret)
+        return stack_overflow_report(vm, "Return address overwritten!",
+                                     link->ret, vm->bp[1]);
+    return 0;
 }
 
 // Retire every frame below `new_bp` (longjmp, or the debugger's return).
 void cc_safety_frames_unwind(VirtualMachine *vm, long long *new_bp) {
     if (vm->frame_epochs.count)
         frame_epoch_truncate_to(vm, new_bp);
-    ShadowStack *sh = &vm->cfi_shadow;
-    while (sh->count > 0 && sh->bps[sh->count - 1] < new_bp)
-        sh->count--;
+    SavedLinks *sl = &vm->saved_links;
+    while (sl->count > 0 && sl->at[sl->count - 1].bp < new_bp)
+        sl->count--;
 }
 
 // The epoch of a range a live frame uses but does not track.
@@ -241,15 +246,14 @@ static int cc_op_FRMENT(VirtualMachine *vm) {
     if (word & FRMENT_CANARY) {
         for (int i = spill - 1; i >= 0; i--)
             vm->bp[-2 - i] = vm->bp[-1 - i];
-        vm->bp[-1] = vm->stack_canary;
+        vm->bp[-1] = STACK_CANARY;
+        saved_links_push(vm);
     }
-    // Only a frame with a tagged or recorded local needs an epoch. Every frame
-    // exit pops by bp, so frames that skip the push stay in step.
-    if (word & FRMENT_CFI)
-        cfi_shadow_push(vm);
     if ((vm->flags & CCCC_UNINIT_DETECTION) && vm->init_state.used > 0)
         for (long long *a = vm->sp; a < vm->bp; a++) // the new frame's slots
             hashmap_delete_int(&vm->init_state, (long long)a);
+    // Only a frame with a tagged or recorded local needs an epoch. Every frame
+    // exit pops by bp, so frames that skip the push stay in step.
     if (word & FRMENT_EPOCH)
         frame_epoch_push(vm, vm->bp, ++vm->frame_epoch_counter, 0);
     if (ranges && (vm->flags & CCCC_DANGLING_DETECT)) {
@@ -260,49 +264,20 @@ static int cc_op_FRMENT(VirtualMachine *vm) {
             stack_interval_insert(vm, lo, lo + r->size, EPOCH_IN_USE);
         }
     }
-
-    if (vm->flags & CCCC_STACK_INSTR) {
-        // Past 75% of the initial stack is a warning, or an error under
-        // stack-errors.
-        long long used = (char *)vm->initial_sp - (char *)vm->sp;
-        if (used > (long long)(vm->poolsize * sizeof(long long) * 3 / 4)) {
-            if (vm->flags & CCCC_STACK_INSTR_ERRORS) {
-                printf("\n===========================================\n");
-                printf("STACK OVERFLOW: Stack usage exceeded 75%% threshold\n");
-                printf("  Stack used: %lld bytes\n", used);
-                printf("  Stack size: %lld bytes\n",
-                       (long long)(vm->poolsize * sizeof(long long)));
-                printf("===========================================\n");
-                return -1;
-            } else if (vm->debug_vm) {
-                printf("WARNING: Stack usage %lld bytes exceeds threshold\n",
-                       used);
-            }
-        }
-    }
     return 0;
 }
 
 // FRMEXIT [flags]: runs before the frame is torn down by LEV3 or CALLT.
 static int cc_op_FRMEXIT(VirtualMachine *vm) {
     long long flags = cc_read_word(vm);
-    if ((flags & FRMEXIT_CANARY) && (vm->flags & CCCC_STACK_CANARIES) &&
-        vm->bp[-1] != vm->stack_canary) {
-        printf("\n========== STACK OVERFLOW DETECTED ==========\n");
-        printf("Stack canary corrupted!\n");
-        printf("Expected: 0x%llx\n", vm->stack_canary);
-        printf("Found:    0x%llx\n", vm->bp[-1]);
-        printf("PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("This indicates a stack buffer overflow.\n");
-        printf("=============================================\n");
-        return -1;
-    }
     if (flags & FRMEXIT_EPOCH)
         frame_epoch_pop_if_owner(vm);
-    if (flags & FRMEXIT_CFI)
-        return cfi_shadow_check(vm);
-    return 0;
+    if (!(flags & FRMEXIT_CANARY) || !(vm->flags & CCCC_STACK_CANARIES))
+        return 0;
+    if (vm->bp[-1] != (long long)STACK_CANARY)
+        return stack_overflow_report(vm, "Stack canary corrupted!",
+                                     STACK_CANARY, vm->bp[-1]);
+    return saved_links_check(vm);
 }
 
 // The epoch of the range holding `ptr`.

@@ -215,13 +215,15 @@ typedef struct {
     int                 capacity;
 } FrameEpochs;
 
-/*! @brief CFI shadow call stack: the return address each frame entered with. */
+/*! @brief The saved bp and return address each live frame entered with. */
 typedef struct {
-    long long **bps;  // bp of each frame, innermost last
-    long long  *rets; // parallel: its return address at entry
-    int         count;
-    int         capacity;
-} ShadowStack;
+    struct {
+        long long *bp; // of the frame, innermost last
+        long long  caller_bp, ret;
+    }  *at;
+    int count;
+    int capacity;
+} SavedLinks;
 
 /*! @brief Memory a frame uses: `size` bytes from slot `offset` of its bp. */
 typedef struct {

@@ -1,6 +1,6 @@
-// CCCC_FLAGS: --safety=cfi
-// longjmp discards frames without running their exits; the shadow stack
-// stays in step for the calls that follow.
+// CCCC_FLAGS: --safety=stack-canaries
+// longjmp discards frames without running their exits; the saved
+// registers on record stay in step for the calls that follow.
 #include <setjmp.h>
 
 static jmp_buf env;

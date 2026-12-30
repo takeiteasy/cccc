@@ -4,7 +4,7 @@ Runtime detection of common C bugs in the VM, from no overhead to maximum checki
 
 ```sh
 ./cccc run -2 program.c                       # a level
-./cccc run -1 --safety=cfi,uaf program.c      # a level plus detectors
+./cccc run -1 --safety=uaf,uninit program.c   # a level plus detectors
 ./cccc run --safety=bounds,-leaks program.c   # -name removes one
 ```
 
@@ -31,7 +31,7 @@ Each level adds detectors and cost. `-2` suits development and testing.
 |---|---|---|---|
 | `overflow` | `-1` | Signed integer overflow, division by zero | [safety-overflow.md](safety-overflow.md) |
 | `format` | `-1` | `printf`-family calls whose format and arguments disagree | [safety-overflow.md](safety-overflow.md#format-strings) |
-| `stack-canaries` | `-1` | A stack buffer overrun that reaches the frame's canary | [safety-dangling.md](safety-dangling.md#stack-canaries) |
+| `stack-canaries` | `-1` | A stack buffer overrun that reaches the frame's canary, saved frame pointer or return address | [safety-dangling.md](safety-dangling.md#stack-canaries) |
 | `heap-canaries` | `-1` | A heap buffer overrun or underrun, found at `free` | [safety-memory.md](safety-memory.md#heap-canaries) |
 | `leaks` | `-1` | Heap blocks still allocated at exit | [safety-memory.md](safety-memory.md#leaks) |
 | `bounds` | `-2` | Array and pointer accesses past an object's size | [safety-bounds.md](safety-bounds.md) |
@@ -42,10 +42,6 @@ Each level adds detectors and cost. `-2` suits development and testing.
 | `dangling` | `-3` | A pointer to a local used after its frame returned or its block ended | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
 | `alignment` | `-3` | Misaligned loads and stores | [safety-bounds.md](safety-bounds.md#alignment) |
 | `arith` | `-3` | Arithmetic on `&x` that leaves `x` | [safety-bounds.md](safety-bounds.md#pointer-arithmetic) |
-| `stack` | `-3` | Stack use above 75% | [safety-dangling.md](safety-dangling.md#stack-use) |
-| `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-use) |
-| `random-canaries` | `-3` | A fresh random canary value per run | [safety-dangling.md](safety-dangling.md#stack-canaries) |
-| `cfi` | `-3` | An overwritten return address | [safety-dangling.md](safety-dangling.md#control-flow-integrity) |
 | `uaf-keep` | `-3` | Extends `uaf`: freed blocks are not reused | [safety-memory.md](safety-memory.md#keeping-freed-blocks) |
 | `pointers` | | A group: `bounds`, `uaf` and `types` | |
 
@@ -104,6 +100,6 @@ The last write to a key wins. An explicit `-N` or `--safety=` on the command lin
 | [safety-bounds.md](safety-bounds.md) | Bounds, alignment, pointer arithmetic |
 | [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
 | [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |
-| [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers, stack use, CFI |
+| [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers |
 | [safety-threads.md](safety-threads.md) | Safety with threads, `-fthread-safety`, floating-point traps |
 | [vm-opcodes-safety.md](vm-opcodes-safety.md) | The safety opcodes |

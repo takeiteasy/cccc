@@ -926,7 +926,7 @@ void cccc_exec_state_save(VirtualMachine *vm, ExecState *state) {
     state->frame_allocs    = vm->frame_allocs;
     state->frame_epoch_counter = vm->frame_epoch_counter;
     state->frame_epochs        = vm->frame_epochs;
-    state->cfi_shadow          = vm->cfi_shadow;
+    state->saved_links         = vm->saved_links;
     state->live_epochs         = vm->live_epochs;
     state->stack_intervals     = vm->stack_intervals;
     state->comptime_frames = vm->comptime_frames;
@@ -954,7 +954,7 @@ void cccc_exec_state_restore(VirtualMachine *vm, const ExecState *state) {
     vm->frame_allocs    = state->frame_allocs;
     vm->frame_epoch_counter = state->frame_epoch_counter;
     vm->frame_epochs        = state->frame_epochs;
-    vm->cfi_shadow          = state->cfi_shadow;
+    vm->saved_links         = state->saved_links;
     vm->live_epochs         = state->live_epochs;
     vm->stack_intervals     = state->stack_intervals;
     vm->comptime_frames = state->comptime_frames;
@@ -1016,9 +1016,8 @@ void cccc_exec_state_release_stack(VirtualMachine *vm, ExecState *state) {
     free(state->frame_epochs.epochs);
     free(state->frame_epochs.depths);
     free(state->stack_intervals.iv);
-    free(state->cfi_shadow.bps);
-    free(state->cfi_shadow.rets);
-    state->cfi_shadow      = (ShadowStack){0};
+    free(state->saved_links.at);
+    state->saved_links     = (SavedLinks){0};
     state->frame_epochs    = (FrameEpochs){0};
     state->stack_intervals = (StackIntervals){0};
     for (int i = 0; i < state->frame_allocs.count; i++)
@@ -1220,8 +1219,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     memset(vm, 0, sizeof(VirtualMachine));
 
     // Set runtime flags
-    vm->flags        = flags & CCCC_BUILT_FLAGS;
-    vm->stack_canary = STACK_CANARY;
+    vm->flags = flags & CCCC_BUILT_FLAGS;
 
     vm->compiler.parse_site = cc_parse_site_default;
     vm->comptime_hooks      = cc_comptime_hooks_default;
@@ -1314,8 +1312,7 @@ void cc_init(VirtualMachine *vm, uint32_t flags) {
     vm->heap_marks    = (HeapMarks){0};
     vm->frame_allocs  = (FrameAllocs){0};
 
-    vm->stack_high_water     = 0;
-    vm->vla_depth            = 0;
+    vm->vla_depth     = 0;
 
     vm->dynlibs         = NULL;
     vm->dynlib_count    = 0;
@@ -1819,8 +1816,7 @@ void cc_destroy(VirtualMachine *vm) {
     free(vm->frame_epochs.bps);
     free(vm->frame_epochs.epochs);
     free(vm->frame_epochs.depths);
-    free(vm->cfi_shadow.bps);
-    free(vm->cfi_shadow.rets);
+    free(vm->saved_links.at);
     free(vm->stack_intervals.iv);
     free(vm->frame_ranges.at);
     free(vm->compiler.frame_ranges.at);

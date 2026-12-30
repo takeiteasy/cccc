@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --safety=cfi
+// CCCC_FLAGS: --safety=stack-canaries
 // A guest comparator called back from the host qsort has no VM caller.
 #include <stdlib.h>
 

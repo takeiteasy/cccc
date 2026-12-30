@@ -2011,7 +2011,6 @@ int main(int argc, const char *argv[]) {
     }
     vm.compiler.native_mode             = (compile_format == COMPILE_NATIVE);
     vm.compiler.cli_flags_mask          = cli_flags_mask;
-    cc_safety_seed_canary(&vm);
     vm.compiler.vm_flags_ignored_in =
         compile_format == COMPILE_NATIVE ? "native"
         : dump_expanded_only ? (emit_generated_only ? "--emit=lowered"

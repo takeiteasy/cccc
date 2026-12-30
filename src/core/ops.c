@@ -2352,21 +2352,21 @@ static void frame_allocs_push(VirtualMachine *vm, void *ptr) {
 static void heap_canary_arm(VirtualMachine *vm, void *ptr, size_t size) {
     heap_alloc_resize(vm->heap_alloc, ptr, size);
     heap_alloc_set_canary(vm->heap_alloc, ptr, true);
-    memcpy((char *)ptr + size, &vm->stack_canary, CANARY_BYTES);
+    memcpy((char *)ptr + size, &(long long){STACK_CANARY}, CANARY_BYTES);
 }
 
 // Reports (and returns true) when the canary after `b`'s bytes was overwritten.
 static bool heap_canary_corrupt(VirtualMachine *vm, const HeapBlockInfo *b) {
     long long rear;
     memcpy(&rear, b->base + b->requested, CANARY_BYTES);
-    if (rear == vm->stack_canary)
+    if (rear == (long long)STACK_CANARY)
         return false;
     printf("\n========== HEAP CANARY CORRUPTED ==========\n");
     printf("Rear canary overwritten: heap overflow past allocation at "
            "0x%llx\n",
            (long long)b->base);
     printf("Allocation size: %zu bytes\n", b->requested);
-    printf("Expected: 0x%llx\n", vm->stack_canary);
+    printf("Expected: 0x%llx\n", STACK_CANARY);
     printf("Found:    0x%llx\n", rear);
     printf("===========================================\n");
     return true;

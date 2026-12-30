@@ -97,8 +97,7 @@ extern CleanupScopeEntry *g_cleanup_scope;
 // only when none of these is set.
 #define CCCC_FUSION_UNSAFE_FLAGS                                               \
     (CCCC_POINTER_CHECKS | CCCC_TYPE_CHECKS | CCCC_OVERFLOW_CHECKS |           \
-     CCCC_UNINIT_DETECTION | CCCC_STACK_INSTR | CCCC_INVALID_ARITH |           \
-     CCCC_ALIGNMENT_CHECKS)
+     CCCC_UNINIT_DETECTION | CCCC_INVALID_ARITH | CCCC_ALIGNMENT_CHECKS)
 
 // Registers of a fused indexed access: base + index * scale + offset.
 typedef struct {
@@ -227,8 +226,7 @@ void emit_scopeout(VirtualMachine *vm, int depth);
 // Whether functions get FRMENT after ENT3 (and FRMEXIT on the way out).
 static inline bool frame_safety_enabled(VirtualMachine *vm) {
     return (vm->flags & (CCCC_STACK_CANARIES | CCCC_DANGLING_DETECT |
-                         CCCC_INVALID_ARITH | CCCC_STACK_INSTR |
-                         CCCC_UNINIT_DETECTION | CCCC_CFI)) != 0;
+                         CCCC_INVALID_ARITH | CCCC_UNINIT_DETECTION)) != 0;
 }
 // Slots bp[-1] reserves for the stack canary (0 or 1).
 static inline int frame_canary_bias(VirtualMachine *vm) {

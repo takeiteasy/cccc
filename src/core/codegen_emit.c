@@ -371,8 +371,7 @@ void emit_frame_exit(VirtualMachine *vm) {
     emit_word(vm, ((vm->flags & CCCC_STACK_CANARIES) ? FRMEXIT_CANARY : 0) |
                       ((vm->flags & (CCCC_DANGLING_DETECT | CCCC_INVALID_ARITH))
                            ? FRMEXIT_EPOCH
-                           : 0) |
-                      ((vm->flags & CCCC_CFI) ? FRMEXIT_CFI : 0));
+                           : 0));
 }
 
 // ADDI3: rd = rs + immediate

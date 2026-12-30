@@ -16,7 +16,6 @@ uint32_t cc_safety_level_bits(int level);
 bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
                           char *bad, size_t bad_size);
 // The name of the single-detector bit `bit`, or NULL.
-void cc_safety_seed_canary(VirtualMachine *vm);
 // Stack-side handlers (src/core/safety_stack.c).
 int  cc_safety_chkp3_dangling(VirtualMachine *vm, long long ptr);
 unsigned long long cc_safety_frame_epoch(VirtualMachine *vm);

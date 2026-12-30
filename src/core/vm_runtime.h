@@ -301,7 +301,7 @@ typedef struct ExecState {
     FrameAllocs        frame_allocs;
     unsigned long long frame_epoch_counter;
     FrameEpochs        frame_epochs;
-    ShadowStack        cfi_shadow;
+    SavedLinks         saved_links;
     HashMap            live_epochs;
     StackIntervals     stack_intervals;
     ComptimeFrames     comptime_frames;

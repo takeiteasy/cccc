@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --testing
-// CCCC_SAFETY_OFF: format, stack-errors -- uses %n and recurses 100000 deep
+// CCCC_SAFETY_OFF: format -- uses %n
 // Consolidated suite: miscellaneous: volatile, builtins, compound literals,
 //   comma operator, block scope, token paste, digraphs, edge cases, regression
 //   tests, malloc/realloc/calloc, stdio, printf/snprintf/sprintf/sscanf,

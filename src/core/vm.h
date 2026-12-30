@@ -1138,12 +1138,9 @@ struct VirtualMachine {
     int debug_vm;     // Enable debug output during execution
 
     // Runtime flags (bitwise combination of CCCCFlags)
-    uint32_t  flags; // CCCCFlags bitfield for all safety and runtime features
-    long long stack_canary; // Canary written by the stack and heap canaries
+    uint32_t flags; // CCCCFlags bitfield for all safety and runtime features
     int in_vm_alloc; // Reentrancy guard: prevents HashMap from triggering VM
                      // heap recursion
-
-    long long stack_high_water; // Maximum stack usage tracking
 
     // Codegen: VLAs allocated in the open scopes, the depth operand of
     // HMRK/HREL.
@@ -1322,7 +1319,7 @@ struct VirtualMachine {
     // stack; frame_ranges the ranges FRMENT marks, each list behind its count.
     unsigned long long frame_epoch_counter;
     FrameEpochs        frame_epochs;
-    ShadowStack        cfi_shadow;
+    SavedLinks         saved_links;
     HashMap            live_epochs;
     StackIntervals     stack_intervals;
     FrameRanges        frame_ranges;

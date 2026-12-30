@@ -9,7 +9,7 @@ The VM runs one guest thread at a time under a global lock ([threading.md](threa
 | Feature | Behaviour |
 |---|---|
 | Stack canaries | Each thread has its own stack, so canary slots are isolated |
-| Dangling-pointer and CFI bookkeeping | Per thread. A pointer escaping across threads (a worker's local address used by another thread after the worker exits) is not detected |
+| Dangling-pointer and stack-canary bookkeeping | Per thread. A pointer escaping across threads (a worker's local address used by another thread after the worker exits) is not detected |
 | Heap checks | Shared: a block freed by one thread is a freed block to every thread |
 
 ## `-fthread-safety`

@@ -173,14 +173,12 @@
 // FRMENT operand: flags in the low byte, the spilled parameter count above.
 #define FRMENT_CANARY       ((InstrWord)1)
 #define FRMENT_EPOCH        ((InstrWord)2)
-#define FRMENT_CFI          ((InstrWord)8)
 #define FRMENT_SPILL_SHIFT  8
 // A second word indexes vm->frame_ranges (0 = none).
 
 // FRMEXIT operand bits.
 #define FRMEXIT_CANARY 1
 #define FRMEXIT_EPOCH  2
-#define FRMEXIT_CFI    4
 
 static inline long long cc_align_up_ll(long long v, long long a) {
     return (v + a - 1) & ~(a - 1);

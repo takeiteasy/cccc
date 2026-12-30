@@ -49,17 +49,13 @@ typedef enum {
     CCCC_STACK_CANARIES     = (1 << 5),
     CCCC_HEAP_CANARIES      = (1 << 6),
     CCCC_MEMORY_LEAK_DETECT = (1 << 7),
-    CCCC_STACK_INSTR        = (1 << 8),
     CCCC_DANGLING_DETECT    = (1 << 9),
     CCCC_ALIGNMENT_CHECKS   = (1 << 10),
     CCCC_INVALID_ARITH      = (1 << 12),
     CCCC_FORMAT_STR_CHECKS  = (1 << 13),
-    CCCC_RANDOM_CANARIES    = (1 << 14),
     CCCC_MEMORY_POISONING   = (1 << 15),
     CCCC_UAF_KEEP           = (1 << 16), // uaf never reuses a freed block
     CCCC_VM_HEAP            = (1 << 17), // 0x00020000 - Force VM-managed heap
-    CCCC_CFI                = (1 << 18),
-    CCCC_STACK_INSTR_ERRORS = (1 << 19),
     CCCC_ENABLE_DEBUGGER = (1 << 20), // 0x00100000 - Interactive debugger
     CCCC_THREAD_SAFETY = (1 << 21), // 0x00200000 - Threading safety diagnostics
     CCCC_NO_DEBUG_ON_CRASH =
@@ -77,7 +73,7 @@ typedef enum {
     CCCC_POINTER_CHECKS = (CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS |
                            CCCC_DANGLING_DETECT),
     // Every detector; the VM heap is not one.
-    CCCC_SAFETY_DETECTORS = 0x000FF7FF & ~CCCC_VM_HEAP,
+    CCCC_SAFETY_DETECTORS = 0x0003B6FF & ~CCCC_VM_HEAP,
     // The VM heap is switched on by these (their metadata lives in it).
     CCCC_VM_HEAP_TRIGGERS =
         (CCCC_VM_HEAP | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |

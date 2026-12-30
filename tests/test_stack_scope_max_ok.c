@@ -1,4 +1,4 @@
-// CCCC_FLAGS: --safety=stack,stack-errors
+// CCCC_FLAGS: -3
 // Variables are live in their own scope, in loops, and across recursion.
 static int depth(int n) {
     int local = n;

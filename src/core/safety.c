@@ -4,7 +4,6 @@
 #include "bytecode.h"
 #include "vm_runtime.h"
 #include "safety.h"
-#include <time.h>
 
 typedef struct {
     const char *name;
@@ -23,17 +22,13 @@ static const SafetyName safety_names[] = {
     D("stack-canaries", CCCC_STACK_CANARIES, 1),
     D("heap-canaries", CCCC_HEAP_CANARIES, 1),
     D("leaks", CCCC_MEMORY_LEAK_DETECT, 1),
-    D("stack", CCCC_STACK_INSTR, 3),
-    D("stack-errors", CCCC_STACK_INSTR_ERRORS, 3),
     D("dangling", CCCC_DANGLING_DETECT, 3),
     D("alignment", CCCC_ALIGNMENT_CHECKS, 3),
     D("arith", CCCC_INVALID_ARITH, 3),
     D("format", CCCC_FORMAT_STR_CHECKS, 1),
-    D("random-canaries", CCCC_RANDOM_CANARIES, 3),
     D("poison", CCCC_MEMORY_POISONING, 2),
     // Modifies uaf, and does nothing without it.
     {"uaf-keep", CCCC_UAF_DETECTION | CCCC_UAF_KEEP, CCCC_UAF_KEEP, 3},
-    D("cfi", CCCC_CFI, 3),
     // A group, not a detector: it has no level of its own.
     D("pointers", CCCC_POINTER_SANITIZER, 0),
 };
@@ -94,22 +89,4 @@ bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
         p = end ? end + 1 : p + len;
     }
     return true;
-}
-
-// With random-canaries, a canary drawn from the OS once per VM replaces the
-// fixed one. Called whenever the flag may have just come on; a canary already
-// replaced stays, so blocks armed earlier keep matching.
-void cc_safety_seed_canary(VirtualMachine *vm) {
-    if (!(vm->flags & CCCC_RANDOM_CANARIES) || vm->stack_canary != STACK_CANARY)
-        return;
-    long long canary = 0;
-    FILE     *f      = fopen("/dev/urandom", "rb");
-    if (!f || fread(&canary, sizeof canary, 1, f) != 1)
-        canary = STACK_CANARY ^ (long long)time(NULL);
-    if (f)
-        fclose(f);
-    // A zero byte and an 0xFF byte keep a string overflow from forging it.
-    canary &= ~0xFF00000000000000LL;
-    canary |= 0x00FF000000000000LL;
-    vm->stack_canary = canary;
 }

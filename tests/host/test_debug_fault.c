@@ -86,7 +86,7 @@ int main(void) {
     const char *smash = "int smash(void){ long long *fp = "
                         "__builtin_frame_address(0); fp[1] = 1; return 0; } "
                         "int outer(void){ int r = smash(); return r + 1; }";
-    run_case(CCCC_CFI, smash, "outer()", "FRMEXIT");
+    run_case(CCCC_STACK_CANARIES, smash, "outer()", "FRMEXIT");
     run_case(cc_safety_level_bits(3), smash, "outer()", "FRMEXIT");
     run_case(cc_safety_level_bits(3),
              "int oob(void){ int a[2]; volatile int i = 5; a[i] = 1; "

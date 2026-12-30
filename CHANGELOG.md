@@ -7,6 +7,24 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** six `--safety=` detectors, their `#pragma cccc config` keys and their `CCCC_*` flags. Nothing that is a bug goes unreported:
+
+  | Removed | Flag | Instead |
+  |---|---|---|
+  | `tagging` | `CCCC_MEMORY_TAGGING` | `uaf-keep`, `CCCC_UAF_KEEP` |
+  | `provenance` | `CCCC_PROVENANCE_TRACK` | `arith` alone does the whole check |
+  | `cfi` | `CCCC_CFI` | `stack-canaries` checks the return address too |
+  | `random-canaries` | `CCCC_RANDOM_CANARIES` | None |
+  | `stack`, `stack-errors` | `CCCC_STACK_INSTR`, `CCCC_STACK_INSTR_ERRORS` | None. A full stack is reported at every level |
+
+### Changed
+
+- `stack-canaries`, on from `-1`, also reports writes that jump over the guard word to the saved frame pointer or the return address. The first crashed the VM without a report, the second was found at `-3` only.
+- `-3` no longer stops correct programs that recurse deeply.
+- A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
+
 ### Fixed
 
 - A native build no longer reads one `const` struct array through the type of another.

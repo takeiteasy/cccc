@@ -54,7 +54,7 @@ static void test_levels(void) {
           "level 1 has overflow checks but not bounds checks");
     CHECK((l2 & CCCC_POINTER_SANITIZER) == CCCC_POINTER_SANITIZER,
           "level 2 has the pointer detectors");
-    CHECK(!(l2 & CCCC_CFI) && (l3 & CCCC_CFI), "cfi is level 3");
+    CHECK(!(l2 & CCCC_UAF_KEEP) && (l3 & CCCC_UAF_KEEP), "uaf-keep is level 3");
     CHECK((l3 & CCCC_SAFETY_DETECTORS) == CCCC_SAFETY_DETECTORS,
           "level 3 has every detector");
 }
@@ -75,13 +75,13 @@ static void test_names(void) {
 
 static void test_list(void) {
     char     bad[64];
-    uint32_t flags = CCCC_VM_HEAP | CCCC_CFI, mask = 0;
-    CHECK(cc_safety_apply_list("uaf,pointers,-types,-cfi", &flags, &mask, bad,
+    uint32_t flags = CCCC_VM_HEAP | CCCC_MEMORY_LEAK_DETECT, mask = 0;
+    CHECK(cc_safety_apply_list("uaf,pointers,-types,-leaks", &flags, &mask, bad,
                                sizeof bad),
           "list applies");
     CHECK(flags == (CCCC_VM_HEAP | CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS),
           "flags %#x", flags);
-    CHECK(mask == (CCCC_POINTER_SANITIZER | CCCC_CFI), "named bits %#x", mask);
+    CHECK(mask == (CCCC_POINTER_SANITIZER | CCCC_MEMORY_LEAK_DETECT), "named bits %#x", mask);
 
     flags = 0;
     CHECK(!cc_safety_apply_list("uaf,nope,leaks", &flags, NULL, bad,

@@ -32,21 +32,21 @@ Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_s
 
 ## Frame opcodes
 
-A function compiled under `stack-canaries`, `dangling`, `stack`, `uninit` or `cfi` has `FRMENT` right after `ENT3` and `FRMEXIT` before `LEV3` or `CALLT`.
+A function compiled under `stack-canaries`, `dangling`, `arith` or `uninit` has `FRMENT` right after `ENT3` and `FRMEXIT` before `LEV3` or `CALLT`.
 
 | Opcode | Description |
 |---|---|
-| `FRMENT` | Writes the canary at `bp[-1]` (shifting spilled parameters down one slot), pushes the frame epoch and the CFI entry, clears the new frame's uninit marks, and checks stack use |
-| `FRMEXIT` | Checks the canary, retires the frame's epoch and its blocks', compares the return address with the CFI entry |
+| `FRMENT` | Writes the canary at `bp[-1]` (shifting spilled parameters down one slot), records the saved frame pointer and return address, pushes the frame epoch, and clears the new frame's uninit marks |
+| `FRMEXIT` | Retires the frame's epoch and its blocks', checks the canary, and compares the saved registers with the record |
 | `STKTAG` | Tags an escaping local's address range with the epoch of the scope that owns it, or marks pushed variadic arguments as in use |
 | `SCOPEIN`, `SCOPEOUT` | Open and close a block's own epoch under `dangling`, for a block that declares a local whose address escapes; also emitted before a `goto` that leaves epoch blocks; a computed `goto *p` emits one for what every label leaves, then one per label that leaves more, behind a compare with `p` |
 | `CHKI`, `MARKI` | Read check and write mark for `uninit` |
 
-The first `FRMENT` operand holds flag bits (canary, epoch, CFI) and the spilled parameter count above bit 8. The second indexes the frame's address ranges to mark as in use, 0 for none. `FRMEXIT` holds canary, epoch and CFI bits. `STKTAG` carries the depth of the owning block above bit 13 (0 is the frame); `SCOPEIN` and `SCOPEOUT` take that depth, and `SCOPEIN` first retires any epoch at that depth or deeper left by a jump out of an earlier visit.
+The first `FRMENT` operand holds flag bits (canary, epoch) and the spilled parameter count above bit 8. The second indexes the frame's address ranges to mark as in use, 0 for none. `FRMEXIT` holds canary and epoch bits. `STKTAG` carries the depth of the owning block above bit 13 (0 is the frame); `SCOPEIN` and `SCOPEOUT` take that depth, and `SCOPEIN` first retires any epoch at that depth or deeper left by a jump out of an earlier visit.
 
 ## Per-thread state
 
-Epochs, intervals and the CFI entries live in `ExecState` and are swapped with the thread. `longjmp` and the debugger's return and restart drop the entries of the frames they discard through `cc_safety_frames_unwind`.
+Epochs, intervals and the recorded saved registers live in `ExecState` and are swapped with the thread. `longjmp` and the debugger's return and restart drop the entries of the frames they discard through `cc_safety_frames_unwind`.
 
 ## Arithmetic
 

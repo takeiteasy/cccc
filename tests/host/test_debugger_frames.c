@@ -19,7 +19,7 @@
 
 // Host-side test for the debugger's frame control: guest code calls a host
 // hook, which schedules cc_debug_return()/cc_debug_restart() on a frame of the
-// running program. Runs under CFI, stack canaries and dangling-pointer
+// running program. Runs under stack canaries and dangling-pointer
 // detection, so the frame checks see every restart and return.
 
 #include "bytecode.h"
@@ -1185,7 +1185,7 @@ static void test_many_symbols(void) {
 }
 
 int main(void) {
-    cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_CFI | CCCC_STACK_CANARIES |
+    cc_init(&vm, CCCC_ENABLE_DEBUGGER | CCCC_STACK_CANARIES |
                      CCCC_DANGLING_DETECT);
     init_mode_macros(&vm, NULL);
     register_stdlib_functions(&vm);
