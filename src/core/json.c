@@ -110,7 +110,10 @@ static const char *type_kind_name(TypeKind kind) {
 }
 
 // Serialize a type recursively
-void serialize_type_json(FILE *f, Type *ty, int indent) {
+// `behind_pointer`: a struct or union is printed by its tag alone. The
+// "structs" and "unions" lists have its members, which may point back to it.
+static void print_type_json(FILE *f, Type *ty, int indent,
+                            bool behind_pointer) {
     if (!ty) {
         fprintf(f, "null");
         return;
@@ -146,7 +149,8 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
         fprintf(f, ",\n");
         print_indent(f, indent + 1);
         fprintf(f, "\"base\": ");
-        serialize_type_json(f, ty->base, indent + 1);
+        print_type_json(f, ty->base, indent + 1,
+                        behind_pointer || ty->kind == TY_PTR);
     }
 
     // Array length
@@ -171,7 +175,7 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
         free(name);
 
         // Members
-        if (type_agg(ty)->members) {
+        if (type_agg(ty)->members && !behind_pointer) {
             fprintf(f, ",\n");
             print_indent(f, indent + 1);
             fprintf(f, "\"members\": [\n");
@@ -202,7 +206,7 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
                 // Member type
                 print_indent(f, indent + 3);
                 fprintf(f, "\"type\": ");
-                serialize_type_json(f, m->ty, indent + 3);
+                print_type_json(f, m->ty, indent + 3, false);
                 fprintf(f, ",\n");
 
                 // Member offset
@@ -252,7 +256,7 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
         fprintf(f, ",\n");
         print_indent(f, indent + 1);
         fprintf(f, "\"return_type\": ");
-        serialize_type_json(f, ty->return_ty, indent + 1);
+        print_type_json(f, ty->return_ty, indent + 1, behind_pointer);
 
         if (ty->params) {
             fprintf(f, ",\n");
@@ -285,7 +289,7 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
                 // Parameter type
                 print_indent(f, indent + 3);
                 fprintf(f, "\"type\": ");
-                serialize_type_json(f, p, indent + 3);
+                print_type_json(f, p, indent + 3, behind_pointer);
 
                 fprintf(f, "\n");
                 print_indent(f, indent + 2);
@@ -307,6 +311,10 @@ void serialize_type_json(FILE *f, Type *ty, int indent) {
     fprintf(f, "\n");
     print_indent(f, indent);
     fprintf(f, "}");
+}
+
+void serialize_type_json(FILE *f, Type *ty, int indent) {
+    print_type_json(f, ty, indent, false);
 }
 
 // Serialize a function declaration
@@ -549,11 +557,15 @@ static void collect_type_recursive(Type *ty, TypeVec *seen_types,
                                    TypeVec *enums) {
     if (!ty)
         return;
+    // A qualified copy is the same type.
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM)
+        while (ty->origin)
+            ty = ty->origin;
 
     // Mark this type if it's a struct/union/enum
-    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION ||
-         ty->kind == TY_ENUM) &&
-        !type_vec_contains(seen_types, ty)) {
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM) {
+        if (type_vec_contains(seen_types, ty))
+            return;
         type_vec_push(seen_types, ty);
         if (ty->kind == TY_STRUCT)
             type_vec_push(structs, ty);

@@ -99,3 +99,22 @@ for opt in -2 --safety=bounds -fno-vm-heap -fthread-safety -ftrap-fp-divzero --v
     expect_fail "$CCCC" "$opt" plain.c
     grep -q "use cccc run" err.txt || fail "bare $opt: no diagnostic naming cccc run"
 done
+
+# --emit=decls ends on types that refer to themselves, and lists each once.
+cat >linked.c <<'EOS'
+struct P { struct P *next; const struct P *prev; int (*cmp)(struct P *); };
+struct A { struct B *b; };
+struct B { struct A *a; };
+union U { union U *next; int n; };
+struct P *f(struct A *a, union U *u) { return 0; }
+EOS
+expect_exit 0 "$CCCC" --emit=decls linked.c
+python3 -I - out.txt <<'EOS' || fail "--emit=decls: linked types"
+import json, sys
+decls = json.load(open(sys.argv[1]))
+assert sorted(s["name"] for s in decls["structs"]) == ["A", "B", "P"]
+assert [u["name"] for u in decls["unions"]] == ["U"]
+p = next(s for s in decls["structs"] if s["name"] == "P")
+assert [m["name"] for m in p["members"]] == ["next", "prev", "cmp"]
+assert p["members"][0]["type"]["base"]["name"] == "P"
+EOS

@@ -40,6 +40,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `--emit=decls` crashed on a struct that points to itself. A struct or union behind a pointer is printed by its name, without its members.
 - `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.
 - The first source that a host compiles can call the functions of the POSIX headers, such as `getpid`.
 - `_exit` of `<unistd.h>` ends the call, not the host, in a VM made with `cc_new`.
