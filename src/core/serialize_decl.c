@@ -601,6 +601,30 @@ static void collect_referenced_globals(Node *n, void *vctx) {
     rg->refs[rg->len++] = n->var;
 }
 
+// `int f(int z) { { extern int z; return z; } }`: a parameter that hides a
+// global the body uses gets another name, before the signature is printed.
+static void rename_hiding_params(VirtualMachine *vm, SerializeContext *ctx,
+                                 Obj *fn) {
+    ReferencedGlobals used       = {0};
+    bool              used_built = false;
+    ensure_global_name_index(vm, ctx);
+    for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
+        if (!param->name || !hashmap_get(&ctx->global_names, param->name))
+            continue;
+        if (!used_built)
+            serialize_ast_walk(obj_fn(fn)->body, collect_referenced_globals,
+                               &used);
+        used_built = true;
+        for (int i = 0; i < used.len; i++)
+            if (!strcmp(used.refs[i]->name, param->name)) {
+                param->name = arena_format(vm, "%s__cccc_%d", param->name,
+                                           ctx->anon_local_counter++);
+                break;
+            }
+    }
+    free(used.refs);
+}
+
 // Serialize a function
 static void serialize_var_definition(FILE *f, VirtualMachine *vm,
                                      SerializeContext *ctx, Obj *var,
@@ -616,6 +640,8 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
     if (!fn->is_definition && !obj_fn(fn)->body)
         return;
 
+    if (obj_fn(fn)->body)
+        rename_hiding_params(vm, ctx, fn);
     serialize_misaligned_atomics(f, vm, ctx, fn);
     serialize_cleanup_guards(f, vm, ctx, fn);
 
@@ -725,7 +751,6 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next)
             if (var->name)
                 count_local_name(&local_names, var->name, 1);
-
         for (Obj *var = obj_fn(fn)->locals; var; var = var->next) {
             // Params are never renamed here -- serialize_function_signature
             // already printed the function's signature (with each param's
