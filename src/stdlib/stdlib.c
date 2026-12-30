@@ -217,6 +217,14 @@ static void drain_destructors_nested(VirtualMachine *vm) {
 // The first call wins, as it would end the process (_Exit in an atexit
 // handler).
 static long long end_run(VirtualMachine *vm, int status) {
+    CcNestedCall *call = cccc_nested_call_current(vm);
+    if (call) {
+        call->exited = true;
+        call->status = status;
+        cccc_thread_exit_begin();
+        vm->pc = CCCC_INVALID_PC;
+        return status;
+    }
     if (!vm->run_ended) {
         vm->run_ended      = true;
         vm->run_end_status = status;
@@ -232,6 +240,11 @@ static long long end_run(VirtualMachine *vm, int status) {
 
 static bool ends_run(VirtualMachine *vm) {
     return vm && vm->exit_ends_run;
+}
+
+// Whether exit ends a cc_call, which runs no handlers.
+static bool exit_ends_call(VirtualMachine *vm) {
+    return vm->in_host_call || cccc_nested_call_current(vm);
 }
 
 // Everything exit() runs before the process ends; returns its status.
@@ -272,7 +285,7 @@ void cccc_thread_fault_report(VirtualMachine *vm, bool host_thread) {
 static long long wrap_exit(long long status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
     if (ends_run(vm)) {
-        if (vm->in_host_call)
+        if (exit_ends_call(vm))
             return end_run(vm, (int)status);
         drain_exit_handlers_nested(vm, &vm->atexit_handlers, &vm->atexit_count);
         drain_destructors_nested(vm);
@@ -284,7 +297,7 @@ static long long wrap_exit(long long status) {
 
 static long long wrap_quick_exit(long long status) {
     VirtualMachine *vm = cccc_current_ffi_vm();
-    if (ends_run(vm) && vm->in_host_call)
+    if (ends_run(vm) && exit_ends_call(vm))
         return end_run(vm, (int)status);
     if (vm && !ends_run(vm))
         __atomic_store_n(&vm->exit_started, 1, __ATOMIC_RELEASE);

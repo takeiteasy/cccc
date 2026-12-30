@@ -672,7 +672,8 @@ int cc_run(VirtualMachine *vm, int argc, char **argv);
 int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv);
 
 /*!
- @brief Call a compiled function by name as a top-level run.
+ @brief Call a compiled function by name, as a top-level run or from a host
+          function that guest code called.
  @details First runs the constructors that have not run yet: all of them on the
           first call, the new ones after a later compile. Destructors and
           atexit handlers do not run.

@@ -72,9 +72,26 @@ Variables keep their values. Functions registered with `cc_register_cfunc` betwe
 
 A *first* compile that fails leaves the VM unusable. Compile an empty string first when the source may be wrong, as in an interactive host.
 
-## Limitations
+## Calls from host functions
 
-A host function that guest code calls must not use `cc_call` or `cc_run` on the same VM: the outer call then returns wrong values (#693).
+A host function that guest code calls can use `cc_call`, `cc_compile_string` and `cc_compile_file` on the same VM, to any depth:
+
+```c
+static long long host_twice(long long n) {       // registered with cc_register_cfunc
+    CcArgs a = {.ints = {n}, .nints = 1};
+    long long r;
+    return cc_call(vm, "twice", &a, &r, NULL) == 0 ? r : -1;
+}
+```
+
+How the inner call ends concerns only the host function: after a fault or an `exit` it gets -1 or `CC_CALL_EXITED`, and the guest code that called it goes on when it returns.
+
+| In the inner call | Result |
+|---|---|
+| `longjmp` to a frame of the outer call | A fault: it would skip the host's frames |
+| `pthread_exit` | Ends the whole thread, the outer call too |
+| `exit` on another guest thread | Ends the whole run, not only the inner call |
+| `cc_run`, called by the host function | -1; it would restart the program that is running |
 
 ## Errors
 

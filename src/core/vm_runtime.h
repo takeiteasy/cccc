@@ -354,6 +354,23 @@ void cccc_host_call_begin(VirtualMachine *vm, CcHostCall *call);
 void cccc_host_call_end(VirtualMachine *vm, CcHostCall *call);
 // This thread's host call into `vm` in progress without the GIL, or NULL.
 CcHostCall *cccc_host_call_current(VirtualMachine *vm);
+// A cc_call that a host function on this thread made while guest code waits
+// below it: exit ends only this call, whatever the other threads do.
+typedef struct CcNestedCall {
+    VirtualMachine      *vm;
+    struct CcNestedCall *outer;
+    bool                 exited;
+    int                  status;
+} CcNestedCall;
+CcNestedCall *cccc_nested_call_current(const VirtualMachine *vm);
+// Takes the GIL for a host that uses the API, also from a function that guest
+// code called.
+typedef struct {
+    CcHostCall *call;
+    bool        main;
+} CcHostEntry;
+CcHostEntry cccc_host_enter(VirtualMachine *vm);
+void cccc_host_leave(VirtualMachine *vm, CcHostEntry entry);
 // Runs guest function `fn_value` on a host thread with no guest frame (a
 // library's own thread), giving the thread a stack and thread-local storage
 // of its own on first use. A fault there goes to cccc_thread_fault_report.
@@ -484,10 +501,12 @@ void cccc_unwind_point_restore_state(VirtualMachine       *vm,
 // A guest longjmp whose target is outside the innermost guest callback
 // (cccc_call_guest_callback_ex) leaves the callback and every native frame
 // between it and the vm_eval that made the native call: the host frames are
-// abandoned with a C longjmp to that vm_eval's landing pad. Returns 0 when the
-// target stays inside the callback (or there is none), -1 when no vm_eval
-// encloses the callback; does not return when it unwinds.
-int  cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp);
+// abandoned with a C longjmp to that vm_eval's landing pad. Returns only when
+// the target stays inside the callback, or there is none.
+void cccc_callback_longjmp_leave(VirtualMachine *vm, long long *target_bp);
+// False when the longjmp would leave a callback that no vm_eval encloses, or
+// one that the host made with cc_call.
+bool cccc_callback_longjmp_allowed(const long long *target_bp);
 // Drops the callback/landing/slot chains after a compile error longjmps out of
 // running guest code, so no later longjmp reads the abandoned frames.
 void cccc_callback_chains_abandon(void);

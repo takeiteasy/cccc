@@ -38,6 +38,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 ### Fixed
 
 - `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.
+- `cc_call` works in a host function that guest code called. It overwrote the frames of the outer call, which then returned a wrong value.
 - `cc_call` returns -1 after a failed compile and for a function that is only declared. It hung or crashed.
 - "undefined function" and "undefined global" show the line that uses the name.
 - A native build no longer reads one `const` struct array through the type of another.
