@@ -941,7 +941,9 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // never-reclaimed ALLOC_KIND_BLOCK_BOX.
             if (var->is_block_var) {
                 print_indent_level(f, 1);
-                serialize_type_decl(f, ctx, pointer_to(vm, var->ty), var->name);
+                serialize_type_decl(
+                    f, ctx, pointer_to(vm, hoist_mutable_type(vm, var->ty)),
+                    var->name);
                 fprintf(f, ";\n");
                 print_indent_level(f, 1);
                 fprintf(f, "%s = __builtin_malloc(sizeof(*%s));\n", var->name,

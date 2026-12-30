@@ -2726,7 +2726,8 @@ Type *nested_upvar_field_type(VirtualMachine *vm, Obj *var) {
     // one level deeper, T **, so serialize_nested_upvar_ref() can deref
     // twice to reach the value.
     if (var->is_block_var)
-        return pointer_to(vm, pointer_to(vm, var->ty));
+        return pointer_to(
+            vm, pointer_to(vm, hoist_mutable_type(vm, var->ty)));
     if (var->ty && var->ty->kind == TY_VLA)
         return pointer_to(vm, array_of(vm, var->ty->base, -1));
     if (obj_size(var)->deferred_vla_ptr_init)
@@ -3258,9 +3259,11 @@ static void serialize_block_preamble(FILE *f, VirtualMachine *vm,
             Type *elem = cap->ty;
             while (elem->kind == TY_VLA || elem->kind == TY_ARRAY)
                 elem = elem->base;
-            Type *field_ty = cap->is_block_var ? pointer_to(vm, cap->ty)
-                             : cap->ty->kind == TY_VLA ? pointer_to(vm, elem)
-                                                       : cap->ty;
+            Type *mutable  = hoist_mutable_type(vm, cap->ty);
+            Type *field_ty = cap->is_block_var ? pointer_to(vm, mutable)
+                             : cap->ty->kind == TY_VLA
+                                 ? pointer_to(vm, elem)
+                                 : mutable;
             char field_name[32];
             snprintf(field_name, sizeof(field_name), "__cap%d", i);
             fprintf(f, "    ");

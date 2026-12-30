@@ -45,6 +45,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `_Atomic` members that a packed struct misaligns no longer crash in native builds with gcc on aarch64.
 - `cccc run -3` no longer reports `atomic_fetch_add` on a misaligned `float`, `double` or 16-byte `_Atomic` member.
 - A block reads the right value from a `double`, `float` or `_Float16` variable it captures. `cccc run` gave garbage, while native builds were right.
+- A native build accepts a block that uses a `const` variable of the function around it, or a struct with a `const` member.
 
 ## [0.43.0] - 2026-12-29
 

@@ -3534,16 +3534,20 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 // a by-value capture whose type is an array (accepted by
                 // the parser like clang rejects but this compiler doesn't --
                 // collect_captures_in_node has no guard) can't use plain `=` --
-                // C forbids array assignment. The env struct field is declared
-                // with the real array type (serialize_block_preamble), so copy
-                // through __builtin_memcpy instead; every other capture kind
-                // (scalar, struct/union, block-var pointer) keeps plain `=`,
-                // valid C for all of them.
+                // C forbids array assignment, nor can a struct with a const
+                // member. The env struct field is declared with the real type
+                // (serialize_block_preamble), so copy through __builtin_memcpy
+                // instead; every other capture kind keeps plain `=`.
                 bool is_array_cap =
                     !cap->is_block_var && cap->ty->kind == TY_ARRAY &&
                     !cap->ty->is_vector;
-                if (is_array_cap)
-                    fprintf(f, ", __builtin_memcpy(%s.__cap%d, ", desc, i);
+                bool copies_const = !cap->is_block_var &&
+                                    is_struct_or_union(cap->ty) &&
+                                    cc_has_const_member(cap->ty);
+                if (is_array_cap || copies_const)
+                    fprintf(f, ", __builtin_memcpy(%s%s.__cap%d, %s",
+                            copies_const ? "&" : "", desc, i,
+                            copies_const ? "&" : "");
                 else
                     fprintf(f, ", %s.__cap%d = %s", desc, i,
                             cap->ty->kind == TY_VLA && !cap->is_block_var
@@ -3628,7 +3632,7 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                     // Ordinary local or global: copy its value.
                     fprintf(f, "%s", cap->name);
                 }
-                if (is_array_cap)
+                if (is_array_cap || copies_const)
                     fprintf(f, ", sizeof(%s.__cap%d))", desc, i);
             }
             fprintf(f, ", (struct __cccc_block *)&%s)", desc);

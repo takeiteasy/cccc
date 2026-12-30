@@ -1,8 +1,48 @@
 // CCCC_FLAGS: --testing
 // The inferred return type of a block, and the values it captures.
 #include <cccc/testing.h>
+#include <stdatomic.h>
 
 #pragma cccc suite begin "block_values"
+
+typedef struct { int x; } Plain;
+typedef struct { const int c; int d; } Fixed;
+typedef const int ConstInt;
+typedef _Atomic int AtomicInt;
+enum Color { RED = 3, BLUE };
+
+[[cccc::test]]
+void test_const_captures(void) {
+    const int k = 1;
+    ConstInt named = 2;
+    const volatile int v = 3;
+    int target = 4;
+    int *const p = &target;
+    const int arr[2] = {5, 6};
+    const Plain cs = {7};
+    const Fixed fixed = {8, 9};
+    Fixed member = {10, 11};
+    __block const int boxed = 12;
+
+    int (^b)(void) = ^{ return k + named + v + *p; };
+    AssertEq(b(), 10);
+    AssertEq(^{ return arr[0] * 10 + arr[1]; }(), 56);
+    Plain (^s)(void) = ^{ return cs; };
+    AssertEq(s().x, 7);
+    AssertEq(^{ return fixed.c * 10 + fixed.d; }(), 89);
+    AssertEq(^{ return member.c * 10 + member.d; }(), 111);
+    AssertEq(^{ return boxed; }(), 12);
+    // Through a second block and a nested function.
+    int (^outer)(void) = ^{
+        int (^inner)(void) = ^{ return k + fixed.d + arr[1]; };
+        return inner();
+    };
+    AssertEq(outer(), 16);
+    int nested(void) { return ^{ return k + fixed.c; }(); }
+    AssertEq(nested(), 9);
+    int reads(void) { return boxed + ^{ return boxed; }(); }
+    AssertEq(reads(), 24);
+}
 
 static int captures(float fp, double dp, _Float16 hp) {
     float f = 2.5f;
