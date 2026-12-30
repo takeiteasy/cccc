@@ -522,6 +522,20 @@ static double cccc_strtold(const char *nptr, char **endptr) {
 }
 
 // Register all stdlib.h functions
+bool cc_register_exit_function(VirtualMachine *vm, const char *name) {
+    if (!strcmp(name, "exit"))
+        cc_register_cfunc(vm, name, (void *)wrap_exit, 1, 0);
+    else if (!strcmp(name, "_exit") || !strcmp(name, "_Exit"))
+        cc_register_cfunc(vm, name, (void *)wrap__Exit, 1, 0);
+    else if (!strcmp(name, "quick_exit"))
+        cc_register_cfunc(vm, name, (void *)wrap_quick_exit, 1, 0);
+    else if (!strcmp(name, "abort"))
+        cc_register_cfunc(vm, name, (void *)wrap_abort, 0, 0);
+    else
+        return false;
+    return true;
+}
+
 void register_stdlib_functions(VirtualMachine *vm) {
     // Conversion functions
     cc_register_cfunc(vm, "atof", (void *)atof, 1, 1);     // returns double

@@ -3459,6 +3459,19 @@ char *search_include_paths(VirtualMachine *vm, char *filename, int filename_len,
         free(path);
     }
 
+    if (!owned && !is_std) {
+        StringArray *after = &vm->compiler.after_include_paths;
+        for (int i = 0; i < after->len; i++) {
+            char *path = format("%s/%s", after->data[i], filename);
+            if (file_exists(path)) {
+                hashmap_put2(&vm->compiler.include_cache, filename,
+                             filename_len, path);
+                return path;
+            }
+            free(path);
+        }
+    }
+
     // CCCC's own bundled headers, on disk. This is a fallback only: the
     // PP_INCLUDE handler tries the embedded src/core/std_table.c table first,
     // which covers standard headers without touching the filesystem (see

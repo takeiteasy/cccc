@@ -2463,14 +2463,14 @@ int main(int argc, const char *argv[]) {
     // independently at cleanup).
     take_libc_request(&vm, libs, &libs_count, freestanding);
     if (vm.compiler.libc_requested && !native_object)
-        cc_bind_libc_program(&vm, merged_prog, NULL);
+        cc_bind_externs(&vm, merged_prog, NULL);
     for (int i = 0; !native_object && i < vm.compiler.pragma_link_libs.len;
          i++) {
         // libc binds name by name below, so a name it lacks is undefined only
         // where it is used.
         if (!strcmp(vm.compiler.pragma_link_libs.data[i], "c")) {
             if (!freestanding || vm.compiler.libc_requested)
-                cc_bind_libc_program(&vm, merged_prog, NULL);
+                cc_bind_externs(&vm, merged_prog, NULL);
             continue;
         }
         libs               = realloc(libs, sizeof(*libs) * (libs_count + 1));

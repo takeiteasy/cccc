@@ -302,8 +302,25 @@ bool cc_libc_has(const char *name);
 
 // Binds the functions and data `prog` leaves undefined to the symbols libc has
 // (`#pragma cccc link("c")`); a name libc lacks stays undefined.
-int  cc_bind_libc_extern(VirtualMachine *vm, Obj *fn);
-void cc_bind_libc_program(VirtualMachine *vm, Obj *prog, Obj *stop);
+int  cc_bind_extern(VirtualMachine *vm, Obj *fn);
+// Registers the guest's own exit, _exit, _Exit, quick_exit or abort, which end
+// the run. False for any other name.
+bool cc_register_exit_function(VirtualMachine *vm, const char *name);
+void cc_bind_externs(VirtualMachine *vm, Obj *prog, Obj *stop);
+// Opens the libraries that `#pragma cccc link` queued, and binds `prog` to the
+// linked ones. For a host's compile; the cccc command loads its own.
+void cc_link_program(VirtualMachine *vm, Obj *prog);
+
+// What a refused unit linked and bound, to be undone.
+typedef struct {
+    int  pragma_libs, opened_libs, linked_libs;
+    int  functions, data, data_relocs;
+    bool rebind;
+} CcLinkState;
+CcLinkState cc_link_state(VirtualMachine *vm);
+// Patches the slots from `first` on: the program may have changed older ones.
+void        cc_patch_new_cdata_relocs(VirtualMachine *vm, int first);
+void        cc_link_restore(VirtualMachine *vm, CcLinkState saved);
 void cc_external_definitions(HashMap *names, Obj *prog);
 Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty);
 void  cc_reject_dependent(VirtualMachine *vm, Node *node);

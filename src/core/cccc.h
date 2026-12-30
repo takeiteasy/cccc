@@ -441,6 +441,15 @@ void cc_print_all_errors(VirtualMachine *vm);
 void cc_include(VirtualMachine *vm, const char *path);
 
 /*!
+ @brief Add a directory that is searched for headers after all others.
+ @details A header that cccc has itself, such as <stdio.h>, is never taken
+          from it, so this suits a system's own directory.
+ @param vm The VM.
+ @param path The directory.
+*/
+void cc_include_after(VirtualMachine *vm, const char *path);
+
+/*!
  @brief Define or override a preprocessor macro for the given VM.
  @param vm The VM.
  @param name Macro identifier (NUL-terminated).
@@ -631,6 +640,24 @@ void cc_load_stdlib(VirtualMachine *vm);
 */
 int cc_dlsym(VirtualMachine *vm, const char *name, void *func_ptr, int num_args,
              int returns_double);
+
+/*!
+ @brief Add a directory where cc_link_library looks for libraries.
+ @param vm The VM.
+ @param path The directory. The system's own places come last.
+*/
+void cc_library_dir(VirtualMachine *vm, const char *path);
+
+/*!
+ @brief Let the source compiled from now on use a shared library.
+ @details A function or variable that the source declares and nothing defines
+          is the library's; no cc_register_cfunc is needed. `#pragma cccc
+          link("name")` in the source does the same.
+ @param vm The VM.
+ @param name `z` for libz.dylib or libz.so, a file name, or a path.
+ @return 0 on success, -1 when no such library loads. It stays loaded.
+*/
+int cc_link_library(VirtualMachine *vm, const char *name);
 
 /*!
  @brief Load a dynamic library and resolve the functions registered so far.

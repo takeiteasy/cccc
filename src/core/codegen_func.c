@@ -1455,7 +1455,7 @@ void cc_repl_compile_new_marked(VirtualMachine *vm, Obj *old_head,
                                "unresolved dynamic library symbol: %s",
                                unresolved->name);
     }
-    cc_bind_libc_program(vm, vm->compiler.globals, old_head);
+    cc_bind_externs(vm, vm->compiler.globals, old_head);
 
     // Count and collect the new non-function globals, oldest-first (the list
     // is built by prepending, so walking old_head..globals gives newest-first).

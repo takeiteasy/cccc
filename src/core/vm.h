@@ -633,6 +633,13 @@ typedef struct Compiler {
     unsigned          region_ids;      // of the last marked region
 
     StringArray       include_paths;   // Quote include search paths
+    StringArray       after_include_paths; // Searched last, never for a header
+                                           // that cccc has itself
+    StringArray       library_dirs;    // Where cc_link_library looks first
+    void            **linked_libs;     // Handles of cc_link_library
+    int               linked_libs_count;
+    int               opened_link_libs; // of pragma_link_libs
+    bool              rebind_externs;  // a library came after its prototypes
     HashMap     include_cache;          // Cache for search_include_paths
     StringArray file_buffers; // Track allocated file buffers for cleanup
 

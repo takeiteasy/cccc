@@ -543,9 +543,11 @@ static int compile_source(VirtualMachine *vm, Preprocess preprocess,
     Obj *prog = cc_parse(vm, cc_drop_emit_markers(tok));
     if (cc_has_errors(vm))
         return -1;
+    cc_link_program(vm, prog);
     cc_compile(vm, prog);
     if (cc_has_errors(vm))
         return -1;
+    cc_patch_cdata_relocs(vm);
     vm->has_program = true;
     return 0;
 }
