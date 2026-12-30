@@ -29,6 +29,15 @@
 #include <cccc/testing.h>
 #include <setjmp.h>
 #include <time.h>
+#include <complex.h>
+#include <inttypes.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <uchar.h>
+#include <wchar.h>
 
 // An ordinary struct: every field of the guard (sizeof, _Alignof, and one
 // __builtin_offsetof per member) is exercised here, cross-checked against
@@ -87,4 +96,42 @@ int test_layout_guards_excluded_members(void) {
         return 1;
 
     return 42;
+}
+
+// A header's number type keeps the guards, so the host has to agree with cccc
+// about the size of every one.
+#define HOLDS(type)                                                            \
+    static struct Holds_##type { char before; type value; char after; }        \
+        holds_##type;
+HOLDS(int8_t) HOLDS(int16_t) HOLDS(int32_t) HOLDS(int64_t) HOLDS(uint8_t)
+HOLDS(uint16_t) HOLDS(uint32_t) HOLDS(uint64_t) HOLDS(int_least8_t)
+HOLDS(int_least16_t) HOLDS(int_least32_t) HOLDS(int_least64_t)
+HOLDS(uint_least8_t) HOLDS(uint_least16_t) HOLDS(uint_least32_t)
+HOLDS(uint_least64_t) HOLDS(int_fast8_t) HOLDS(int_fast16_t)
+HOLDS(int_fast32_t) HOLDS(int_fast64_t) HOLDS(uint_fast8_t)
+HOLDS(uint_fast16_t) HOLDS(uint_fast32_t) HOLDS(uint_fast64_t) HOLDS(intptr_t)
+HOLDS(uintptr_t) HOLDS(intmax_t) HOLDS(uintmax_t) HOLDS(size_t)
+HOLDS(ptrdiff_t) HOLDS(wchar_t) HOLDS(max_align_t) HOLDS(nullptr_t)
+HOLDS(wint_t) HOLDS(mbstate_t) HOLDS(char16_t) HOLDS(char32_t) HOLDS(jmp_buf)
+HOLDS(va_list) HOLDS(bool) HOLDS(memory_order) HOLDS(atomic_flag)
+HOLDS(atomic_bool) HOLDS(atomic_char) HOLDS(atomic_schar) HOLDS(atomic_uchar)
+HOLDS(atomic_short) HOLDS(atomic_ushort) HOLDS(atomic_int) HOLDS(atomic_uint)
+HOLDS(atomic_long) HOLDS(atomic_ulong) HOLDS(atomic_llong)
+HOLDS(atomic_ullong) HOLDS(atomic_char16_t) HOLDS(atomic_char32_t)
+HOLDS(atomic_wchar_t) HOLDS(atomic_int_least8_t) HOLDS(atomic_uint_least8_t)
+HOLDS(atomic_int_least16_t) HOLDS(atomic_uint_least16_t)
+HOLDS(atomic_int_least32_t) HOLDS(atomic_uint_least32_t)
+HOLDS(atomic_int_least64_t) HOLDS(atomic_uint_least64_t)
+HOLDS(atomic_int_fast8_t) HOLDS(atomic_uint_fast8_t)
+HOLDS(atomic_int_fast16_t) HOLDS(atomic_uint_fast16_t)
+HOLDS(atomic_int_fast32_t) HOLDS(atomic_uint_fast32_t)
+HOLDS(atomic_int_fast64_t) HOLDS(atomic_uint_fast64_t) HOLDS(atomic_intptr_t)
+HOLDS(atomic_uintptr_t) HOLDS(atomic_size_t) HOLDS(atomic_ptrdiff_t)
+HOLDS(atomic_intmax_t) HOLDS(atomic_uintmax_t)
+
+[[cccc::test(return = 42)]]
+int test_layout_guards_header_types(void) {
+    holds_uint8_t.after  = 40;
+    holds_va_list.before = 2;
+    return holds_uint8_t.after + holds_va_list.before + holds_jmp_buf.after;
 }

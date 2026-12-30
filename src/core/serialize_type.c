@@ -4162,7 +4162,11 @@ static bool type_contains_compiler_owned_layout(SerializeContext *ctx, Type *ty,
     // jmp_buf/va_list anywhere in sight.
     bool ty_is_aggregate =
         ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_ENUM;
-    if ((ty_is_aggregate || find_typedef_name_exact(ctx, ty)) &&
+    // A number such as uint8_t or size_t is not widened: its size is part of
+    // the layout to check.
+    bool is_number = is_numeric(ty) || ty->kind == TY_NULLPTR_T;
+    if ((ty_is_aggregate ||
+         (!is_number && find_typedef_name_exact(ctx, ty))) &&
         type_def_is_from_include_suppressed(ctx, ty) &&
         type_header_is_compiler_owned(ctx, ty))
         return true;

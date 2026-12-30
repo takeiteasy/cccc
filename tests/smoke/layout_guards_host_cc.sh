@@ -1,7 +1,8 @@
 # The width-0 unnamed bit-field struct's layout guard against a real clang and
 # a real gcc host: succeeds when the host lays the struct out as
 # cccc folded it, and otherwise fails naming the type. The same for an _Atomic
-# object of an odd size, which only clang pads.
+# object of an odd size, which only clang pads. A member with a type from
+# <stdint.h> keeps the guard.
 . "$(dirname "$0")/lib.sh"
 
 cat >probe.c <<'EOS'
@@ -12,6 +13,11 @@ int main(void) {
            _Alignof(struct probe_zero_width_bitfield));
     return 0;
 }
+EOS
+cat >stdint_zw.c <<'EOS'
+#include <stdint.h>
+struct stdint_zero_width_bitfield { uint8_t c; int : 0; uint8_t d; } g_stdint;
+int main(void) { return 42; }
 EOS
 cat >zw.c <<'EOS'
 struct lg1172_zero_width_bitfield {
@@ -88,12 +94,19 @@ check_host() {
     if [ "$actual" = "$folded" ]; then
         CCCC_NATIVE_CC=$2 expect_exit 0 "$CCCC" -o zw_out zw.c
         expect_exit 42 ./zw_out
+        CCCC_NATIVE_CC=$2 expect_exit 0 "$CCCC" -o zw_out stdint_zw.c
+        expect_exit 42 ./zw_out
         echo "ok: $1 agrees with cccc's $folded"
     else
         CCCC_NATIVE_CC=$2 expect_fail "$CCCC" -o zw_out zw.c
         grep -q lg1172_zero_width_bitfield err.txt || {
             cat err.txt >&2
             fail "$1 lays the struct out as $actual (cccc folded $folded); the guard should name the type"
+        }
+        CCCC_NATIVE_CC=$2 expect_fail "$CCCC" -o zw_out stdint_zw.c
+        grep -q stdint_zero_width_bitfield err.txt || {
+            cat err.txt >&2
+            fail "$1: a uint8_t member turned the guard off"
         }
         echo "ok: $1 lays it out as $actual (cccc folded $folded): the guard failed naming the type"
     fi
