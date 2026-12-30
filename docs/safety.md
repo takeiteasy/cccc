@@ -46,8 +46,8 @@ Each level adds detectors and cost. `-2` suits development and testing.
 | `stack` | `-3` | Stack use above 75% | [safety-dangling.md](safety-dangling.md#stack-use) |
 | `stack-errors` | `-3` | Makes the stack-use warning an error | [safety-dangling.md](safety-dangling.md#stack-use) |
 | `random-canaries` | `-3` | A fresh random canary value per run | [safety-dangling.md](safety-dangling.md#stack-canaries) |
-| `tagging` | `-3` | Use after free, with freed blocks never reused | [safety-memory.md](safety-memory.md#tagging) |
 | `cfi` | `-3` | An overwritten return address | [safety-dangling.md](safety-dangling.md#control-flow-integrity) |
+| `uaf-keep` | `-3` | Extends `uaf`: freed blocks are not reused | [safety-memory.md](safety-memory.md#keeping-freed-blocks) |
 | `pointers` | | A group: `bounds`, `uaf` and `types` | |
 
 A violation prints a report and ends the program with status 255. With a terminal attached, [debug-on-crash](debugger-crash.md#auto-debug-on-crash) stops at the faulting instruction instead.
@@ -87,7 +87,7 @@ The run is capped by `--test-timeout` (30 seconds by default). `--test-run` cann
 
 ```c
 #pragma cccc config(safety = 2)
-#pragma cccc config(bounds, tagging = false)
+#pragma cccc config(bounds, leaks = false)
 ```
 
 | Key | Value |
@@ -101,7 +101,7 @@ The last write to a key wins. An explicit `-N` or `--safety=` on the command lin
 
 | Page | Covers |
 |---|---|
-| [safety-memory.md](safety-memory.md) | Heap canaries, poisoning, leaks, use after free, tagging |
+| [safety-memory.md](safety-memory.md) | Heap canaries, poisoning, leaks, use after free |
 | [safety-bounds.md](safety-bounds.md) | Bounds, alignment, provenance, invalid arithmetic |
 | [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
 | [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |

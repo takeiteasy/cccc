@@ -40,7 +40,7 @@ static int failed = 0;
 
 static uint32_t named(const char *name) {
     uint32_t bits = 0;
-    CHECK(cc_safety_name_bits(name, strlen(name), &bits), "'%s' unknown", name);
+    CHECK(cc_safety_name_bits(name, strlen(name), true, &bits), "'%s' unknown", name);
     return bits;
 }
 
@@ -64,12 +64,13 @@ static void test_names(void) {
     CHECK(named("stack-canaries") == CCCC_STACK_CANARIES, "hyphen spelling");
     CHECK(named("stack_canaries") == CCCC_STACK_CANARIES, "underscore spelling");
     uint32_t bits = 0;
-    CHECK(!cc_safety_name_bits("bound", 5, &bits), "prefix is not a name");
-    CHECK(!cc_safety_name_bits("bounds ", 7, &bits), "length is checked");
-    CHECK(cc_safety_bit_name(CCCC_MEMORY_LEAK_DETECT) &&
-              !strcmp(cc_safety_bit_name(CCCC_MEMORY_LEAK_DETECT), "leaks"),
-          "bit name");
-    CHECK(!cc_safety_bit_name(CCCC_VM_HEAP), "the VM heap is not a detector");
+    CHECK(!cc_safety_name_bits("bound", 5, true, &bits), "prefix is not a name");
+    CHECK(!cc_safety_name_bits("bounds ", 7, true, &bits), "length is checked");
+    CHECK(named("uaf-keep") == (CCCC_UAF_DETECTION | CCCC_UAF_KEEP),
+          "uaf-keep brings uaf");
+    CHECK(cc_safety_name_bits("uaf-keep", 8, false, &bits) &&
+              bits == CCCC_UAF_KEEP,
+          "-uaf-keep leaves uaf on");
 }
 
 static void test_list(void) {

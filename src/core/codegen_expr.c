@@ -2135,7 +2135,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 // aligned_alloc (C11/C23) routes through the VM
                 // heap's alignment-aware allocator (MALCA) so their
                 // allocations are VM heap blocks with full heap safety coverage
-                // (canaries, bounds/UAF/type checks, leak detection, tagging),
+                // (canaries, bounds/UAF/type checks, leak detection),
                 // mirroring malloc/calloc/realloc/free above. Before this, they
                 // fell through to the host allocator via FFI: not a crash (MFRE
                 // already falls back to host free() for non-VM-heap pointers),

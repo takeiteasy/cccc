@@ -6585,7 +6585,7 @@ static void pragma_config_apply(VirtualMachine *vm, Token *key, Token *value) {
         return;
     }
     uint32_t bits;
-    if (!cc_safety_name_bits(key->loc, key->len, &bits))
+    if (!cc_safety_name_bits(key->loc, key->len, true, &bits))
         error_tok(vm, key, "#pragma cccc config: unknown option '%.*s'",
                   (int)key->len, key->loc);
     bool enable = true; // a bare key is `= true`
@@ -6594,6 +6594,7 @@ static void pragma_config_apply(VirtualMachine *vm, Token *key, Token *value) {
                   "#pragma cccc config: '%.*s' requires a boolean value "
                   "(true/false)",
                   (int)key->len, key->loc);
+    cc_safety_name_bits(key->loc, key->len, enable, &bits);
     if (!vm->compiler.vm_flags_ignored_in)
         pragma_config_set_bits(vm, key, bits, enable);
 }

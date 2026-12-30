@@ -1,7 +1,7 @@
 // EXPECT_RUNTIME_ERROR
 // CCCC_FLAGS: -3
 // CCCC_NATIVE_SKIP: --safety only exists in the VM
-// CCCC_EXPECT_STDOUT: TEMPORAL SAFETY VIOLATION
+// CCCC_EXPECT_STDOUT: USE-AFTER-FREE DETECTED
 // The result of an overflow builtin is stored with the checks of `*r = v`.
 #include <stdlib.h>
 

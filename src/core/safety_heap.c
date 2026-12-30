@@ -1,16 +1,16 @@
-// VM safety, heap side: use-after-free and freed-block tagging, and the
-// effective-type shadow behind --safety=types. Reached through the dispatch
-// loop's one `op_safety` label (cc_safety_exec), like safety_stack.c.
+// VM safety, heap side: use after free, and the effective-type shadow behind
+// --safety=types. Reached through the dispatch loop's one `op_safety` label
+// (cc_safety_exec), like safety_stack.c.
 
 #include "bytecode.h"
 #include "lang.h"
 #include "vm_runtime.h"
 #include "safety.h"
 
-// ---- uaf / tagging: freed blocks held back from reuse ----
+// ---- uaf: freed blocks held back from reuse ----
 
-// uaf holds the most recent frees; tagging holds them all until the heap is
-// full (cc_safety_reclaim).
+// uaf holds the most recent frees; with uaf-keep it holds them all until the
+// heap is full (cc_safety_reclaim).
 #define QUARANTINE_BYTES ((size_t)1 << 20)
 
 static void shadow_clear(VirtualMachine *vm, const void *p, size_t len);
@@ -51,14 +51,14 @@ bool cc_safety_reclaim(VirtualMachine *vm) {
 void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
     shadow_clear(vm, info->base, info->size);
     if (info->kind != ALLOC_KIND_USER ||
-        !(vm->flags & (CCCC_UAF_DETECTION | CCCC_MEMORY_TAGGING))) {
+        !(vm->flags & CCCC_UAF_DETECTION)) {
         heap_alloc_free(vm->heap_alloc, info->base);
         return;
     }
     heap_alloc_set_freed(vm->heap_alloc, info->base);
     quarantine_push(vm, info->base);
     vm->quarantine.bytes += info->size;
-    if (vm->flags & CCCC_MEMORY_TAGGING)
+    if (vm->flags & CCCC_UAF_KEEP)
         return;
     while (vm->quarantine.bytes > QUARANTINE_BYTES && cc_safety_reclaim(vm))
         ;
@@ -90,18 +90,6 @@ int cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr) {
     bool          found = heap_alloc_find(vm->heap_alloc, (void *)ptr, &info);
     if (found && !info.freed)
         return 0;
-    if (found && (vm->flags & CCCC_MEMORY_TAGGING)) {
-        printf("\n========== TEMPORAL SAFETY VIOLATION ==========\n");
-        printf("Stale pointer access detected\n");
-        printf("Address:     0x%llx\n", ptr);
-        printf("Block:       0x%llx, %zu bytes, freed\n",
-               (long long)info.base, info.requested);
-        printf("Allocated at PC offset: %lld\n", info.pc);
-        printf("Current PC:  0x%llx (offset: %lld)\n", (long long)vm->pc,
-               (long long)vm->pc);
-        printf("================================================\n");
-        return -1;
-    }
     printf("\n========== USE-AFTER-FREE DETECTED ==========\n");
     if (found) {
         printf("Attempted to access freed memory\n");

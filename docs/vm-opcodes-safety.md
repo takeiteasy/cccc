@@ -10,7 +10,7 @@ Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_s
 
 | Opcode | Description | Flag |
 |---|---|---|
-| `CHKP3` | Pointer validity: NULL, use after free, heap range, dangling stack | `uaf`, `tagging`, `dangling`, `bounds` |
+| `CHKP3` | Pointer validity: NULL, use after free, heap range, dangling stack | `uaf`, `dangling`, `bounds` |
 | `CHKB`, `CHKBN` | `p + n` and `p - n` against the allocation `p` points into | `bounds` |
 | `CHKD` | A dereference of `access_size` bytes against the allocation | `bounds` |
 | `CHKBS` | A scaled offset against a compile-time array size | `bounds` |

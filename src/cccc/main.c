@@ -1581,8 +1581,8 @@ int main(int argc, const char *argv[]) {
         if (flags & CCCC_VM_HEAP_TRIGGERS & ~(uint32_t)CCCC_VM_HEAP) {
             fprintf(stderr, "error: -fno-vm-heap cannot be combined with "
                             "-1..-3 or a safety detector that needs the VM "
-                            "heap (bounds, uaf, types, heap-canaries, leaks, "
-                            "tagging)\n");
+                            "heap (bounds, uaf, types, heap-canaries, "
+                            "leaks)\n");
             usage(argv[0], 1);
         }
         flags          &= ~CCCC_VM_HEAP;

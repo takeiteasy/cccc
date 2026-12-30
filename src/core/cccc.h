@@ -57,7 +57,7 @@ typedef enum {
     CCCC_FORMAT_STR_CHECKS  = (1 << 13),
     CCCC_RANDOM_CANARIES    = (1 << 14),
     CCCC_MEMORY_POISONING   = (1 << 15),
-    CCCC_MEMORY_TAGGING     = (1 << 16),
+    CCCC_UAF_KEEP           = (1 << 16), // uaf never reuses a freed block
     CCCC_VM_HEAP            = (1 << 17), // 0x00020000 - Force VM-managed heap
     CCCC_CFI                = (1 << 18),
     CCCC_STACK_INSTR_ERRORS = (1 << 19),
@@ -76,14 +76,13 @@ typedef enum {
     CCCC_POINTER_SANITIZER =
         (CCCC_BOUNDS_CHECKS | CCCC_UAF_DETECTION | CCCC_TYPE_CHECKS),
     CCCC_POINTER_CHECKS = (CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS |
-                           CCCC_DANGLING_DETECT | CCCC_MEMORY_TAGGING),
+                           CCCC_DANGLING_DETECT),
     // Every detector; the VM heap is not one.
     CCCC_SAFETY_DETECTORS = 0x000FFFFF & ~CCCC_VM_HEAP,
     // The VM heap is switched on by these (their metadata lives in it).
     CCCC_VM_HEAP_TRIGGERS =
         (CCCC_VM_HEAP | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |
-         CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS | CCCC_TYPE_CHECKS |
-         CCCC_MEMORY_TAGGING),
+         CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS | CCCC_TYPE_CHECKS),
 } CCCCFlags;
 
 /*!

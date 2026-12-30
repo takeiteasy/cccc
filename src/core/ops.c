@@ -2389,7 +2389,7 @@ static inline void *vm_heap_alloc_ex(VirtualMachine *vm,
     size_t    bytes = (size_t)requested_size + (canary ? CANARY_BYTES : 0);
     long long pc    = vm->text_seg ? (long long)vm->pc : 0;
     void     *ptr   = heap_alloc_alloc(vm->heap_alloc, bytes, alignment, kind, pc);
-    // Freed blocks held back for uaf and tagging make room before it fails.
+    // Freed blocks held back for uaf make room before it fails.
     while (!ptr && bytes < vm->heap_committed && cc_safety_reclaim(vm))
         ptr = heap_alloc_alloc(vm->heap_alloc, bytes, alignment, kind, pc);
     if (!ptr)
@@ -3011,7 +3011,7 @@ static inline int op_CHKP3_fn(VirtualMachine *vm) {
         if (r)
             return r;
     }
-    if (vm->flags & (CCCC_UAF_DETECTION | CCCC_MEMORY_TAGGING))
+    if (vm->flags & CCCC_UAF_DETECTION)
         return cc_safety_chkp3_heap(vm, ptr);
     return 0;
 }

@@ -61,7 +61,7 @@ typedef struct {
     size_t    requested; // bytes the allocation asked for
     int       kind;      // AllocKind
     bool      canary;    // a rear canary follows the requested bytes
-    bool      freed;     // released, but kept out of reuse (uaf, tagging)
+    bool      freed;     // released, but kept out of reuse (uaf)
     bool      comptime;  // allocated while compiling, so not the program's
     long long pc;        // text offset of the allocating instruction
 } HeapBlockInfo;

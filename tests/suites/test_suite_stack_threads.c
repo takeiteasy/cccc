@@ -519,10 +519,9 @@ int test_stack_overflow_large_frame(void) {
     return (int)arr[0];
 }
 
-// [from test_tagging_simple]
 // Simple malloc/free round trip.
 [[cccc::test(return = 42)]]
-int test_tagging_simple(void) {
+int test_malloc_free_simple(void) {
     int *ptr   = (int *)malloc(sizeof(int));
     *ptr       = 42;
     int result = *ptr;

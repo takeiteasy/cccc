@@ -1,6 +1,6 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=tagging
-// More than the 1 MiB that uaf holds back is freed before the stale read.
+// EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=uaf-keep
+// More than the 1 MiB that uaf alone holds back is freed before the stale read.
 #include <stdlib.h>
 
 int main(void) {

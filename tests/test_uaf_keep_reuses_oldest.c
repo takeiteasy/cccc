@@ -1,5 +1,5 @@
 // CCCC_NATIVE_SKIP: VM-only safety check
-// CCCC_FLAGS: --safety=tagging
+// CCCC_FLAGS: --safety=uaf-keep
 // A full heap takes back the blocks freed longest ago, also for calloc, realloc
 // and aligned blocks, and refuses only what can never fit.
 #include <stdint.h>

@@ -1,6 +1,6 @@
 # Heap Safety
 
-Canaries, poisoning, leaks, use after free and tagging for VM-heap blocks. All of them need the [VM heap](vm-heap.md), which `-1` and up turn on.
+Canaries, poisoning, leaks and use after free for VM-heap blocks. All of them need the [VM heap](vm-heap.md), which `-1` and up turn on.
 
 ## Heap canaries
 
@@ -37,6 +37,13 @@ free(p);
 *p = 1;        // USE-AFTER-FREE DETECTED
 ```
 
-## Tagging
+### Keeping freed blocks
 
-`--safety=tagging` reports the same errors as `uaf`, and reuses a freed block only when the heap is full, the one freed longest ago first. A stale pointer is caught until then. Heap use grows with every `free`. Use it to chase a use after free that the 1 MiB window misses.
+`--safety=uaf-keep` turns on `uaf` without the 1 MiB window: a freed block is reused only when the heap is full, the one freed longest ago first. A stale pointer is caught until then. Heap use grows with every `free`. `-3` includes it.
+
+| Option | Effect |
+|---|---|
+| `-2` or `--safety=uaf` | The 1 MiB window |
+| `-3` or `--safety=uaf-keep` | No reuse until the heap is full |
+| `-3 --safety=-uaf-keep` | `-3` with the window |
+| `-3 --safety=-uaf` | No check for use after free |

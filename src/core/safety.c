@@ -8,33 +8,37 @@
 
 typedef struct {
     const char *name;
-    uint32_t    bits;
+    uint32_t    on;    // set by the name
+    uint32_t    off;   // cleared by `-name`
     int         level; // lowest level (-1..-3) that turns it on
 } SafetyName;
 
+#define D(name, bits, level) {name, bits, bits, level}
 static const SafetyName safety_names[] = {
-    {"bounds", CCCC_BOUNDS_CHECKS, 2},
-    {"uaf", CCCC_UAF_DETECTION, 2},
-    {"types", CCCC_TYPE_CHECKS, 2},
-    {"uninit", CCCC_UNINIT_DETECTION, 2},
-    {"overflow", CCCC_OVERFLOW_CHECKS, 1},
-    {"stack-canaries", CCCC_STACK_CANARIES, 1},
-    {"heap-canaries", CCCC_HEAP_CANARIES, 1},
-    {"leaks", CCCC_MEMORY_LEAK_DETECT, 1},
-    {"stack", CCCC_STACK_INSTR, 3},
-    {"stack-errors", CCCC_STACK_INSTR_ERRORS, 3},
-    {"dangling", CCCC_DANGLING_DETECT, 3},
-    {"alignment", CCCC_ALIGNMENT_CHECKS, 3},
-    {"provenance", CCCC_PROVENANCE_TRACK, 3},
-    {"arith", CCCC_INVALID_ARITH, 3},
-    {"format", CCCC_FORMAT_STR_CHECKS, 1},
-    {"random-canaries", CCCC_RANDOM_CANARIES, 3},
-    {"poison", CCCC_MEMORY_POISONING, 2},
-    {"tagging", CCCC_MEMORY_TAGGING, 3},
-    {"cfi", CCCC_CFI, 3},
+    D("bounds", CCCC_BOUNDS_CHECKS, 2),
+    D("uaf", CCCC_UAF_DETECTION, 2),
+    D("types", CCCC_TYPE_CHECKS, 2),
+    D("uninit", CCCC_UNINIT_DETECTION, 2),
+    D("overflow", CCCC_OVERFLOW_CHECKS, 1),
+    D("stack-canaries", CCCC_STACK_CANARIES, 1),
+    D("heap-canaries", CCCC_HEAP_CANARIES, 1),
+    D("leaks", CCCC_MEMORY_LEAK_DETECT, 1),
+    D("stack", CCCC_STACK_INSTR, 3),
+    D("stack-errors", CCCC_STACK_INSTR_ERRORS, 3),
+    D("dangling", CCCC_DANGLING_DETECT, 3),
+    D("alignment", CCCC_ALIGNMENT_CHECKS, 3),
+    D("provenance", CCCC_PROVENANCE_TRACK, 3),
+    D("arith", CCCC_INVALID_ARITH, 3),
+    D("format", CCCC_FORMAT_STR_CHECKS, 1),
+    D("random-canaries", CCCC_RANDOM_CANARIES, 3),
+    D("poison", CCCC_MEMORY_POISONING, 2),
+    // Modifies uaf, and does nothing without it.
+    {"uaf-keep", CCCC_UAF_DETECTION | CCCC_UAF_KEEP, CCCC_UAF_KEEP, 3},
+    D("cfi", CCCC_CFI, 3),
     // A group, not a detector: it has no level of its own.
-    {"pointers", CCCC_POINTER_SANITIZER, 0},
+    D("pointers", CCCC_POINTER_SANITIZER, 0),
 };
+#undef D
 
 // `a-b` and `a_b` name the same detector; the pragma can only spell the latter.
 static bool safety_name_equal(const char *want, const char *s, size_t len) {
@@ -48,10 +52,11 @@ static bool safety_name_equal(const char *want, const char *s, size_t len) {
     return true;
 }
 
-bool cc_safety_name_bits(const char *name, size_t len, uint32_t *bits) {
+bool cc_safety_name_bits(const char *name, size_t len, bool on,
+                         uint32_t *bits) {
     for (size_t i = 0; i < sizeof safety_names / sizeof *safety_names; i++) {
         if (safety_name_equal(safety_names[i].name, name, len)) {
-            *bits = safety_names[i].bits;
+            *bits = on ? safety_names[i].on : safety_names[i].off;
             return true;
         }
     }
@@ -64,7 +69,7 @@ uint32_t cc_safety_level_bits(int level) {
     uint32_t bits = CCCC_VM_HEAP;
     for (size_t i = 0; i < sizeof safety_names / sizeof *safety_names; i++)
         if (safety_names[i].level && safety_names[i].level <= level)
-            bits |= safety_names[i].bits;
+            bits |= safety_names[i].on;
     return bits;
 }
 
@@ -77,7 +82,7 @@ bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
         bool        remove = len && *p == '-';
         const char *name   = remove ? p + 1 : p;
         uint32_t    bits;
-        if (!cc_safety_name_bits(name, len - remove, &bits)) {
+        if (!cc_safety_name_bits(name, len - remove, !remove, &bits)) {
             snprintf(bad, bad_size, "%.*s", (int)len, p);
             return false;
         }
@@ -90,13 +95,6 @@ bool cc_safety_apply_list(const char *list, uint32_t *flags, uint32_t *named,
         p = end ? end + 1 : p + len;
     }
     return true;
-}
-
-const char *cc_safety_bit_name(uint32_t bit) {
-    for (size_t i = 0; i < sizeof safety_names / sizeof *safety_names; i++)
-        if (safety_names[i].bits == bit)
-            return safety_names[i].name;
-    return NULL;
 }
 
 // With random-canaries, a canary drawn from the OS once per VM replaces the
