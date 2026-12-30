@@ -14,7 +14,3 @@ void add_score(const char *who, double score) {
 double average(void) {
     return count ? total / count : 0.0;
 }
-
-int main(void) {
-    return 0;
-}

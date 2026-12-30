@@ -349,20 +349,6 @@ bool cc_wrapper_is_confined(VirtualMachine *vm, Obj *wrapper,
                             bool result_dropped);
 
 /*!
- @brief Free the bucket-array copies taken by cc_expr_snapshot, for a unit
-           that succeeded and whose state should be kept as-is.
-*/
-void cc_expr_snapshot_discard(CcExprSnapshot *snap);
-
-/*!
- @brief Roll vm->compiler.scope/globals/locals back to a prior
-           cc_expr_snapshot, discarding anything a failed unit added.
-           Obj/Node/scope-entry memory the failed unit allocated is
-           arena-allocated and simply becomes unreachable rather than freed.
-*/
-void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap);
-
-/*!
  @brief Run a compiled zero-argument wrapper function once on the
            persistent VM and read its result, mirroring the save/reset/run/
            restore pattern execute_macro_fn (src/cccc/macros.c) uses for comptime
