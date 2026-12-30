@@ -4269,17 +4269,10 @@ void __builtin_ast_pop_fn(void) {
 static Node *_loop_context_stack[CCCC_LOOP_CONTEXT_STACK_DEPTH];
 static char *_loop_brk_stack[CCCC_LOOP_CONTEXT_STACK_DEPTH];
 static char *_loop_cont_stack[CCCC_LOOP_CONTEXT_STACK_DEPTH];
-static int   _loop_brk_cleanup_depth_stack[CCCC_LOOP_CONTEXT_STACK_DEPTH];
-static int   _loop_cont_cleanup_depth_stack[CCCC_LOOP_CONTEXT_STACK_DEPTH];
 static int   _loop_context_depth = 0;
 
-// Push a loop context: saves brk_label/cont_label/brk_cleanup_depth/
-// cont_cleanup_depth, then installs loop's own labels and the current
-// cleanup_scope_depth -- the same four fields parse_stmt.c's own for/while/
-// do handlers save/install/restore around a real loop body parse. Saving
-// only some of the four would leave a break/continue's cleanup-scope target
-// wrong even though its jump target resolved correctly (the same class of
-// bug documented for WithFn's own locals save/restore).
+// Push a loop context: saves brk_label/cont_label, then installs loop's own
+// labels, as parse_stmt.c does around a real loop body.
 CC_BUILTIN(__builtin_ast_push_loop, 1);
 void __builtin_ast_push_loop(Node *loop) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -4295,16 +4288,12 @@ void __builtin_ast_push_loop(Node *loop) {
     _loop_context_stack[d]            = loop;
     _loop_brk_stack[d]                = vm->compiler.brk_label;
     _loop_cont_stack[d]               = vm->compiler.cont_label;
-    _loop_brk_cleanup_depth_stack[d]  = vm->compiler.brk_cleanup_depth;
-    _loop_cont_cleanup_depth_stack[d] = vm->compiler.cont_cleanup_depth;
     vm->compiler.brk_label            = node_ctl(loop)->brk_label;
     vm->compiler.cont_label           = node_ctl(loop)->cont_label;
-    vm->compiler.brk_cleanup_depth    = vm->compiler.cleanup_scope_depth;
-    vm->compiler.cont_cleanup_depth   = vm->compiler.cleanup_scope_depth;
 }
 
 // Pop the most recently pushed loop context, restoring the outer brk_label/
-// cont_label/brk_cleanup_depth/cont_cleanup_depth.
+// cont_label.
 CC_BUILTIN(__builtin_ast_pop_loop, 0);
 void __builtin_ast_pop_loop(void) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -4320,8 +4309,6 @@ void __builtin_ast_pop_loop(void) {
     int d                           = --_loop_context_depth;
     vm->compiler.brk_label          = _loop_brk_stack[d];
     vm->compiler.cont_label         = _loop_cont_stack[d];
-    vm->compiler.brk_cleanup_depth  = _loop_brk_cleanup_depth_stack[d];
-    vm->compiler.cont_cleanup_depth = _loop_cont_cleanup_depth_stack[d];
 }
 
 // Attach body to loop — used either standalone (body already built
@@ -5645,11 +5632,8 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     Node             *saved_gotos       = vm->compiler.gotos;
     Node             *saved_labels      = vm->compiler.labels;
     CleanupChainNode *saved_clean_chain = vm->compiler.cur_cleanup_chain;
-    int               saved_clean_depth = vm->compiler.cleanup_scope_depth;
-    if (cc_tooling(vm)->in_macro_expansion) {
-        vm->compiler.cur_cleanup_chain   = NULL;
-        vm->compiler.cleanup_scope_depth = 0;
-    }
+    if (cc_tooling(vm)->in_macro_expansion)
+        vm->compiler.cur_cleanup_chain = NULL;
 
     Token *rest           = NULL;
     Node  *result         = NULL;
@@ -5662,7 +5646,6 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     cc_tooling(vm)->quote_fn                     = saved_quote_fn;
     vm->compiler.comptime.comptime_splice_active = saved_splice_active;
     vm->compiler.cur_cleanup_chain      = saved_clean_chain;
-    vm->compiler.cleanup_scope_depth    = saved_clean_depth;
 
     // Resolve this template's own label references against its own labels,
     // then splice the resolved range out of the worklists. Every template
@@ -5681,7 +5664,7 @@ static Node *quote_core(VirtualMachine *vm, const char *tmpl, Node **nodes,
     //     resolve_goto_labels() sees it.
     cc_match_goto_labels(vm, vm->compiler.gotos, saved_gotos,
                          vm->compiler.labels, saved_labels,
-                         /*set_cleanup_depth=*/true,
+                         /*warn_into_cleanup=*/true,
                          /*diagnose_undeclared=*/false);
     {
         Node  head_g = {0};
@@ -5909,9 +5892,6 @@ typedef struct {
     HashMap         seen;     // pass 1: nodes already checked
     HashMap         declared; // Obj the tree declares or writes (gets a clone)
     HashMap         types;    // pass 2: Type -> its clone
-    Obj           **cvars;    // cleanup variables the tree declares, by seq
-    int             n_cvars, cap_cvars;
-    int             seq_base; // cleanup_seq before the copy's variables
     Obj           **clones;   // pass 2: every cloned Obj
     int             n_clones, cap_clones;
     HashMap         labels;   // label defined in the tree -> its fresh label
@@ -5931,7 +5911,6 @@ static void copy_ctx_free(CopyCtx *cx) {
     hashmap_deinit(&cx->seen);
     hashmap_deinit(&cx->declared);
     hashmap_deinit(&cx->types);
-    free(cx->cvars);
     free(cx->clones);
     hashmap_deinit(&cx->labels);
     hashmap_deinit(&cx->nodes);
@@ -6011,17 +5990,6 @@ static void copy_node_check_decls(CopyCtx *cx, Node *n) {
         copy_node_declare(cx, v);
         if (!v->is_local)
             copy_node_refuse(cx, n, "static local; rebuild it");
-        if (obj_attr(v)->cleanup_fn) {
-            if (cx->n_cvars == cx->cap_cvars) {
-                cx->cap_cvars = cx->cap_cvars ? cx->cap_cvars * 2 : 4;
-                cx->cvars =
-                    realloc(cx->cvars, (size_t)cx->cap_cvars * sizeof(Obj *));
-            }
-            int j = cx->n_cvars++;
-            for (; j > 0 && obj_attr(cx->cvars[j - 1])->cleanup_seq > obj_attr(v)->cleanup_seq; j--)
-                cx->cvars[j] = cx->cvars[j - 1];
-            cx->cvars[j] = v;
-        }
     }
     if (node_ctl(n)->decl_var_count)
         cx->needs_fn = true;
@@ -6139,10 +6107,6 @@ static Obj *copy_node_obj(CopyCtx *cx, Obj *o) {
     vm->compiler.locals         = c;
     hashmap_put_int(&cx->objs, copy_key(o), c);
 
-    if (obj_attr(o)->cleanup_fn && !cx->for_reuse)
-        for (int i = 0; i < cx->n_cvars; i++)
-            if (cx->cvars[i] == o)
-                obj_attr_mut(vm, c)->cleanup_seq = cx->seq_base + 1 + i;
     if (cx->n_clones == cx->cap_clones) {
         cx->cap_clones = cx->cap_clones ? cx->cap_clones * 2 : 8;
         cx->clones =
@@ -6183,19 +6147,6 @@ static Type *copy_node_type(CopyCtx *cx, Type *ty) {
         a->vla_len  = copy_node_tree(cx, type_arr(ty)->vla_len);
     }
     return c;
-}
-
-// A jump's limit counts the cleanup variables declared before it; the copy's
-// variables are numbered after every existing one, in their original order. A
-// reuse copy keeps the numbers: it lands beside the original, so a jump out of
-// it leaves the same variables, and the two are never open together.
-static int copy_node_seq_limit(CopyCtx *cx, int limit) {
-    if (cx->for_reuse)
-        return limit;
-    int before = 0;
-    for (int i = 0; i < cx->n_cvars; i++)
-        before += obj_attr(cx->cvars[i])->cleanup_seq < limit;
-    return cx->seq_base + 1 + before;
 }
 
 // A macro call that has not run looks names up where it was written. In the
@@ -6295,9 +6246,6 @@ static Node *copy_node_tree(CopyCtx *cx, Node *n) {
     if (node_ctl(n)->cleanup_open)
         node_ctl_mut(cx->vm, c)->cleanup_open =
             copy_node_obj(cx, node_ctl(n)->cleanup_open);
-    if (node_ctl(n)->cleanup_seq_limit)
-        node_ctl_mut(cx->vm, c)->cleanup_seq_limit =
-            copy_node_seq_limit(cx, node_ctl(n)->cleanup_seq_limit);
     CleanupVar **cv_tail = &node_ctl_mut(cx->vm, c)->cleanup_vars;
     for (CleanupVar *cv = node_ctl(n)->cleanup_vars; cv; cv = cv->next) {
         CleanupVar *cc =
@@ -6363,9 +6311,6 @@ static Node *copy_node_finish(CopyCtx *cx, Node *n) {
             !hashmap_get_int(&cx->labels, copy_key(node_ctl(g)->unique_label)))
             copy_node_refuse(cx, g, "goto to a label outside the copy");
     }
-    cx->seq_base = vm->compiler.cleanup_seq;
-    if (!cx->for_reuse)
-        vm->compiler.cleanup_seq += cx->n_cvars;
     Node *copy = copy_node_tree(cx, n);
     // The deferred-init marker is matched by node identity (internal.h).
     for (int i = 0; i < cx->n_clones; i++) {

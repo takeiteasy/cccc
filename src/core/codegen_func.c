@@ -240,6 +240,8 @@ static void gen_function_body(VirtualMachine *vm, Obj *fn) {
     for (Obj *v = obj_fn(fn)->locals; v; v = v->next)
         if (obj_attr(v)->cleanup_cur)
             obj_attr_mut(vm, v)->cleanup_cur = NULL;
+    vm->compiler.cleanups_opened = 0;
+    resolve_cleanup_jumps(vm, fn);
 
     vm->compiler.ent3_extra_stack = 0;
     vm->compiler.frame_needs_epoch  = false;

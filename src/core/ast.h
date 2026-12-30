@@ -834,17 +834,17 @@ typedef struct CleanupRange {
     struct Obj          *var;
     long long            start;
     long long            end;    // -1 while open during codegen
+    int                  order;  // of the variable's declaration
     bool                 reopen; // closed by an early exit, reopens after it
 } CleanupRange;
 
-// Parse-time ancestry node for cleanup scopes. Unlike the flat
-// cleanup_scope_depth counter, the parent chain gives each cleanup scope an
-// identity so resolve_goto_labels can compute the lowest common ancestor of a
-// goto and its label and distinguish ancestors from same-depth siblings.
+// A cleanup scope (while parsing) or variable (in codegen) and those around it.
+// The parent chain tells what a jump and its label share from siblings of the
+// same depth.
 typedef struct CleanupChainNode {
-    int depth;   // == cleanup_scope_depth of this scope
+    int depth; // 1 for the outermost
     struct CleanupChainNode
-        *parent; // enclosing cleanup scope (NULL at fn level)
+        *parent; // enclosing one (NULL at fn level)
 } CleanupChainNode;
 
 /*! @brief One operand of a GNU extended asm statement. */
@@ -912,13 +912,11 @@ typedef struct NodeCtl {
     // An otherwise-empty ND_BLOCK standing for a `#pragma` written in a body:
     // the serializer prints it as `_Pragma` where it was.
     char *pragma_text;
-    // ND_GOTO (break/continue): cleanup_scope_depth of the target.
-    int               cleanup_target_depth;
+    // ND_GOTO: how many cleanup variables stay alive across the jump. Set by
+    // resolve_cleanup_jumps() in codegen.
+    int               cleanups_kept;
     CleanupChainNode *cleanup_chain; // ND_GOTO/ND_LABEL: innermost active
-                                     // cleanup scope (NULL if none)
-    // ND_GOTO/ND_RETURN: only cleanup vars with cleanup_seq below this were
-    // declared before the jump; 0 means no limit.
-    int cleanup_seq_limit;
+                                     // cleanup scope while parsing
     // The last node of a cleanup var's declaration (its initializer, or the
     // marker when there is none): codegen opens the var's CleanupRange once it
     // has emitted this node.
@@ -926,7 +924,6 @@ typedef struct NodeCtl {
     // ND_BLOCK: cleanup vars declared in this scope (declaration order);
     // codegen emits LIFO
     CleanupVar *cleanup_vars;
-    int cleanup_scope_depth; // parse-time cleanup_scope_depth for this block
     // is_decl_group blocks: every object the declaration declares, including
     // ones that emit no node (`int x;`, `static int n;`).
     Obj **decl_vars;
@@ -1173,7 +1170,6 @@ typedef struct ObjAttr {
                         // an explicit priority was given
     struct Obj   *cleanup_fn;     // non-NULL: void fn(T*) called at scope exit
                                   // (__attribute__((cleanup)))
-    int           cleanup_seq;    // declaration order among cleanup vars
     int           scope_depth;    // local: depth of the block epoch that tags
                                   // its address, while codegen is inside it
     CleanupRange *cleanup_ranges; // function: where each handler is owed

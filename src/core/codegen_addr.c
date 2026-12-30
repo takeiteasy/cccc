@@ -33,8 +33,7 @@
 
 // ========== Cleanup Scope Stack ==========
 // Per-block stack tracking vars with __attribute__((cleanup(fn))).
-// Parallels the parse-time cleanup_scope_depth. Shared file-scope state
-// (see note above about thread safety).
+// Shared file-scope state (see note above about thread safety).
 
 // CleanupScopeEntry is declared in codegen_internal.h (shared with
 // codegen_stmt.c and codegen_func.c); defined here.
@@ -46,27 +45,32 @@ static void emit_local_addr(VirtualMachine *vm, Obj *var, int dest_reg) {
     frame_range_add_var(vm, var);
 }
 
-// Records where each cleanup handler is owed (see CleanupRange). Positions are
-// text offsets, so they hold for the life of the function's code.
-static bool cleanup_var_in_scope(Obj *var) {
-    for (CleanupScopeEntry *s = g_cleanup_scope; s; s = s->outer)
+bool cleanup_var_in_scope(const CleanupScopeEntry *scope, const Obj *var) {
+    for (const CleanupScopeEntry *s = scope; s; s = s->outer)
         for (CleanupVar *cv = s->vars; cv; cv = cv->next)
             if (cv->var == var)
                 return true;
     return false;
 }
 
-void cleanup_range_open(VirtualMachine *vm, Obj *var) {
-    if (!cleanup_var_in_scope(var))
-        return; // no exit code runs its handler
+// Records where each cleanup handler is owed (see CleanupRange). Positions are
+// text offsets, so they hold for the life of the function's code.
+static void open_range(VirtualMachine *vm, Obj *var, int order) {
     CleanupRange *r    = arena_alloc(&vm->compiler.parser_arena, sizeof(*r));
     r->var             = var;
     r->start           = vm->text_ptr + 1;
     r->end             = -1;
+    r->order           = order;
     Obj *fn            = vm->compiler.current_fn;
     r->next            = obj_attr(fn)->cleanup_ranges;
     obj_attr_mut(vm, fn)->cleanup_ranges = r;
     obj_attr_mut(vm, var)->cleanup_cur   = r;
+}
+
+void cleanup_range_open(VirtualMachine *vm, Obj *var) {
+    if (!cleanup_var_in_scope(g_cleanup_scope, var))
+        return; // no exit code runs its handler
+    open_range(vm, var, ++vm->compiler.cleanups_opened);
 }
 
 static void cleanup_range_close(VirtualMachine *vm, Obj *var, bool reopen) {
@@ -86,7 +90,7 @@ void cleanup_ranges_reopen(VirtualMachine *vm) {
         if (!r->reopen)
             continue;
         r->reopen = false;
-        cleanup_range_open(vm, r->var);
+        open_range(vm, r->var, r->order);
     }
 }
 
@@ -122,15 +126,19 @@ void emit_scope_cleanups(VirtualMachine *vm, CleanupScopeEntry *scope) {
         emit_one_cleanup(vm, cv, false);
 }
 
-// Emit cleanup calls for all active scopes with depth > target_depth (innermost
-// first), skipping vars a jump with this seq_limit precedes (0: no limit).
-void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
-                            int seq_limit) {
-    for (CleanupScopeEntry *s = g_cleanup_scope; s && s->depth > target_depth;
-         s                    = s->outer)
+// Emit cleanup calls for the variables initialized at this point, latest first,
+// until only `kept` of them are left.
+void emit_open_cleanups(VirtualMachine *vm, int kept) {
+    int open = 0;
+    for (CleanupScopeEntry *s = g_cleanup_scope; s; s = s->outer)
         for (CleanupVar *cv = s->vars; cv; cv = cv->next)
-            if (!seq_limit || obj_attr(cv->var)->cleanup_seq < seq_limit)
+            open += obj_attr(cv->var)->cleanup_cur != NULL;
+    for (CleanupScopeEntry *s = g_cleanup_scope; s; s = s->outer)
+        for (CleanupVar *cv = s->vars; cv && open > kept; cv = cv->next)
+            if (obj_attr(cv->var)->cleanup_cur) {
                 emit_one_cleanup(vm, cv, true);
+                open--;
+            }
 }
 
 // ========== Forward Declarations ==========

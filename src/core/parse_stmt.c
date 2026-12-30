@@ -284,8 +284,6 @@ static Node *asm_stmt(VirtualMachine *vm, Token **rest, Token *tok) {
                 label_names[n_labels++]    = node_ctl(g)->label;
                 node_ctl_mut(vm, g)->cleanup_chain =
                     vm->compiler.cur_cleanup_chain;
-                node_ctl_mut(vm, g)->cleanup_seq_limit =
-                    vm->compiler.cleanup_seq + 1;
                 node_ctl_mut(vm, g)->goto_next = vm->compiler.gotos;
                 vm->compiler.gotos      = g;
                 if (lcur)
@@ -538,19 +536,16 @@ static bool declared_cleanup_var(VirtualMachine *vm,
 // LCA of their cleanup scopes. Arena-allocated because resolve_goto_labels
 // reads it after the scope is closed.
 static void open_cleanup_scope(VirtualMachine *vm) {
-    vm->compiler.cleanup_scope_depth++;
     CleanupChainNode *cn =
         arena_alloc(&vm->compiler.parser_arena, sizeof(CleanupChainNode));
-    cn->depth                      = vm->compiler.cleanup_scope_depth;
     cn->parent                     = vm->compiler.cur_cleanup_chain;
+    cn->depth                      = cn->parent ? cn->parent->depth + 1 : 1;
     vm->compiler.cur_cleanup_chain = cn;
 }
 
 // Record the current scope's cleanup vars on `blk` in LIFO order (scope->vars
 // is prepend-ordered) and pop the cleanup scope.
 static void close_cleanup_scope(VirtualMachine *vm, Node *blk) {
-    node_ctl_mut(vm, blk)->cleanup_scope_depth =
-        vm->compiler.cleanup_scope_depth;
     CleanupVar **cv_tail = &node_ctl_mut(vm, blk)->cleanup_vars;
     for (VarScopeNode *sv = vm->compiler.scope->vars; sv; sv = sv->next) {
         if (sv->var && obj_attr(sv->var)->cleanup_fn) {
@@ -562,7 +557,6 @@ static void close_cleanup_scope(VirtualMachine *vm, Node *blk) {
             cv_tail        = &cv->next;
         }
     }
-    vm->compiler.cleanup_scope_depth--;
     if (vm->compiler.cur_cleanup_chain)
         vm->compiler.cur_cleanup_chain = vm->compiler.cur_cleanup_chain->parent;
 }
@@ -826,8 +820,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
     if (equal(tok, "return")) {
         Node *node              = new_node(vm, ND_RETURN, tok);
-        node_ctl_mut(vm, node)->cleanup_seq_limit =
-            vm->compiler.cleanup_seq + 1;
 
         // Warn if this is a noreturn function attempting to return
         if (vm->compiler.current_fn && vm->compiler.current_fn->is_noreturn)
@@ -980,8 +972,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         char *brk                   = vm->compiler.brk_label;
         vm->compiler.brk_label      = node_ctl_mut(vm, node)->brk_label =
             new_unique_name(vm);
-        int saved_brk_cld              = vm->compiler.brk_cleanup_depth;
-        vm->compiler.brk_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
         node_ctl_mut(vm, node)->then   = substatement(vm, rest, tok);
 
@@ -1072,7 +1062,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         vm->compiler.current_switch    = sw;
         vm->compiler.brk_label         = brk;
-        vm->compiler.brk_cleanup_depth = saved_brk_cld;
         return node;
     }
 
@@ -1142,8 +1131,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             new_unique_name(vm);
         vm->compiler.cont_label = node_ctl_mut(vm, node)->cont_label =
             new_unique_name(vm);
-        int saved_brk_cld_for  = vm->compiler.brk_cleanup_depth;
-        int saved_cont_cld_for = vm->compiler.cont_cleanup_depth;
 
         // A cleanup var declared here lives until the loop ends, so the loop
         // is wrapped in a block that owns its cleanup scope; break/continue
@@ -1167,8 +1154,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             node_ctl_mut(vm, node)->init     = expr_stmt(vm, &tok, tok);
             vm->compiler.type_name_candidate = saved;
         }
-        vm->compiler.brk_cleanup_depth  = vm->compiler.cleanup_scope_depth;
-        vm->compiler.cont_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
         if (!equal(tok, ";")) {
             node_ctl_mut(vm, node)->cond = expr(vm, &tok, tok);
@@ -1202,8 +1187,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         leave_scope(vm);
         vm->compiler.brk_label          = brk;
         vm->compiler.cont_label         = cont;
-        vm->compiler.brk_cleanup_depth  = saved_brk_cld_for;
-        vm->compiler.cont_cleanup_depth = saved_cont_cld_for;
         return node;
     }
 
@@ -1220,10 +1203,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             new_unique_name(vm);
         vm->compiler.cont_label = node_ctl_mut(vm, node)->cont_label =
             new_unique_name(vm);
-        int saved_brk_cld_whl           = vm->compiler.brk_cleanup_depth;
-        int saved_cont_cld_whl          = vm->compiler.cont_cleanup_depth;
-        vm->compiler.brk_cleanup_depth  = vm->compiler.cleanup_scope_depth;
-        vm->compiler.cont_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
         // DCE-aware suppression: while(0){...} — body is statically dead.
         bool whl_body_dead = vm->compiler.saw_diag_attr &&
@@ -1236,8 +1215,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
 
         vm->compiler.brk_label          = brk;
         vm->compiler.cont_label         = cont;
-        vm->compiler.brk_cleanup_depth  = saved_brk_cld_whl;
-        vm->compiler.cont_cleanup_depth = saved_cont_cld_whl;
         return node;
     }
 
@@ -1250,17 +1227,11 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
             new_unique_name(vm);
         vm->compiler.cont_label = node_ctl_mut(vm, node)->cont_label =
             new_unique_name(vm);
-        int saved_brk_cld_do            = vm->compiler.brk_cleanup_depth;
-        int saved_cont_cld_do           = vm->compiler.cont_cleanup_depth;
-        vm->compiler.brk_cleanup_depth  = vm->compiler.cleanup_scope_depth;
-        vm->compiler.cont_cleanup_depth = vm->compiler.cleanup_scope_depth;
 
         node_ctl_mut(vm, node)->then    = substatement(vm, &tok, tok->next);
 
         vm->compiler.brk_label          = brk;
         vm->compiler.cont_label         = cont;
-        vm->compiler.brk_cleanup_depth  = saved_brk_cld_do;
-        vm->compiler.cont_cleanup_depth = saved_cont_cld_do;
 
         tok                             = skip(vm, tok, "while");
         tok                             = skip(vm, tok, "(");
@@ -1290,8 +1261,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node              = new_node(vm, ND_GOTO, tok);
         node_ctl_mut(vm, node)->label         = get_ident(vm, tok->next);
         node_ctl_mut(vm, node)->cleanup_chain = vm->compiler.cur_cleanup_chain;
-        node_ctl_mut(vm, node)->cleanup_seq_limit =
-            vm->compiler.cleanup_seq + 1;
         node_ctl_mut(vm, node)->goto_next = vm->compiler.gotos;
         vm->compiler.gotos  = node;
         *rest               = skip(vm, tok->next->next, ";");
@@ -1326,10 +1295,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node                 = new_node(vm, ND_GOTO, tok);
         node->jump_kind                      = JUMP_BREAK;
         node_ctl_mut(vm, node)->unique_label = vm->compiler.brk_label;
-        node_ctl_mut(vm, node)->cleanup_target_depth =
-            vm->compiler.brk_cleanup_depth;
-        node_ctl_mut(vm, node)->cleanup_seq_limit =
-            vm->compiler.cleanup_seq + 1;
         *rest                      = skip(vm, tok->next, ";");
         return node;
     }
@@ -1357,10 +1322,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node                 = new_node(vm, ND_GOTO, tok);
         node->jump_kind                      = JUMP_CONTINUE;
         node_ctl_mut(vm, node)->unique_label = vm->compiler.cont_label;
-        node_ctl_mut(vm, node)->cleanup_target_depth =
-            vm->compiler.cont_cleanup_depth;
-        node_ctl_mut(vm, node)->cleanup_seq_limit =
-            vm->compiler.cleanup_seq + 1;
         *rest                      = skip(vm, tok->next, ";");
         return node;
     }
@@ -1393,12 +1354,6 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *node         = new_node(vm, ND_LABEL, tok);
         node_ctl_mut(vm, node)->label = arena_strndup(vm, tok->loc, tok->len);
         node_ctl_mut(vm, node)->unique_label = new_unique_name(vm);
-        // Record the active cleanup scope depth at this label so that
-        // resolve_goto_labels can propagate it to each goto's
-        // cleanup_target_depth. A goto landing here exits only cleanup scopes
-        // *above* this depth.
-        node_ctl_mut(vm, node)->cleanup_scope_depth =
-            vm->compiler.cleanup_scope_depth;
         node_ctl_mut(vm, node)->cleanup_chain = vm->compiler.cur_cleanup_chain;
         Token *body_tok           = tok->next->next;
         if (equal(body_tok, "["))

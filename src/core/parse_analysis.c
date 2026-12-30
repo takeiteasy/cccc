@@ -1680,18 +1680,6 @@ static void bind_free_label_refs(VirtualMachine *vm, Node *node, HashMap *map) {
             // resolve_goto_labels() defers to cc_flush_deferred_unused_labels()
             // whenever comptime macros exist.
             target->label_used = true;
-            // A cleanup chain recorded while parsing the template is
-            // meaningless at this splice site. Do not attempt to compute the
-            // exited-scope set; warn if either end sits in a cleanup scope.
-            if (node->kind == ND_GOTO) {
-                if (node_ctl(node)->cleanup_target_depth)
-                    node_ctl_mut(vm, node)->cleanup_target_depth = 0;
-                if (node_ctl(node)->cleanup_chain)
-                    warn_tok(vm, node->tok, CCCC_WARN_ATTRIBUTES,
-                             "goto from a macro template targets a label in "
-                             "the enclosing function; __attribute__((cleanup)) "
-                             "scopes are not unwound for this jump");
-            }
         }
         bind_free_label_refs(vm, node->lhs, map);
         bind_free_label_refs(vm, node->rhs, map);

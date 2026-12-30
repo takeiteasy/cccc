@@ -36,6 +36,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - Testing a value of more than 64 bits for true or false (`!x`, `x && y`, `x ? a : b`) keeps the operands and arguments next to it under `cccc run`. With `__int128 i = 0`, `g(two, !i)` got the wrong first argument.
 - `(_Bool)` in a constant expression is 1 for every value but 0. `(_Bool)256` was 0, as was a value over 64 bits, and `static int k = (_Bool)&x;` held part of the address.
 - Deeply nested expressions no longer stop with "out of temporary registers": assignments to bit-fields, structs and `_Complex` values from 5 to 8 levels, block calls, a loop variable as the left operand from 12, and calls that return `double` as the first argument of another.
+- `cccc run` cleans up the right `cleanup` variables when a jump and a variable come from different sides of a macro. A `return`, `break`, `continue` or `goto` in a macro argument skipped the variable the macro declares, and a macro with its own loop or label cleaned up the caller's variable twice. A `goto` from a macro to a label in the function runs the cleanups too, and no longer warns.
+- A `goto` back to a label between two `cleanup` variables cleans up the second one under `cccc run`.
 
 ## [0.43.0] - 2026-12-29
 

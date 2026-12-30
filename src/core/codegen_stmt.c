@@ -18,6 +18,9 @@
 */
 
 #include "./codegen_internal.h"
+#include "ast_walk.h"
+#include "frontend.h"
+#include "host.h"
 #include <limits.h>
 
 // ========== Statement Generation ==========
@@ -398,7 +401,6 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
             CleanupScopeEntry *saved_cleanup = g_cleanup_scope;
             if (node_ctl(node)->cleanup_vars) {
                 cleanup_entry.vars  = node_ctl(node)->cleanup_vars;
-                cleanup_entry.depth = node_ctl(node)->cleanup_scope_depth;
                 cleanup_entry.outer = g_cleanup_scope;
                 g_cleanup_scope     = &cleanup_entry;
             }
@@ -595,8 +597,7 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
                                 obj_attr(cur_fn)->cleanup_fp_retval_offset);
                     }
                 }
-                emit_cleanups_to_depth(vm, 0,
-                                       node_ctl(node)->cleanup_seq_limit);
+                emit_open_cleanups(vm, 0);
                 if (!is_void_ret) {
                     if (!is_float_ret) {
                         emit_pop3(vm, REG_A0);
@@ -893,20 +894,18 @@ static void gen_stmt_inner(VirtualMachine *vm, Node *node) {
         }
 
         case ND_GOTO: {
-            // Emit cleanup calls for any scopes being exited, then jump.
+            // Emit cleanup calls for any variables left behind, then jump.
             // By the time codegen runs, resolve_goto_labels (or, for a label
             // reference produced inside a Quote() template,
             // quote_core's hygienic pass / cc_resolve_body_label_refs) has set
-            // unique_label and cleanup_target_depth on every goto (named,
-            // break, continue). A NULL here is a compiler bug, not a
+            // unique_label on every goto (named, break, continue). A NULL here is a compiler bug, not a
             // fall-through.
             if (!node_ctl(node)->unique_label)
                 error_tok(vm, node->tok,
                           "internal error: unresolved goto to label '%s'",
                           node_ctl(node)->label ? node_ctl(node)->label : "?");
             if (g_cleanup_scope)
-                emit_cleanups_to_depth(vm, node_ctl(node)->cleanup_target_depth,
-                                       node_ctl(node)->cleanup_seq_limit);
+                emit_open_cleanups(vm, node_ctl(node)->cleanups_kept);
             retire_epochs_for_goto(vm, node);
             emit(vm, JMP);
             Pc patch            = emit_word_ptr(vm);
@@ -966,6 +965,106 @@ static bool fn_has_any_cleanup_vars(Obj *fn) {
         if (obj_attr(v)->cleanup_fn)
             return true;
     return false;
+}
+
+typedef struct {
+    Node             *node;
+    CleanupChainNode *open;
+} OpenAtJump;
+
+typedef struct {
+    VirtualMachine    *vm;
+    NodeSet            seen;
+    CleanupScopeEntry *scope;  // blocks around the node, innermost first
+    CleanupChainNode  *open;   // variables initialized here, latest first
+    HashMap            labels; // unique label -> `open` there
+    OpenAtJump        *jumps;
+    int                len, cap;
+} JumpWalk;
+
+static void walk_jumps(JumpWalk *w, Node *node);
+
+static void walk_jumps_list(JumpWalk *w, Node *node) {
+    for (; node; node = node->next)
+        walk_jumps(w, node);
+}
+
+static void note_jump_label(JumpWalk *w, const char *label) {
+    if (label && w->open)
+        hashmap_put(&w->labels, label, w->open);
+}
+
+static void walk_jumps(JumpWalk *w, Node *node) {
+    if (!node || !node_set_add(&w->seen, node))
+        return;
+    cc_stack_check(w->vm, node->tok);
+    const NodeCtl    *ctl   = node_ctl(node);
+    CleanupChainNode *open  = w->open;
+    CleanupScopeEntry entry = {.vars = ctl->cleanup_vars, .outer = w->scope};
+    bool owns = node->kind == ND_BLOCK && ctl->cleanup_vars;
+    if (owns)
+        w->scope = &entry;
+    if (node->kind == ND_LABEL)
+        note_jump_label(w, ctl->unique_label);
+    if (node->kind == ND_GOTO) {
+        if (w->len == w->cap) {
+            w->cap   = w->cap ? w->cap * 2 : 16;
+            w->jumps = realloc(w->jumps, (size_t)w->cap * sizeof(*w->jumps));
+        }
+        w->jumps[w->len++] = (OpenAtJump){node, w->open};
+    }
+    // A variable declared by the init clause lives until the loop ends.
+    walk_jumps(w, ctl->init);
+    note_jump_label(w, ctl->brk_label);
+    note_jump_label(w, ctl->cont_label);
+    Node *children[] = {node->lhs,
+                        node->rhs,
+                        ctl->cond,
+                        ctl->then,
+                        ctl->els,
+                        ctl->inc,
+                        node_atom(node)->cas_addr,
+                        node_atom(node)->cas_old,
+                        node_atom(node)->cas_new,
+                        node_atom(node)->atomic_expr,
+                        node_misc(node)->va_ap,
+                        node_misc(node)->va_last,
+                        node_misc(node)->va_src};
+    for (size_t i = 0; i < sizeof children / sizeof *children; i++)
+        walk_jumps(w, children[i]);
+    walk_jumps_list(w, node->body);
+    walk_jumps_list(w, node->args);
+    if (ctl->cleanup_open && cleanup_var_in_scope(w->scope, ctl->cleanup_open)) {
+        CleanupChainNode *var =
+            arena_alloc(&w->vm->compiler.parser_arena, sizeof(*var));
+        var->parent = w->open;
+        var->depth  = w->open ? w->open->depth + 1 : 1;
+        w->open     = var;
+    }
+    if (owns) {
+        w->scope = entry.outer;
+        w->open  = open;
+    }
+}
+
+// Finds how many cleanup variables stay alive across each jump. Macros move
+// code after it was parsed, so only the finished body tells.
+void resolve_cleanup_jumps(VirtualMachine *vm, Obj *fn) {
+    if (!fn_has_any_cleanup_vars(fn))
+        return;
+    JumpWalk w = {.vm = vm};
+    walk_jumps_list(&w, obj_fn(fn)->body);
+    for (int i = 0; i < w.len; i++) {
+        Node       *jump  = w.jumps[i].node;
+        const char *label = node_ctl(jump)->unique_label;
+        node_ctl_mut(vm, jump)->cleanups_kept =
+            label ? cleanup_lca_depth(w.jumps[i].open,
+                                      hashmap_get(&w.labels, label))
+                  : 0;
+    }
+    free(w.jumps);
+    free(w.seen.slots);
+    hashmap_deinit(&w.labels);
 }
 
 // Assign stack offsets for parameters and locals

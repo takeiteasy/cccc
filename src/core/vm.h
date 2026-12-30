@@ -588,15 +588,9 @@ typedef struct Compiler {
     // function; resolved by resolve_objsize_queries
     char *brk_label;           // Current break jump target
     char *cont_label;          // Current continue jump target
-    int   cleanup_scope_depth; // number of active cleanup scopes (blocks with
-                               // cleanup vars)
     CleanupChainNode *cur_cleanup_chain; // innermost active cleanup scope
                                          // (ancestry for goto LCA)
-    int   cleanup_seq;        // cleanup vars declared so far (Obj.cleanup_seq)
-    int   brk_cleanup_depth;  // cleanup_scope_depth when current brk_label was
-                              // established
-    int   cont_cleanup_depth; // cleanup_scope_depth when current cont_label was
-                              // established
+    int cleanups_opened;       // CleanupRange.order of the latest variable
     Node *current_switch;     // Switch statement being parsed (NULL if none)
     Obj  *builtin_alloca;     // Builtin alloca function
     Obj  *builtin_strlen;     // Builtin strlen (forwarded to libc)

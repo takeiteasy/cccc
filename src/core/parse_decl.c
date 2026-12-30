@@ -270,13 +270,10 @@ void create_param_lvars(VirtualMachine *vm, Type *param, bool unnamed) {
     }
 }
 
-// Depth of the lowest common ancestor of two cleanup-scope chains. The scopes
-// being exited by a goto are exactly those active at the goto whose depth is
-// greater than this LCA depth, so this is the correct cleanup_target_depth even
-// for cross-sibling jumps where the goto and label share a depth number but not
-// an ancestor. Returns 0 when there is no common cleanup scope (function
-// level).
-static int cleanup_lca_depth(CleanupChainNode *g, CleanupChainNode *l) {
+// Depth of the innermost cleanup scope that holds both a jump and its label, 0
+// for none. The jump leaves the scopes deeper than that, also when it goes to a
+// sibling scope of the same depth.
+int cleanup_lca_depth(const CleanupChainNode *g, const CleanupChainNode *l) {
     while (g && (!l || g->depth > l->depth))
         g = g->parent;
     while (l && (!g || l->depth > g->depth))
@@ -296,16 +293,16 @@ static int cleanup_lca_depth(CleanupChainNode *g, CleanupChainNode *l) {
 // src/core/serialize_internal.h). Returns true iff every ref in the range
 // matched.
 //
-//   set_cleanup_depth   compute cleanup_target_depth / the jump-into-cleanup
-//                       warning for matched ND_GOTOs (meaningful only when the
-//                       refs and labels share one parse's cleanup chains)
+//   warn_into_cleanup   warn about an ND_GOTO into the scope of a cleanup
+//                       variable (meaningful only when the refs and labels
+//                       share one parse's cleanup chains)
 //   diagnose_undeclared error_tok() on an unmatched ref
 //
 // This is the shared core of resolve_goto_labels() (whole-function, run once
 // after a function body parse) and quote_core()'s hygienic in-template pass.
 bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
                           Node *labels, Node *labels_end,
-                          bool set_cleanup_depth, bool diagnose_undeclared) {
+                          bool warn_into_cleanup, bool diagnose_undeclared) {
     bool all_resolved = true;
     for (Node *x = refs; x != refs_end; x = node_ctl(x)->goto_next) {
         if (node_ctl(x)->unique_label) // already bound (e.g. an earlier pass)
@@ -317,20 +314,10 @@ bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
                 strncmp(node_ctl(x)->label, node_ctl(y)->label,
                         strlen(node_ctl(y)->label)) == 0) {
                 node_ctl_mut(vm, x)->unique_label = node_ctl(y)->unique_label;
-                // Cleanup ancestry applies only to actual jumps. ND_LABEL_VAL
-                // (labels-as-values, `&&label`) also flows through this loop
-                // but merely takes an address — it neither exits nor enters
-                // scopes.
-                if (x->kind == ND_GOTO && set_cleanup_depth) {
-                    // The goto must clean up every active cleanup scope that
-                    // the label is not inside of, i.e. everything below their
-                    // lowest common ancestor. Using the LCA depth (rather than
-                    // the label's depth) handles cross-sibling jumps, where the
-                    // goto and label share a depth number but no common cleanup
-                    // scope.
+                // `&&label` also flows through this loop, but enters no scope.
+                if (x->kind == ND_GOTO && warn_into_cleanup) {
                     int lca = cleanup_lca_depth(node_ctl(x)->cleanup_chain,
                                                 node_ctl(y)->cleanup_chain);
-                    node_ctl_mut(vm, x)->cleanup_target_depth = lca;
                     // Jumping *into* a cleanup scope (the label sits inside a
                     // cleanup scope the goto is not in) leaves that variable
                     // uninitialized when its cleanup runs at the label's block
@@ -375,7 +362,7 @@ struct DeferredUnusedLabel {
 static void resolve_goto_labels(VirtualMachine *vm, bool defer_unused) {
     cc_match_goto_labels(vm, vm->compiler.gotos, NULL, vm->compiler.labels,
                          NULL,
-                         /*set_cleanup_depth=*/true,
+                         /*warn_into_cleanup=*/true,
                          /*diagnose_undeclared=*/true);
 
     for (Node *label = vm->compiler.labels; label;
@@ -2778,9 +2765,6 @@ CcParseTransient cc_parse_transient_save(VirtualMachine *vm) {
         .in_type_name        = c->in_type_name,
         .dead_code_depth     = c->dead_code_depth,
         .fn_nesting_depth    = c->fn_nesting_depth,
-        .cleanup_scope_depth = c->cleanup_scope_depth,
-        .brk_cleanup_depth   = c->brk_cleanup_depth,
-        .cont_cleanup_depth  = c->cont_cleanup_depth,
         .initializing_var    = c->initializing_var,
         .range               = c->range,
         .current_switch      = c->current_switch,
@@ -2817,9 +2801,6 @@ void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t) {
     c->in_type_name          = t->in_type_name;
     c->dead_code_depth       = t->dead_code_depth;
     c->fn_nesting_depth      = t->fn_nesting_depth;
-    c->cleanup_scope_depth   = t->cleanup_scope_depth;
-    c->brk_cleanup_depth     = t->brk_cleanup_depth;
-    c->cont_cleanup_depth    = t->cont_cleanup_depth;
     c->initializing_var      = t->initializing_var;
     c->range                 = t->range;
     c->current_switch        = t->current_switch;

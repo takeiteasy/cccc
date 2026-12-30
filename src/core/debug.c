@@ -527,6 +527,7 @@ typedef struct {
     Obj       *var;
     Obj       *fn; // function whose frame owes it
     long long *bp;
+    int        order;
 } DbgOwed;
 
 extern int ffi_index_for_callee(VirtualMachine *vm, Obj *callee);
@@ -552,10 +553,9 @@ static DbgOwed *collect_owed(VirtualMachine *vm,
                 cap  = cap ? cap * 2 : 8;
                 owed = realloc(owed, (size_t)cap * sizeof(*owed));
             }
-            DbgOwed o = {r->var, frames[i].fn, frames[i].bp};
+            DbgOwed o = {r->var, frames[i].fn, frames[i].bp, r->order};
             int     j = len++;
-            while (j > first &&
-                   obj_attr(owed[j - 1].var)->cleanup_seq < obj_attr(o.var)->cleanup_seq) {
+            while (j > first && owed[j - 1].order < o.order) {
                 owed[j] = owed[j - 1];
                 j--;
             }

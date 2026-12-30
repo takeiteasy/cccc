@@ -6342,9 +6342,6 @@ static void compile_macros_keeping_parse_state(VirtualMachine *vm) {
     char             *saved_brk      = vm->compiler.brk_label;
     char             *saved_cont     = vm->compiler.cont_label;
     CleanupChainNode *saved_chain    = vm->compiler.cur_cleanup_chain;
-    int               saved_clean_d  = vm->compiler.cleanup_scope_depth;
-    int               saved_brk_d    = vm->compiler.brk_cleanup_depth;
-    int               saved_cont_d   = vm->compiler.cont_cleanup_depth;
     vm->compiler.current_fn          = NULL;
     vm->compiler.locals              = NULL;
     vm->compiler.gotos               = NULL;
@@ -6353,7 +6350,6 @@ static void compile_macros_keeping_parse_state(VirtualMachine *vm) {
     vm->compiler.brk_label           = NULL;
     vm->compiler.cont_label          = NULL;
     vm->compiler.cur_cleanup_chain   = NULL;
-    vm->compiler.cleanup_scope_depth = 0;
     compile_all_macros(vm);
     vm->compiler.current_fn          = saved_fn;
     vm->compiler.locals              = saved_locals;
@@ -6363,9 +6359,6 @@ static void compile_macros_keeping_parse_state(VirtualMachine *vm) {
     vm->compiler.brk_label           = saved_brk;
     vm->compiler.cont_label          = saved_cont;
     vm->compiler.cur_cleanup_chain   = saved_chain;
-    vm->compiler.cleanup_scope_depth = saved_clean_d;
-    vm->compiler.brk_cleanup_depth   = saved_brk_d;
-    vm->compiler.cont_cleanup_depth  = saved_cont_d;
 }
 
 static Node *comptime_expand_const(VirtualMachine *vm, Node *node) {

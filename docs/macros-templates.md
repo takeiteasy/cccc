@@ -68,7 +68,7 @@ WithLoop(loop) {
 | Two expansions of one template get private copies | A `goto` in one never lands in the other |
 | A `goto` whose target the template does not define resolves against the enclosing function | `Quote("goto cleanup;")` jumps to the function's `cleanup:` |
 | The reverse does not work | The function cannot `goto` a label only a template defines: `use of undeclared label` |
-| A `goto` into a scope holding `__attribute__((cleanup))` variables across the template boundary | Diagnosed |
+| A `goto` out of the template runs the cleanups of the variables it leaves, the template's and the function's | See [Cleanup](attributes-cleanup.md) |
 
 A function label whose only `goto` comes from a spliced template counts as used, so `-Wunused` decides after expansion. An unresolved label reaching code generation is an internal error, never silently wrong code.
 

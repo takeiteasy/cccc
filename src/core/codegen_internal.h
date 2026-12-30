@@ -78,12 +78,10 @@ extern int               num_global_labels;
 extern int               global_labels_cap;
 
 // Per-block stack tracking vars with __attribute__((cleanup(fn))).
-// Parallels the parse-time cleanup_scope_depth. Shared file-scope state
-// (see note about thread safety). Defined in codegen_addr.c,
+// Shared file-scope state (see note about thread safety). Defined in codegen_addr.c,
 // used from codegen_stmt.c and codegen_func.c.
 typedef struct CleanupScopeEntry {
     CleanupVar *vars;  // LIFO-ordered cleanup vars for this scope
-    int         depth; // parse-time cleanup_scope_depth of this scope
     struct CleanupScopeEntry *outer;
 } CleanupScopeEntry;
 extern CleanupScopeEntry *g_cleanup_scope;
@@ -296,8 +294,9 @@ void emit_normalize_scalar(VirtualMachine *vm, Type *ty, int reg);
 void emit_int32_wrap(VirtualMachine *vm, Type *ty, int reg);
 // Signed bit width a checked arithmetic opcode (ADDC etc.) tests for `ty`.
 int checked_width(Type *ty);
-void emit_cleanups_to_depth(VirtualMachine *vm, int target_depth,
-                            int seq_limit);
+bool cleanup_var_in_scope(const CleanupScopeEntry *scope, const Obj *var);
+void emit_open_cleanups(VirtualMachine *vm, int kept);
+void resolve_cleanup_jumps(VirtualMachine *vm, Obj *fn);
 void emit_bitfield_load(VirtualMachine *vm, Node *node, int dest, int r_addr,
                         bool dangling_check);
 void emit_bitfield_store(VirtualMachine *vm, Node *node, int r_val,

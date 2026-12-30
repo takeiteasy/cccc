@@ -43,19 +43,25 @@ Node *cc_parse_expr(VirtualMachine *vm, Token **rest, Token *tok);
 Node *cc_parse_stmt(VirtualMachine *vm, Token **rest, Token *tok);
 
 /*!
+ @brief Depth of the innermost cleanup scope that holds both a jump and its
+             label, 0 for none.
+*/
+int cleanup_lca_depth(const CleanupChainNode *g, const CleanupChainNode *l);
+
+/*!
  @brief Match ND_GOTO / ND_LABEL_VAL refs against ND_LABEL definitions by name.
  @details Operates on the goto_next-linked ranges [refs, refs_end) and
              [labels, labels_end) (both newest-first; a NULL *_end means "to the
              end of the list"). A matched ref receives the label's unique_label
              (by pointer). Shared by resolve_goto_labels() and the hygienic
              in-template pass in quote_core().
- @param set_cleanup_depth Compute cleanup_target_depth for matched ND_GOTOs.
+ @param warn_into_cleanup Warn about a goto into a cleanup variable's scope.
  @param diagnose_undeclared Emit "use of undeclared label" for an unmatched ref.
  @return true iff every ref in the range matched a label.
 */
 bool cc_match_goto_labels(VirtualMachine *vm, Node *refs, Node *refs_end,
                           Node *labels, Node *labels_end,
-                          bool set_cleanup_depth, bool diagnose_undeclared);
+                          bool warn_into_cleanup, bool diagnose_undeclared);
 
 /*!
  @brief Bind any still-unresolved ND_GOTO / ND_LABEL_VAL refs in a function
@@ -423,8 +429,7 @@ typedef struct {
     bool                  in_type_lookahead, in_const_gvar_init,
                           in_constexpr_init, in_bitfield_width, in_generic_assoc;
     int                   proto_params, dead_code_depth, fn_nesting_depth,
-                          cleanup_scope_depth, brk_cleanup_depth,
-                          cont_cleanup_depth, defer_attr_args, in_type_name;
+                          defer_attr_args, in_type_name;
     Obj                  *initializing_var;
     struct RangeScope    *range;
     bool                  draining_attrs;
