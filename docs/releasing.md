@@ -63,7 +63,12 @@ Before tagging, run the full matrix:
 ./cccc build build.c --target=test_asan_loose  # loose tests against cccc-asan
 ./cccc build build.c --target=test_tsan    # suites against cccc-tsan
 ./cccc build build.c --target=test_extra   # also on Linux amd64 and arm64
+./cccc build build.c --target=cbmc_proofs  # needs cbmc
+python3 tools/difftest.py --seeds 1000-1199 # random programs, with seeds not used before
 ```
+
+Changes land after targeted tests only, so this is where a sanitizer report or a
+failure on one platform first shows. Start it a day or more before the tag.
 
 The `opt_test_*` targets exist to catch UB the interpreter gets away with at
 `-O0` (aliasing, uninitialized reads, signed overflow) that only misbehaves

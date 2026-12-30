@@ -30,11 +30,13 @@ expected, and what `clang` and `gcc` do with it.
 git clone --recurse-submodules https://github.com/takeiteasy/cccc
 cd cccc
 make                               # builds ./cccc
+python3 tools/affected.py          # the tests your change affects
 ./cccc build build.c test -j8 -k   # every suite, in the VM and natively
 ```
 
-`test` is the least to run before a pull request. Add the targets for the area you
-touched; `test_extra` runs them all:
+Run these two before a pull request. [`affected.py`](docs/test-infrastructure.md#affected-tests)
+finds the tests that compile to something else than on trunk. It cannot see a change to
+what runs beside the compiled program, so add the check for the area you touched:
 
 | You changed | Run as well |
 |---|---|
@@ -43,7 +45,14 @@ touched; `test_extra` runs them all:
 | Warnings | `test_warnings` |
 | The build runner | `test_build_mode` |
 | A safety check | `test_safety` |
+| Memory or lifetimes in cccc itself | `test_asan` |
+| Threads, signals, atomics | `test_tsan` |
+| Constant folding, ranges | `cbmc_proofs` |
+| Types, sizes, headers | your new and changed tests on Linux as well |
 | The VM or anything for speed | `bench_compare`, with the numbers in the pull request, slower ones included |
+
+The full matrix (`test_extra`, every sanitizer, both Linux platforms, random programs) runs
+before a [release](docs/releasing.md#audit-gate), not for each change.
 
 There is no CI on pull requests, so say which targets you ran, and on what.
 [install.md](docs/install.md) covers building in more detail and

@@ -86,6 +86,34 @@ To reproduce a native divergence against a specific host compiler, set
 CCCC_NATIVE_CC=/opt/homebrew/bin/gcc-16 ./cccc build build.c --target=test_native
 ```
 
+## Affected tests
+
+`tools/affected.py` runs only the tests a change affects, in a few minutes:
+
+```bash
+python3 tools/affected.py               # compared with where the branch left trunk
+python3 tools/affected.py --list        # only print the names
+python3 tools/affected.py tests/suites/test_suite_blocks.c   # just these, no comparison
+```
+
+It compiles every test and example with `./cccc` and with the compiler of the base
+commit (`--base`), which it builds once into `build/affected/`. A test is affected if its
+file changed, or if its bytecode, printed C or messages differ. Run `make` first.
+
+| File | Runs |
+|---|---|
+| Suite | In the VM, at `-3`, and natively with clang and gcc |
+| Loose test | In the VM, and natively with clang and gcc |
+| Example | Compiled natively |
+
+| Not seen | Run instead |
+|---|---|
+| VM instructions, library functions and other code that runs beside the program | `test`, `test_extra` |
+| The build runner (`cccc build` tests) | `test_build_mode` |
+| Smoke scripts and host tests | `test_smoke`, `host_tests` |
+
+In a Linux container, name the files: there is no git history to compare with.
+
 ## Loose tests (area targets)
 
 Loose tests are checked by `python3 tools/testcheck.py`:
