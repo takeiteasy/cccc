@@ -16,9 +16,9 @@
  You should have received a copy of the GNU General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
- This file was based on c4 by Robert Swierczek (rswier/c4) and the following
- write-a-C-interpreter tutorial by Jinzhou Zhang
- (lotabout/write-a-C-interpreter)
+ The idea of a small VM for C comes from c4 by Robert Swierczek (rswier/c4) and
+ the write-a-C-interpreter tutorial by Jinzhou Zhang
+ (lotabout/write-a-C-interpreter). No code of either is used.
 */
 
 #include "bytecode.h"
