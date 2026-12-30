@@ -60,6 +60,7 @@ static BuildTarget *make_libffi(Builder *ctx) {
         return lib;
     const char *arch = libffi_arch(ctx);
     lib              = StaticLib(ctx, "ffi");
+    AddCFlag(lib, "-fPIC");
     AddCFlag(lib, "-O2");
     AddCFlag(lib, "-g");
     AddCFlag(lib, "-w");
@@ -146,6 +147,7 @@ static BuildTarget *make_libbacktrace_named(Builder *ctx, const char *name) {
     }
     BuildTarget *bt = StaticLib(ctx, name);
     AddCFlag(bt, "-O2");
+    AddCFlag(bt, "-fPIC");
     AddCFlag(bt, "-g");
     AddCFlag(bt, "-std=c11");
     AddCFlag(bt, "-Wno-unused-parameter");
@@ -313,6 +315,7 @@ static BuildTarget *embed_lib(Builder *ctx, BuildTarget *bt) {
     AddSource(lib, "src/core/shim_table.c");
     AddSource(lib, "src/cccc/std_headers.c");
     AddCFlag(lib, "-fPIC");
+    AddCFlag(lib, "-fvisibility=hidden");
     building_embed_lib = true;
     add_cccc_flags(ctx, lib, bt);
     building_embed_lib   = false;
@@ -519,6 +522,38 @@ BuildTarget *fuzz_harness(Builder *ctx) {
 BuildTarget *core_lib(Builder *ctx) {
     return make_core_lib(ctx, make_libbacktrace(ctx), "-O0", false, NULL,
                          false);
+}
+
+// The core with its tables, libffi and libbacktrace inside, exporting what
+// cccc.h declares (make shared).
+@build
+BuildTarget *core_lib_shared(Builder *ctx) {
+    bool         mac = strcmp(BuildHost(ctx), "darwin") == 0;
+    BuildTarget *t   = DynamicLib(ctx, "cccc_core");
+    AddSourcesGlob(t, "src/core/*.c");
+    AddSourcesGlob(t, "src/stdlib/*.c");
+    ExcludeSource(t, "src/core/ops.c");
+    ExcludeSource(t, "src/core/std_table.c"); // linked via embed_lib()
+    ExcludeSource(t, "src/core/shim_table.c");
+    ExcludeSource(t, "src/core/minimal_stubs.c");
+    add_cccc_flags(ctx, t, make_libbacktrace(ctx));
+    AddCFlag(t, "-fPIC");
+    AddCFlag(t, "-fvisibility=hidden");
+    // The archives inside are built with every symbol visible.
+    AddLdFlag(t, mac ? "-Wl,-exported_symbol,_cc_*" : "-Wl,--exclude-libs,ALL");
+    return t;
+}
+
+// tests/smoke/core_shared.sh: a host that loads the library by name.
+@build
+BuildTarget *core_shared_check(Builder *ctx) {
+    BuildTarget *t = Executable(ctx, "core_shared_check");
+    AddSource(t, "tests/smoke/core_shared_check.c");
+    AddCFlag(t, host_cstd(ctx));
+    AddInclude(t, "src/core");
+    if (strcmp(BuildHost(ctx), "linux") == 0)
+        AddLib(t, "dl");
+    return t;
 }
 
 // The embedding variant: parser and VM only (make lib MINIMAL=1).

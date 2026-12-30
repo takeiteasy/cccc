@@ -341,6 +341,23 @@ void cc_compile(VirtualMachine *vm, Obj *prog);
 void cc_repl_compile_new(VirtualMachine *vm, Obj *old_head);
 
 /*!
+ @brief Take the constructors, destructors and entry function among `fns`,
+           oldest first, into the program. cc_compile does it for its own.
+*/
+void cc_add_program_functions(VirtualMachine *vm, Obj **fns, int count);
+
+/*!
+ @brief Parse and compile the source `preprocess` returns into a VM whose
+           program is compiled, and may be running; the caller holds the
+           GIL. Undone on an error, which
+           then goes on to vm->error_jmp_buf.
+*/
+void cc_compile_more(VirtualMachine *vm,
+                     Token *(*preprocess)(VirtualMachine *, const void *,
+                                          const void *),
+                     const void *a, const void *b);
+
+/*!
  @brief cc_repl_compile_new that records what it appended in `mark` (NULL:
  none).
 */
@@ -421,9 +438,10 @@ typedef struct {
  @brief Captured compiler scope/globals/locals state, taken before parsing
            or synthesizing a one-off expression (REPL line or debugger
            condition) so a failed attempt can be rolled back without
-           disturbing earlier, successful state. Implemented in src/cccc/repl.c;
-           shared by the REPL (src/cccc/repl.c) and the debugger's conditional
-           breakpoint evaluator (src/cccc/debugger.c, ticket 113).
+           disturbing earlier, successful state. Implemented in
+           src/core/session.c; shared by later compiles of a host, the REPL
+           (src/cccc/repl.c) and the debugger's conditional breakpoint
+           evaluator (src/cccc/debugger.c).
 */
 typedef struct {
     bool                  in_type_lookahead, in_const_gvar_init,
@@ -466,6 +484,21 @@ typedef struct {
  @param vm The CCCC instance. vm->compiler.scope must be non-NULL.
 */
 CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm);
+
+/*!
+ @brief Free the bucket-array copies taken by cc_expr_snapshot, for a unit
+           that succeeded and whose state should be kept as-is.
+*/
+void cc_expr_snapshot_discard(CcExprSnapshot *snap);
+
+/*!
+ @brief Roll vm->compiler.scope/globals/locals back to a prior
+           cc_expr_snapshot, discarding anything a failed unit added.
+           Obj/Node/scope-entry memory the failed unit allocated is
+           arena-allocated and simply becomes unreachable rather than freed.
+*/
+void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap);
+
 CcParseTransient cc_parse_transient_save(VirtualMachine *vm);
 CcParseTransient cc_parse_transient_reset(VirtualMachine *vm);
 void cc_parse_transient_restore(VirtualMachine *vm, const CcParseTransient *t);

@@ -73,7 +73,7 @@ else
 FFI_SRCS += $(addprefix $(FFI_DIR)/src/aarch64/,ffi.c sysv.S)
 endif
 FFI_OBJS := $(addsuffix .o,$(basename $(patsubst $(FFI_DIR)/%,$(FFI_OUT)/%,$(FFI_SRCS))))
-FFI_CFLAGS := -O2 -g -w -Isrc/ffi -I$(FFI_DIR)/include -I$(FFI_DIR)/src/$(FFI_ARCH)
+FFI_CFLAGS := -O2 -g -w -fPIC -Isrc/ffi -I$(FFI_DIR)/include -I$(FFI_DIR)/src/$(FFI_ARCH)
 ifneq ($(UNAME_S),Darwin)
 	FFI_CFLAGS += -D_GNU_SOURCE
 endif
@@ -101,7 +101,7 @@ ifneq ($(wildcard $(BT_DIR)/backtrace.c),)
 BT_FMT := $(if $(filter Darwin,$(UNAME_S)),macho,elf)
 BT_SRCS := $(addsuffix .c,$(addprefix $(BT_DIR)/,backtrace atomic dwarf fileline mmap mmapio posix print simple sort state $(BT_FMT)))
 BT_OBJS := $(patsubst $(BT_DIR)/%.c,$(BT_OUT)/%.o,$(BT_SRCS))
-BT_CFLAGS := -O2 -g -std=c11 -Wno-unused-parameter -Wno-unused-variable \
+BT_CFLAGS := -O2 -g -std=c11 -fPIC -Wno-unused-parameter -Wno-unused-variable \
 	-Wno-missing-field-initializers -Wno-shift-count-overflow \
 	-Wno-implicit-function-declaration -Wno-deprecated-declarations \
 	-Isrc/backtrace -I$(BT_DIR)
@@ -123,23 +123,41 @@ CORE_LIB := build/libcccc_core.a
 CORE_CFLAGS = $(filter-out -Isrc/cccc,$(CFLAGS))
 endif
 CORE_OBJS := $(patsubst %.c,$(CORE_OUT)/%.o,$(CORE_SRCS))
+# `make shared`: the core with libffi and libbacktrace inside, exporting what
+# cccc.h declares.
+PIC_OBJS := $(patsubst %.c,$(CORE_OUT)_pic/%.o,$(CORE_SRCS))
+ifeq ($(UNAME_S),Darwin)
+SHARED_LIB := $(CORE_LIB:.a=.dylib)
+SHARED_LDFLAGS := -dynamiclib -install_name @rpath/$(notdir $(SHARED_LIB)) -Wl,-exported_symbol,_cc_*
+else
+SHARED_LIB := $(CORE_LIB:.a=.so)
+SHARED_LDFLAGS := -shared -Wl,--exclude-libs,ALL
+endif
 ALL_HDRS := $(wildcard $(addsuffix /*.h,$(SRC_DIRS)))
 
-.PHONY: default lib
+.PHONY: default lib shared
 default: $(if $(filter 1,$(MINIMAL)),$(CORE_LIB),cccc$(EXE))
 lib: $(CORE_LIB)
+shared: $(SHARED_LIB)
 
 $(CORE_OBJS): $(CORE_OUT)/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CORE_CFLAGS) -c -o $@ $<
 
-$(CORE_OUT)/src/core/std_table.o: $(HEADERS)
-$(CORE_OUT)/src/core/shim_table.o: $(SHIMS)
+$(PIC_OBJS): $(CORE_OUT)_pic/%.o: %.c $(ALL_HDRS) src/core/ops.c src/core/posix_consts.inc
+	@mkdir -p $(dir $@)
+	$(CC) $(CORE_CFLAGS) -fPIC -fvisibility=hidden -c -o $@ $<
+
+$(CORE_OUT)/src/core/std_table.o $(CORE_OUT)_pic/src/core/std_table.o: $(HEADERS)
+$(CORE_OUT)/src/core/shim_table.o $(CORE_OUT)_pic/src/core/shim_table.o: $(SHIMS)
 src/cccc/std_headers.c: $(HEADERS)
 
 $(CORE_LIB): $(CORE_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+
+$(SHARED_LIB): $(PIC_OBJS) $(FFI_LIB) $(if $(filter 1,$(MINIMAL)),,$(BT_LIB))
+	$(CC) $(SHARED_LDFLAGS) -o $@ $^ $(LDFLAGS)
 
 cccc$(EXE): $(SRCS) $(ALL_HDRS) $(HEADERS) $(CORE_LIB) $(FFI_LIB) $(BT_LIB)
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(CORE_LIB) $(FFI_LIB) $(BT_LIB) $(LDFLAGS)

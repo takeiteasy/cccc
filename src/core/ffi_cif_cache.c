@@ -127,7 +127,6 @@ static FfiCifEntry *new_entry(int nargs, int nfixed, int is_variadic,
             : ffi_prep_cif(&e->cif, FFI_DEFAULT_ABI,
                            (unsigned)(nargs + e->npad), ret, e->arg_types);
     if (status != FFI_OK) {
-        printf("error: failed to prepare FFI cif (status=%d)\n", status);
         free(e->arg_types);
         free(e->pad_before);
         free(e);
@@ -208,6 +207,8 @@ FfiCifEntry *cc_ffi_cif_get(VirtualMachine *vm, int nargs, int nfixed,
                                float_mask, returns_double, returns_float, sig);
     if (e)
         cache_insert(c, &key, e);
+    else
+        cc_report(vm, "error: failed to prepare a native call\n");
     return e;
 }
 

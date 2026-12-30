@@ -41,6 +41,18 @@ int main(int argc, char **argv) {
         return 1;
     }
     printf("host: average %.2f\n", avg);
+
+    // More C for the same program: it sees what the script defined.
+    double doubled = 0;
+    if (cc_compile_string(vm, "more.c",
+                          "double doubled(void) { return average() * 2; }") !=
+            0 ||
+        cc_call(vm, "doubled", NULL, NULL, &doubled) != 0) {
+        cc_print_all_errors(vm);
+        cc_free(vm);
+        return 1;
+    }
+    printf("host: doubled %.2f\n", doubled);
     cc_free(vm);
-    return avg == 85.5 ? 0 : 1;
+    return avg == 85.5 && doubled == 171.0 ? 0 : 1;
 }

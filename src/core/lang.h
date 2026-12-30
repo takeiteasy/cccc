@@ -682,6 +682,11 @@ void hashmap_deinit_borrowed(HashMap *map);
 // (and discard the pass's additions) with hashmap_restore().
 HashMap hashmap_snapshot(const HashMap *map);
 void hashmap_restore(HashMap *map, HashMap snapshot);
+// The same for a map with borrowed keys (hashmap_put_borrowed), such as a
+// scope's: only the bucket array is copied and freed.
+HashMap hashmap_snapshot_borrowed(const HashMap *map);
+void hashmap_restore_borrowed(HashMap *map, HashMap snapshot);
+void hashmap_discard_borrowed(HashMap *snapshot);
 
 // Integer key HashMap functions (avoid overhead of snprintf/strdup)
 void *hashmap_get_int(HashMap *map, long long key);

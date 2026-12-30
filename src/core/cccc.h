@@ -33,6 +33,11 @@
 extern "C" {
 #endif
 
+// The shared library exports these declarations and hides the rest.
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)
+#endif
+
 /*!
  @brief Bitwise flags for CCCC runtime features.
  @details
@@ -304,7 +309,25 @@ typedef struct CcArgs {
 } CcArgs;
 
 /*!
+ @brief An error or warning of the last compile.
+ @details The strings belong to the VM and last until cc_free.
+*/
+typedef struct CcDiagnostic {
+    const char *message;  // the text alone, without position or source line
+    const char *file;     // NULL when the error has no position
+    int         line;     // from 1; 0 without a position
+    int         column;   // from 1; 0 without a position
+    int         severity; // 0 for an error, 1 for a warning
+} CcDiagnostic;
+
+/*! @brief cc_call's result when the guest code ended itself, as with exit. */
+#define CC_CALL_EXITED 1
+
+/*!
  @brief Make and initialise a VM on the heap.
+ @details Guest code that calls exit, _Exit, quick_exit or abort ends the
+          cc_run or cc_call it is in, not the process (see
+          cc_set_exit_ends_process).
  @param flags Bitwise combination of CCCCFlags (0 for none).
  @return The VM, or NULL when allocation fails or `flags` names a feature
          this library was built without (a minimal library has no safety
@@ -320,20 +343,33 @@ VirtualMachine *cc_new(uint32_t flags);
 void cc_free(VirtualMachine *vm);
 
 /*!
+ @brief Choose what exit, _Exit, quick_exit and abort in guest code do.
+ @param vm The VM.
+ @param on True to end the whole process, as in a compiled program; false, the
+        default after cc_new, to end the running cc_run or cc_call.
+*/
+void cc_set_exit_ends_process(VirtualMachine *vm, bool on);
+
+/*!
  @brief Preprocess, parse and compile one C source file into the VM.
+ @details Nothing runs, and the source needs no main. Another call adds to the
+          program: it sees the types, macros, functions and variables of the
+          earlier ones and may define a function again, with the same
+          signature, for the earlier callers too.
  @param vm The VM.
  @param path The source file.
- @return 0, or -1 when errors were collected (see cc_print_all_errors). A
-         fatal error returns -1 too; the VM compiles nothing more after one.
+ @return 0, or -1 on any error; cc_get_diagnostic says which. A failed call
+         adds nothing. When it is the first, the VM compiles nothing more, and
+         cc_call and cc_run return -1.
 */
 int cc_compile_file(VirtualMachine *vm, const char *path);
 
 /*!
  @brief Preprocess, parse and compile C source held in memory.
  @param vm The VM.
- @param name The name diagnostics report for the source.
- @param source The source text (NUL-terminated).
- @return 0, or -1 when errors were collected (see cc_print_all_errors).
+ @param name The name diagnostics report for the source; copied.
+ @param source The source text (NUL-terminated); copied.
+ @return As cc_compile_file.
 */
 int cc_compile_string(VirtualMachine *vm, const char *name, const char *source);
 
@@ -357,6 +393,30 @@ void cc_destroy(VirtualMachine *vm);
  @return True if errors exist, false otherwise.
 */
 bool cc_has_errors(VirtualMachine *vm);
+
+/*!
+ @brief How many errors and warnings the last compile gave.
+ @param vm The VM.
+*/
+int cc_diagnostic_count(VirtualMachine *vm);
+
+/*!
+ @brief Read one error or warning of the last compile.
+ @param vm The VM.
+ @param index From 0, in the order they were found.
+ @param out Filled in on success.
+ @return False when there is no such diagnostic.
+*/
+bool cc_get_diagnostic(VirtualMachine *vm, int index, CcDiagnostic *out);
+
+/*!
+ @brief The report of the last fault, such as a division by zero.
+ @details For a VM made with cc_new, which prints no such report itself.
+ @param vm The VM.
+ @return The text, or "" when the last cc_run or cc_call had no fault. It lasts
+         until the next one.
+*/
+const char *cc_fault_message(VirtualMachine *vm);
 
 /*!
  @brief Clear all collected errors and warnings.
@@ -595,9 +655,9 @@ int cc_load_libc(VirtualMachine *vm);
  @param vm The VM, holding compiled bytecode.
  @param argc Argument count to pass to the program's main().
  @param argv Argument vector (NUL-terminated array of strings).
- @return Program exit code returned by main(), or -1 when a runtime error
-         stopped any part of the program: main(), a callback, a thread, a
-         constructor or an atexit handler.
+ @return Program exit code returned by main() or given to exit(), or -1 when
+         there is no main() or a runtime error stopped any part of the program:
+         main(), a callback, a thread, a constructor or an atexit handler.
 */
 int cc_run(VirtualMachine *vm, int argc, char **argv);
 
@@ -613,17 +673,23 @@ int cc_run_at(VirtualMachine *vm, Pc entry, int argc, char **argv);
 
 /*!
  @brief Call a compiled function by name as a top-level run.
+ @details First runs the constructors that have not run yet: all of them on the
+          first call, the new ones after a later compile. Destructors and
+          atexit handlers do not run.
  @param vm The VM, holding compiled bytecode.
  @param name The function to call.
  @param args Its arguments, or NULL for none.
- @param ret Receives the integer return value; may be NULL.
+ @param ret Receives the integer return value, or the exit status; may be NULL.
  @param fret Receives the floating return value; may be NULL.
- @return 0, or -1 when the function is missing or the call faults. The first
-         call runs the program's constructors; destructors and atexit
-         handlers do not run.
+ @return 0, CC_CALL_EXITED when the guest code ended itself, or -1 when the
+         function is missing or the call faults.
 */
 int cc_call(VirtualMachine *vm, const char *name, const CcArgs *args,
             long long *ret, double *fret);
+
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 
 #ifdef __cplusplus
 }

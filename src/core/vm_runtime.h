@@ -100,19 +100,26 @@ static inline void cc_update_trace_memory(VirtualMachine *vm) {
     vm->trace_memory = vm->race_on || vm->dbg.watch_accesses;
 }
 
+// Prints part of a fault report: to stdout (`cc_report_err`: stderr), or, for a
+// VM made with cc_new, into the text cc_fault_message returns.
+__attribute__((cold, noinline, format(printf, 2, 3))) void
+cc_report(VirtualMachine *vm, const char *fmt, ...);
+__attribute__((cold, noinline, format(printf, 2, 3))) void
+cc_report_err(VirtualMachine *vm, const char *fmt, ...);
+
 static inline int check_stack_overflow(VirtualMachine *vm, int slots_needed) {
     if (vm->sp - slots_needed - STACK_GUARD_SIZE < vm->stack_base) {
         if (vm_stack_grow(vm, slots_needed + STACK_GUARD_SIZE) == 0)
             return 0;
-        printf("\n========== STACK OVERFLOW ==========\n");
-        printf("Stack space exhausted\n");
-        printf("Requested:  %d slots (%d bytes)\n", slots_needed,
-               slots_needed * (int)sizeof(long long));
-        printf("Available:  %ld slots (%ld bytes)\n",
-               (long)(vm->sp - vm->stack_base),
-               (long)(vm->sp - vm->stack_base) * (long)sizeof(long long));
-        printf("PC:         %u\n", vm->pc);
-        printf("====================================\n");
+        cc_report(vm, "\n========== STACK OVERFLOW ==========\n");
+        cc_report(vm, "Stack space exhausted\n");
+        cc_report(vm, "Requested:  %d slots (%d bytes)\n", slots_needed,
+                  slots_needed * (int)sizeof(long long));
+        cc_report(vm, "Available:  %ld slots (%ld bytes)\n",
+                  (long)(vm->sp - vm->stack_base),
+                  (long)(vm->sp - vm->stack_base) * (long)sizeof(long long));
+        cc_report(vm, "PC:         %u\n", vm->pc);
+        cc_report(vm, "====================================\n");
         return -1;
     }
     return 0;
@@ -509,6 +516,8 @@ void register_errno_functions(VirtualMachine *vm);
 void register_threads_functions(VirtualMachine *vm);
 void cccc_thrd_cleanup(VirtualMachine *vm);
 bool cccc_thrd_should_abandon(VirtualMachine *vm);
+// Whether the caller is the thread that runs the VM for its host.
+bool cccc_thrd_is_main(void);
 // The host function `name` is about to be called. True if the thread was
 // cancelled and ends here instead. A sleep is swapped for one that wakes when
 // the thread is cancelled; end it with cccc_thrd_cancel_after_sleep.

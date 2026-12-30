@@ -513,64 +513,6 @@ static char *repl_read_unit(LineSource *src, bool interactive,
     return buf;
 }
 
-// ---------------------------------------------------------------------
-// Persistent global-scope snapshot / rollback.
-//
-// CcExprSnapshot/cc_expr_snapshot*/cc_expr_exec_wrapper are declared in
-// tooling.h and shared with the debugger's conditional breakpoint evaluator
-// (src/cccc/debugger.c, ticket 113), which faces the same problem: compile a
-// synthesized one-off expression against the live scope, and either keep it
-// or roll back on failure.
-// ---------------------------------------------------------------------
-
-// hashmap_snapshot/hashmap_restore (src/core/hashmap.c) assume an *owning* map
-// -- they deep-copy and later free each entry's key. The global scope's
-// var_map/tag_map are populated via hashmap_put_borrowed/hashmap_put2_borrowed
-// (see push_scope/push_tag_scope, src/parse.c), whose keys are arena pointers
-// with the same borrowed-and-never-freed convention as leave_scope's
-// hashmap_deinit_borrowed. Using the owning snapshot/restore on a borrowed
-// map would try to free() an arena pointer and abort. These variants copy
-// only the bucket *array* (which insertions do mutate/reallocate) and never
-// touch key memory, matching the borrowed convention.
-static HashMap repl_hashmap_snapshot_borrowed(const HashMap *map) {
-    HashMap snap = *map;
-    if (map->capacity > 0) {
-        snap.buckets = malloc((size_t)map->capacity * sizeof(HashEntry));
-        if (!snap.buckets) {
-            fprintf(stderr,
-                    "FATAL: out of memory in repl_hashmap_snapshot_borrowed\n");
-            exit(1);
-        }
-        memcpy(snap.buckets, map->buckets,
-               (size_t)map->capacity * sizeof(HashEntry));
-    }
-    return snap;
-}
-
-static void repl_hashmap_discard_borrowed(HashMap *snap) {
-    free(snap->buckets);
-}
-
-static void repl_hashmap_restore_borrowed(HashMap *map, HashMap snapshot) {
-    free(map->buckets); // only the bucket array is owned; keys are borrowed
-    *map = snapshot;
-}
-
-static void repl_save_global(CcExprSnapshot *snap, Obj *o) {
-    // Doubles at each power of two.
-    if (!(snap->num_uninit & (snap->num_uninit - 1))) {
-        int cap      = snap->num_uninit ? snap->num_uninit * 2 : 1;
-        snap->uninit = realloc(snap->uninit, (size_t)cap * sizeof *snap->uninit);
-        if (!snap->uninit)
-            error("out of memory for a snapshot");
-    }
-    CcSavedGlobal *g = &snap->uninit[snap->num_uninit++];
-    *g = (CcSavedGlobal){.obj  = o,
-                         .saved = *o,
-                         .attr = *obj_attr(o),
-                         .init = *obj_init(o)};
-}
-
 CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm) {
     CcTooling   *tl = cc_tooling(vm);
     CcScopeMarks m  = {.n = tl->input_scope_count};
@@ -583,8 +525,8 @@ CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm) {
         Scope *sc = tl->input_scopes[i];
         if (!sc)
             continue;
-        m.v[i] = (CcScopeMark){repl_hashmap_snapshot_borrowed(&sc->var_map),
-                               repl_hashmap_snapshot_borrowed(&sc->tag_map),
+        m.v[i] = (CcScopeMark){hashmap_snapshot_borrowed(&sc->var_map),
+                               hashmap_snapshot_borrowed(&sc->tag_map),
                                sc->vars, sc->tags};
     }
     return m;
@@ -592,8 +534,8 @@ CcScopeMarks cc_input_scopes_mark(VirtualMachine *vm) {
 
 void cc_input_scopes_discard(CcScopeMarks *m) {
     for (int i = 0; i < m->n; i++) {
-        repl_hashmap_discard_borrowed(&m->v[i].var_map);
-        repl_hashmap_discard_borrowed(&m->v[i].tag_map);
+        hashmap_discard_borrowed(&m->v[i].var_map);
+        hashmap_discard_borrowed(&m->v[i].tag_map);
     }
     free(m->v);
     *m = (CcScopeMarks){0};
@@ -604,101 +546,13 @@ void cc_input_scopes_restore(VirtualMachine *vm, CcScopeMarks *m) {
         Scope *sc = cc_tooling(vm)->input_scopes[i];
         if (!sc)
             continue;
-        repl_hashmap_restore_borrowed(&sc->var_map, m->v[i].var_map);
-        repl_hashmap_restore_borrowed(&sc->tag_map, m->v[i].tag_map);
+        hashmap_restore_borrowed(&sc->var_map, m->v[i].var_map);
+        hashmap_restore_borrowed(&sc->tag_map, m->v[i].tag_map);
         sc->vars = m->v[i].vars;
         sc->tags = m->v[i].tags;
     }
     free(m->v);
     *m = (CcScopeMarks){0};
-}
-
-CcExprSnapshot cc_expr_snapshot(VirtualMachine *vm) {
-    Scope         *sc = vm->compiler.scope;
-    CcExprSnapshot snap;
-    snap.scope        = sc;
-    snap.transient    = cc_parse_transient_save(vm);
-    snap.var_map_snap = repl_hashmap_snapshot_borrowed(&sc->var_map);
-    snap.tag_map_snap = repl_hashmap_snapshot_borrowed(&sc->tag_map);
-    snap.vars_head    = sc->vars;
-    snap.tags_head    = sc->tags;
-    snap.operators    = sc->operators;
-    snap.overloads    = sc->overloads;
-    snap.globals_head = vm->compiler.globals;
-    snap.locals_head  = vm->compiler.locals;
-    snap.bodiless     = NULL;
-    snap.num_bodiless = 0;
-    snap.uninit       = NULL;
-    snap.num_uninit   = 0;
-    snap.tls_size      = vm->tls_template_size;
-    snap.unsized_slots = vm->unsized_slots;
-    for (Obj *o = snap.globals_head; o; o = o->next) {
-        if (!o->is_function && !o->init_data)
-            repl_save_global(&snap, o);
-        if (!o->is_function || o->is_definition || obj_fn(o)->body)
-            continue;
-        // Doubles at each power of two.
-        if (!(snap.num_bodiless & (snap.num_bodiless - 1))) {
-            int cap       = snap.num_bodiless ? snap.num_bodiless * 2 : 1;
-            snap.bodiless = realloc(snap.bodiless, (size_t)cap * sizeof(Obj *));
-            if (!snap.bodiless)
-                error("out of memory for a snapshot");
-        }
-        snap.bodiless[snap.num_bodiless++] = o;
-    }
-    return snap;
-}
-
-// Discard a snapshot taken for a unit that succeeded -- just frees the
-// (now-unneeded) copied bucket array.
-void cc_expr_snapshot_discard(CcExprSnapshot *snap) {
-    repl_hashmap_discard_borrowed(&snap->var_map_snap);
-    repl_hashmap_discard_borrowed(&snap->tag_map_snap);
-    free(snap->bodiless);
-    free(snap->uninit);
-}
-
-// Restore scope/globals/locals to the state captured by cc_expr_snapshot,
-// discarding anything the failed unit added. Obj/Node/scope-entry memory
-// from the failed unit is arena-allocated and simply becomes unreachable
-// rather than being freed (documented known limitation).
-void cc_expr_snapshot_restore(VirtualMachine *vm, CcExprSnapshot *snap) {
-    // The failed unit may have stopped inside a function's scope.
-    Scope *sc = vm->compiler.scope = snap->scope;
-    cc_parse_transient_restore(vm, &snap->transient);
-    repl_hashmap_restore_borrowed(&sc->var_map, snap->var_map_snap);
-    repl_hashmap_restore_borrowed(&sc->tag_map, snap->tag_map_snap);
-    sc->vars             = snap->vars_head;
-    sc->tags             = snap->tags_head;
-    sc->operators        = snap->operators;
-    sc->overloads        = snap->overloads;
-    // Else a later declaration merges into the dropped, never-allocated Obj.
-    for (Obj *o = vm->compiler.globals; o && o != snap->globals_head;
-         o = o->next)
-        if (hashmap_get(&vm->compiler.global_decl_map, o->name) == o)
-            hashmap_delete(&vm->compiler.global_decl_map, o->name);
-    vm->compiler.globals = snap->globals_head;
-    for (int i = 0; i < snap->num_uninit; i++) {
-        CcSavedGlobal *g = &snap->uninit[i];
-        *g->obj          = g->saved;
-        if (g->saved.ext_attr)
-            *g->saved.ext_attr = g->attr;
-        if (g->saved.ext_init)
-            *g->saved.ext_init = g->init;
-    }
-    free(snap->uninit);
-    vm->compiler.locals  = snap->locals_head;
-    for (int i = 0; i < snap->num_bodiless; i++) {
-        Obj *fn = snap->bodiless[i];
-        if (!fn->is_definition && !obj_fn(fn)->body)
-            continue;
-        fn->is_definition             = false;
-        fn->passes_ran                = false;
-        obj_fn_mut(vm, fn)->body      = NULL;
-        obj_fn_mut(vm, fn)->code_addr = 0;
-    }
-    free(snap->bodiless);
-    cc_storage_rollback(vm, snap->tls_size, snap->unsized_slots);
 }
 
 Token *cc_session_preprocess(VirtualMachine *vm, const char *name,

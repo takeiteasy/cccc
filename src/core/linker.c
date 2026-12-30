@@ -529,51 +529,81 @@ Obj *cc_link_progs(VirtualMachine *vm, Obj **progs, int count) {
     return job.merged;
 }
 
-static int compile_tokens(VirtualMachine *vm, Token *tok) {
+typedef Token *(*Preprocess)(VirtualMachine *, const void *, const void *);
+
+static int compile_source(VirtualMachine *vm, Preprocess preprocess,
+                          const void *a, const void *b) {
+    if (vm->has_program) {
+        cc_compile_more(vm, preprocess, a, b);
+        return cc_has_errors(vm) ? -1 : 0;
+    }
+    Token *tok = preprocess(vm, a, b);
     if (cc_has_errors(vm))
         return -1;
     Obj *prog = cc_parse(vm, cc_drop_emit_markers(tok));
     if (cc_has_errors(vm))
         return -1;
     cc_compile(vm, prog);
-    return cc_has_errors(vm) ? -1 : 0;
+    if (cc_has_errors(vm))
+        return -1;
+    vm->has_program = true;
+    return 0;
 }
 
-// Runs `fn` so that a fatal error returns -1 instead of exiting the host.
-static int compile_guarded(VirtualMachine *vm, int (*fn)(VirtualMachine *, const void *, const void *), const void *a, const void *b) {
-    jmp_buf *outer = vm->error_jmp_buf;
-    if (outer)
-        return fn(vm, a, b);
-    jmp_buf                         jb;
-    VirtualMachine *volatile        saved_embed = cc_embed_vm;
-    volatile int                    rc;
+// Runs compile_source so that a fatal error returns -1 instead of exiting the
+// host.
+static int compile_caught(VirtualMachine *vm, Preprocess preprocess,
+                          const void *a, const void *b) {
+    if (vm->error_jmp_buf)
+        return compile_source(vm, preprocess, a, b);
+    cc_clear_errors(vm);
+    jmp_buf                  jb;
+    VirtualMachine *volatile saved_embed   = cc_embed_vm;
+    volatile bool            saved_collect = vm->collect_errors;
+    volatile int             rc            = -1;
+    vm->collect_errors                     = true;
     if (setjmp(jb) == 0) {
         vm->error_jmp_buf = &jb;
         cc_embed_vm       = vm;
-        rc                = fn(vm, a, b);
-    } else {
-        rc = -1;
+        if (vm->compile_failed)
+            error_vm(vm, "an earlier compile into this VM failed");
+        rc = compile_source(vm, preprocess, a, b);
     }
-    vm->error_jmp_buf = NULL;
-    cc_embed_vm       = saved_embed;
+    vm->error_jmp_buf  = NULL;
+    cc_embed_vm        = saved_embed;
+    vm->collect_errors = saved_collect;
+    vm->compile_failed = !vm->has_program;
     return rc;
 }
 
-static int compile_file_body(VirtualMachine *vm, const void *path, const void *unused) {
-    (void)unused;
-    return compile_tokens(vm, cc_preprocess(vm, path));
+static int compile_guarded(VirtualMachine *vm, Preprocess preprocess,
+                           const void *a, const void *b) {
+    // Guest threads can outlive the call that started them.
+    bool entered = vm->has_program && cccc_main_enter(vm);
+    int  rc      = compile_caught(vm, preprocess, a, b);
+    cccc_main_leave(vm, entered);
+    return rc;
 }
 
-static int compile_string_body(VirtualMachine *vm, const void *name, const void *source) {
-    PreprocessStringJob job = {vm, name, source, NULL};
+// The caller's names may not outlive the call, and tokens keep them.
+static Token *preprocess_path(VirtualMachine *vm, const void *path,
+                              const void *unused) {
+    (void)unused;
+    return cc_preprocess(vm, arena_strdup(vm, path));
+}
+
+static Token *preprocess_source(VirtualMachine *vm, const void *name,
+                                const void *source) {
+    PreprocessStringJob job = {vm, arena_strdup(vm, name), source, NULL};
     cc_on_large_stack(vm, preprocess_string_job, &job);
-    return compile_tokens(vm, job.tok);
+    return job.tok;
 }
 
 int cc_compile_file(VirtualMachine *vm, const char *path) {
-    return compile_guarded(vm, compile_file_body, path, NULL);
+    return compile_guarded(vm, preprocess_path, path, NULL);
 }
 
-int cc_compile_string(VirtualMachine *vm, const char *name, const char *source) {
-    return compile_guarded(vm, compile_string_body, name, source);
+int cc_compile_string(VirtualMachine *vm, const char *name,
+                      const char *source) {
+    return compile_guarded(vm, preprocess_source, name, source);
 }
