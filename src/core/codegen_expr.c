@@ -3291,6 +3291,11 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 bool wide_copy = !cap->is_block_var &&
                                  cap->ty->kind != TY_VLA &&
                                  block_capture_needs_mcpy(cap->ty);
+                // Copied as bits: the store below is of an integer register.
+                Type *word_ty = !is_flonum(cap->ty)    ? cap->ty
+                                : cap->ty->size == 2 ? ty_ushort
+                                : cap->ty->size == 4 ? ty_uint
+                                                     : ty_ulong;
 
                 if (enc_cap_idx >= 0) {
                     // Variable lives in the enclosing block's descriptor: read
@@ -3309,7 +3314,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                         emit_rr(vm, LDR_D, r_val,
                                 r_val);   // heap ptr from descriptor slot
                     else if (!wide_copy)
-                        emit_load(vm, cap->ty, r_val,
+                        emit_load(vm, word_ty, r_val,
                                   r_val); // value from descriptor slot
                     // else: r_val already holds the slot's own address, used as
                     // the MCPY source below -- the enclosing descriptor's slot
@@ -3345,13 +3350,13 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     // A slot of this frame is a known bp-relative address, so
                     // only the static-chain case needs a pointer check.
                     if (!wide_copy)
-                        emit_load_ex(vm, cap->ty, r_val, r_val,
+                        emit_load_ex(vm, word_ty, r_val, r_val,
                                      outer_owner != NULL);
                 } else {
                     // Global
                     emit_lda3(vm, r_val, cap->offset);
                     if (!wide_copy)
-                        emit_load(vm, cap->ty, r_val, r_val);
+                        emit_load(vm, word_ty, r_val, r_val);
                 }
 
                 // Store at descriptor[cc_block_capture_offset(node->block_fn,
