@@ -141,6 +141,13 @@ static Token *rewrite_pp_operators(VirtualMachine *vm, Token *tok);
 static SyntaxReg *find_pragma_handler(VirtualMachine *vm, Token *tok);
 static char *search_include_next(VirtualMachine *vm, char *filename, int start);
 
+// The engine is not in the embedding library.
+static void need_comptime(VirtualMachine *vm, Token *tok) {
+    if (!vm->comptime_hooks)
+        error_tok(vm, tok, "comptime code needs cccc's comptime engine, which "
+                           "this program does not have");
+}
+
 static bool is_hash(Token *tok) {
     return tok->at_bol && equal(tok, "#");
 }
@@ -1188,6 +1195,8 @@ static Token *declared_function_name(Token *tok) {
 static Token *extract_macro_function(VirtualMachine *vm, Token *tok,
                                      bool        is_macro_entry,
                                      StringArray attribute_names) {
+    need_comptime(vm, tok);
+
     // Expected format: <return_type> <function_name>(<params>) { <body> }
     // tok should be the first token of the function definition
 
@@ -1436,6 +1445,7 @@ static bool starts_statement(Token *tok) {
 // Extracts tokens up to and including the terminating ';', creates a
 // ComptimeVar entry, and returns the token after the ';'.
 static Token *extract_comptime_var(VirtualMachine *vm, Token *tok) {
+    need_comptime(vm, tok);
     Token *start = tok;
 
     // Find the variable name: the last identifier before '=' or ';' at depth 0.
@@ -3977,6 +3987,9 @@ static Token *include_file(VirtualMachine *vm, Token *tok, char *path,
         return tok;
 
     Token *tok2 = tokenize_file(vm, path, false);
+    // A header of cccc's own comes with the engine.
+    if (!tok2 && !strncmp(path, "cccc/", 5))
+        need_comptime(vm, filename_tok);
     if (!tok2)
         error_tok(vm, filename_tok, "%s: cannot open file: %s", path,
                   strerror(errno));
@@ -7170,6 +7183,7 @@ static void queue_file_for_comptime(VirtualMachine *vm, File *file) {
 }
 
 static Token *pragma_comptime(VirtualMachine *vm, Token *tok, Token *name) {
+    need_comptime(vm, tok);
     reject_one_line_include(vm, name);
     // The comptime pass reads the text as comptime already.
     if (vm->compiler.comptime.in_macro_mode)
@@ -7232,6 +7246,7 @@ static Token *pragma_emit(VirtualMachine *vm, Token *tok, Token *name) {
 }
 
 static Token *pragma_shared(VirtualMachine *vm, Token *tok, Token *name) {
+    need_comptime(vm, tok);
     reject_one_line_include(vm, name);
     Token *after = name->next;
     if (after && equal(after, "end")) {
