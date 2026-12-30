@@ -1098,7 +1098,7 @@ static void serialize_init_bytes(FILE *f, VirtualMachine *vm,
 // anonymous struct/union member (C11 6.7.2.1p13: its own fields are
 // directly designatable in the enclosing initializer) can be flattened
 // into the SAME brace level as its parent, instead of nested braces --
-// which is also what makes a union whose largest member is itself
+// which is also what makes a union whose printed member is itself
 // anonymous serializable at all (see the TY_UNION arm below). `*first`
 // tracks whether a leading ", " is needed, shared across a whole flattened
 // chain so commas land correctly regardless of nesting depth.
