@@ -28,7 +28,7 @@
 void emit_source_location(VirtualMachine *vm, Node *node) {
     bool debugger = vm->flags & CCCC_ENABLE_DEBUGGER;
     if (!(debugger || vm->compiler.comptime.in_macro_mode ||
-          vm->flags & CCCC_THREAD_SAFETY) ||
+          vm->flags & CCCC_THREAD_SAFETY || vm->embedded) ||
         !node || !node->tok)
         return;
     // Comptime code is mapped to where a diagnostic points, so a call through

@@ -555,7 +555,7 @@ int cc_diagnostic_count(VirtualMachine *vm);
 bool cc_get_diagnostic(VirtualMachine *vm, int index, CcDiagnostic *out);
 
 /*!
- @brief The report of the last fault, such as a division by zero.
+ @brief The report of the last fault, such as a division by zero or a crash.
  @details For a VM made with cc_new, which prints no such report itself.
  @param vm The VM.
  @return The text, or "" when the last cc_run or cc_call had no fault. It lasts

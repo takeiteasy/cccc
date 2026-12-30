@@ -12,6 +12,14 @@ void  cccc_eval_landing_set(void *landing);
 _Noreturn void cccc_eval_landing_jump(void *landing);
 void           cccc_ffi_vm_set(VirtualMachine *vm);
 
+// The native call the thread is in; `name` is NULL while guest code runs.
+typedef struct CcNativeCall {
+    VirtualMachine *vm; // cccc_current_ffi_vm
+    const char     *name;
+    CcNativeOwner   owner;
+} CcNativeCall;
+extern _Thread_local CcNativeCall cccc_native;
+
 // Marks the calling guest thread as ending (a failed Assert or pthread_exit).
 // While set, cccc_call_guest_callback_ex skips new callbacks and abandons
 // running ones, so the whole thread unwinds rather than just the innermost
@@ -31,10 +39,8 @@ bool cccc_thread_take_fault(void);
 // host_signal.c
 //
 
-// Marks the calling thread as inside a native call. A host fault there during
-// comptime ends the process at once, since libc may hold a lock.
-void cccc_host_native_enter(const char *name);
-void cccc_host_native_leave(void);
+// Takes over the fault signals of the process, once, for the VMs of cc_new.
+void cccc_catch_faults(void);
 
 //
 // host_backtrace.c

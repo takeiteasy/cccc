@@ -2609,7 +2609,10 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "free", ptr, 1, true);
         cc_race_forget_host_block(vm, ptr);
+        CcNativeCall saved = cccc_native;
+        cccc_native        = (CcNativeCall){vm, "free", CC_NATIVE_LIBRARY};
         free(ptr);
+        cccc_native = saved;
         return 0;
     }
 
@@ -2633,6 +2636,14 @@ int cccc_vm_heap_free(VirtualMachine *vm, void *ptr) {
         printf("MFRE: freed pointer 0x%llx\n", (long long)ptr);
     }
     return 0;
+}
+
+static void *host_realloc(VirtualMachine *vm, void *ptr, size_t size) {
+    CcNativeCall saved = cccc_native;
+    cccc_native        = (CcNativeCall){vm, "realloc", CC_NATIVE_LIBRARY};
+    void *p            = realloc(ptr, size);
+    cccc_native        = saved;
+    return p;
 }
 
 static inline int op_MFRE_fn(VirtualMachine *vm) {
@@ -2855,7 +2866,7 @@ static inline int op_REALC_fn(VirtualMachine *vm) {
     if (!is_vm_heap_ptr(vm, ptr)) {
         if (vm->comptime_depth && !vm->comptime_hooks->host_ptr_take(vm, ptr))
             return cccc_comptime_fault(vm, "realloc", ptr, 1, true);
-        void *new_ptr    = realloc(ptr, (size_t)new_size);
+        void *new_ptr    = host_realloc(vm, ptr, (size_t)new_size);
         vm->regs[REG_A0] = (long long)new_ptr;
         if (vm->comptime_depth)
             vm->comptime_hooks->host_ptr_add(vm, new_ptr);
@@ -2915,7 +2926,7 @@ void *cccc_vm_heap_realloc(VirtualMachine *vm, void *ptr, long long new_size) {
     // strdup, aligned_alloc under -V) -- fall back to system realloc
     // directly, same fallback op_REALC_fn applies.
     if (!is_vm_heap_ptr(vm, ptr))
-        return realloc(ptr, (size_t)new_size);
+        return host_realloc(vm, ptr, (size_t)new_size);
     bool invalid = false;
     return vm_heap_realloc_block(vm, ptr, new_size, &invalid);
 }
@@ -3347,20 +3358,18 @@ static inline int op_DLERROR_fn(VirtualMachine *vm) {
 
 // ========== FFI ==========
 
-static _Thread_local VirtualMachine *cccc_tls_ffi_vm;
-
 VirtualMachine *cccc_current_ffi_vm(void) {
-    return cccc_tls_ffi_vm;
+    return cccc_native.vm;
 }
 
 // A longjmp out of a host call skips the restore at the end of
 // cccc_call_native_function.
 void cccc_ffi_vm_reset(void) {
-    cccc_tls_ffi_vm = NULL;
+    cccc_native = (CcNativeCall){0};
 }
 
 void cccc_ffi_vm_set(VirtualMachine *vm) {
-    cccc_tls_ffi_vm = vm;
+    cccc_native.vm = vm;
 }
 
 int cccc_ffi_name_in_list(char **list, int count, const char *name) {
@@ -3429,7 +3438,8 @@ static FfiCalleeKind ffi_callee_kind(VirtualMachine *vm, const void *func_ptr,
     else if (cc_is_fpclass_function(name))
         kind = FFI_CALLEE_FPCLASS;
     if (verdict)
-        *verdict = (FfiVerdict){.for_ptr = func_ptr, .kind = kind};
+        *verdict = (FfiVerdict){
+            .for_ptr = func_ptr, .kind = kind, .owner = verdict->owner};
     return kind;
 }
 
@@ -4185,11 +4195,10 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
         }
     }
 
-    VirtualMachine **ffi_vm       = &cccc_tls_ffi_vm;
-    VirtualMachine  *saved_ffi_vm = *ffi_vm;
-    *ffi_vm                       = vm;
-    if (__builtin_expect(vm->comptime_depth != 0, 0))
-        cccc_host_native_enter(name);
+    CcNativeCall *native = &cccc_native;
+    CcNativeCall  saved  = *native;
+    *native = (CcNativeCall){vm, name ? name : "?",
+                             verdict ? verdict->owner : CC_NATIVE_LIBRARY};
 
     // A host holding one of the program's callbacks can call back from a
     // thread of its own, and a host call that blocks must leave the program's
@@ -4264,9 +4273,7 @@ int cccc_call_native_function(VirtualMachine *vm, void *func_ptr,
     ffi_msan_unpoison_written(vm, name, args, actual_nargs, double_arg_mask,
                               float_arg_mask);
 #endif
-    if (__builtin_expect(vm->comptime_depth != 0, 0))
-        cccc_host_native_leave();
-    *ffi_vm = saved_ffi_vm;
+    *native = saved;
     if (__builtin_expect(func_ptr != asked, 0))
         cccc_thrd_cancel_after_sleep(vm);
 

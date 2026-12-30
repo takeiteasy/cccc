@@ -187,6 +187,21 @@ if (cc_compile_string(vm, "score.c", source) != 0) {
 
 When `cc_call` or `cc_run` returns -1 because the guest code faulted, `cc_fault_message` has the report, such as a division by zero. It lasts until the next run or call.[^reports]
 
+### Bad pointers
+
+A crash in a VM made with `cc_new` is a fault too, with the address and the line in the report, unless it can leave a lock held:
+
+| `SIGSEGV`, `SIGBUS`, `SIGFPE` or `SIGILL` in | Result |
+|---|---|
+| Guest code | A fault: `cc_call` and `cc_run` return -1, and the VM takes further calls |
+| A string or memory function, such as `strlen` or `memcpy` | The same |
+| Any other library function, such as `printf` | A line on stderr names the function and the source line, and the process ends |
+| A host function, or the host itself | The host's own signal handler, or the end of the process |
+
+The first `cc_call` or `cc_run` of the process installs handlers for these signals, and they stay. They pass on what is not the guest's to the handlers that were there before.[^handlers] A handler that the host installs later replaces them: guest crashes then go to it.
+
+The guest's own `signal(SIGSEGV, f)` comes first for crashes in guest code.
+
 ## Guest code that exits
 
 `exit` in guest code ends the running `cc_call` or `cc_run`, not the host:
@@ -221,4 +236,5 @@ Link it the same way as the full library. It has about 23% less code (1.37 MB ag
 The comptime engine, test mode, debugger UI, REPL, `--watch` and `cccc build` live in `src/cccc/` and are not in the library.
 
 [^reports]: Leaks (`CCCC_MEMORY_LEAK_DETECT`) are listed on stdout when the VM is freed. Data races and lock-order reports (`CCCC_THREAD_SAFETY`) go to stderr, as they do not end the run.
+[^handlers]: They run on the thread's alternate signal stack if the host gave it one.
 [^exit-thread]: The host's thread stops at its next instruction. If it is blocked in a library function, such as `mtx_lock`, it stops when that returns. Other guest threads go on.

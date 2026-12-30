@@ -2313,6 +2313,26 @@ static int stdlib_tag(VirtualMachine *vm, const char *name) {
     return vm->compiler.registering_stdlib > 0 && strncmp(name, "__", 2) != 0;
 }
 
+static CcNativeOwner native_owner(VirtualMachine *vm, const char *name) {
+    // Not here: what allocates, calls back, or reads the locale or a FILE.
+    static const char *const lock_free[] = {
+        "bcmp",    "bcopy",   "bzero",   "memccpy", "memchr",  "memcmp",
+        "memcpy",  "memmem",  "memmove", "memrchr", "memset",  "stpcpy",
+        "stpncpy", "strcat",  "strchr",  "strcmp",  "strcpy",  "strcspn",
+        "strlcat", "strlcpy", "strlen",  "strncat", "strncmp", "strncpy",
+        "strnlen", "strpbrk", "strrchr", "strsep",  "strspn",  "strstr",
+        "strtok",  "strtok_r", "wcscat", "wcschr",  "wcscmp",  "wcscpy",
+        "wcslen",  "wcsncat", "wcsncmp", "wcsncpy", "wcsrchr", "wcsstr",
+        "wmemchr", "wmemcmp", "wmemcpy", "wmemmove", "wmemset",
+    };
+    if (!vm->compiler.registering_stdlib)
+        return vm->embedded ? CC_NATIVE_HOST : CC_NATIVE_LIBRARY;
+    for (size_t i = 0; i < sizeof lock_free / sizeof *lock_free; i++)
+        if (!strcmp(name, lock_free[i]))
+            return CC_NATIVE_LOCK_FREE;
+    return CC_NATIVE_LIBRARY;
+}
+
 void cc_register_cfunc(VirtualMachine *vm, const char *name, void *func_ptr,
                        int num_args, int returns_double) {
     cc_register_cfunc_ex(vm, name, func_ptr, num_args, returns_double, 0);
@@ -2371,6 +2391,7 @@ void cc_register_cfunc_ex(VirtualMachine *vm, const char *name, void *func_ptr,
         existing->double_arg_mask        = double_arg_mask;
         existing->is_dynamic_placeholder = 0;
         existing->is_stdlib              = stdlib_tag(vm, name);
+        existing->verdict.owner          = native_owner(vm, name);
         return;
     }
 
@@ -2387,7 +2408,8 @@ void cc_register_cfunc_ex(VirtualMachine *vm, const char *name, void *func_ptr,
                       .is_variadic     = 0,
                       .num_fixed_args  = num_args,
                       .double_arg_mask = double_arg_mask,
-                      .is_stdlib       = stdlib_tag(vm, name)};
+                      .is_stdlib       = stdlib_tag(vm, name),
+                      .verdict.owner   = native_owner(vm, name)};
 }
 
 static HostData *find_cdata(VirtualMachine *vm, const char *name) {
@@ -2544,6 +2566,7 @@ void cc_register_variadic_cfunc(VirtualMachine *vm, const char *name,
         existing->double_arg_mask        = 0;
         existing->is_dynamic_placeholder = 0;
         existing->is_stdlib              = stdlib_tag(vm, name);
+        existing->verdict.owner          = native_owner(vm, name);
         return;
     }
 
@@ -2566,7 +2589,8 @@ void cc_register_variadic_cfunc(VirtualMachine *vm, const char *name,
         .num_fixed_args = num_fixed_args,
         .double_arg_mask =
             0, // Variadic functions don't use mask - doubles passed as bits
-        .is_stdlib = stdlib_tag(vm, name)};
+        .is_stdlib     = stdlib_tag(vm, name),
+        .verdict.owner = native_owner(vm, name)};
 }
 
 int cc_dlsym(VirtualMachine *vm, const char *name, void *func_ptr, int num_args,
@@ -3021,8 +3045,9 @@ int cc_bind_extern(VirtualMachine *vm, Obj *fn) {
     vm->compiler.registering_stdlib -= hidden;
     // Host code like any linked library's: by-value arguments are described
     // and the GIL is released around the call.
-    vm->compiler.ffi_table[vm->compiler.ffi_count - 1]
-        .is_dynamic_placeholder = 1;
+    ForeignFunc *ff = &vm->compiler.ffi_table[vm->compiler.ffi_count - 1];
+    ff->is_dynamic_placeholder = 1;
+    ff->verdict.owner          = CC_NATIVE_LIBRARY;
     return vm->compiler.ffi_count - 1;
 #endif
 }
@@ -3707,6 +3732,8 @@ static int run_program(VirtualMachine *vm, int argc, char **argv) {
         return -1;
     }
     begin_run(vm, false);
+    if (vm->embedded)
+        cccc_catch_faults();
     if (vm->compile_failed) {
         cc_report_err(vm, "error: the program did not compile\n");
         return -1;
@@ -3916,6 +3943,8 @@ static int call_function(VirtualMachine *vm, const char *name,
         return rc;
     }
     begin_run(vm, true);
+    if (vm->embedded)
+        cccc_catch_faults();
     if (vm->compile_failed || !vm->text_seg || !name ||
         (args &&
          (args->nints > 8 || args->nflts > 8 || args->nstack < 0)))
@@ -4112,6 +4141,7 @@ VirtualMachine *cc_new(uint32_t flags) {
     cc_init(vm, flags);
     vm->keeps_fault_text             = true;
     vm->exit_ends_run                = true;
+    vm->embedded                     = true;
     vm->compiler.test.entry_optional = true;
     return vm;
 }

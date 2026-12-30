@@ -59,11 +59,19 @@ struct SigFrames {
  @brief Represents a registered foreign (native C) function callable from VM
  code.
 */
+// Whose code a native call runs, which says what a crash in it means.
+typedef enum CcNativeOwner {
+    CC_NATIVE_LIBRARY, // may hold a lock
+    CC_NATIVE_LOCK_FREE,
+    CC_NATIVE_HOST, // registered by the embedding program
+} CcNativeOwner;
+
 // What the FFI policy makes of a callee, kept for the address it was worked
 // out for: a new address (re-registration, dlsym) works it out again.
 typedef struct FfiVerdict {
-    const void *for_ptr;
-    int         kind; // FfiCalleeKind
+    const void   *for_ptr;
+    int           kind; // FfiCalleeKind
+    CcNativeOwner owner;
 } FfiVerdict;
 
 typedef struct ForeignFunc {

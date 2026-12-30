@@ -1282,6 +1282,7 @@ struct VirtualMachine {
     // exit, _Exit, quick_exit and abort end the run (cc_run returns the
     // status) instead of the process; cc_new and a nested VM run set it.
     bool                 exit_ends_run;
+    bool                 embedded; // made with cc_new
     bool                 in_host_call; // cc_call: exit runs no handlers
     int                  interruptible; // calls that cc_interrupt can reach
     int                  interrupt_requested;

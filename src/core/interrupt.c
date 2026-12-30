@@ -87,7 +87,11 @@ CcInterruptPoll cccc_interrupt_poll(VirtualMachine *vm) {
         int    err = errno;
         fenv_t fp;
         fegetenv(&fp);
-        int ends = vm->interrupt_handler(vm, vm->interrupt_user);
+        CcNativeCall saved = cccc_native;
+        cccc_native.name   = "?";
+        cccc_native.owner  = CC_NATIVE_HOST;
+        int ends           = vm->interrupt_handler(vm, vm->interrupt_user);
+        cccc_native        = saved;
         fesetenv(&fp);
         errno = err;
         if (!ends)
