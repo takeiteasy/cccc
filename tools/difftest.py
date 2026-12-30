@@ -85,8 +85,11 @@ class Tester:
             argv = [sys.executable, "-I", GENERATOR, str(seed), name]
         else:
             argv = ["csmith", "--seed", str(seed), "-o", name] + MODES[mode]
-        # csmith leaves a platform.info in the current directory.
-        subprocess.run(argv, cwd=folder, check=True, capture_output=True)
+        # csmith shares a platform.info with others in the current directory,
+        # and fails on one that is half written.
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            subprocess.run(argv, cwd=tmp, check=True, capture_output=True)
+            os.replace(os.path.join(tmp, name), path)
 
     def build_and_run(self, argv, exe, env=None):
         built = run(argv + ["-o", exe], BUILD_SECONDS, env)
