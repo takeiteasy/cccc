@@ -1135,26 +1135,27 @@ void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg) {
         error_tok(vm, n->tok, "%s", msg);
 }
 
-// Integer conversion rank (C99 6.3.1.1): long > int > short > char
-// Approximation for C23 _BitInt: rank = bit_width, sufficient for N<=64.
+// Integer conversion rank (C23 6.3.1.1): by width, then a _BitInt below the
+// standard types and long long above long.
 static int get_integer_rank(Type *ty) {
+    enum { BY_WIDTH = 4, STANDARD = 1, LONG_LONG = 2 };
     switch (ty->kind) {
         case TY_LONG:
-            return ty->is_long_long ? 65 : 64;
+            return 64 * BY_WIDTH + (ty->is_long_long ? LONG_LONG : STANDARD);
         case TY_INT:
-            return 32;
+            return 32 * BY_WIDTH + STANDARD;
         case TY_SHORT:
-            return 16;
+            return 16 * BY_WIDTH + STANDARD;
         case TY_CHAR:
-            return 8;
+            return 8 * BY_WIDTH + STANDARD;
         case TY_BOOL:
             return 1;
         case TY_ENUM:
             if (type_agg(ty)->enum_base_type)
                 return get_integer_rank(type_agg(ty)->enum_base_type);
-            return 32; // default: int rank
+            return 32 * BY_WIDTH + STANDARD; // int
         case TY_BITINT:
-            return ty->bit_width;
+            return ty->bit_width * BY_WIDTH;
         default:
             return -1;
     }
@@ -1337,7 +1338,7 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // can represent all values of the type of the operand with unsigned integer
     // type, the operand with unsigned integer type is converted to the type of
     // the operand with signed integer type
-    if (signed_ty->size > unsigned_ty->size)
+    if (cc_int_width(signed_ty) > cc_int_width(unsigned_ty))
         return signed_ty;
 
     // Step 9: Otherwise, both operands are converted to the unsigned integer
@@ -1345,6 +1346,8 @@ static Type *arith_common_type(VirtualMachine *vm, Type *ty1, Type *ty2) {
     // A copy's `origin` is the signed type, which compatibility unwraps to.
     if (signed_ty->kind == TY_LONG)
         return signed_ty->is_long_long ? ty_ullong : ty_ulong;
+    if (signed_ty->kind == TY_INT)
+        return ty_uint;
     Type *result        = without_typedef_align(vm, signed_ty);
     result->is_unsigned = true;
     return result;

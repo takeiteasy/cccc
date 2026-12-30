@@ -38,7 +38,7 @@ KNOWN = [
 ]
 # Wrong results have no message to match: programs of the default run that
 # show a known one.
-KNOWN_PROGRAMS = {"own-2": "#629"}
+KNOWN_PROGRAMS = {}
 # Not cccc's fault: an unoptimised build of a long-running program, and a packed
 # struct that clang and gcc lay out differently (cccc follows clang).
 EXPLAINED = [
