@@ -53,6 +53,15 @@ static bool is_wide_bitint_helper_op(Node *node) {
                    (is_wide_bitint(node->lhs->ty) || is_wide_bitint(node->ty));
         case ND_ASSIGN:
             return is_wide_bitint(node->ty);
+        // A truth test.
+        case ND_NOT:
+            return is_wide_bitint(node->lhs->ty);
+        case ND_LOGAND:
+        case ND_LOGOR:
+            return is_wide_bitint(node->lhs->ty) ||
+                   is_wide_bitint(node->rhs->ty);
+        case ND_COND:
+            return is_wide_bitint(node_ctl(node)->cond->ty);
         default:
             return false;
     }
