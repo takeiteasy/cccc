@@ -1370,7 +1370,10 @@ static void validate_format_call(VirtualMachine *vm, Token *tok, Type *func_ty,
     if (fmt_arg->kind == ND_CAST)
         fmt_arg = fmt_arg->lhs;
 
-    if (fmt_arg->kind != ND_VAR || !fmt_arg->var || !fmt_arg->var->init_data)
+    // Only an array that cannot change holds the text the call will use.
+    Obj *text = fmt_arg->kind == ND_VAR ? fmt_arg->var : NULL;
+    if (!text || !text->init_data || text->ty->kind != TY_ARRAY ||
+        (!text->is_string_literal && !text->ty->base->is_const))
         return;
 
     const char *fmt   = fmt_arg->var->init_data;

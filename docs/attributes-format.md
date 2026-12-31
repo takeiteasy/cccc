@@ -2,6 +2,8 @@
 
 `__attribute__((format(printf|scanf, fmt_index, first_arg)))` makes calls type-check their format strings at compile time. It needs `-Wformat` (part of `-Wall`), and the `printf`/`scanf` families in the bundled headers are already annotated.
 
+The format has to be a string literal or a `const` array. The text behind a pointer or a writable array is not checked.
+
 | Archetype | Checked |
 |---|---|
 | `printf`, `gnu_printf`, `printf0` | Yes |

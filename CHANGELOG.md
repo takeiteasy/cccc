@@ -53,6 +53,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `-Wformat` read the bytes of a global `char *` as the format string. It checks string literals and `const` arrays.
 - `-Wconversion` no longer warns about a comparison, `!x`, `x && y`, or a `?:` between values that fit.
 - A native build gives a variable of an unnamed enum the size and sign of the enum. It was always an `int`.
 - `_Static_assert` and `__builtin_choose_expr` read a condition of more than 64 bits whole. `(__int128)1 << 64` was false.
