@@ -1313,8 +1313,17 @@ static bool is_keyword(Token *tok) {
     return is_keyword_name(tok->loc, tok->len);
 }
 
-// A `\x` with no digits only sets *bad: skipped text may hold one.
-static int read_escaped_char(char **new_pos, char *p, bool *bad) {
+// The largest value of the character type of a literal that starts at `p`.
+static uint32_t literal_max(const char *p) {
+    if (*p == 'L' || *p == 'U')
+        return UINT32_MAX;
+    return *p == 'u' && p[1] != '8' ? UINT16_MAX : UINT8_MAX;
+}
+
+// Skipped text may hold a wrong escape, so this only marks it: `bad_escape` for
+// a `\x` with no digits, `big_escape` for a value above `max`.
+static int read_escaped_char(char **new_pos, char *p, uint32_t max,
+                             Token *marks) {
     if ('0' <= *p && *p <= '7') {
         // Read an octal number.
         int c = *p++ - '0';
@@ -1323,6 +1332,7 @@ static int read_escaped_char(char **new_pos, char *p, bool *bad) {
             if ('0' <= *p && *p <= '7')
                 c = (c << 3) + (*p++ - '0');
         }
+        marks->big_escape |= (uint32_t)c > max;
         *new_pos = p;
         return c;
     }
@@ -1331,11 +1341,13 @@ static int read_escaped_char(char **new_pos, char *p, bool *bad) {
         // Read a hexadecimal number.
         p++;
         if (!isxdigit(*p))
-            *bad = true;
+            marks->bad_escape = true;
 
-        unsigned c = 0;
-        for (; isxdigit(*p); p++)
-            c = (c << 4) + from_hex(*p);
+        uint32_t c = 0;
+        for (; isxdigit(*p); p++) {
+            marks->big_escape |= c > max >> 4;
+            c                  = (c << 4) + from_hex(*p);
+        }
         *new_pos = p;
         return c;
     }
@@ -1407,16 +1419,18 @@ static void stray_error(VirtualMachine *vm, Token *tok) {
                                                   : "invalid UTF-8 sequence");
 }
 
-// Points at the escape or byte that marked a literal.
-static void bad_literal_error(VirtualMachine *vm, Token *tok) {
+// Points at the escape or byte that marked a literal, whose characters go up to
+// `max`.
+static void bad_literal_error(VirtualMachine *vm, Token *tok, uint32_t max) {
+    Token marks = {};
     char *p = tok->loc;
     while (p < tok->loc + tok->len) {
         char    *next;
         uint32_t c;
         if (*p == '\\') {
-            if (tok->bad_escape && p[1] == 'x' && !isxdigit(p[2]))
+            read_escaped_char(&next, p + 1, max, &marks);
+            if (marks.bad_escape || marks.big_escape)
                 break;
-            next = p + 2;
         } else if (!try_decode_utf8(&next, p, &c)) {
             if (tok->bad_utf8)
                 break;
@@ -1428,15 +1442,16 @@ static void bad_literal_error(VirtualMachine *vm, Token *tok) {
     at.col_no += p - at.loc;
     at.loc     = p;
     error_tok(vm, &at,
-              *p == '\\' ? "invalid hex escape sequence"
-                         : "invalid UTF-8 sequence");
+              marks.bad_escape   ? "invalid hex escape sequence"
+              : marks.big_escape ? "escape sequence is out of range"
+                                 : "invalid UTF-8 sequence");
 }
 
 void cc_report_deferred(VirtualMachine *vm, Token *tok) {
     if (tok->kind == TK_STRAY)
         stray_error(vm, tok);
-    if (tok->bad_escape || tok->bad_utf8)
-        bad_literal_error(vm, tok);
+    if (tok->bad_escape || tok->big_escape || tok->bad_utf8)
+        bad_literal_error(vm, tok, literal_max(tok->loc));
     if (tok->multichar && tok->loc[0] != '\'')
         error_tok(vm, tok,
                   "multi-character character constant cannot have an "
@@ -1485,12 +1500,12 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     char *buf = arena_alloc(&vm->compiler.parser_arena, end - quote);
     memset(buf, 0, end - quote);
-    int  len = 0;
-    bool bad = false;
+    int   len   = 0;
+    Token marks = {};
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\')
-            buf[len++] = read_escaped_char(&p, p + 1, &bad);
+            buf[len++] = read_escaped_char(&p, p + 1, UINT8_MAX, &marks);
         else
             buf[len++] = *p++;
     }
@@ -1498,7 +1513,8 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
     Type  *elem     = copy_type(vm, ty_char);
     elem->is_const  = true;
-    tok->bad_escape = bad;
+    tok->bad_escape = marks.bad_escape;
+    tok->big_escape = marks.big_escape;
     tok->bad_utf8   = quote != start && has_bad_utf8(quote + 1, end); // u8
     tok_lit_mut(vm, tok)->ty        = array_of(vm, elem, len + 1);
     tok_lit_mut(vm, tok)->str       = buf;
@@ -1519,13 +1535,13 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint16_t *buf = arena_alloc(&vm->compiler.parser_arena, 2 * (end - start));
     memset(buf, 0, 2 * (end - start));
-    int  len      = 0;
-    bool bad      = false;
-    bool bad_utf8 = false;
+    int   len      = 0;
+    Token marks    = {};
+    bool  bad_utf8 = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\') {
-            buf[len++] = read_escaped_char(&p, p + 1, &bad);
+            buf[len++] = read_escaped_char(&p, p + 1, UINT16_MAX, &marks);
             continue;
         }
 
@@ -1542,7 +1558,8 @@ static Token *read_utf16_string_literal(VirtualMachine *vm, char *start,
     }
 
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
-    tok->bad_escape = bad;
+    tok->bad_escape = marks.bad_escape;
+    tok->big_escape = marks.big_escape;
     tok->bad_utf8   = bad_utf8;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty_ushort, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
@@ -1560,19 +1577,20 @@ static Token *read_utf32_string_literal(VirtualMachine *vm, char *start,
         return read_stray_quote(vm, start);
     uint32_t *buf = arena_alloc(&vm->compiler.parser_arena, 4 * (end - quote));
     memset(buf, 0, 4 * (end - quote));
-    int  len      = 0;
-    bool bad      = false;
-    bool bad_utf8 = false;
+    int   len      = 0;
+    Token marks    = {};
+    bool  bad_utf8 = false;
 
     for (char *p = quote + 1; p < end;) {
         if (*p == '\\')
-            buf[len++] = read_escaped_char(&p, p + 1, &bad);
+            buf[len++] = read_escaped_char(&p, p + 1, UINT32_MAX, &marks);
         else
             buf[len++] = read_utf8_char(&p, &bad_utf8);
     }
 
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
-    tok->bad_escape = bad;
+    tok->bad_escape = marks.bad_escape;
+    tok->big_escape = marks.big_escape;
     tok->bad_utf8   = bad_utf8;
     tok_lit_mut(vm, tok)->ty    = array_of(vm, ty, len + 1);
     tok_lit_mut(vm, tok)->str   = (char *)buf;
@@ -1589,7 +1607,7 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
 
     // A plain constant is a sequence of bytes, a prefixed one of code points.
     bool     plain    = quote == start;
-    bool     bad      = false;
+    Token    marks    = {};
     bool     bad_utf8 = false;
     uint32_t bytes    = 0;
     int      first    = 0;
@@ -1597,7 +1615,7 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
     do {
         int c;
         if (*p == '\\')
-            c = read_escaped_char(&p, p + 1, &bad);
+            c = read_escaped_char(&p, p + 1, literal_max(start), &marks);
         else if (plain)
             c = (unsigned char)*p++;
         else
@@ -1612,9 +1630,10 @@ static Token *read_char_literal(VirtualMachine *vm, char *start, char *quote,
         val = count == 1 ? (signed char)first : (int32_t)bytes;
 
     Token *tok      = new_token(vm, TK_NUM, start, end + 1);
-    tok->bad_escape = bad;
+    tok->bad_escape = marks.bad_escape;
+    tok->big_escape = marks.big_escape;
     tok->bad_utf8   = bad_utf8;
-    tok->multichar  = count > 1 && !bad && !bad_utf8;
+    tok->multichar  = count > 1 && !marks.bad_escape && !bad_utf8;
     tok->long_char  = plain && tok->multichar && count > 4;
     tok_lit_mut(vm, tok)->val   = val;
     tok_lit_mut(vm, tok)->ty    = ty;
@@ -2036,8 +2055,22 @@ static bool keyword_std_ok(VirtualMachine *vm, Token *t) {
     return true;
 }
 
+static bool joins_wide_literal(Token *t) {
+    for (; t->kind == TK_STR; t = t->next)
+        if (tok_lit(t)->ty->base->size > 1)
+            return true;
+    return false;
+}
+
 void convert_pp_tokens(VirtualMachine *vm, Token *tok) {
+    bool in_strings = false, wide = false;
     for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
+        if (t->kind == TK_STR && !in_strings)
+            wide = joins_wide_literal(t);
+        in_strings = t->kind == TK_STR;
+        // Joining reads the literal again, with room for larger escapes.
+        if (in_strings && wide && tok_lit(t)->ty->base->size == 1)
+            t->big_escape = false;
         if (is_keyword(t)) {
             t->kind = TK_KEYWORD;
             if (!keyword_std_ok(vm, t))
@@ -2086,10 +2119,11 @@ Token *tokenize_string_literal(VirtualMachine *vm, Token *tok, Type *basety) {
     else
         t = read_utf32_string_literal(vm, tok->loc, tok->loc, basety);
     // Widening decodes bytes the narrow literal took as they were.
-    if (t->bad_utf8) {
+    if (t->bad_utf8 || t->big_escape) {
         Token at    = *tok;
-        at.bad_utf8 = true;
-        cc_report_deferred(vm, &at);
+        at.bad_utf8 = t->bad_utf8;
+        bad_literal_error(vm, &at,
+                          basety->size == 2 ? UINT16_MAX : UINT32_MAX);
     }
     t->next = tok->next;
     return t;

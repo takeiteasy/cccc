@@ -325,6 +325,7 @@ typedef struct Token {
                                  // the user: diagnostics stop at its spelling
     // Literal findings, reported only if the token is kept.
     bool bad_escape : 1;
+    bool big_escape : 1; // an escape that its character type cannot hold
     bool bad_utf8   : 1;
     bool multichar  : 1;
     bool long_char  : 1; // more characters than int holds
