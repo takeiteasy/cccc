@@ -143,7 +143,7 @@ language coverage figures apply.
 | Feature | Status | Notes |
 |---|---|---|
 | `typeof` / `typeof_unqual` | ✓ | |
-| `constexpr` for objects | ✓ | Object definitions require constant initializers and may be used in constant-expression contexts; constexpr functions are not supported |
+| `constexpr` for objects | ✓ | Object definitions require constant initializers that the type holds exactly, and may be used in constant-expression contexts: `constexpr float f = 0.1;` needs `0.1f` or a cast. A pointer has to be null. constexpr functions are not supported |
 | `thread_local` storage-class spelling | ✓ | C23 keyword; allocates in the TLS segment |
 | `alignas` / `alignof` | ✓ | C23 keywords for `_Alignas` / `_Alignof`; ordinary identifiers below C23 |
 | Compound literal storage classes | ✓ | C23 `(static T){...}`, `(constexpr T){...}`, `(register T){...}`, and TLS spellings are parsed; static/constexpr/TLS literals use anonymous static storage, while register keeps automatic storage |

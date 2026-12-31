@@ -22,6 +22,7 @@
 // codegen-facing helpers (lvar_initializer/gvar_initializer).
 
 #include "./parse_internal.h"
+#include <float.h>
 #include "host.h"
 
 static void validate_constexpr_initializer(VirtualMachine *vm, Obj *var,
@@ -674,9 +675,12 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 
     switch (init->ty->base->size) {
         case 1: {
-            char *str = tok_lit(tok)->str;
+            // Plain characters are signed on every target, u8 ones unsigned.
+            char *str     = tok_lit(tok)->str;
+            bool  is_utf8 = !strncmp(tok->loc, "u8", 2);
             for (int i = 0; i < len; i++)
-                init->children[i]->expr = new_num(vm, str[i], tok);
+                init->children[i]->expr = new_num(
+                    vm, is_utf8 ? (uint8_t)str[i] : (int8_t)str[i], tok);
             break;
         }
         case 2: {
@@ -1452,41 +1456,135 @@ static void validate_constexpr_object_type(VirtualMachine *vm, Token *tok,
                   "constexpr object has unsupported type or qualifiers");
 }
 
+static void constexpr_change(VirtualMachine *vm, Node *expr, Type *ty) {
+    error_tok(vm, expr->tok,
+              "constexpr initializer cannot be represented exactly in '%s'; "
+              "%scast it if the change is intended",
+              cc_type_spelling(vm, ty),
+              ty->kind == TY_FLOAT && is_flonum(expr->ty)
+                  ? "add an 'f' suffix or "
+                  : "");
+}
+
+// Bits [from, 128) of `value` all equal `bit`.
+static bool upper_bits_are(const uint64_t value[2], int from, bool bit) {
+    for (int i = from; i < 128; i++)
+        if ((value[i / 64] >> (i % 64) & 1) != bit)
+            return false;
+    return true;
+}
+
+static void check_constexpr_integer(VirtualMachine *vm, Node *expr, Type *ty,
+                                    int width) {
+    uint64_t value[2];
+    Type     wide = {.kind = TY_BITINT, .size = 16, .align = 16,
+                     .bit_width = 128};
+    eval_wide(vm, expr, &wide, value);
+    bool negative    = !expr->ty->is_unsigned && value[1] >> 63;
+    bool is_unsigned = ty->is_unsigned || is_bool_valued(ty);
+    if (is_unsigned ? negative || !upper_bits_are(value, width, false)
+                    : !upper_bits_are(value, width - 1, negative))
+        constexpr_change(vm, expr, ty);
+}
+
+// `ty` is a real floating type.
+static void check_constexpr_real(VirtualMachine *vm, Node *expr, Type *ty,
+                                 double value) {
+    double kept = round_to_real_type(ty, value);
+    if (kept != value && !isnan(value))
+        constexpr_change(vm, expr, ty);
+}
+
+// The integer converts exactly if its significant bits fit in the mantissa.
+static void check_constexpr_real_from_integer(VirtualMachine *vm, Node *expr,
+                                              Type *ty) {
+    uint64_t value[2];
+    Type     wide = {.kind = TY_BITINT, .size = 16, .align = 16,
+                     .bit_width = 128};
+    eval_wide(vm, expr, &wide, value);
+    if (!expr->ty->is_unsigned && value[1] >> 63) {
+        value[0] = ~value[0] + 1;
+        value[1] = ~value[1] + !value[0];
+    }
+    int low = 0, high = 127;
+    while (low < 128 && !(value[low / 64] >> (low % 64) & 1))
+        low++;
+    while (high > low && !(value[high / 64] >> (high % 64) & 1))
+        high--;
+    if (low < 128 && high - low >= DBL_MANT_DIG)
+        constexpr_change(vm, expr, ty);
+    check_constexpr_real(vm, expr, ty, eval_double(vm, expr));
+}
+
+// C23 6.7.2: a constexpr scalar holds its initializer's exact value. `width` is
+// the bits of an integer object.
+static void check_constexpr_value(VirtualMachine *vm, Node *expr, Type *ty,
+                                  int width) {
+    Type *from = expr->ty;
+    if (ty->kind == TY_PTR) {
+        char **label = NULL;
+        if (eval2(vm, expr, &label) || label)
+            error_tok(vm, expr->tok,
+                      "constexpr pointer initializer is not null");
+    } else if (is_integer(ty)) {
+        if (!is_integer(from))
+            error_tok(vm, expr->tok,
+                      "constexpr initializer of '%s' is not an integer; cast "
+                      "it if the change is intended",
+                      cc_type_spelling(vm, ty));
+        check_constexpr_integer(vm, expr, ty, width);
+    } else if (is_complex(ty) || is_flonum(ty) || is_float16(ty)) {
+        Type *part = is_complex(ty) ? ty->base : ty;
+        if (is_integer(from)) {
+            check_constexpr_real_from_integer(vm, expr, part);
+        } else if (is_complex(from)) {
+            double re, im;
+            eval_complex(vm, expr, &re, &im);
+            check_constexpr_real(vm, expr, part, re);
+            check_constexpr_real(vm, expr, part, im);
+        } else if (is_flonum(from) || is_float16(from)) {
+            check_constexpr_real(vm, expr, part, eval_double(vm, expr));
+        }
+    }
+}
+
 static bool initializer_is_constexpr(VirtualMachine *vm, Initializer *init,
-                                     Type *ty) {
+                                     Type *ty, int width) {
     if (!init)
         return true;
     if (init->expr) {
         init->expr = cc_expand_const_macro_calls(vm, init->expr);
         if (!is_const_expr(vm, init->expr))
             return false;
-        if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+        if (ty->kind != TY_STRUCT && ty->kind != TY_UNION) {
+            add_type(vm, init->expr);
+            check_constexpr_value(vm, init->expr, ty, width);
             return true;
+        }
     }
     if (ty->kind == TY_ARRAY) {
         for (int i = 0; i < ty->array_len; i++)
-            if (!initializer_is_constexpr(vm, init->children[i], ty->base))
+            if (!initializer_is_constexpr(vm, init->children[i], ty->base,
+                                          integer_width(ty->base)))
                 return false;
         return true;
     }
-    if (ty->kind == TY_STRUCT) {
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
         for (Member *mem = type_agg(ty)->members; mem; mem = mem->next)
-            if (!initializer_is_constexpr(vm, init->children[mem->idx],
-                                          mem->ty))
+            if ((ty->kind == TY_STRUCT || mem == init->mem) &&
+                !initializer_is_constexpr(vm, init->children[mem->idx], mem->ty,
+                                          mem->is_bitfield
+                                              ? mem->bit_width
+                                              : integer_width(mem->ty)))
                 return false;
-        return true;
     }
-    if (ty->kind == TY_UNION)
-        return !init->mem ||
-               initializer_is_constexpr(vm, init->children[init->mem->idx],
-                                        init->mem->ty);
     return true;
 }
 
 static void validate_constexpr_initializer(VirtualMachine *vm, Obj *var,
                                            Initializer *init, Token *tok) {
     validate_constexpr_object_type(vm, var->tok ? var->tok : tok, var->ty);
-    if (!initializer_is_constexpr(vm, init, var->ty))
+    if (!initializer_is_constexpr(vm, init, var->ty, integer_width(var->ty)))
         error_tok(vm, tok,
                   "constexpr initializer is not a constant expression");
     obj_init_mut(vm, var)->constexpr_init = init;

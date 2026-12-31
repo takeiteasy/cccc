@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
 - `_Alignas` on a parameter, a typedef, a function or a `register` variable is an error, as in clang and gcc. It was accepted, and on a parameter it did nothing. `__attribute__((aligned(N)))` may still stand there.
 - A nested function in a body quoted outside `WithFn(fn)` that uses variables of the body or of `fn` is an error. With parameters it read garbage, and native builds refused it.
+- A `constexpr` initializer has to be exactly representable in the object's type, as C23 requires. `constexpr unsigned char c = 300;`, `constexpr float f = 0.1;`, `constexpr int i = 3.0;` and pointers that aren't null are errors.
 - `auto` and `__auto_type` refuse a bit-field as the initializer. `s.b + 0` works.
 - An enumerator that doesn't fit in the enum's underlying type is an error, as in `enum E : unsigned char { A = 300 };`. The value was cut off.
 - A negative array length and an array over 2 GiB are errors. The length was treated as missing, or cut to 32 bits.
