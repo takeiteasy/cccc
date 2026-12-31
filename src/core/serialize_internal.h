@@ -33,6 +33,7 @@ typedef struct {
     bool from_include;
     bool always_emit;
     struct EmitRange *emit_range; // TypeNameRecord.emit_range
+    bool used; // --lowered: a typedef that generated code spells
     // mirrors TypeNameRecord.file_path -- used in generated_only mode
     // to tell whether this type's declaring header was actually captured
     // into the output.
@@ -241,7 +242,7 @@ typedef struct {
     // typedef hoisted ahead of a replayed #include is not printed again).
     bool *file_typedef_done;
     int   file_typedef_done_len;
-    bool  block_types_begun; // --lowered: the ones text declares are marked
+    bool  lowered_types_begun; // --lowered: the ones text declares are marked
     // current break/continue target stack (innermost first) and the
     // innermost enclosing ND_SWITCH (for ND_CASE to test default_case
     // against) -- both NULL outside any loop/switch, pushed/popped around

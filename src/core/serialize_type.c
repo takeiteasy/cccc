@@ -609,6 +609,7 @@ static TypeName *type_name_push(TypeName **items, int *len, int *cap, Type *ty,
     (*items)[*len].synth_tag    = false;
     (*items)[*len].body_ty      = NULL;
     (*items)[*len].emit_range   = NULL;
+    (*items)[*len].used         = false;
     return &(*items)[(*len)++];
 }
 
@@ -1800,6 +1801,12 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
     if (is_decimal(ty))
         ctx->saw_decimal = true;
 
+    if (ctx->generated_only) {
+        TypeName *alias = find_typedef_name_exact(ctx, ty);
+        if (alias)
+            alias->used = true;
+    }
+
     if (ty->kind == TY_PTR || ty->kind == TY_ARRAY || ty->kind == TY_VLA) {
         // an array dimension folded from a bare sizeof/_Alignof
         // (Type.array_len_layout_ty) can be re-materialized by
@@ -1890,10 +1897,12 @@ static void collect_type(SerializeContext *ctx, Type *ty) {
     // (layout_type_needs_collecting()), needs its own walk here -- otherwise
     // a re-materialized `sizeof(T)`/`_Alignof(T)` enum value
     // (serialize_enum_def()) can be the only reference to T left in the AST.
-    if (ty->kind == TY_ENUM)
+    if (ty->kind == TY_ENUM) {
+        collect_type(ctx, type_agg(ty)->enum_base_type);
         for (EnumConstant *ec = type_agg(ty)->enum_constants; ec; ec = ec->next)
             if (layout_type_needs_collecting(ctx, ec->layout_ty))
                 collect_type(ctx, ec->layout_ty);
+    }
 
     type_vec_push_nominal(ctx, &ctx->defs, ty);
 }
@@ -4512,10 +4521,11 @@ static bool serialize_shared_body_typedef(FILE *f, SerializeContext *ctx,
     TypeName *end  = ctx->typedefs + ctx->typedefs_len;
     TypeName *body = NULL;
     bool      raw  = false;
-    if (alias->ty->align_set || ctx->aligned_bodies)
+    if (alias->ty->align_set || ctx->aligned_bodies || ctx->generated_only)
         for (TypeName *t = ctx->typedefs; t < end && !body; t++)
             if (t->body_ty && t != alias && name_visible(t, ctx->current_fn) &&
-                (t->body_ty->align_set || alias->ty->align_set) &&
+                (t->body_ty->align_set || alias->ty->align_set ||
+                 ctx->generated_only) &&
                 shares_origin(t->body_ty, alias->ty)) {
                 body = t;
                 raw  = t->body_ty->align_set;
@@ -4525,8 +4535,11 @@ static bool serialize_shared_body_typedef(FILE *f, SerializeContext *ctx,
     if (!body || (body->name_len == alias->name_len &&
                   !strncmp(body->name, alias->name, alias->name_len)))
         return false;
-    fprintf(f, "typedef %s%s%s%.*s %.*s", alias->ty->is_const ? "const " : "",
-            alias->ty->is_volatile ? "volatile " : "",
+    // --lowered prints a body without its qualifiers and each use with them.
+    bool quals = !ctx->generated_only;
+    fprintf(f, "typedef %s%s%s%.*s %.*s",
+            quals && alias->ty->is_const ? "const " : "",
+            quals && alias->ty->is_volatile ? "volatile " : "",
             raw ? "__cccc_unaligned_" : "", body->name_len, body->name,
             alias->name_len, alias->name);
     serialize_alias_flags(f, alias->ty, true);
@@ -4571,6 +4584,7 @@ static void serialize_typedef_alias(FILE *f, SerializeContext *ctx,
 
 static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
                                   Obj *owner_fn, bool *typedef_done);
+static void declare_used_typedefs(FILE *f, SerializeContext *ctx);
 
 // walks the same PTR/ARRAY/VLA/FUNC declarator shape collect_type
 // peels, but instead of collecting aggregate completeness dependencies
@@ -4693,6 +4707,15 @@ static void emit_typedef_and_deps(FILE *f, SerializeContext *ctx, int idx,
     typedef_done[idx] = true;
 
     TypeName *td      = &ctx->typedefs[idx];
+    // Comptime code parses a declaration again, which records it twice.
+    for (int i = 0; ctx->generated_only && !owner_fn && td->file_path &&
+                    i < ctx->typedefs_len; i++) {
+        TypeName *t = &ctx->typedefs[i];
+        if (!t->owner_fn && t->file_path && t->name_len == td->name_len &&
+            !strncmp(t->name, td->name, td->name_len) &&
+            !strcmp(t->file_path, td->file_path))
+            typedef_done[i] = true;
+    }
     // A typedef belonging to a different owner_fn scope than the one this
     // pass is currently emitting isn't this call's job to print (mirrors
     // the existing owner_fn filters on both loops below) -- structurally
@@ -4887,6 +4910,9 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
                         : NULL)
                  : file_scope_typedef_done(ctx);
 
+    if (ctx->generated_only && !owner_fn)
+        declare_used_typedefs(f, ctx);
+
     for (int i = 0; i < ctx->defs.len; i++) {
         Type *ty = ctx->defs.data[i];
         if (type_decl_owner(ctx, ty) != owner_fn)
@@ -4961,11 +4987,9 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
         // pull forward any scalar typedef this type's own direct
         // members (or, for an enum, its C23 underlying type) will spell by
         // name, before printing the body that references it -- see
-        // ensure_typedef_for_type_emitted's comment. generated_only mode
-        // skips this (and the typedef loop below) for the same reason it
-        // skips typedefs entirely: the consumer's own headers already
-        // define them.
-        if (!ctx->generated_only && typedef_done) {
+        // ensure_typedef_for_type_emitted's comment. At file scope,
+        // generated_only output has declare_used_typedefs() for this.
+        if ((owner_fn || !ctx->generated_only) && typedef_done) {
             if (ty->kind == TY_ENUM)
                 ensure_typedef_for_type_emitted(f, ctx,
                                                 type_agg(ty)->enum_base_type,
@@ -4991,9 +5015,7 @@ void serialize_type_defs_for_owner(FILE *f, SerializeContext *ctx,
             serialize_struct_def(f, ctx, ty);
     }
 
-    // In generated_only mode the output is consumed alongside normal headers,
-    // so typedefs are already defined by the consumer's includes.
-    if (!ctx->generated_only) {
+    if (owner_fn || !ctx->generated_only) {
         for (int i = ctx->typedefs_len - 1; i >= 0; i--) {
             if (ctx->typedefs[i].owner_fn == owner_fn)
                 emit_typedef_and_deps(f, ctx, i, owner_fn, typedef_done);
@@ -5016,7 +5038,7 @@ typedef struct {
     SerializeContext  *ctx;
     PreludeTypeVisible visible;
     void              *user;
-    bool               for_block; // declares what an emit block names
+    bool               for_block; // --lowered: skips what its text declares
     EmitLater          later;
     bool               waits; // needs something in `later`
     bool              *typedef_done;
@@ -5227,13 +5249,26 @@ static void declare_unnamed_enum(PreludeWalk *w, FILE *f, char *name, int len) {
     serialize_enum_def(f, ctx, vs->enum_ty);
 }
 
-void declare_type_named(FILE *f, SerializeContext *ctx, char *name, int len,
-                        EmitLater later) {
+static PreludeWalk lowered_walk(SerializeContext *ctx, EmitLater later) {
     PreludeWalk w  = {.ctx = ctx, .for_block = true, .later = later};
     w.typedef_done = file_scope_typedef_done(ctx);
-    for (int i = 0; !ctx->block_types_begun && i < ctx->typedefs_len; i++)
+    for (int i = 0; !ctx->lowered_types_begun && i < ctx->typedefs_len; i++)
         w.typedef_done[i] |= lowered_text_declares(ctx, &ctx->typedefs[i]);
-    ctx->block_types_begun = true;
+    ctx->lowered_types_begun = true;
+    return w;
+}
+
+static void declare_used_typedefs(FILE *f, SerializeContext *ctx) {
+    PreludeWalk w = lowered_walk(ctx, (EmitLater){0});
+    for (int i = ctx->typedefs_len - 1; i >= 0; i--)
+        if (ctx->typedefs[i].used && !ctx->typedefs[i].owner_fn)
+            declare_block_type(&w, f, &ctx->typedefs[i], false);
+    free(w.fwd.data);
+}
+
+void declare_type_named(FILE *f, SerializeContext *ctx, char *name, int len,
+                        EmitLater later) {
+    PreludeWalk w = lowered_walk(ctx, later);
     for (int i = 0; i < ctx->typedefs_len; i++)
         if (names_type(&ctx->typedefs[i], name, len))
             declare_block_type(&w, f, &ctx->typedefs[i], false);

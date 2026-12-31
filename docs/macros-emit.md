@@ -35,6 +35,13 @@ PublishNode(fn);
 #pragma cccc emit end
 ```
 
+The structs, typedefs and enums that generated code uses are declared before it, wherever they come from, unless an `#include` in the output or an [emit block](#emit-blocks) has them:
+
+```c
+typedef unsigned Num;   // printed if a generated function uses Num
+```
+
+A type that depends on an emit block inside an `#if` must not be used by generated code before the block with the `#endif`: it is printed above both blocks. <!-- TODO(#722) -->
 
 ## Emit blocks
 
