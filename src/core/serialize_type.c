@@ -4367,8 +4367,8 @@ bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
 // needed one. Plain recursion over lhs/rhs/cond/then/els covers every
 // shape a constant-expression tree can take (unary: lhs only; binary: lhs+rhs;
 // ternary: cond/then/els; cast: lhs) -- this walks a single expression
-// tree, not a whole function body, so the explicit-stack/pointer-identity
-// discipline SCRATCH.md documents for AST-wide walkers doesn't apply here.
+// tree, not a whole function body, so it needs neither an explicit stack nor a
+// set of visited nodes.
 // depth cap mirrors type_layout_is_host_owned()'s own guard.
 static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
                                        int depth) {
