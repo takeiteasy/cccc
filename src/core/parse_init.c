@@ -732,7 +732,7 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 // The above initializer sets x.c to 5.
 static int array_index(VirtualMachine *vm, Token **rest, Token *tok,
                        Initializer *init) {
-    int idx = const_expr(vm, rest, tok);
+    int idx = const_int_expr(vm, rest, tok);
     // A VLA takes no designators, so it keeps the bound check while growing.
     bool growing = init->is_flexible && init->ty->kind != TY_VLA;
     // INT_MAX leaves no room for the length.

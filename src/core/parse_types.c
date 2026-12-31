@@ -322,6 +322,14 @@ void refuse_alignas(VirtualMachine *vm, const VarAttr *attr,
                   (int)attr->alignas_tok->len, attr->alignas_tok->loc, where);
 }
 
+static int alignment_expr(VirtualMachine *vm, Token **rest, Token *tok) {
+    int align = const_int_expr(vm, rest, tok);
+    if (align < 0 || align == INT_MAX || align & (align - 1))
+        error_tok(vm, tok,
+                  "alignment is not a power of two that fits in an int");
+    return align;
+}
+
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     Token *start = tok;
     // A type-name has no VarAttr, but its cleanup attribute still applies.
@@ -502,7 +510,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 if (is_typename(vm, tok) && !cc_is_construction(vm, tok))
                     attr->align = type_alignof(typename(vm, &tok, tok));
                 else
-                    attr->align = const_expr(vm, &tok, tok);
+                    attr->align = alignment_expr(vm, &tok, tok);
                 tok = skip(vm, tok, ")");
                 continue;
             case DK_BITINT: {
@@ -511,7 +519,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 Token *bitint_tok = tok;
                 tok               = tok->next; // consume _BitInt
                 tok               = skip(vm, tok, "(");
-                bitint_width      = const_expr(vm, &tok, tok);
+                bitint_width      = const_int_expr(vm, &tok, tok);
                 tok               = skip(vm, tok, ")");
                 ty                = bitint_type(vm, bitint_tok, bitint_width,
                                                 (bool)(counter & UNSIGNED));
@@ -1799,9 +1807,11 @@ static bool same_union_members(Type *a, Type *b) {
     return count_a == count_b;
 }
 
-static bool enum_value_fits(int64_t v, Type *t) {
-    if (t->size >= 8)
-        return true;
+// `is_large`: `v` holds the bits of a value above LLONG_MAX.
+static bool enum_value_fits(int64_t v, bool is_large, Type *t) {
+    if (is_large || t->size >= 8)
+        return t->size >= 8 &&
+               (t->is_unsigned ? is_large || v >= 0 : !is_large);
     int bits = t->size * 8;
     if (t->is_unsigned)
         return v >= 0 && (uint64_t)v < (1ULL << bits);
@@ -1813,18 +1823,20 @@ static bool enum_value_fits(int64_t v, Type *t) {
 // `int` when its value fits and otherwise has the initializer's type; one
 // without takes the previous enumerator's type, widened if the value no
 // longer fits.
-static Type *enum_body_type(int64_t v, Type *prev, Type *init_ty) {
+static Type *enum_body_type(int64_t v, bool is_large, Type *prev,
+                            Type *init_ty) {
     if (init_ty) {
-        if (enum_value_fits(v, ty_int))
+        if (enum_value_fits(v, is_large, ty_int))
             return ty_int;
-        if (is_integer(init_ty) && enum_value_fits(v, init_ty))
+        if (is_integer(init_ty) && init_ty->size <= 8 &&
+            enum_value_fits(v, is_large, init_ty))
             return init_ty;
-        return v < 0 ? ty_long : ty_ulong;
+        return v < 0 && !is_large ? ty_long : ty_ulong;
     }
     Type *t = prev ? prev : ty_int;
-    if (enum_value_fits(v, t))
+    if (enum_value_fits(v, is_large, t))
         return t;
-    return t->is_unsigned ? ty_ulong : ty_long;
+    return t->is_unsigned || is_large ? ty_ulong : ty_long;
 }
 
 static EnumConstant *find_enum_constant(Type *ty, char *name) {
@@ -1964,20 +1976,15 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
     return result;
 }
 
-// `from` is the type of the written value, NULL for one more than the last.
-static bool enumerator_fits(Type *base, int64_t val, Type *from) {
-    if (base->size > 8)
-        return true;
+static bool enumerator_fits(Type *base, int64_t val, bool is_large) {
     bool is_unsigned = base->is_unsigned || base->kind == TY_BOOL;
     int  bits        = integer_width(base);
-    if (from ? val < 0 && from->is_unsigned != is_unsigned
-             : val == (is_unsigned ? 0 : INT64_MIN))
-        return false;
-    if (bits == 64)
-        return true;
-    return is_unsigned ? !((uint64_t)val >> bits)
-                       : val >= -(1LL << (bits - 1)) &&
-                             val < (1LL << (bits - 1));
+    if (is_large)
+        return is_unsigned && bits == 64;
+    if (is_unsigned)
+        return val >= 0 && (bits >= 63 || !(val >> bits));
+    return bits >= 64 || (val >= -(1LL << (bits - 1)) &&
+                          val < (1LL << (bits - 1)));
 }
 
 // enum-specifier = ident? (":" typename)? "{" enum-list? "}"
@@ -2105,6 +2112,7 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
     int64_t  min_val    = 0;
     uint64_t max_uval   = 0;
     bool     any_neg    = false;
+    bool     is_large   = false; // `val` is above LLONG_MAX
     bool     first_enum = true;
     // the previous iteration's own VarScope (NULL before the first,
     // and for a duplicate re-declaration that reused an existing one) --
@@ -2133,19 +2141,32 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         Type *val_layout_ty       = NULL;
         LayoutOp val_layout_is_align = LAYOUT_SIZEOF;
         Type *init_ty = NULL;
-        if (had_eq)
-            val = const_expr_typed(vm, &tok, tok->next, &val_layout_ty,
-                                   &val_layout_is_align, &init_ty);
+        bool  is_wide = false;
+        if (had_eq) {
+            Node *init;
+            const_expr_typed(vm, &tok, tok->next, &val_layout_ty,
+                             &val_layout_is_align, &init);
+            is_wide = !eval_int64(vm, init, &val, &is_large);
+            init_ty = init->ty;
+        } else if (!first_enum) {
+            is_wide  = is_large && val == -1;
+            is_large = is_large || val == INT64_MAX;
+            val      = (int64_t)((uint64_t)val + 1);
+        }
         Type *base = type_agg(ty)->enum_base_type;
-        if (base && !(first_enum && !had_eq) &&
-            !enumerator_fits(base, val, init_ty))
+        if ((base && base->size > 8) ? is_wide || is_large : !base && is_wide)
+            error_tok(vm, name_tok,
+                      "value of enumerator '%s' needs more than 64 bits", name);
+        if (base && base->size <= 8 &&
+            (is_wide || !enumerator_fits(base, val, is_large)))
             error_tok(vm, name_tok,
                       "value of enumerator '%s' does not fit in '%s'", name,
                       cc_type_spelling(vm, base));
         Type *body_ty =
             base
                 ? NULL
-                : enum_body_type(val, enum_tail ? enum_tail->body_ty : NULL,
+                : enum_body_type(val, is_large,
+                                 enum_tail ? enum_tail->body_ty : NULL,
                                  init_ty);
 
         // this enumerator has no `=` of its own, so its value is
@@ -2223,15 +2244,16 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         // selection below, regardless of whether it came from `=` or
         // auto-increment -- an auto-incremented value can itself overflow
         // int32 (`enum { A = 0xFFFFFFFF, B };`).
-        if (first_enum || val < min_val)
+        if (!is_large && (first_enum || val < min_val))
             min_val = val;
-        if (val < 0)
+        if (val < 0 && !is_large)
             any_neg = true;
         else if (first_enum || (uint64_t)val > max_uval)
             max_uval = (uint64_t)val;
         first_enum = false;
-
-        val = (int64_t)((uint64_t)val + 1);
+        if (!base && any_neg && max_uval > INT64_MAX)
+            error_tok(vm, name_tok,
+                      "no integer type holds every enumerator of this enum");
     }
 
     *rest = attribute_list(vm, *rest, ty, NULL);
@@ -2994,7 +3016,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
             if (consume(vm, &tok, tok, ":")) {
                 mem->is_bitfield = true;
                 vm->compiler.in_bitfield_width = true;
-                mem->bit_width                 = const_expr(vm, &tok, tok);
+                mem->bit_width                 = const_int_expr(vm, &tok, tok);
                 vm->compiler.in_bitfield_width = false;
                 if (mem->bit_width < 0)
                     error_tok(vm, tok, "negative bit-field width");
@@ -3518,9 +3540,9 @@ Token *attr_mode(VirtualMachine *vm, Token *tok, const AttrSite *site,
 Token *attr_vector_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
                         Type *ty, VarAttr *attr) {
     (void)ty;
-    tok            = skip(vm, tok, "(");
-    long long size = const_expr(vm, &tok, tok);
-    tok            = skip(vm, tok, ")");
+    tok      = skip(vm, tok, "(");
+    int size = const_int_expr(vm, &tok, tok);
+    tok      = skip(vm, tok, ")");
     if (attr && !vm->compiler.in_type_lookahead) {
         attr->vector_bytes = size;
         attr->vector_tok   = site->name_tok;
@@ -3786,7 +3808,7 @@ Token *attr_aligned(VirtualMachine *vm, Token *tok, const AttrSite *site,
     int align = 16;
     if (equal(tok, "(")) {
         tok   = skip(vm, tok, "(");
-        align = const_expr(vm, &tok, tok);
+        align = alignment_expr(vm, &tok, tok);
         tok   = skip(vm, tok, ")");
     }
     warn_ignored_after_brace(vm, site, ty);
@@ -3812,7 +3834,7 @@ Token *attr_nonnull(VirtualMachine *vm, Token *tok, const AttrSite *site,
         all = false;
         if (!equal(tok, ")")) {
             for (;;) {
-                int idx = const_expr(vm, &tok, tok);
+                int idx = const_int_expr(vm, &tok, tok);
                 if (idx >= 1 && idx <= 64)
                     mask |= (1ULL << (idx - 1));
                 if (!consume(vm, &tok, tok, ","))
@@ -3853,7 +3875,7 @@ Token *attr_sentinel(VirtualMachine *vm, Token *tok, const AttrSite *site,
     int pos = 0;
     if (equal(tok, "(")) {
         tok = tok->next;
-        pos = const_expr(vm, &tok, tok);
+        pos = const_int_expr(vm, &tok, tok);
         tok = skip(vm, tok, ")");
     }
     if (is_func_type(ty)) {
@@ -3876,9 +3898,9 @@ Token *attr_alloc_size(VirtualMachine *vm, Token *tok, const AttrSite *site,
     int idx1 = 0, idx2 = 0;
     if (equal(tok, "(")) {
         tok  = tok->next;
-        idx1 = const_expr(vm, &tok, tok);
+        idx1 = const_int_expr(vm, &tok, tok);
         if (consume(vm, &tok, tok, ","))
-            idx2 = const_expr(vm, &tok, tok);
+            idx2 = const_int_expr(vm, &tok, tok);
         tok = skip(vm, tok, ")");
     }
     if (is_func_type(ty)) {
@@ -3932,7 +3954,7 @@ static Token *malloc_deallocator(VirtualMachine *vm, Token *tok,
     tok         = tok->next;
     if (consume(vm, &tok, tok, ",")) {
         pos_tok = tok;
-        pos     = const_expr(vm, &tok, tok);
+        pos     = const_int_expr(vm, &tok, tok);
     }
     tok = skip(vm, tok, ")");
     if (vm->compiler.in_type_lookahead)
@@ -3991,7 +4013,7 @@ static Token *ctor_dtor(VirtualMachine *vm, Token *tok, Type *ty, VarAttr *attr,
     int priority = CCCC_NO_INIT_PRIORITY;
     if (equal(tok, "(")) {
         tok      = skip(vm, tok, "(");
-        priority = const_expr(vm, &tok, tok);
+        priority = const_int_expr(vm, &tok, tok);
         tok      = skip(vm, tok, ")");
     }
     if (is_func_type(ty)) {
@@ -4043,9 +4065,9 @@ Token *attr_format(VirtualMachine *vm, Token *tok, const AttrSite *site,
                      arena_strndup(vm, tok->loc, tok->len));
     }
     tok           = skip(vm, tok->next, ",");
-    int fmt_idx   = const_expr(vm, &tok, tok);
+    int fmt_idx   = const_int_expr(vm, &tok, tok);
     tok           = skip(vm, tok, ",");
-    int first_arg = const_expr(vm, &tok, tok);
+    int first_arg = const_int_expr(vm, &tok, tok);
     tok           = skip(vm, tok, ")");
     if (is_func_type(ty)) {
         type_attrs_mut(vm, ty)->format_style         = style;

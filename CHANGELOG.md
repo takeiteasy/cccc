@@ -35,6 +35,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A negative array length and an array over 2 GiB are errors. The length was treated as missing, or cut to 32 bits.
 - A hex or octal escape that its character type cannot hold is an error, as in `"\x1ff"`. The value was cut off.
 - A `u8"..."` literal is an array of `unsigned char`, as in C23, also when joined with a plain literal. With `--std=c17` and older it stays `char`.
+- A constant that does not fit where it is used is an error: an enumerator of more than 64 bits, and a bit-field width, array designator or alignment outside the range of `int`. The low bits were used.
+- An alignment that is not a power of two is an error in `_Alignas` and `aligned`, as in clang and gcc.
 
 ### Added
 
@@ -51,6 +53,9 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- A native build gives a variable of an unnamed enum the size and sign of the enum. It was always an `int`.
+- `_Static_assert` and `__builtin_choose_expr` read a condition of more than 64 bits whole. `(__int128)1 << 64` was false.
+- An enumerator above `LLONG_MAX` is an `unsigned long`: `enum { A = 18446744073709551615ull };` made `A` -1. Comparing an enum of 64 bits with an `int` no longer cuts it to 32 bits.
 - An unnamed `enum : type { ... }` can be declared inside a function.
 - Compile time no longer doubles with each call nested in a later argument, as in `f(1, f(1, f(1, x)))`.
 - `enum E : bool` is accepted.

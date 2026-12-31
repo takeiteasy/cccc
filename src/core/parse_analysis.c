@@ -799,9 +799,39 @@ void require_const_comma_lhs(VirtualMachine *vm, Node *comma) {
         error_tok(vm, comma->lhs->tok, "not a compile-time constant");
 }
 
+bool eval_int64(VirtualMachine *vm, Node *node, int64_t *value,
+                bool *is_large) {
+    add_type(vm, node);
+    uint64_t words[2];
+    if (is_wide_bitint(node->ty)) {
+        Type wide = {.kind = TY_BITINT, .size = 16, .align = 16,
+                     .bit_width = 128};
+        eval_wide(vm, node, &wide, words);
+    } else {
+        words[0] = (uint64_t)eval(vm, node);
+        words[1] = node->ty->is_unsigned ? 0 : -(words[0] >> 63);
+    }
+    bool negative = !node->ty->is_unsigned && words[1] >> 63;
+    *is_large     = !negative && words[0] >> 63;
+    *value        = (int64_t)words[0];
+    if (!words[1] || (negative && words[1] == UINT64_MAX && words[0] >> 63))
+        return true;
+    *value = negative ? INT64_MIN : INT64_MAX;
+    return false;
+}
+
 int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node = cc_expand_const_macro_calls(vm, conditional(vm, rest, tok));
     return eval(vm, node);
+}
+
+int const_int_expr(VirtualMachine *vm, Token **rest, Token *tok) {
+    Node *node = cc_expand_const_macro_calls(vm, conditional(vm, rest, tok));
+    int64_t value;
+    bool    is_large;
+    if (!eval_int64(vm, node, &value, &is_large) || !is_large)
+        return value < INT_MIN ? INT_MIN : value > INT_MAX ? INT_MAX : value;
+    return INT_MAX;
 }
 
 // true when `node` is (possibly wrapped in one or more ND_CAST, the
@@ -835,12 +865,12 @@ bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align) {
 // sizeof/_Alignof of a from_include type (array dimensions, case labels,
 // enum values) needs this instead of a plain const_expr() call.
 int64_t const_expr_typed(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type **out_ty, LayoutOp *out_align, Type **expr_ty) {
+                         Type **out_ty, LayoutOp *out_align, Node **expr) {
     Node *node = cc_expand_const_macro_calls(vm, conditional(vm, rest, tok));
     node_layout_const(node, out_ty, out_align);
-    if (expr_ty) {
+    if (expr) {
         add_type(vm, node);
-        *expr_ty = node->ty;
+        *expr = node;
     }
     return eval(vm, node);
 }

@@ -1166,7 +1166,7 @@ static int get_integer_rank(Type *ty) {
         case TY_ENUM:
             if (type_agg(ty)->enum_base_type)
                 return get_integer_rank(type_agg(ty)->enum_base_type);
-            return 32 * BY_WIDTH + STANDARD; // int
+            return ty->size * CHAR_BIT * BY_WIDTH + STANDARD;
         case TY_BITINT:
             return ty->bit_width * BY_WIDTH;
         default:

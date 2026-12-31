@@ -3246,8 +3246,18 @@ void serialize_type(FILE *f, SerializeContext *ctx, Type *ty) {
                 fprintf(f, "%.*s", alias->name_len, alias->name);
             else if ((alias = find_anonymous_typedef_name(ctx, ty)))
                 fprintf(f, "%.*s", alias->name_len, alias->name);
+            else if (type_agg(ty)->enum_base_type)
+                serialize_type(f, ctx, type_agg(ty)->enum_base_type);
             else
-                fprintf(f, "int");
+                serialize_type(f, ctx,
+                               ty->size == 8   ? ty->is_unsigned ? ty_ulong
+                                                                 : ty_long
+                               : ty->size == 2 ? ty->is_unsigned ? ty_ushort
+                                                                 : ty_short
+                               : ty->size == 1 ? ty->is_unsigned ? ty_uchar
+                                                                 : ty_schar
+                               : ty->is_unsigned ? ty_uint
+                                                 : ty_int);
             break;
         }
         case TY_FUNC:
@@ -3488,10 +3498,9 @@ static void serialize_enum_def(FILE *f, SerializeContext *ctx, Type *ty) {
         // initializer could -- no consistency hazard to guard here.
         if (!serialize_layout_const(f, ctx, ec->layout_ty,
                                     ec->layout_is_align)) {
-            Type *base = type_agg(ty)->enum_base_type;
             // -9223372036854775808 is not a valid literal: gcc reads the
             // 9223372036854775808 as unsigned.
-            if (base && base->is_unsigned && base->size == 8)
+            if (ty->is_unsigned && ty->size == 8)
                 fprintf(f, "%lluULL", (unsigned long long)ec->value);
             else if ((long long)ec->value == (-9223372036854775807LL - 1))
                 fprintf(f, "(-9223372036854775807LL - 1)");

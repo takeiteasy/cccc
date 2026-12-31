@@ -441,9 +441,9 @@ static Node *case_label(VirtualMachine *vm, Token **rest, Token *tok) {
 
 static long case_bound(VirtualMachine *vm, Token **rest, Token *tok,
                        Type *cond_ty, Type **layout_ty, LayoutOp *layout_op) {
-    Type *ty = NULL;
-    long  v  = const_expr_typed(vm, rest, tok, layout_ty, layout_op, &ty);
-    check_case_label_type(vm, tok, ty);
+    Node *label = NULL;
+    long  v = const_expr_typed(vm, rest, tok, layout_ty, layout_op, &label);
+    check_case_label_type(vm, tok, label->ty);
     return case_value(cond_ty, v);
 }
 
@@ -748,7 +748,7 @@ Token *static_assert_decl(VirtualMachine *vm, Token *tok, Node **out_cond,
     tok              = skip(vm, tok->next, "(");
     Node *cond_node =
         cc_expand_const_macro_calls(vm, conditional(vm, &tok, tok));
-    long long val            = eval(vm, cond_node);
+    bool      val            = eval_truthy(vm, cond_node);
     char     *message        = "static assertion failed";
     int       message_len    = (int)strlen(message);
 

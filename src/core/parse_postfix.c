@@ -2810,7 +2810,8 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     //   give the correct type for the requested argument.
     if (equal(tok, "__builtin_choose_expr")) {
         tok          = skip(vm, tok->next, "(");
-        int64_t cond = const_expr(vm, &tok, tok);
+        bool cond    = eval_truthy(
+            vm, cc_expand_const_macro_calls(vm, conditional(vm, &tok, tok)));
         tok          = skip(vm, tok, ",");
         Node *e1     = assign(vm, &tok, tok);
         tok          = skip(vm, tok, ",");
@@ -3082,7 +3083,7 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "__builtin_frame_address")) {
         tok = skip(vm, tok->next, "(");
         // Only level 0 is supported (current frame)
-        long long level = const_expr(vm, &tok, tok);
+        int level = const_int_expr(vm, &tok, tok);
         if (level != 0)
             error_tok(vm, tok, "__builtin_frame_address only supports level 0");
         *rest      = skip(vm, tok, ")");
@@ -3099,12 +3100,12 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // the saved-bp chain at runtime and bounds-checks each step against the
     // live stack region.
     if (equal(tok, "__builtin_return_address")) {
-        tok             = skip(vm, tok->next, "(");
-        long long level = const_expr(vm, &tok, tok);
-        *rest           = skip(vm, tok, ")");
-        Node *node      = new_node(vm, ND_RETURN_ADDR, start);
-        node->val       = level;
-        node->ty        = pointer_to(vm, ty_void);
+        tok        = skip(vm, tok->next, "(");
+        int level  = const_int_expr(vm, &tok, tok);
+        *rest      = skip(vm, tok, ")");
+        Node *node = new_node(vm, ND_RETURN_ADDR, start);
+        node->val  = level;
+        node->ty   = pointer_to(vm, ty_void);
         return node;
     }
 
@@ -3186,11 +3187,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // GCC. Runtime sizing is a separate builtin
     // (__builtin_dynamic_object_size).
     if (equal(tok, "__builtin_object_size")) {
-        tok                = skip(vm, tok->next, "(");
-        Node *ptr          = assign(vm, &tok, tok);
-        tok                = skip(vm, tok, ",");
-        long long type_arg = const_expr(vm, &tok, tok);
-        *rest              = skip(vm, tok, ")");
+        tok          = skip(vm, tok->next, "(");
+        Node *ptr    = assign(vm, &tok, tok);
+        tok          = skip(vm, tok, ",");
+        int type_arg = const_int_expr(vm, &tok, tok);
+        *rest        = skip(vm, tok, ")");
         return cc_objsize_query(vm, ptr, type_arg, false, start);
     }
 
@@ -3224,11 +3225,11 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     // answer for the whole object can be smaller than the member (a truncated
     // allocation), so DYNOBJSZ takes the minimum of the two.
     if (equal(tok, "__builtin_dynamic_object_size")) {
-        tok                = skip(vm, tok->next, "(");
-        Node *ptr          = assign(vm, &tok, tok);
-        tok                = skip(vm, tok, ",");
-        long long type_arg = const_expr(vm, &tok, tok);
-        *rest              = skip(vm, tok, ")");
+        tok          = skip(vm, tok->next, "(");
+        Node *ptr    = assign(vm, &tok, tok);
+        tok          = skip(vm, tok, ",");
+        int type_arg = const_int_expr(vm, &tok, tok);
+        *rest        = skip(vm, tok, ")");
         return cc_objsize_query(vm, ptr, type_arg, true, start);
     }
 

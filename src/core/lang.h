@@ -356,6 +356,9 @@ int libm_builtin_lookup(const char *name, int len, int *row, int *variant);
 bool libm_builtin_fold(int row, int variant, const double *args,
                        long double *out);
 int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok);
+// A value outside the range of int becomes INT_MIN or INT_MAX, for the caller's
+// own range check.
+int const_int_expr(VirtualMachine *vm, Token **rest, Token *tok);
 // const_expr's own body, but surfacing sizeof/_Alignof-of-a-
 // from_include-type provenance (Node.layout_ty/layout_is_align) to
 // the caller instead of discarding it with the node -- see
@@ -363,9 +366,9 @@ int64_t const_expr(VirtualMachine *vm, Token **rest, Token *tok);
 bool node_layout_const(Node *node, Type **out_ty, LayoutOp *out_align);
 int64_t const_expr_layout(VirtualMachine *vm, Token **rest, Token *tok,
                           Type **out_ty, LayoutOp *out_align);
-// As const_expr_layout, also giving the expression's own type.
+// As const_expr_layout, also giving the expression.
 int64_t const_expr_typed(VirtualMachine *vm, Token **rest, Token *tok,
-                         Type **out_ty, LayoutOp *out_align, Type **expr_ty);
+                         Type **out_ty, LayoutOp *out_align, Node **expr);
 // shared duplicate/overlapping case-label check -- used by the
 // switch-statement epilogue here and by the comptime reflection switch
 // builders in reflection.c.

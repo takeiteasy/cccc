@@ -4,7 +4,7 @@
 
 ## `aligned(N)`
 
-Sets a minimum alignment on a type, variable, member or function. `aligned` with no argument asks for the maximum useful alignment (16). `[[gnu::aligned(N)]]` is equivalent.
+Sets a minimum alignment on a type, variable, member or function. `aligned` with no argument asks for the maximum useful alignment (16). `N` is a power of two. `[[gnu::aligned(N)]]` is equivalent.
 
 ```c
 struct __attribute__((aligned(16))) vec4 { float x, y, z, w; };

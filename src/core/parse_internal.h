@@ -484,6 +484,9 @@ void eval_complex(VirtualMachine *vm, Node *node, double *re, double *im);
 // True if a constant expression is nonzero (a float or complex one by value,
 // not truncated to an integer first).
 bool eval_truthy(VirtualMachine *vm, Node *node);
+// False if the constant needs more than 64 bits; `*value` is then the nearest
+// end of int64_t. `*is_large`: `*value` holds the bits of one above LLONG_MAX.
+bool eval_int64(VirtualMachine *vm, Node *node, int64_t *value, bool *is_large);
 // Compile-time fold of a constant expression at arbitrary integer width
 //. ty->size bytes are written to dst (little-endian words); ty must
 // be an integer type. Reuses the src/stdlib/wide_bitint.c runtime helpers so
