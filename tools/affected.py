@@ -173,7 +173,7 @@ def commands(cccc, file, ccs):
              for n, e in native]
     if suite:
         flags = [f for f in header(file).flags if f != "--testing"]
-        with open(os.path.join(ROOT, file)) as f:
+        with open(os.path.join(ROOT, file), errors="replace") as f:
             off = re.search(r"CCCC_SAFETY_OFF:(.*?)(--|\n)", f.read())
         if off:
             flags.append("--safety=" + ",".join(
