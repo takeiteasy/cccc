@@ -393,6 +393,7 @@ bool serialize_flonum_special(FILE *f, long double v, const char *suf,
                               bool snan);
 bool fp_bits_signaling(const void *p, size_t n);
 void serialize_float16_literal(FILE *f, double v);
+bool cast_is_float_to_int(const Node *node);
 bool serialize_layout_const(FILE *f, SerializeContext *ctx, Type *layout_ty,
                             LayoutOp is_align);
 bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,

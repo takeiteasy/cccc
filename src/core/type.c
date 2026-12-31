@@ -307,6 +307,11 @@ int integer_width(Type *ty) {
                                    : ty->size * CHAR_BIT;
 }
 
+bool is_floating(const Type *ty) {
+    return is_flonum((Type *)ty) || is_float16((Type *)ty) ||
+           is_complex((Type *)ty);
+}
+
 // By kind: unqualified() and casts copy the singleton.
 bool is_dependent(const Type *ty) {
     return ty && ty->kind == TY_COMPTIME;

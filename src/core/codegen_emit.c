@@ -173,6 +173,13 @@ void emit_rrrs(VirtualMachine *vm, int op, int rd, int rs1, int rs2,
     emit_word(vm, ENCODE_RRRS(rd, rs1, rs2, scale));
 }
 
+void emit_float_to_int(VirtualMachine *vm, Type *from, Type *to, int rd,
+                       int rs) {
+    bool report = is_integer(to) && (vm->flags & CCCC_FLOAT_CAST_CHECKS);
+    emit_rrrs(vm, fop_for_type(from, to->is_unsigned ? F2U3 : F2I3), rd, rs,
+              report, checked_width(to));
+}
+
 Pc emit_rrrs_i(VirtualMachine *vm, int op, int rd, int base, int index,
                int scale, long long offset) {
     emit_word(vm, op);
@@ -437,14 +444,8 @@ int fop_for_type(Type *ty, int f64_op) {
     }
 }
 
-// an unsigned 64-bit integer type needs the dedicated U2F3/F2U3
-// opcode pair, not I2F3/F2I3 -- the latter treat the register as a signed
-// 64-bit value, which is wrong for both directions once the value's high
-// bit is set (float->int saturates against the wrong range; int->float
-// reads a negative value). Narrower unsigned types are unaffected: they're
-// already zero-extended in the register (so I2F3 is correct) and F2I3's
-// signed saturation covers their full range (so a same-width ZX/SX after
-// F2I3 is correct too) -- only size-8 needs the new opcodes.
+// An unsigned 64-bit integer needs U2F3: I2F3 reads the register as signed.
+// Narrower unsigned types are zero-extended there.
 bool is_u64_int(Type *ty) {
     return ty && is_integer(ty) && ty->is_unsigned && ty->size == 8;
 }

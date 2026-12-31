@@ -2055,104 +2055,63 @@ static void serialize_synth_setjmp_decls(FILE *f, VirtualMachine *vm,
     }
 }
 
-// real-floating -> non-floating cast helpers, emitted on demand for
-// a native build/-m output -- see the ND_CAST case in serialize_expr (above in
-// this file) for the full rationale. Near-verbatim ports of
-// cccc_f64_to_i64/cccc_f32_to_i64/cccc_f64_to_u64/cccc_f32_to_u64
-// (src/internal.h) so native output agrees with the VM's own
-// F2I3/F2U3 opcodes by construction. Deliberately avoid <math.h>/<limits.h>:
-// <math.h> is a bundled header whose own polyfill content (isnan() among
-// it) would need the identical #include_next hand-off <fenv.h>/<setjmp.h>
-// already need (see include/fenv.h's own comment) to resolve correctly
-// under the real -I./include-forwarding harness, and there is no reason to
-// take on that dependency here when a bit-pattern NaN test needs nothing
-// from any header -- `x != x` is a reliable IEEE-754 NaN test (NaN is the
-// only value unequal to itself) as long as the host isn't built with
-// -ffast-math, which a native build's own invocation never passes. The 2^63/2^64
-// bounds and INT64_MIN/UINT64_MAX values are spelled as literals for the
-// same reason internal.h's own versions are: `(double)LLONG_MAX` rounds
-// *up* to exactly 2^63, so a "<=" guard against it would wrongly admit
-// x == 2^63. `#pragma STDC FENV_ACCESS ON` is block-scoped to each
-// function body (verified in-container to survive -O2/-O3 there; a
-// file-scope pragma placed just once before all four would also work but
-// would needlessly extend to the rest of the generated TU) -- without it,
-// clang can fold the u64 helpers' guard back into the branchless
-// double/float->uint64 lowering that spuriously raises FE_INVALID on
-// x86_64 even for a proven in-range value, defeating the whole point of
-// the trailing feclearexcept(FE_INVALID) below.
+// The functions a native build converts floats to integers with, as
+// cccc_f64_to_i64 and cccc_f64_to_u64 (bytecode.h) do in the VM. They use no
+// <math.h>, whose bundled version would need the host's behind it. Without the
+// pragma, clang folds the unsigned one back into a conversion that raises
+// FE_INVALID for values that fit.
 static const char *const f2i64_def =
-    "static long long __cccc_f2i64(double x) {\n"
+    "static long long __cccc_f2i64(double x, int bits) {\n"
     "#pragma STDC FENV_ACCESS ON\n"
-    "    if (x != x) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    if (x >= 9223372036854775808.0) { feraiseexcept(FE_INVALID); return "
-    "9223372036854775807LL; }\n"
-    "    if (x < -9223372036854775808.0) { feraiseexcept(FE_INVALID); return "
-    "(-9223372036854775807LL - 1); }\n"
-    "    return (long long)x;\n"
-    "}\n";
-static const char *const f2i64_f32_def =
-    "static long long __cccc_f2i64_f32(float x) {\n"
-    "#pragma STDC FENV_ACCESS ON\n"
-    "    if (x != x) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    if (x >= 9223372036854775808.0f) { feraiseexcept(FE_INVALID); return "
-    "9223372036854775807LL; }\n"
-    "    if (x < -9223372036854775808.0f) { feraiseexcept(FE_INVALID); return "
-    "(-9223372036854775807LL - 1); }\n"
-    "    return (long long)x;\n"
+    "    double half = (double)(1ULL << (bits - 1));\n"
+    "    long long max = (long long)((1ULL << (bits - 1)) - 1);\n"
+    "    if (x < half && (x >= -half || x > -half - 1.0)) return (long "
+    "long)x;\n"
+    "    feraiseexcept(FE_INVALID);\n"
+    "    return x != x ? 0 : x > 0 ? max : -max - 1;\n"
     "}\n";
 static const char *const f2u64_def =
-    "static unsigned long long __cccc_f2u64(double x) {\n"
+    "static unsigned long long __cccc_f2u64(double x, int bits) {\n"
     "#pragma STDC FENV_ACCESS ON\n"
-    "    if (x != x) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    if (x >= 18446744073709551616.0) { feraiseexcept(FE_INVALID); return "
-    "0xFFFFFFFFFFFFFFFFULL; }\n"
-    "    if (x <= -1.0) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    unsigned long long r = (unsigned long long)x;\n"
-    "    feclearexcept(FE_INVALID);\n"
-    "    return r;\n"
+    "    if (x > -1.0 && x < 2.0 * (double)(1ULL << (bits - 1))) {\n"
+    "        if (bits < 64) return (unsigned long long)(long long)x;\n"
+    "        unsigned long long r = (unsigned long long)x;\n"
+    "        feclearexcept(FE_INVALID);\n"
+    "        return r;\n"
+    "    }\n"
+    "    feraiseexcept(FE_INVALID);\n"
+    "    return x > 0 ? 0xFFFFFFFFFFFFFFFFULL >> (64 - bits) : 0;\n"
     "}\n";
-static const char *const f2u64_f32_def =
-    "static unsigned long long __cccc_f2u64_f32(float x) {\n"
-    "#pragma STDC FENV_ACCESS ON\n"
-    "    if (x != x) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    if (x >= 18446744073709551616.0f) { feraiseexcept(FE_INVALID); return "
-    "0xFFFFFFFFFFFFFFFFULL; }\n"
-    "    if (x <= -1.0f) { feraiseexcept(FE_INVALID); return 0; }\n"
-    "    unsigned long long r = (unsigned long long)x;\n"
-    "    feclearexcept(FE_INVALID);\n"
-    "    return r;\n"
+
+// For 65 to 128 bits.
+static const char *const f2i128_def =
+    "static __int128 __cccc_f2i128(double x, int bits) {\n"
+    "    double half = 18446744073709551616.0 * (double)(1ULL << (bits - "
+    "65));\n"
+    "    __int128 max = (__int128)(((unsigned __int128)1 << (bits - 1)) - "
+    "1);\n"
+    "    if (x < half && x >= -half) return (__int128)x;\n"
+    "    feraiseexcept(FE_INVALID);\n"
+    "    return x != x ? 0 : x > 0 ? max : -max - 1;\n"
+    "}\n";
+static const char *const f2u128_def =
+    "static unsigned __int128 __cccc_f2u128(double x, int bits) {\n"
+    "    if (x > -1.0 && x < 36893488147419103232.0 * (double)(1ULL << (bits "
+    "- 65)))\n"
+    "        return x < 0 ? 0 : (unsigned __int128)x;\n"
+    "    feraiseexcept(FE_INVALID);\n"
+    "    return x > 0 ? ~(unsigned __int128)0 >> (128 - bits) : 0;\n"
     "}\n";
 
 typedef struct {
-    bool want_i64, want_i64_f32, want_u64, want_u64_f32;
+    bool want[2][2]; // [is_unsigned][more than 64 bits]
 } F2ISynthNeed;
 
-// Same recursive-field traversal shape as node_calls_obj (above) --
-// exhaustive over every child-pointing field Node has, not just the ones
-// this particular predicate happens to reach in this repo's own test
-// corpus.
 static void node_scan_f2i_native(Node *node, F2ISynthNeed *need) {
     if (!node)
         return;
-    if (node->kind == ND_CAST && node->lhs) {
-        Type *dst = node->ty;
-        Type *src = node->lhs->ty;
-        if (src && dst && (is_flonum(src) || is_float16(src)) &&
-            !is_flonum(dst) && !is_float16(dst) &&
-            !(dst->kind == TY_BITINT && dst->bit_width > 64)) {
-            bool u64_dst =
-                is_integer(dst) && dst->is_unsigned && dst->size == 8;
-            bool f32_src = src->kind == TY_FLOAT;
-            if (u64_dst && f32_src)
-                need->want_u64_f32 = true;
-            else if (u64_dst)
-                need->want_u64 = true;
-            else if (f32_src)
-                need->want_i64_f32 = true;
-            else
-                need->want_i64 = true;
-        }
-    }
+    if (cast_is_float_to_int(node))
+        need->want[node->ty->is_unsigned][integer_width(node->ty) > 64] = true;
     node_scan_f2i_native(node->lhs, need);
     node_scan_f2i_native(node->rhs, need);
     node_scan_f2i_native(node_ctl(node)->cond, need);
@@ -2184,18 +2143,18 @@ static void serialize_synth_f2i_helpers(FILE *f, SerializeContext *ctx,
             continue;
         node_scan_f2i_native(obj_fn(obj)->body, &need);
     }
-    if (!need.want_i64 && !need.want_i64_f32 && !need.want_u64 &&
-        !need.want_u64_f32)
+    const char *const defs[2][2] = {{f2i64_def, f2i128_def},
+                                    {f2u64_def, f2u128_def}};
+    bool              any        = false;
+    for (int i = 0; i < 4; i++) {
+        if (!need.want[i / 2][i % 2])
+            continue;
+        fprintf(f, "%s%s", any ? "" : "#include <fenv.h>\n\n",
+                defs[i / 2][i % 2]);
+        any = true;
+    }
+    if (!any)
         return;
-    fprintf(f, "#include <fenv.h>\n\n");
-    if (need.want_i64)
-        fprintf(f, "%s", f2i64_def);
-    if (need.want_i64_f32)
-        fprintf(f, "%s", f2i64_f32_def);
-    if (need.want_u64)
-        fprintf(f, "%s", f2u64_def);
-    if (need.want_u64_f32)
-        fprintf(f, "%s", f2u64_f32_def);
     fprintf(f, "\n");
 }
 

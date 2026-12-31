@@ -19,6 +19,7 @@ static const SafetyName safety_names[] = {
     D("types", CCCC_TYPE_CHECKS, 2),
     D("uninit", CCCC_UNINIT_DETECTION, 2),
     D("overflow", CCCC_OVERFLOW_CHECKS, 1),
+    D("float-cast", CCCC_FLOAT_CAST_CHECKS, 3),
     D("stack-canaries", CCCC_STACK_CANARIES, 1),
     D("heap-canaries", CCCC_HEAP_CANARIES, 1),
     D("leaks", CCCC_MEMORY_LEAK_DETECT, 1),

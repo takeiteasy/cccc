@@ -320,123 +320,42 @@ static inline void fp_signaling_nan(void *out, long double nan, int size) {
     memcpy(out, size == 4 ? (void *)&narrow : (void *)&wide, size);
 }
 
-// Defined float->integer conversion for F2I3/F2I3_F32 and the
-// matching compile-time constant fold in parse.c's eval2(). A bare
-// "(long long)double_value" cast is undefined behavior in the *host* C
-// compiler that built cccc whenever the source is NaN, +-infinity, or
-// out of range for long long -- the guest would then observe whatever
-// the host CPU's convert instruction happens to do (e.g. a saturated
-// value on aarch64's FCVTZS, but LLONG_MIN on x86's cvttsd2si on
-// overflow), which is neither portable nor IEEE-754/C23-Annex-F
-// conformant. Saturating matches what this project's primary
-// development platform (aarch64) already does for free, and per C23
-// Annex F.4 is a legitimate choice for "invalid" conversions alongside
-// raising FE_INVALID:
-//   NaN                       -> 0
-//   x >= 2^63 (incl. +Inf)    -> LLONG_MAX
-//   x <  -2^63 (incl. -Inf)   -> LLONG_MIN
-//   otherwise                 -> the plain truncating cast
-// The bounds are written as the exact powers of two (both exactly
-// representable in a double/float), not as "(double)LLONG_MAX": that
-// value rounds *up* to 2^63, so a "x <= (double)LLONG_MAX" guard would
-// let x == 2^63 slip through and land back in UB.
-static inline long long cccc_f64_to_i64(double x) {
-    if (isnan(x)) {
-        feraiseexcept(FE_INVALID);
-        return 0;
-    }
-    if (x >= 9223372036854775808.0) { // 2^63
-        feraiseexcept(FE_INVALID);
-        return LLONG_MAX;
-    }
-    if (x < -9223372036854775808.0) { // -2^63
-        feraiseexcept(FE_INVALID);
-        return LLONG_MIN;
-    }
-    return (long long)x;
+// The float-to-integer conversion of the VM and of constant expressions, to an
+// integer type of `bits` bits, up to 64 here; cccc_f64_fits takes 128, as
+// __cccc_bitint_from_double does. C leaves a value that doesn't fit undefined; here
+// it becomes the nearest one that does, and NaN becomes 0, with FE_INVALID
+// raised. The fraction goes first, so -0.5 fits an unsigned type. The bounds
+// are powers of two: (double)LLONG_MAX would round up to 2^63. A native build
+// has the same functions (serialize_program.c).
+static inline bool cccc_f64_fits(double x, int bits, bool is_unsigned) {
+    double half = bits > 64 // 2^(bits - 1)
+                      ? 18446744073709551616.0 * (double)(1ULL << (bits - 65))
+                      : (double)(1ULL << (bits - 1));
+    if (is_unsigned)
+        return x > -1.0 && x < 2.0 * half;
+    return x < half && (x >= -half || x > -half - 1.0);
 }
 
-static inline long long cccc_f32_to_i64(float x) {
-    if (isnan(x)) {
-        feraiseexcept(FE_INVALID);
-        return 0;
-    }
-    if (x >= 9223372036854775808.0f) { // 2^63
-        feraiseexcept(FE_INVALID);
-        return LLONG_MAX;
-    }
-    if (x < -9223372036854775808.0f) { // -2^63
-        feraiseexcept(FE_INVALID);
-        return LLONG_MIN;
-    }
-    return (long long)x;
+static inline long long cccc_f64_to_i64(double x, int bits) {
+    if (cccc_f64_fits(x, bits, false))
+        return (long long)x;
+    feraiseexcept(FE_INVALID);
+    long long max = (long long)((1ULL << (bits - 1)) - 1);
+    return isnan(x) ? 0 : x > 0 ? max : -max - 1;
 }
 
-// Defined float->unsigned-integer conversion for F2U3/F2U3_F32
-// follow-up to). Same rationale as cccc_f64_to_i64/cccc_f32_to_i64
-// above -- a bare "(unsigned long long)double_value" cast is undefined
-// behavior in the host compiler for NaN/out-of-range values -- but the
-// bounds differ from the signed helpers in two ways worth calling out:
-//
-//   * The upper guard is 2^64 (18446744073709551616.0, exactly
-//     representable in a double/float), not "(double)ULLONG_MAX": that
-//     value rounds *up* to exactly 2^64, so a "x > (double)ULLONG_MAX"
-//     guard would let x == 2^64 slip through, same trap as the signed
-//     LLONG_MAX case documented above.
-//   * The lower guard is x <= -1.0, not x < 0. "(unsigned long long)(-0.5)"
-//     is well-defined C and must yield 0 with NO FE_INVALID: truncation
-//     toward zero happens first, and the truncated value (-0.0) is
-//     representable. Only once the truncated magnitude reaches -1 does the
-//     conversion become genuinely out of range.
-//
-//   NaN                       -> 0
-//   x >= 2^64 (incl. +Inf)    -> ULLONG_MAX
-//   x <= -1.0 (incl. -Inf)    -> 0
-//   otherwise                 -> the plain truncating cast
-static inline unsigned long long cccc_f64_to_u64(double x) {
-    if (isnan(x)) {
-        feraiseexcept(FE_INVALID);
-        return 0;
+static inline unsigned long long cccc_f64_to_u64(double x, int bits) {
+    if (cccc_f64_fits(x, bits, true)) {
+        if (bits < 64)
+            return (unsigned long long)(long long)x;
+        // x86_64 builds this conversion from signed ones, which raises
+        // FE_INVALID for values that fit.
+        unsigned long long r = (unsigned long long)x;
+        feclearexcept(FE_INVALID);
+        return r;
     }
-    if (x >= 18446744073709551616.0) { // 2^64
-        feraiseexcept(FE_INVALID);
-        return ULLONG_MAX;
-    }
-    if (x <= -1.0) {
-        feraiseexcept(FE_INVALID);
-        return 0;
-    }
-    // x is proven finite and in [0, 2^64). x86_64 has no native
-    // double->uint64 instruction below AVX-512 (VCVTTSD2USI); typical
-    // compiler-generated code for this cast synthesizes it from a signed
-    // cvttsd2si on the full magnitude as part of a branchless fixup, which
-    // spuriously raises FE_INVALID on real x86 hardware even though the
-    // result is exact. aarch64's FCVTZU has no such issue. Since x is
-    // already proven in range here, any FE_INVALID raised by the cast
-    // itself is spurious -- clear it.
-    unsigned long long r = (unsigned long long)x;
-    feclearexcept(FE_INVALID);
-    return r;
-}
-
-static inline unsigned long long cccc_f32_to_u64(float x) {
-    if (isnan(x)) {
-        feraiseexcept(FE_INVALID);
-        return 0;
-    }
-    if (x >= 18446744073709551616.0f) { // 2^64
-        feraiseexcept(FE_INVALID);
-        return ULLONG_MAX;
-    }
-    if (x <= -1.0f) {
-        feraiseexcept(FE_INVALID);
-        return 0;
-    }
-    // See cccc_f64_to_u64 above: suppress the spurious FE_INVALID that
-    // x86_64's software double->uint64 fixup can raise for in-range values.
-    unsigned long long r = (unsigned long long)x;
-    feclearexcept(FE_INVALID);
-    return r;
+    feraiseexcept(FE_INVALID);
+    return x > 0 ? ~0ULL >> (64 - bits) : 0;
 }
 
 static inline long long cccc_freg_raw_f64(VirtualMachine *vm, int reg) {

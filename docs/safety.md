@@ -42,6 +42,7 @@ Each level adds detectors and cost. `-2` suits development and testing.
 | `dangling` | `-3` | A pointer to a local used after its frame returned or its block ended | [safety-dangling.md](safety-dangling.md#dangling-pointers) |
 | `alignment` | `-3` | Misaligned loads and stores | [safety-bounds.md](safety-bounds.md#alignment) |
 | `arith` | `-3` | Arithmetic on `&x` that leaves `x` | [safety-bounds.md](safety-bounds.md#pointer-arithmetic) |
+| `float-cast` | `-3` | A float converted to an integer type it doesn't fit | [safety-overflow.md](safety-overflow.md#float-to-integer) |
 | `uaf-keep` | `-3` | Extends `uaf`: freed blocks are not reused | [safety-memory.md](safety-memory.md#keeping-freed-blocks) |
 | `pointers` | | A group: `bounds`, `uaf` and `types` | |
 
@@ -99,7 +100,7 @@ The last write to a key wins. An explicit `-N` or `--safety=` on the command lin
 | [safety-memory.md](safety-memory.md) | Heap canaries, poisoning, leaks, use after free |
 | [safety-bounds.md](safety-bounds.md) | Bounds, alignment, pointer arithmetic |
 | [safety-type-checks.md](safety-type-checks.md) | Effective types, uninitialised reads |
-| [safety-overflow.md](safety-overflow.md) | Integer overflow, format strings |
+| [safety-overflow.md](safety-overflow.md) | Integer overflow, float to integer, format strings |
 | [safety-dangling.md](safety-dangling.md) | Stack canaries, dangling pointers |
 | [safety-threads.md](safety-threads.md) | Safety with threads, `-fthread-safety`, floating-point traps |
 | [vm-opcodes-safety.md](vm-opcodes-safety.md) | The safety opcodes |

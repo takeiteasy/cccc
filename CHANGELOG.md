@@ -40,6 +40,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `-Wlogical-op` warns only about a number other than 0 and 1 that is written as an operand of `&&` or `||`, as in `x && 4`. Macros, `true`, `sizeof` and enumerators are silent.
 - A string literal is an array of `char` instead of `const char`, as in C: `auto p = "a"` is a `char *`. Writing to a literal directly is still an error. `__func__` is `const`.
 - `<assert.h>` no longer includes `<stdio.h>` and `<stdlib.h>`. Code that uses `printf` or `abort` has to include them itself.
+- A float converted to an integer type it does not fit becomes the nearest value of that type, and NaN becomes 0, in the VM, in native builds and in constants. C leaves this undefined. `(int)5e9` was 705032704 and `(unsigned char)-1.0` was 255; they are 2147483647 and 0. Conversions between vectors keep the host's result.
+- `-3` stops a program at such a conversion, through the new detector `float-cast`. `--safety=-float-cast` turns it off.
 
 ### Added
 
@@ -56,6 +58,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `static __int128 x = 1e30;` has the right value. Without a cast the value was cut to 64 bits, as it was for a `_BitInt` of more than 128 bits.
+- Converting a `_Float16` or `_Complex` value to `__int128` works under `cccc run`. It gave a stray value or crashed.
 - `__builtin_va_list`, `__builtin_va_start`, `__builtin_va_arg`, `__builtin_va_copy` and `__builtin_va_end` work without `<stdarg.h>`, and in quoted code. A list that is not a `va_list` is a clear error.
 - Including `<assert.h>` again after defining or undefining `NDEBUG` switches `assert` off or on.
 - A failed `assert` prints the file, line, function and expression to stderr, as in `a.c:2: main: Assertion 'x == 1' failed.` It printed only the expression, to stdout.

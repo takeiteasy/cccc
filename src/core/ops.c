@@ -1749,28 +1749,37 @@ static inline int op_I2F3_F32_fn(VirtualMachine *vm) {
     return 0;
 }
 
-static inline int op_F2I3_fn(VirtualMachine *vm) {
-    // Float to int: regs[rd] = (long long)fregs[rs], saturating on
-    // NaN/out-of-range with FE_INVALID raised -- see
-    // cccc_f64_to_i64 in internal.h for why a bare cast is UB here.
-    // Format: [F2I3] [rd:8|rs:8|unused:48]
-    long long operands = cc_read_word(vm);
-    int       rd, rs;
-    DECODE_RR(operands, rd, rs);
-
-    vm->regs[rd] = cccc_f64_to_i64(cccc_freg_get_f64(vm, rs));
-    return 0;
+static int report_float_cast(VirtualMachine *vm, double x, int bits,
+                             bool is_unsigned) {
+    cc_report(vm, "\n========== FLOAT CONVERSION ==========\n");
+    cc_report(vm, "Value does not fit the integer type\n");
+    cc_report(vm, "Value:    %g (to %s %d-bit)\n", x,
+              is_unsigned ? "unsigned" : "signed", bits);
+    cc_report(vm, "PC:       0x%llx (offset: %lld)\n", (long long)vm->pc,
+                  (long long)vm->pc);
+    cc_report(vm, "======================================\n");
+    return -1;
 }
 
-static inline int op_F2I3_F32_fn(VirtualMachine *vm) {
-    // Float to int: regs[rd] = (long long)fregs[rs], saturating.
-    long long operands = cc_read_word(vm);
-    int       rd, rs;
-    DECODE_RR(operands, rd, rs);
+// F2I3/F2U3: [rd:8|rs:8|report:8|width:8], width = bits of the integer type.
+// Above 64 bits they only report; __cccc_bitint_from_double converts.
+#define FLOAT_TO_INT_OP(NAME, GET, CONVERT, UNSIGNED)                          \
+    static inline int op_##NAME##_fn(VirtualMachine *vm) {                     \
+        long long operands = cc_read_word(vm);                                 \
+        int       rd, rs, report, bits;                                        \
+        DECODE_RRRS(operands, rd, rs, report, bits);                           \
+        double x = GET(vm, rs);                                                \
+        if (report && !cccc_f64_fits(x, bits, UNSIGNED))                       \
+            return report_float_cast(vm, x, bits, UNSIGNED);                   \
+        if (bits <= 64)                                                        \
+            vm->regs[rd] = (long long)CONVERT(x, bits);                        \
+        return 0;                                                              \
+    }
 
-    vm->regs[rd] = cccc_f32_to_i64(cccc_freg_get_f32(vm, rs));
-    return 0;
-}
+FLOAT_TO_INT_OP(F2I3, cccc_freg_get_f64, cccc_f64_to_i64, false)
+FLOAT_TO_INT_OP(F2I3_F32, cccc_freg_get_f32, cccc_f64_to_i64, false)
+FLOAT_TO_INT_OP(F2U3, cccc_freg_get_f64, cccc_f64_to_u64, true)
+FLOAT_TO_INT_OP(F2U3_F32, cccc_freg_get_f32, cccc_f64_to_u64, true)
 
 static inline int op_U2F3_fn(VirtualMachine *vm) {
     // Unsigned int to float: fregs[rd] = (double)(unsigned long long)regs[rs]
@@ -1782,19 +1791,6 @@ static inline int op_U2F3_fn(VirtualMachine *vm) {
     return 0;
 }
 
-static inline int op_F2U3_fn(VirtualMachine *vm) {
-    // Float to unsigned int: regs[rd] = (unsigned long long)fregs[rs],
-    // saturating on NaN/out-of-range with FE_INVALID raised -- see
-    // cccc_f64_to_u64 in internal.h for why a bare cast is UB here.
-    // Format: [F2U3] [rd:8|rs:8|unused:48]
-    long long operands = cc_read_word(vm);
-    int       rd, rs;
-    DECODE_RR(operands, rd, rs);
-
-    vm->regs[rd] = (long long)cccc_f64_to_u64(cccc_freg_get_f64(vm, rs));
-    return 0;
-}
-
 static inline int op_U2F3_F32_fn(VirtualMachine *vm) {
     // Unsigned int to float: fregs[rd] = (float)(unsigned long long)regs[rs]
     long long operands = cc_read_word(vm);
@@ -1802,17 +1798,6 @@ static inline int op_U2F3_F32_fn(VirtualMachine *vm) {
     DECODE_RR(operands, rd, rs);
 
     cccc_freg_set_f32(vm, rd, (float)(unsigned long long)vm->regs[rs]);
-    return 0;
-}
-
-static inline int op_F2U3_F32_fn(VirtualMachine *vm) {
-    // Float to unsigned int: regs[rd] = (unsigned long long)fregs[rs],
-    // saturating.
-    long long operands = cc_read_word(vm);
-    int       rd, rs;
-    DECODE_RR(operands, rd, rs);
-
-    vm->regs[rd] = (long long)cccc_f32_to_u64(cccc_freg_get_f32(vm, rs));
     return 0;
 }
 

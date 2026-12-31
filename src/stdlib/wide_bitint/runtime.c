@@ -1,3 +1,4 @@
+#include <fenv.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -470,7 +471,26 @@ static void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int wor
         val = -val;
     double base = 18446744073709551616.0; // 2^64
     memset(dst, 0, (size_t)words * 8);
-    double rem = val;
+    // A value that doesn't fit becomes the nearest one that does, and NaN 0.
+    double limit = 1.0; // 2^value bits, infinite if every finite double fits
+    for (int i = is_signed != 0; i < width; i++)
+        limit *= 2.0;
+    if (!(val > -1.0) || val >= limit) {
+        // -limit itself fits, and is what a large negative value becomes.
+        if (!(neg && val == limit))
+            feraiseexcept(FE_INVALID);
+        if (val > 0) {
+            uint64_t top = (uint64_t)1 << ((width - 1) & 63);
+            memset(dst, neg ? 0 : 0xFF, (size_t)words * 8);
+            if (neg)
+                dst[words - 1] |= top;
+            else if (is_signed)
+                dst[words - 1] &= ~top;
+        }
+        __cccc_bitint_trunc(dst, words, width);
+        return;
+    }
+    double rem = val < 0 ? 0 : val;
     // word_bases[i] = base^i; this overflows to +inf once i*64 exceeds
     // double's ~1024-bit exponent range (relevant once words > ~16, i.e.
     // width > ~1024 bits) — guard against using a non-finite base below,

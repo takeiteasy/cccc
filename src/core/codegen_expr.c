@@ -1641,19 +1641,17 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     gen_cond_expr(vm, node->lhs, dest_reg);
                 return;
             }
-            if (is_complex(node->lhs->ty) && !is_flonum(node->ty) &&
-                !is_float16(node->ty)) {
+            if (is_complex(node->lhs->ty) && !is_floating(node->ty) &&
+                !is_wide_bitint(node->ty)) {
                 int r_real, r_imag;
                 gen_complex_to_scratch(vm, node->lhs, &r_real, &r_imag);
-                emit_rr(vm,
-                        fop_for_type(node->lhs->ty->base,
-                                     is_u64_int(node->ty) ? F2U3 : F2I3),
-                        dest_reg, r_real);
+                emit_float_to_int(vm, node->lhs->ty->base, node->ty, dest_reg,
+                                  r_real);
                 free_temp_reg(r_real);
                 free_temp_reg(r_imag);
                 return;
             }
-            if (is_complex(node->lhs->ty)) {
+            if (is_complex(node->lhs->ty) && !is_wide_bitint(node->ty)) {
                 int imag_reg = (dest_reg == FREG_A7) ? FREG_A6 : FREG_A7;
                 gen_complex_expr(vm, node->lhs, dest_reg, imag_reg);
                 if (is_float16(node->ty))
@@ -1670,14 +1668,24 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     // Narrow int/float → wide _BitInt
                     long long dst_offset =
                         alloc_wide_bitint_temp(vm, dst->size / 8);
-                    if (is_flonum(src)) {
-                        // float/double → wide: pass double bits as raw int64
-                        // Float regs always store as double internally, so FR2R
-                        // gives us the IEEE-754 double representation
-                        // regardless of f32/f64.
-                        int r_tmp = alloc_temp_reg();
-                        gen_expr(vm, node->lhs,
-                                 r_tmp); // puts float/double in float reg
+                    if (is_floating(src)) {
+                        // The helper takes the bits of a double, which is what
+                        // a float register holds for a float too.
+                        int r_tmp;
+                        if (is_complex(src)) {
+                            int r_imag;
+                            gen_complex_to_scratch(vm, node->lhs, &r_tmp,
+                                                   &r_imag);
+                            free_temp_reg(r_imag);
+                        } else {
+                            r_tmp = alloc_temp_reg();
+                            gen_expr(vm, node->lhs, r_tmp);
+                        }
+                        if (is_float16(src))
+                            emit_rr(vm, H2FR, r_tmp, r_tmp);
+                        if (vm->flags & CCCC_FLOAT_CAST_CHECKS)
+                            emit_float_to_int(vm, ty_double, dst, REG_ZERO,
+                                              r_tmp);
                         emit_rr(vm, FR2R, REG_A1,
                                 r_tmp);  // double bits → int reg
                         free_temp_reg(r_tmp);
@@ -1800,10 +1808,7 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                         dest_reg, dest_reg);
             } else if (!is_flonum(dst_ty) && is_flonum(src_ty)) {
                 // float -> int
-                emit_rr(
-                    vm,
-                    fop_for_type(src_ty, is_u64_int(node->ty) ? F2U3 : F2I3),
-                    dest_reg, r_src);
+                emit_float_to_int(vm, src_ty, node->ty, dest_reg, r_src);
                 if (r_src != dest_reg)
                     free_temp_reg(r_src);
             } else if (dst_ty->kind == TY_FLOAT && src_ty->kind != TY_FLOAT) {

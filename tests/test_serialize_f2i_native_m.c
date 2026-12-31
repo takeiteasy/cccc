@@ -1,7 +1,6 @@
 // CCCC_FLAGS: --emit=expanded
 // CCCC_EXPECT_STDOUT: __cccc_f2u64\(
 // CCCC_EXPECT_STDOUT: __cccc_f2i64\(
-// CCCC_EXPECT_STDOUT: __cccc_f2u64_f32\(
 // -m output uses the saturating conversion helpers.
 #include <fenv.h>
 int main(void) {

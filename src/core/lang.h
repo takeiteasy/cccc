@@ -481,6 +481,7 @@ bool promotes_like(const Node *n, Type *ty);
 // The bytes a bit-field occupies, from its offset.
 int bitfield_span(const Member *mem);
 int  integer_width(Type *ty);
+bool is_floating(const Type *ty); // real or complex, not _Decimal
 bool is_bool_valued(Type *ty); // _Bool, or an enum that has it underneath
 // The value of a bit-field of at most 64 bits, and storing one.
 long long read_bitfield(const void *aggregate, const Member *mem);

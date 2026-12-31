@@ -53,7 +53,7 @@ Where C leaves a result undefined, the VM defines it and native output matches:
 | Shift count outside the operand's width, or negative | Shifts 64 bits by `count & 63`, then narrows: `int 1 << 33` is `0` | Same, spelled out where the count is not a constant inside the width |
 | Integer `/` or `%` by zero | `DIVISION BY ZERO`, exit 255 | Same message and exit code, through `__CCCC_IDIV` |
 | `INT_MIN / -1`, `INT_MIN % -1` | `INT_MIN`, `0` | Same |
-| Float to integer out of range | Saturates | Same |
+| Float to integer out of range | The nearest value of the integer type, `0` for NaN, and `FE_INVALID`: `(int)5e9` is `2147483647`, `(unsigned char)-1.0` is `0` | Same, through `__cccc_f2i64` and its relatives. Not between vectors |
 
 `--emit=lowered` output keeps the plain `/` and `%`; `__int128` and wide `_BitInt` operands keep the host's shift and divide.
 

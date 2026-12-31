@@ -37,7 +37,7 @@
 #define CCCC_BUILT_FLAGS (~(uint32_t)0)
 #endif
 
-#include <fenv.h> // for feraiseexcept(FE_INVALID) in cccc_f64_to_i64/cccc_f32_to_i64
+#include <fenv.h> // for feraiseexcept(FE_INVALID) in cccc_f64_to_i64
 
 #ifndef __has_include
 #define __has_include(x) 0

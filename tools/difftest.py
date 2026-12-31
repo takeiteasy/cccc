@@ -117,7 +117,8 @@ class Tester:
         # Signed overflow wraps. Csmith's packed programs store through
         # misaligned pointers, and its floating-point ones read an int as a
         # float: true reports.
-        off = "-overflow" + (",-alignment" if "#pragma pack" in text else "")
+        off = "-overflow,-float-cast"
+        off += ",-alignment" if "#pragma pack" in text else ""
         off += ",-types" if "csmith.h" in text and "float" in text else ""
         ways["vm -3"] = lambda: run(vm + ["-3", "--safety=" + off, src], VM_SECONDS)
         for cc in self.hosts:

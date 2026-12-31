@@ -6,6 +6,7 @@
 //
 // Values are little-endian word arrays whose bits above `width` are zero. A
 // result is masked back to `width` after every operation.
+#include "bytecode.h"
 #include "cccc.h"
 #include <math.h>
 #include <string.h>
@@ -165,14 +166,19 @@ void __cccc_bitint_from_double(uint64_t *dst, long long val_bits, int words,
                                int width, int is_signed) {
     double val;
     memcpy(&val, &val_bits, sizeof val);
-    bool neg = is_signed && val < 0;
-    val      = fabs(val);
+    u128 max = mask(is_signed ? width - 1 : width);
     u128 v   = 0;
-    if (val >= 340282366920938463463374607431768211456.0) // 2^128
-        v = ~(u128)0;
-    else if (val == val)
-        v = (u128)val;
-    put(dst, words, width, neg ? (u128)0 - v : v);
+    if (cccc_f64_fits(val, width, !is_signed)) {
+        v = (u128)fabs(val);
+        v = val < 0 ? (u128)0 - v : v;
+    } else {
+        feraiseexcept(FE_INVALID);
+        if (val > 0)
+            v = max;
+        else if (val < 0 && is_signed)
+            v = ~max;
+    }
+    put(dst, words, width, v);
 }
 
 void __cccc_bitint_and(uint64_t *dst, const uint64_t *a, const uint64_t *b,

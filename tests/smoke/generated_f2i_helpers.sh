@@ -47,7 +47,7 @@ cat >f32.c <<'EOF2'
 gen();
 int main(void) { return conv(42.0f); }
 EOF2
-check f32 __cccc_f2i64_f32
+check f32 __cccc_f2i64
 
 MAIN='int main(void) { return (int)conv(21.0); }'
 cat >u64.c <<'EOF2'

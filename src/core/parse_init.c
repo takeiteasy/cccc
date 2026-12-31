@@ -2237,11 +2237,22 @@ static bool eval_bool_init(VirtualMachine *vm, Node *expr) {
 
 // Writes a bit-field's constant initializer into the aggregate at `buf`, which
 // may be smaller than the field's type.
+// `expr` as the initializer of a `ty`: a floating value converts to an integer
+// by its type.
+static Node *converted_init(VirtualMachine *vm, Node *expr, Type *ty) {
+    add_type(vm, expr);
+    if (is_integer(ty) && !is_bool_valued(ty) && is_floating(expr->ty))
+        return new_cast(vm, expr, ty);
+    return expr;
+}
+
 static void write_bitfield_init(VirtualMachine *vm, Initializer *init,
                                 Member *mem, char *buf) {
     Node *expr = init->expr;
     if (!expr && !init->replaced)
         return;
+    if (expr)
+        expr = converted_init(vm, expr, mem->ty);
     if (mem->ty->size <= 8) {
         write_bitfield(buf, mem,
                        !expr                      ? 0
@@ -2418,6 +2429,8 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
                   "a _Decimal initializer is lowered as written, so it is only "
                   "supported on a variable of that type");
 
+    init->expr = converted_init(vm, init->expr, ty);
+
     if (is_integer(ty) && ty->size > 8) {
         // __int128 / _BitInt(65..128). A relocation (the address
         // of a global +/- an offset) can't be represented in a wide integer
@@ -2432,7 +2445,6 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
         return cur;
     }
 
-    add_type(vm, init->expr);
     if (is_bool_valued(ty)) {
         write_buf(buf + offset, eval_bool_init(vm, init->expr), ty->size);
         return cur;

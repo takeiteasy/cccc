@@ -1,30 +1,5 @@
-// F2I3/F2I3_F32 (the float->int conversion
-// opcodes) implemented the cast as a bare host C cast
-// "(long long)cccc_freg_get_f64(vm, rs)". For NaN, +-infinity, or a
-// value out of range for long long, that cast is undefined behavior in
-// the host compiler that built cccc -- the guest would observe whatever
-// the host CPU's convert instruction happens to do (e.g. saturation on
-// aarch64's FCVTZS vs LLONG_MIN on x86's cvttsd2si on overflow), and no
-// FE_INVALID was ever raised as C23 Annex F requires.
-//
-// Fixed by defining the conversion as saturating (matching what aarch64
-// already did, so the primary dev platform's behavior is unchanged) plus
-// raising FE_INVALID on every special case, in cccc_f64_to_i64/
-// cccc_f32_to_i64 (src/internal.h), used by op_F2I3_fn/op_F2I3_F32_fn
-// (src/core/ops.c) and the compile-time constant-fold path in parse.c's
-// eval2() (which had the identical UB in a bare "return eval_double(...)"
-// implicitly truncating to int64_t).
-//
-// Extended for (follow-up to): F2I3/F2I3_F32 carry no
-// destination-signedness information, so they always saturate against the
-// *signed* 64-bit range [-2^63, 2^63). A cast to an *unsigned* 64-bit
-// destination -- well-defined in C for any finite value in [0, 2^64) --
-// was getting clamped to LLONG_MAX instead of producing the correct
-// unsigned result. Fixed with a dedicated F2U3/F2U3_F32 opcode pair that
-// saturates against [0, 2^64) (cccc_f64_to_u64/cccc_f32_to_u64 in
-// src/internal.h), selected by codegen whenever the cast destination is
-// an unsigned 64-bit integer, plus the matching compile-time fold in
-// parse.c's eval2()/eval_double().
+// Float to 64-bit integer conversions: the nearest value that fits, 0 for NaN,
+// and FE_INVALID exactly when the value doesn't fit.
 #include <fenv.h>
 
 // Global initializer: exercises the compile-time constant-fold path
@@ -32,8 +7,7 @@
 unsigned long long g_u64_from_double = (unsigned long long)1.5e19;
 
 int main(void) {
-    // The ticket's motivating case: 1.5e19 is well within [0, 2^64) and
-    // must convert exactly, not saturate to LLONG_MAX.
+    // Above LLONG_MAX, but it fits.
     if (g_u64_from_double != 15000000000000000000ULL)
         return 25;
 

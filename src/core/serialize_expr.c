@@ -87,6 +87,15 @@ static bool is_ranked_int_kind(TypeKind k) {
            k == TY_LONG;
 }
 
+// A cast that a native build prints as a call of a __cccc_f2i64 helper.
+bool cast_is_float_to_int(const Node *node) {
+    if (node->kind != ND_CAST || !node->lhs || !node->lhs->ty || !node->ty)
+        return false;
+    Type *from = node->lhs->ty, *to = node->ty;
+    return is_floating(from) && is_integer(to) && !is_bool_valued(to) &&
+           integer_width(to) <= 128;
+}
+
 // Whether this cast to an integer type is left out of the output: it keeps the
 // value, and arithmetic reads the operand as the same type without it. So
 // `(long long)x << 32` and `~(unsigned)a_char` keep theirs.
@@ -1580,16 +1589,12 @@ static bool serialize_wide_bitint_cast(FILE *f, VirtualMachine *vm,
 
     if (dst_wide) {
         int words = dst->size / 8;
-        if (is_flonum(src)) {
-            // float/double/long double -> wide: bounce through a raw bit
-            // pattern (matches __cccc_bitint_from_double/to_double's own
-            // long-long-not-double interface, chosen so this file's
-            // interface doesn't need to change to add wide-_BitInt support,
-            // see src/stdlib/wide_bitint.c's own comment).
+        if (is_floating(src)) {
+            // The helper takes the bits of a double, as in the VM.
             fprintf(f,
                     "({ __cccc_bi%d __cccc_bi_r%d; __cccc_bitint_from_double("
-                    "__cccc_bi_r%d.w, __cccc_double_to_bits((double)(",
-                    words, seq, seq);
+                    "__cccc_bi_r%d.w, __cccc_double_to_bits((double)%s(",
+                    words, seq, seq, is_complex(src) ? "__real__ " : "");
             serialize_expr(f, vm, ctx, node->lhs, 0);
             fprintf(f, ")), %d, %d, %d); __cccc_bi_r%d; })", words,
                     dst->bit_width, !dst->is_unsigned ? 1 : 0, seq);
@@ -2796,57 +2801,17 @@ static void serialize_expr_raw(FILE *f, VirtualMachine *vm,
                 serialize_expr(f, vm, ctx, node->lhs, node_prec);
                 break;
             }
-            // a bare "(dst_type)float_expr" cast is UB in the *host*
-            // compiler for NaN/out-of-range values, same reason cccc_f64_to_i64
-            // et al exist in src/internal.h for the VM's own F2I3/F2U3 opcodes
-            // -- the VM defines this conversion as saturating with
-            // FE_INVALID raised, but a real host compiler is free to do
-            // anything, and x86_64 clang/gcc both demonstrably do worse than
-            // "anything": the common branchless double/float->uint64 lowering
-            // spuriously raises FE_INVALID even for an in-range value (measured
-            // directly, x86_64 only -- aarch64's FCVTZS/FCVTZU already saturate
-            // correctly and never raise it, so this is a no-op there). Route
-            // every real-floating -> non-floating cast through one of four
-            // on-demand helpers (serialize_synth_f2i_helpers below) that are a
-            // near-verbatim port of internal.h's own VM helpers, so native
-            // output agrees with the VM by construction. Mirrors
-            // codegen_expr.c's own opcode selection exactly: F2U3 (unsigned
-            // helper) only for an unsigned 64-bit integer destination (matching
-            // is_u64_int(), codegen_emit.c -- narrower unsigned destinations
-            // are already correct via F2I3's signed saturation plus an ordinary
-            // truncating narrow cast, which the outer "(dst_type)" below still
-            // supplies), F2I3 (signed helper) for everything else except
-            // TY_BOOL, whose plain cast is already a nonzero test. A
-            // destination wider than 64 bits (an over-64-bit
-            // _BitInt) takes a completely different VM codegen path (raw
-            // bit-copy, not this numeric conversion) and is excluded here to
-            // match.
-            // `is_flonum` is false for TY_COMPLEX, so without the
-            // explicit exclusion a `float -> _Complex` cast (the real
-            // operand of a complex construction, e.g. `1.5f + 2.5f*I`)
-            // wrongly routed through the integer-saturating helper and
-            // truncated 1.5f to 1. A real->complex cast is not a
-            // real->integer conversion; the per-part real cast inside the
-            // ND_COMPLEX construction arm handles the element type.
-            bool f16_src    = src && is_float16(src);
-            bool f2i_native = src && dst && (is_flonum(src) || f16_src) &&
-                              !is_flonum(dst) && !is_float16(dst) &&
-                              dst->kind != TY_BOOL && dst->kind != TY_COMPLEX &&
-                              !(dst->kind == TY_BITINT && dst->bit_width > 64);
-            if (f2i_native) {
-                bool u64_dst =
-                    is_integer(dst) && dst->is_unsigned && dst->size == 8;
-                bool        f32_src = src->kind == TY_FLOAT;
-                const char *fn =
-                    u64_dst ? (f32_src ? "__cccc_f2u64_f32" : "__cccc_f2u64")
-                            : (f32_src ? "__cccc_f2i64_f32" : "__cccc_f2i64");
+            if (cast_is_float_to_int(node)) {
                 fprintf(f, "(");
                 serialize_type(f, ctx, node->ty);
-                fprintf(f, ")%s(", fn);
-                if (f16_src)
-                    fprintf(f, "(double)");
-                serialize_expr(f, vm, ctx, node->lhs, 2);
-                fprintf(f, ")");
+                fprintf(f, ")__cccc_f2%c%d(%s", dst->is_unsigned ? 'u' : 'i',
+                        integer_width(dst) > 64 ? 128 : 64,
+                        is_complex(src)   ? "__real__ "
+                        : is_float16(src) ? "(double)"
+                                          : "");
+                serialize_expr(f, vm, ctx, node->lhs,
+                               is_complex(src) || is_float16(src) ? node_prec : 2);
+                fprintf(f, ", %d)", integer_width(dst));
                 break;
             }
             bool redundant = int_cast_is_redundant(node);

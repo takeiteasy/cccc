@@ -282,9 +282,10 @@ static void eval_wide_node(VirtualMachine *vm, Node *node, uint64_t *dst) {
             eval_wide_node(vm, node->rhs, dst);
             return;
         case ND_CAST:
-            if (is_flonum(node->lhs->ty)) {
-                double    val = eval_double(vm, node->lhs);
+            if (is_floating(node->lhs->ty)) {
+                double    val, imag;
                 long long bits;
+                eval_complex(vm, node->lhs, &val, &imag);
                 memcpy(&bits, &val, sizeof(bits));
                 __cccc_bitint_from_double(dst, bits, words, width,
                                           !ty->is_unsigned);
@@ -317,6 +318,25 @@ static void eval_wide_node(VirtualMachine *vm, Node *node, uint64_t *dst) {
     }
 }
 
+// The floating `node` as a `ty` of more than 128 bits, where only a value of up
+// to 128 bits is folded.
+static WideVal eval_float_to_wide(VirtualMachine *vm, Node *node, Type *ty) {
+    WideVal v = {.words = 2, .width = 128};
+    v.buf     = arena_alloc(&vm->compiler.parser_arena, 16);
+    double x, imag;
+    eval_complex(vm, node, &x, &imag);
+    if (isnan(x) || (ty->is_unsigned && x < 0))
+        x = 0;
+    if (!cccc_f64_fits(x, 128, false))
+        error_tok(vm, node->tok,
+                  "a value of more than 128 bits is not a compile-time "
+                  "constant");
+    long long bits;
+    memcpy(&bits, &x, sizeof bits);
+    __cccc_bitint_from_double(v.buf, bits, v.words, v.width, 1);
+    return v;
+}
+
 // Public entry point (declared in parse_internal.h): fold `node` to a
 // constant of type `ty` (which must be an integer type; `ty->size` bytes are
 // written to dst, little-endian words). `node`'s own type need not already
@@ -328,17 +348,21 @@ void eval_wide(VirtualMachine *vm, Node *node, Type *ty, uint64_t *dst) {
     wide_words_of(ty, &words, &width);
     // Only a value that fits in 128 bits is folded, so a wider operand type is
     // peeled off: a widening cast, and the negation of a signed value.
-    bool negate = false;
+    bool  negate = false;
+    Type *target = ty;
     for (;; node = node->lhs) {
         add_type(vm, node);
         if (!type_native_only(node->ty))
             break;
+        target = node->ty;
         if (node->kind == ND_NEG && !node->ty->is_unsigned)
             negate = !negate;
         else if (node->kind != ND_CAST)
             break;
     }
-    WideVal v = eval_wide_operand(vm, node);
+    WideVal v = type_native_only(target) && is_floating(node->ty)
+                    ? eval_float_to_wide(vm, node, target)
+                    : eval_wide_operand(vm, node);
     // The value is computed in at most 128 bits; a wider target takes it
     // sign- or zero-extended.
     wide_extend_into(v, words > 2 ? 2 : words, width > 128 ? 128 : width, dst);
@@ -429,8 +453,7 @@ static bool compares_reals(const Node *node) {
     if (node->kind != ND_EQ && node->kind != ND_NE && node->kind != ND_LT &&
         node->kind != ND_LE)
         return false;
-    Type *ty = node->lhs->ty;
-    return is_flonum(ty) || is_float16(ty) || is_complex(ty);
+    return is_floating(node->lhs->ty);
 }
 
 static bool eval_real_comparison(VirtualMachine *vm, Node *node) {
@@ -442,6 +465,14 @@ static bool eval_real_comparison(VirtualMachine *vm, Node *node) {
            : node->kind == ND_NE ? !equal
            : node->kind == ND_LT ? lhs < rhs
                                  : lhs <= rhs;
+}
+
+static int64_t eval_float_to_int(VirtualMachine *vm, Node *node, Type *ty) {
+    double x, imag;
+    eval_complex(vm, node, &x, &imag);
+    int bits = integer_width(ty);
+    return ty->is_unsigned ? (int64_t)cccc_f64_to_u64(x, bits)
+                           : cccc_f64_to_i64(x, bits);
 }
 
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
@@ -458,13 +489,7 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                   "_Decimal is not valid in an integer constant expression");
 
     if (is_flonum(node->ty))
-        // A bare "return eval_double(...)" here implicitly truncates a
-        // double to int64_t via a plain C cast -- UB in the host
-        // compiler for NaN/out-of-range values, same as F2I3/F2I3_F32 in
-        // ops.c. This fires when a float/double-typed constant
-        // subexpression needs folding into an integer-typed constant
-        // context (e.g. under an outer ND_CAST to an integer type).
-        return cccc_f64_to_i64(eval_double(vm, node));
+        return cccc_f64_to_i64(eval_double(vm, node), 64);
 
     // a node whose own type (after usual arithmetic conversions) is
     // a wide _BitInt/__int128 can't be folded by this function's plain
@@ -587,13 +612,8 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
                 val = eval2(vm, node->lhs, &address);
                 return address || val;
             }
-            if (is_flonum(node->lhs->ty) && is_integer(node->ty) &&
-                node->ty->is_unsigned && node->ty->size == 8)
-                // an unsigned 64-bit destination saturates against
-                // [0, 2^64), not the signed [-2^63, 2^63) rule eval2 applies
-                // to a bare flonum node above (which doesn't see this cast's
-                // destination type once we've recursed past it).
-                return (int64_t)cccc_f64_to_u64(eval_double(vm, node->lhs));
+            if (is_floating(node->lhs->ty) && is_integer(node->ty))
+                return eval_float_to_int(vm, node->lhs, node->ty);
             return wrap_to_int_type(node->ty, eval2(vm, node->lhs, label));
         }
         case ND_ADDR:

@@ -54,6 +54,7 @@ typedef enum {
     CCCC_STACK_CANARIES     = (1 << 5),
     CCCC_HEAP_CANARIES      = (1 << 6),
     CCCC_MEMORY_LEAK_DETECT = (1 << 7),
+    CCCC_FLOAT_CAST_CHECKS  = (1 << 8),
     CCCC_DANGLING_DETECT    = (1 << 9),
     CCCC_ALIGNMENT_CHECKS   = (1 << 10),
     CCCC_INVALID_ARITH      = (1 << 12),
@@ -78,7 +79,7 @@ typedef enum {
     CCCC_POINTER_CHECKS = (CCCC_UAF_DETECTION | CCCC_BOUNDS_CHECKS |
                            CCCC_DANGLING_DETECT),
     // Every detector; the VM heap is not one.
-    CCCC_SAFETY_DETECTORS = 0x0003B6FF & ~CCCC_VM_HEAP,
+    CCCC_SAFETY_DETECTORS = 0x0003B7FF & ~CCCC_VM_HEAP,
     // The VM heap is switched on by these (their metadata lives in it).
     CCCC_VM_HEAP_TRIGGERS =
         (CCCC_VM_HEAP | CCCC_HEAP_CANARIES | CCCC_MEMORY_LEAK_DETECT |

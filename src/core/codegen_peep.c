@@ -249,6 +249,8 @@ static bool op_spec(int op, OpSpec *s) {
             return true;
         case F2I3:
         case F2I3_F32:
+        case F2U3:
+        case F2U3_F32:
         case FR2H:
         case FNZ3:
         case FNZ3_F32:
