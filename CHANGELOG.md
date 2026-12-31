@@ -58,6 +58,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- **Calls in a `return`:** the VM no longer gives `return f(&(V){40, 2});` a pointer to memory that the call overwrites. The same goes for an address from a statement expression, kept in an integer or stored atomically.
 - `static __int128 x = 1e30;` has the right value. Without a cast the value was cut to 64 bits, as it was for a `_BitInt` of more than 128 bits.
 - Converting a `_Float16` or `_Complex` value to `__int128` works under `cccc run`. It gave a stray value or crashed.
 - `__builtin_va_list`, `__builtin_va_start`, `__builtin_va_arg`, `__builtin_va_copy` and `__builtin_va_end` work without `<stdarg.h>`, and in quoted code. A list that is not a `va_list` is a clear error.

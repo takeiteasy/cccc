@@ -1384,6 +1384,9 @@ static void objsize_poison_scan(VirtualMachine *vm, Node *node, int depth) {
 static void mark_root_var(Node *n, bool escaping) {
     while (n) {
         switch (n->kind) {
+            case ND_COMMA: // a compound literal: its stores, then the object
+                n = n->rhs;
+                continue;
             case ND_VAR:
                 if (n->var) {
                     n->var->addr_taken = true;
@@ -1416,23 +1419,22 @@ static void mark_root_var(Node *n, bool escaping) {
     }
 }
 
-// thin wrapper over mark_root_var for the existing escaping call
-// sites in find_and_mark_escaping_addr() below -- unchanged behaviour.
 static void mark_escaping_root(Node *n) {
     mark_root_var(n, true);
 }
 
-// Walk value-transparent wrappers (cast, comma, ternary branches, chained
-// assignment) from an escaping sink's operand down to the actual `&expr`
-// node it carries, if any, and mark its root var escaping. Any other node
-// kind reached along the way (arithmetic on the resulting pointer, a plain
-// non-address expression, etc.) simply isn't a literal &-chain -- there is
-// nothing to mark, so we stop. This deliberately only recognizes the common
-// wrapper shapes; an `&expr` that reaches an escaping sink through some
-// other wrapper this doesn't unwrap will be under-marked (left recorded
-// only if some OTHER occurrence of the same var already marked it) --
-// no false positive risk, but if this turns out to miss real
-// code, extend the wrapper list here.
+// The value of a statement expression, or NULL if it has none.
+static Node *stmt_expr_value(Node *n) {
+    Node *last = n->body;
+    while (last && last->next)
+        last = last->next;
+    return last && last->kind == ND_EXPR_STMT ? last->lhs : NULL;
+}
+
+// Mark each local whose address `n`, the operand of an escaping sink, may
+// carry: through casts, commas, branches, assignments, statement expressions
+// and arithmetic, also on an integer. A call's result is not followed, but its
+// arguments are sinks of their own.
 static void find_and_mark_escaping_addr(Node *n) {
     while (n) {
         switch (n->kind) {
@@ -1456,17 +1458,23 @@ static void find_and_mark_escaping_addr(Node *n) {
             case ND_ADDR:
                 mark_escaping_root(n->lhs);
                 return;
+            case ND_STMT_EXPR:
+                n = stmt_expr_value(n);
+                continue;
+            case ND_NEG:
+            case ND_BITNOT:
             case ND_ADD:
             case ND_SUB:
-                // pointer arithmetic on a frame-local base (`buf + i`) is
-                // itself an address -- an array's implicit decay already needs
-                // no explicit `&`, and offsetting that decayed pointer doesn't
-                // change what it points into. mark_escaping_root already knows
-                // how to walk ADD/SUB to find the base; reuse it directly
-                // instead of falling through to "not an address" below.
-                if (n->ty && n->ty->kind == TY_PTR)
-                    mark_escaping_root(n);
-                return;
+            case ND_MUL:
+            case ND_SHL:
+            case ND_SHR:
+            case ND_BITAND:
+            case ND_BITOR:
+            case ND_BITXOR:
+                // `((uintptr_t)buf + 15) & -16`
+                find_and_mark_escaping_addr(n->lhs);
+                n = n->rhs;
+                continue;
             default:
                 // Arrays (always) and structs/unions (conservatively -- some
                 // ABI paths copy them, but gen_addr's shared local-var funnel
@@ -1484,8 +1492,8 @@ static void find_and_mark_escaping_addr(Node *n) {
 }
 
 // post-parse pass marking which locals' addresses provably escape
-// their creating frame (call argument, return operand, or stored into a
-// pointer/aggregate lvalue), so CALLT and -Wnonnull can tell which `&local`
+// their creating frame (call argument, return operand, or stored in anything
+// as wide as a pointer), so CALLT and -Wnonnull can tell which `&local`
 // sites stay in their own frame. Mirrors objsize_poison_scan's structure:
 // iterate the statement-chain via `next`, recurse into every expression-tree
 // field. Default (addr_escapes left false, from Obj's zero-init) is "does not
@@ -1544,16 +1552,18 @@ void mark_addr_escapes(Node *node, Obj *fn) {
             case ND_ASSIGN:
                 if (rmw_store_stays_in_frame(node, fn))
                     break;
-                // Escaping iff the destination is a pointer (or aggregate --
-                // e.g. an array of pointers/structs-of-pointers via a member
-                // store) lvalue; a store into a plain scalar can't retain an
-                // address at all.
+                // A destination narrower than a pointer cannot keep an
+                // address.
                 if (node->lhs && node->lhs->ty &&
-                    (node->lhs->ty->kind == TY_PTR ||
-                     node->lhs->ty->kind == TY_ARRAY ||
-                     node->lhs->ty->kind == TY_STRUCT ||
-                     node->lhs->ty->kind == TY_UNION))
+                    node->lhs->ty->size >= (int)sizeof(void *))
                     find_and_mark_escaping_addr(node->rhs);
+                break;
+            case ND_ASTORE:
+            case ND_EXCH:
+                find_and_mark_escaping_addr(node->rhs);
+                break;
+            case ND_CAS:
+                find_and_mark_escaping_addr(node_atom(node)->cas_new);
                 break;
             case ND_ADDR:
                 // every explicit `&expr`, not just ones reaching a
