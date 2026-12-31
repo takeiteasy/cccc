@@ -49,6 +49,13 @@ the cccc binary itself — there is no VM bytecode optimiser).
 packaging time by the release workflow, not at compile time, so a release
 binary a user hands back a crash report from is still debuggable locally.
 
+On macOS, also build once with gcc, which rejects some Apple headers that clang
+accepts. Use a separate checkout, because the build replaces `./cccc`:
+
+```
+make -j8 CC=gcc-16
+```
+
 ## Audit gate
 
 Before tagging, run the full matrix:

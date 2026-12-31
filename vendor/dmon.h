@@ -8,7 +8,9 @@
  *  - the FSEvents callback skips an event for the watched directory itself
  *    instead of asserting that it lies under the root;
  *  - dedup and move/rename pairing also compare the watch id, so same-named
- *    files of different watches stay separate events.
+ *    files of different watches stay separate events;
+ *  - macOS includes only the FSEvents and CoreFoundation headers, because gcc
+ *    cannot parse all of CoreServices.h.
  *
  * Copyright 2019 Sepehr Taghdisian. All rights reserved.
  *
@@ -227,7 +229,8 @@ DMON_API_DECL void dmon_unwatch(dmon_watch_id id);
 #    include <stdlib.h>
 #elif DMON_OS_MACOS
 #   include <pthread.h>
-#   include <CoreServices/CoreServices.h>
+#   include <CoreFoundation/CoreFoundation.h>
+#   include <CoreServices/../Frameworks/FSEvents.framework/Headers/FSEvents.h>
 #   include <sys/time.h>
 #   include <sys/stat.h>
 #   include <dispatch/dispatch.h>
