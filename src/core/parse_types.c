@@ -1078,6 +1078,21 @@ static Type *after_dimension(VirtualMachine *vm, Token **rest, Token *tok,
 
 // array-dimensions = ("static" | "restrict" | "const" | "volatile" |
 // "_Atomic")* const-expr? "]" type-suffix
+// A type's size is an int.
+static int array_length(VirtualMachine *vm, Token *tok, Node *expr,
+                        Type *element) {
+    uint64_t len[2];
+    Type     wide = {.kind = TY_BITINT, .size = 16, .align = 16,
+                     .bit_width = 128};
+    eval_wide(vm, expr, &wide, len);
+    if (len[1] >> 63 && !expr->ty->is_unsigned)
+        error_tok(vm, tok, "array length %lld is negative", (long long)len[0]);
+    int size = element->size > 1 ? element->size : 1;
+    if (len[1] || len[0] > (uint64_t)(INT_MAX / size))
+        error_tok(vm, tok, "array is larger than 2 GiB");
+    return (int)len[0];
+}
+
 static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
                               Type *ty, VarAttr *attr) {
     Token *start      = tok;
@@ -1149,7 +1164,7 @@ static Type *array_dimensions(VirtualMachine *vm, Token **rest, Token *tok,
     Type *layout_ty       = NULL;
     LayoutOp layout_is_align = LAYOUT_SIZEOF;
     node_layout_const(expr, &layout_ty, &layout_is_align);
-    Type *arr                      = array_of(vm, ty, eval(vm, expr));
+    Type *arr = array_of(vm, ty, array_length(vm, expr_tok, expr, ty));
     type_arr_mut(vm, arr)->array_len_layout_ty = layout_ty;
     type_arr_mut(vm, arr)->array_len_layout_is_align = layout_is_align;
     if (saw_static)
