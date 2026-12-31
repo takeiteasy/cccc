@@ -551,8 +551,8 @@ void test_enum_definition_drops_fixed_type(void) {
 }
 
 [[cccc::test(expect_compile_error = true)]]
-void test_enum_underlying_bool(void) {
-    enum E : _Bool { EA = 0, EB = 1 };
+void test_enum_underlying_not_integer(void) {
+    enum E : float { EA = 0, EB = 1 };
     (void)EA;
 }
 

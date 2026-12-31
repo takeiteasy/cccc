@@ -2147,7 +2147,7 @@ static void write_bitfield_init(VirtualMachine *vm, Initializer *init,
     if (mem->ty->size <= 8) {
         write_bitfield(buf, mem,
                        !expr                      ? 0
-                       : mem->ty->kind == TY_BOOL ? eval_bool_init(vm, expr)
+                       : is_bool_valued(mem->ty) ? eval_bool_init(vm, expr)
                                                   : eval(vm, expr));
         return;
     }
@@ -2335,7 +2335,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
     }
 
     add_type(vm, init->expr);
-    if (ty->kind == TY_BOOL) {
+    if (is_bool_valued(ty)) {
         write_buf(buf + offset, eval_bool_init(vm, init->expr), ty->size);
         return cur;
     }

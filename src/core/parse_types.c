@@ -1964,6 +1964,22 @@ static Type *install_body_tag(VirtualMachine *vm, Token *body, Token *tag,
     return result;
 }
 
+// `from` is the type of the written value, NULL for one more than the last.
+static bool enumerator_fits(Type *base, int64_t val, Type *from) {
+    if (base->size > 8)
+        return true;
+    bool is_unsigned = base->is_unsigned || base->kind == TY_BOOL;
+    int  bits        = integer_width(base);
+    if (from ? val < 0 && from->is_unsigned != is_unsigned
+             : val == (is_unsigned ? 0 : INT64_MIN))
+        return false;
+    if (bits == 64)
+        return true;
+    return is_unsigned ? !((uint64_t)val >> bits)
+                       : val >= -(1LL << (bits - 1)) &&
+                             val < (1LL << (bits - 1));
+}
+
 // enum-specifier = ident? (":" typename)? "{" enum-list? "}"
 //                | ident (":" typename)?
 //
@@ -2037,14 +2053,13 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         tok             = tok->next;
         Token *base_tok = tok;
         Type  *base_ty  = typename(vm, &tok, tok);
-        if (!is_integer(base_ty) || base_ty->kind == TY_BOOL ||
-            base_ty->kind == TY_ENUM)
+        if (!is_integer(base_ty) || base_ty->kind == TY_ENUM)
             error_tok(vm, base_tok,
-                      "enum underlying type must be a non-bool integer type");
+                      "enum underlying type must be an integer type");
         type_agg_mut(vm, ty)->enum_base_type = base_ty;
         ty->size           = base_ty->size;
         ty->align          = base_ty->align;
-        ty->is_unsigned    = base_ty->is_unsigned;
+        ty->is_unsigned    = base_ty->is_unsigned || base_ty->kind == TY_BOOL;
     }
 
     if (tag && !equal(tok, "{")) {
@@ -2121,8 +2136,14 @@ static Type *enum_specifier(VirtualMachine *vm, Token **rest, Token *tok,
         if (had_eq)
             val = const_expr_typed(vm, &tok, tok->next, &val_layout_ty,
                                    &val_layout_is_align, &init_ty);
+        Type *base = type_agg(ty)->enum_base_type;
+        if (base && !(first_enum && !had_eq) &&
+            !enumerator_fits(base, val, init_ty))
+            error_tok(vm, name_tok,
+                      "value of enumerator '%s' does not fit in '%s'", name,
+                      cc_type_spelling(vm, base));
         Type *body_ty =
-            type_agg(ty)->enum_base_type
+            base
                 ? NULL
                 : enum_body_type(val, enum_tail ? enum_tail->body_ty : NULL,
                                  init_ty);
@@ -2978,7 +2999,7 @@ static void struct_members(VirtualMachine *vm, Token **rest, Token *tok,
                 if (mem->bit_width < 0)
                     error_tok(vm, tok, "negative bit-field width");
                 if (mem->bit_width >
-                    (mem->ty->kind == TY_BOOL ? 1 : mem->ty->size * CHAR_BIT))
+                    (is_bool_valued(mem->ty) ? 1 : mem->ty->size * CHAR_BIT))
                     error_tok(vm, tok, "bit-field width exceeds its type");
 
                 // Attributes after the width, in either spelling and any

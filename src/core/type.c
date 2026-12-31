@@ -288,6 +288,19 @@ bool is_error_type(Type *ty) {
     return ty && ty->kind == TY_ERROR;
 }
 
+bool is_bool_valued(Type *ty) {
+    if (ty && ty->kind == TY_ENUM)
+        ty = type_agg(ty)->enum_base_type;
+    return ty && ty->kind == TY_BOOL;
+}
+
+// The bits that hold an integer type's value.
+int integer_width(Type *ty) {
+    return is_bool_valued(ty)       ? 1
+           : ty->kind == TY_BITINT ? ty->bit_width
+                                   : ty->size * CHAR_BIT;
+}
+
 // By kind: unqualified() and casts copy the singleton.
 bool is_dependent(const Type *ty) {
     return ty && ty->kind == TY_COMPTIME;

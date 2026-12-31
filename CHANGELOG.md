@@ -30,6 +30,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `_Alignas` on a parameter, a typedef, a function or a `register` variable is an error, as in clang and gcc. It was accepted, and on a parameter it did nothing. `__attribute__((aligned(N)))` may still stand there.
 - A nested function in a body quoted outside `WithFn(fn)` that uses variables of the body or of `fn` is an error. With parameters it read garbage, and native builds refused it.
 - `auto` and `__auto_type` refuse a bit-field as the initializer. `s.b + 0` works.
+- An enumerator that doesn't fit in the enum's underlying type is an error, as in `enum E : unsigned char { A = 300 };`. The value was cut off.
 - A negative array length and an array over 2 GiB are errors. The length was treated as missing, or cut to 32 bits.
 
 ### Added
@@ -47,6 +48,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `enum E : bool` is accepted.
 - `__attribute__((aligned(N)))` on a parameter aligns it. It did nothing.
 - Floating constants in static initializers and `_Static_assert` compare as floating values: `0.1 == 0.2` was true. `float` constants there are rounded to `float`.
 - Two definitions of one function in the same later source of a host's program are an error. The second one won.

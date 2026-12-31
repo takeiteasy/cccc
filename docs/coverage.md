@@ -158,7 +158,7 @@ language coverage figures apply.
 | Unnamed function parameters (`void f(int, double)`) | ✓ | |
 | `static_assert` without message | ✓ | C23 one-argument form |
 | `va_start(ap)` without `last`; `int f(...)` | ✓ | One-argument `va_start` in `--std=c23`/`gnu23`; earlier standards keep the two-argument form. Arguments after `last` are ignored. |
-| Improved `enum` — underlying type, forward declaration, wide values | ✓ | `enum E : unsigned char { … }` sets size/align/signedness; `enum E : int;` forward-declares; values stored as `int64_t` (C23 §6.7.2.2). A definition after `enum E : int;` must repeat the `: int`. [^n13] |
+| Improved `enum` — underlying type, forward declaration, wide values | ✓ | `enum E : unsigned char { … }` sets size/align/signedness, and an enumerator it can't hold is an error; `enum E : bool` converts as `bool` does; `enum E : int;` forward-declares; values stored as `int64_t` (C23 §6.7.2.2). A definition after `enum E : int;` must repeat the `: int`. [^n13] |
 | Compatible tag redeclarations | ✓ | C23 same-scope compatible `struct`, `union`, and `enum` redeclarations are accepted; incompatible redeclarations are diagnosed |
 | Decimal floating-point (`_Decimal32`, etc.) | ~ | Parsed, type-checked and lowered as written under a native build/`--emit=expanded`/`--emit=lowered` (gcc accepts the GNU decimal extension, clang gets a guarded `#error`); declarations, `sizeof` and struct layout work everywhere. The VM refuses a decimal value with an error naming a native build, and nothing is folded. [^n14] |
 | `char8_t` | ✓ | Defined in `<uchar.h>`; `u8'x'` literals have type `unsigned char` and value `char8_t`; `mbrtoc8`/`c8rtomb` implement the full §7.31.1 incremental UTF-8 state machine |

@@ -1885,6 +1885,8 @@ Node *new_cast(VirtualMachine *vm, Node *expr, Type *ty) {
     require_complete_value(vm, expr);
     if (expr->ty && expr->ty->kind == TY_VOID && ty && ty->kind != TY_VOID)
         error_tok(vm, expr->tok, "void value not ignored as it ought to be");
+    if (is_bool_valued(ty) && ty->kind == TY_ENUM && !is_bool_valued(expr->ty))
+        expr = new_cast(vm, expr, ty_bool);
     Node *node = arena_alloc(&vm->compiler.parser_arena, sizeof(Node));
     memset(node, 0, sizeof(Node));
     node->kind = ND_CAST;
