@@ -1333,7 +1333,7 @@ static int read_escaped_char(char **new_pos, char *p, bool *bad) {
         if (!isxdigit(*p))
             *bad = true;
 
-        int c = 0;
+        unsigned c = 0;
         for (; isxdigit(*p); p++)
             c = (c << 4) + from_hex(*p);
         *new_pos = p;
