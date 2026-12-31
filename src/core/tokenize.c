@@ -1511,11 +1511,13 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
     }
 
     Token *tok      = new_token(vm, TK_STR, start, end + 1);
-    Type  *elem     = copy_type(vm, ty_char);
+    bool   is_utf8  = quote != start;
+    Type  *elem     = copy_type(
+        vm, is_utf8 && vm->compiler.c_std >= CCCC_STD_C23 ? ty_uchar : ty_char);
     elem->is_const  = true;
     tok->bad_escape = marks.bad_escape;
     tok->big_escape = marks.big_escape;
-    tok->bad_utf8   = quote != start && has_bad_utf8(quote + 1, end); // u8
+    tok->bad_utf8   = is_utf8 && has_bad_utf8(quote + 1, end);
     tok_lit_mut(vm, tok)->ty        = array_of(vm, elem, len + 1);
     tok_lit_mut(vm, tok)->str       = buf;
     return tok;

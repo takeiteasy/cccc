@@ -9448,8 +9448,11 @@ static void join_adjacent_string_literals(VirtualMachine *vm, Token *tok) {
         }
 
         if (kind == STR_UTF8)
-            for (Token *t = tok1; t->kind == TK_STR; t = t->next)
+            for (Token *t = tok1; t->kind == TK_STR; t = t->next) {
                 cc_require_utf8(vm, t);
+                tok_lit_mut(vm, t)->ty =
+                    array_of(vm, basety, tok_lit(t)->ty->array_len);
+            }
 
         if (basety->size > 1)
             for (Token *t = tok1; t->kind == TK_STR; t = t->next)

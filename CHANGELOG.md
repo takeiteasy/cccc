@@ -34,6 +34,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - An enumerator that doesn't fit in the enum's underlying type is an error, as in `enum E : unsigned char { A = 300 };`. The value was cut off.
 - A negative array length and an array over 2 GiB are errors. The length was treated as missing, or cut to 32 bits.
 - A hex or octal escape that its character type cannot hold is an error, as in `"\x1ff"`. The value was cut off.
+- A `u8"..."` literal is an array of `unsigned char`, as in C23, also when joined with a plain literal. With `--std=c17` and older it stays `char`.
 
 ### Added
 

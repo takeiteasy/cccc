@@ -675,12 +675,12 @@ static void string_initializer(VirtualMachine *vm, Token **rest, Token *tok,
 
     switch (init->ty->base->size) {
         case 1: {
-            // Plain characters are signed on every target, u8 ones unsigned.
-            char *str     = tok_lit(tok)->str;
-            bool  is_utf8 = !strncmp(tok->loc, "u8", 2);
+            // Plain characters are signed on every target.
+            char *str         = tok_lit(tok)->str;
+            bool  is_unsigned = tok_lit(tok)->ty->base->is_unsigned;
             for (int i = 0; i < len; i++)
                 init->children[i]->expr = new_num(
-                    vm, is_utf8 ? (uint8_t)str[i] : (int8_t)str[i], tok);
+                    vm, is_unsigned ? (uint8_t)str[i] : (int8_t)str[i], tok);
             break;
         }
         case 2: {
