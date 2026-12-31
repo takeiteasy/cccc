@@ -382,6 +382,7 @@ typedef enum {
 typedef enum {
     CD_NEW,
     CD_IN_PROGRESS,
+    CD_RETRY,
     CD_DONE,
     CD_FAILED,
 } ComptimeDeclState;
@@ -426,6 +427,7 @@ typedef struct ComptimeDecl {
     bool body_pending;
     // Typed in a REPL session, all of which counts as the primary file.
     bool from_session;
+    struct ComptimeDecl *next_retry;
 } ComptimeDecl;
 
 // A place that refers to a pending function: it holds the trap stub's address
@@ -1136,6 +1138,11 @@ static void demote_to_forward(VirtualMachine *vm, Obj *stop) {
     }
 }
 
+static bool splice_decl(VirtualMachine *vm, ComptimeDecl *decl, bool own,
+                        bool runtime_object);
+static bool splice_with_retries(VirtualMachine *vm, ComptimeDecl *decl,
+                                bool own);
+
 static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
                                   const char *loc, int len,
                                   unsigned kind_mask) {
@@ -1178,7 +1185,8 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
     // CD_IN_PROGRESS: a cycle (mutually recursive tags/typedefs) -- the
     // declaration currently being spliced references itself, directly or
     // transitively; let the caller's own lookup fail normally (correct for
-    // an incomplete-type reference, e.g. a pointer member). CD_DONE/
+    // an incomplete-type reference, e.g. a pointer member). CD_RETRY: failed
+    // inside the outermost declaration, and is parsed again after it. CD_DONE/
     // CD_FAILED: already resolved (successfully or not) -- never retried.
     // An object named by a file-scope call is declared in the runtime unit,
     // whatever the comptime program already made of it.
@@ -1240,6 +1248,46 @@ static bool comptime_index_splice(VirtualMachine *vm, HashMap *map,
         }
     }
 
+    return runtime_object ? splice_decl(vm, decl, own, true)
+                          : splice_with_retries(vm, decl, own);
+}
+
+// In `typedef struct L L; struct L { L *next; };` the body is parsed while the
+// typedef that asked for it is in progress, so `L` is unknown and it fails.
+static bool splice_with_retries(VirtualMachine *vm, ComptimeDecl *decl,
+                                bool own) {
+    CcTooling *t = cc_tooling(vm);
+    t->splice_depth++;
+    if (splice_decl(vm, decl, own, false)) {
+        t->splices_done++;
+    } else if (t->splice_depth > 1 || t->splice_retries) {
+        ComptimeDecl **tail = &t->splice_retries;
+        while (*tail)
+            tail = &(*tail)->next_retry;
+        *tail            = decl;
+        decl->next_retry = NULL;
+        decl->state      = CD_RETRY;
+    }
+    // One may need another by value, so go round until none is completed.
+    for (int done = -1; t->splice_depth == 1 && t->splice_retries;) {
+        ComptimeDecl *list  = t->splice_retries;
+        bool          stuck = done == t->splices_done;
+        done                = t->splices_done;
+        t->splice_retries   = NULL;
+        for (ComptimeDecl *d = list, *next; d; d = next) {
+            next = d->next_retry;
+            if (stuck)
+                d->state = CD_FAILED;
+            else
+                splice_with_retries(vm, d, own);
+        }
+    }
+    t->splice_depth--;
+    return decl->state == CD_DONE;
+}
+
+static bool splice_decl(VirtualMachine *vm, ComptimeDecl *decl, bool own,
+                        bool runtime_object) {
     ComptimeDeclState previous = decl->state;
     decl->state                = CD_IN_PROGRESS;
     // `last->next` is read now: the expansion pass inserts tokens after it.

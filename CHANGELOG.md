@@ -60,6 +60,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Quoted code and comptime functions can use a struct that names itself through a typedef, `typedef struct L L; struct L { L *next; int x; };`, and structs that name each other. `L` was an incomplete type.
 - `make CC=gcc-16` builds cccc with the macOS 27 SDK.
 - `--emit=lowered` declares the typedefs that generated code uses, such as `typedef unsigned Num;`, from the main file and from headers with cccc marks. They were left out, and the output did not compile.
 - **Emit blocks in `--emit=lowered`:** the structs, typedefs and enums that a block uses from outside it are printed before the block. They were left out, so the output did not compile on its own.

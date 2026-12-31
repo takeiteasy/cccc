@@ -63,6 +63,9 @@ typedef struct CcTooling {
     char **macro_vararg_strs;      // Active global macro variadic string args
     bool macro_vararg_string_mode; // True when varargs are char* token strings
     bool    has_comptime_decl_index; // True once the index above has been built
+    int                  splice_depth; // index declarations being parsed
+    int                  splices_done;
+    struct ComptimeDecl *splice_retries; // failed in one, parsed again after it
     bool    indexing_session; // the index being built is a REPL session's
     // Each REPL unit that succeeded, preprocessed: the session's input, which
     // a comptime rebuild indexes as a build indexes its files.

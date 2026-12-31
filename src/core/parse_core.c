@@ -1632,13 +1632,16 @@ Type *find_tag(VirtualMachine *vm, Token *tok) {
 
     // on a miss during the comptime parse, ask the demand-driven
     // declaration index to splice a matching struct/union/enum tag in, then
-    // retry once. Note find_tag_in_current_scope (below) -- the redefinition
-    // check -- is deliberately NOT hooked; splicing must never make a fresh
-    // declaration look like a collision with something not actually there
-    // yet.
+    // look again: a splice that fails can leave the incomplete tag that other
+    // declarations already refer to. Note find_tag_in_current_scope (below)
+    // -- the redefinition check -- is deliberately NOT hooked; splicing must
+    // never make a fresh declaration look like a collision with something not
+    // actually there yet.
     if ((vm->compiler.comptime.in_macro_mode || vm->compiler.comptime.comptime_splice_active) &&
-        tok->kind == TK_IDENT && cc_comptime_resolve_tag(vm, tok))
+        tok->kind == TK_IDENT) {
+        cc_comptime_resolve_tag(vm, tok);
         return find_tag_scan(vm, tok);
+    }
 
     return NULL;
 }
