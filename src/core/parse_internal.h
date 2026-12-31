@@ -122,6 +122,7 @@ typedef struct VarAttr {
     bool           may_alias;
     Token         *transparent_union; // where it was written
     int            align;            // _Alignas(N): an assignment, can lower
+    Token         *alignas_tok;
     int gnu_align; // __attribute__((aligned(N))) / [[gnu::aligned(N)]]
                    // seen in declspec position: a floor, never lowers
     bool   is_packed; // the `packed` attribute, for a member
@@ -383,6 +384,7 @@ Token *skip_attribute(Token *tok);
 void name_pending_struct(VirtualMachine *vm, Type *ty, Token *name);
 void region_function(VirtualMachine *vm, Obj *fn, Type *decl_ty, Token *tok);
 void queue_type_name_attrs(VirtualMachine *vm, Type *ty);
+void refuse_alignas(VirtualMachine *vm, const VarAttr *attr, const char *where);
 void queue_region_attr(VirtualMachine *vm, CustomAttrUse *use,
                        AttrTargetKind kind, char *name, Type *ty, Obj *obj,
                        Token *tok, Member *mem, Type *owner, int param_index);

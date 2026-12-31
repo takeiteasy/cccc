@@ -27,6 +27,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `stack-canaries`, on from `-1`, also reports writes that jump over the guard word to the saved frame pointer or the return address. The first crashed the VM without a report, the second was found at `-3` only.
 - `-3` no longer stops correct programs that recurse deeply.
 - A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
+- `_Alignas` on a parameter, a typedef, a function or a `register` variable is an error, as in clang and gcc. It was accepted, and on a parameter it did nothing. `__attribute__((aligned(N)))` may still stand there.
 
 ### Added
 

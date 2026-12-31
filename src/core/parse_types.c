@@ -314,6 +314,14 @@ static void check_auto_storage_class(VirtualMachine *vm, const VarAttr *attr,
                   "storage class");
 }
 
+// C17 6.7.5p2. The `aligned` attribute may stand in these places.
+void refuse_alignas(VirtualMachine *vm, const VarAttr *attr,
+                    const char *where) {
+    if (attr->alignas_tok)
+        error_tok(vm, attr->alignas_tok, "%.*s is not allowed on %s",
+                  (int)attr->alignas_tok->len, attr->alignas_tok->loc, where);
+}
+
 Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
     Token *start = tok;
     // A type-name has no VarAttr, but its cleanup attribute still applies.
@@ -489,6 +497,7 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 if (!attr)
                     error_tok(vm, tok,
                               "_Alignas is not allowed in this context");
+                attr->alignas_tok = tok;
                 tok = skip(vm, tok->next, "(");
                 if (is_typename(vm, tok) && !cc_is_construction(vm, tok))
                     attr->align = type_alignof(typename(vm, &tok, tok));
@@ -814,6 +823,11 @@ declspec_done:
         ty->is_const = true;
     }
 
+    if (attr && attr->is_typedef)
+        refuse_alignas(vm, attr, "a typedef");
+    if (attr && attr->is_register)
+        refuse_alignas(vm, attr, "a register variable");
+
     *rest = tok;
     return ty;
 }
@@ -879,8 +893,8 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
             ty2            = ty_int;
             tok            = tok->next;
         } else {
-            // TODO(#691): refuse _Alignas here; it is accepted and ignored.
             ty2 = declspec(vm, &tok, tok, &attr);
+            refuse_alignas(vm, &attr, "a parameter");
             if (attr.auto_tok && !attr.is_auto &&
                 vm->compiler.c_std >= CCCC_STD_C23)
                 error_tok(vm, attr.auto_tok,

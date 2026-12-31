@@ -685,6 +685,7 @@ void check_redeclaration(VirtualMachine *vm, Token *name, DeclKind kind) {
 // declaration of one has external linkage, so not `static`.
 static void check_fn_storage_class(VirtualMachine *vm, VarAttr *attr,
                                    Token *name, bool defines_body) {
+    refuse_alignas(vm, attr, "a function");
     if (attr->is_register || attr->is_tls ||
         (vm->compiler.current_fn && attr->is_static && !defines_body))
         error_tok(vm, name, "invalid storage class for function '%.*s'",
@@ -1220,6 +1221,7 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     while (!equal(tok, "{") && tok->kind != TK_EOF && is_typename(vm, tok)) {
         VarAttr knr_attr = {};
         Type   *basety   = declspec(vm, &tok, tok, &knr_attr);
+        refuse_alignas(vm, &knr_attr, "a parameter");
         for (;;) {
             DeclName knr_dn;
             Type    *decl_ty = declarator(vm, &tok, tok, basety, &knr_dn);

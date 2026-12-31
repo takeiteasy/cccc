@@ -23,7 +23,7 @@ struct Header {
 | Redeclaring a variable | A variable's request sticks: a later declaration without one leaves it alone, and one with a request takes the largest |
 | Size of an aligned typedef | Unchanged: with `typedef struct { char c; } T __attribute__((aligned(16)));`, `sizeof(T)` is 1 and `_Alignof(T)` is 16. `aligned` on the body itself pads the size too |
 | An enum definition | `enum __attribute__((aligned(16))) E { A };` has alignment 16, as in Clang. GCC ignores the attribute there, so a native build with GCC stops with a layout error; `typedef enum { A } E __attribute__((aligned(16)));` works with both |
-| `_Alignas(N)` | An assignment, not a floor. It can raise alignment, but a value below the type's own is a compile error (`'_Alignas' specifiers cannot reduce alignment`). On a bit-field it is rejected outright; use `aligned(N)` |
+| `_Alignas(N)` | An assignment, not a floor. It can raise alignment, but a value below the type's own is a compile error (`'_Alignas' specifiers cannot reduce alignment`). On a bit-field, parameter, typedef, function or `register` variable it is an error; use `aligned(N)`, which has no effect on a parameter (#708) |
 | Addresses | Honoured for globals, thread-locals, stack locals (including a by-value argument copy) and functions. The VM places up to a 4096-byte page alignment; larger values are placed at the page |
 | `[[gnu::aligned(N)]]`, `[[gnu::packed]]` after a struct's closing `}` | Ignored, with a `-Wattributes` warning; the `__attribute__` spelling there is honoured |
 | `[[...]]` after a bit-field width | Accepted (GCC and clang reject it) |
