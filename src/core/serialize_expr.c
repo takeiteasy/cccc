@@ -535,6 +535,14 @@ const char *find_block_env(SerializeContext *ctx, Obj *block_fn) {
     return NULL;
 }
 
+// Prints the capture of a runtime-sized array, which holds its address, as the
+// array itself. Up to "->__cap", which the caller adds.
+static void open_captured_vla(FILE *f, SerializeContext *ctx, Obj *var) {
+    fprintf(f, "(*(");
+    serialize_type_decl(f, ctx, pointer_to(ctx->vm, var->ty), "");
+    fprintf(f, ")");
+}
+
 // when `var` is captured by the block literal currently being
 // serialized (ctx->current_fn), print the descriptor-field access that
 // reaches it through __static_link and return true; otherwise print
@@ -557,7 +565,10 @@ static bool serialize_block_capture_ref(FILE *f, SerializeContext *ctx,
         env = "struct __cccc_block_env_?"; // defensive only, see find_block_env
     if (var->is_block_var)
         fprintf(f, "(*((%s *)__static_link)->__cap%d)", env, idx);
-    else
+    else if (var->ty->kind == TY_VLA) {
+        open_captured_vla(f, ctx, var);
+        fprintf(f, "((%s *)__static_link)->__cap%d)", env, idx);
+    } else
         fprintf(f, "((%s *)__static_link)->__cap%d", env, idx);
     return true;
 }
@@ -714,7 +725,10 @@ static bool serialize_nested_upvar_ref(FILE *f, VirtualMachine *vm,
         // reach the value.
         if (var->is_block_var)
             fprintf(f, "(*%s->__cap%d)", desc_ptr, idx);
-        else
+        else if (var->ty->kind == TY_VLA) {
+            open_captured_vla(f, ctx, var);
+            fprintf(f, "%s->__cap%d)", desc_ptr, idx);
+        } else
             fprintf(f, "%s->__cap%d", desc_ptr, idx);
         return true;
     }

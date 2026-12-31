@@ -938,9 +938,8 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
             // initializer to anchor the in-place declaration to (see the
             // ND_EXPR_STMT case below, and Obj.deferred_vla_ptr_init in
             // ast.h); a pointer-to-VLA local declared with no initializer
-            // falls through to the normal hoist below.
-            // TODO(#688): that leaves the sizes out, which C allows for one
-            // (`int (*p)[]`) but not for two.
+            // falls through to the normal hoist below, without its sizes
+            // (unnamed_extent()).
             if (obj_size(var)->deferred_vla_ptr_init)
                 continue;
 

@@ -2308,6 +2308,14 @@ bool type_has_proto_vla(Type *ty) {
 
 static void note_atomic_guard(SerializeContext *ctx, Type *ty);
 
+// What stands for an extent that has no name where the type is spelled. Only the
+// first of an array may be left out. The others are 1, which any runtime extent
+// is compatible with; nothing computes an address from it.
+static const char *unnamed_extent(const char *name) {
+    size_t len = name ? strlen(name) : 0;
+    return len && name[len - 1] == ']' ? "1" : "";
+}
+
 void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
                          const char *name) {
     if (!ty) {
@@ -2369,7 +2377,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
         }
         const char *head = name ? name : "";
         if (ty->array_len < 0)
-            snprintf(buf, sizeof(buf), "%s[]", head);
+            snprintf(buf, sizeof(buf), "%s[%s]", head, unnamed_extent(head));
         else if (wrote_layout)
             snprintf(buf, sizeof(buf), "%s[%s]", head, dimbuf);
         else
@@ -2407,7 +2415,7 @@ void serialize_type_decl(FILE *f, SerializeContext *ctx, Type *ty,
 
         char buf[1024];
         snprintf(buf, sizeof(buf), "%s[%s]", name ? name : "",
-                 lenbuf ? lenbuf : "");
+                 lenbuf && *lenbuf ? lenbuf : unnamed_extent(name));
         free(lenbuf);
         serialize_type_decl(f, ctx, ty->base, buf);
         return;

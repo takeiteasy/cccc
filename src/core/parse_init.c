@@ -410,8 +410,9 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             // build for a non-aggregate initializer; var->ty is never itself
             // TY_VLA here (that's a separate declaration() branch above,
             // using ND_VLA_PTR + alloca()), so type_contains_vla only
-            // matches a pointer/array chain whose base is a VLA.
-            if (type_contains_vla(var->ty))
+            // matches a pointer/array chain whose base is a VLA. A __block
+            // one lives in a heap box, whose pointer is hoisted.
+            if (type_contains_vla(var->ty) && !var->is_block_var)
                 obj_size_mut(vm, var)->deferred_vla_ptr_init = expr;
             cur = cur->next = new_unary(vm, ND_EXPR_STMT, expr, tok);
             if (obj_size(var)->deferred_vla_ptr_init == expr)
