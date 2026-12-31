@@ -11,7 +11,7 @@ PROFILE="${1:-cccc-linux-amd64}"
 IMAGE="${2:-cccc-linux-amd64}"
 JOBS="${3:-8}"
 
-colima -p "$PROFILE" nerdctl -- run --rm --platform linux/amd64 "$IMAGE" \
+colima -p "$PROFILE" nerdctl -- run --rm --init --platform linux/amd64 "$IMAGE" \
     sh -c '
 rc=0
 for stage in host_tests:1200 test_vm:600 test_native:600; do

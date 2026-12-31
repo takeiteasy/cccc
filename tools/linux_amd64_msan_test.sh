@@ -12,6 +12,6 @@ PROFILE="${1:-cccc-linux-amd64}"
 IMAGE="${2:-cccc-linux-amd64}"
 JOBS="${3:-8}"
 
-colima -p "$PROFILE" nerdctl -- run --rm --security-opt seccomp=unconfined --platform linux/amd64 "$IMAGE" sh -c "
+colima -p "$PROFILE" nerdctl -- run --rm --init --security-opt seccomp=unconfined --platform linux/amd64 "$IMAGE" sh -c "
     ./cccc build build.c test_msan -j$JOBS -k
 "

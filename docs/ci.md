@@ -57,6 +57,7 @@ The profile, image and job count are fixed in `build.c`.
 | Gotcha | Detail |
 |---|---|
 | The Colima VM is aarch64 | Apple Silicon cannot run an x86_64 VM. x86_64 appears only inside the `--platform linux/amd64` container, via VZ-Rosetta binfmt. `colima ssh -p cccc-linux-amd64` enters the VM host, where `uname -m` correctly says `aarch64`; ad-hoc probes there check aarch64 twice. Run them inside the amd64 container, e.g. `colima -p cccc-linux-amd64 nerdctl -- run --platform linux/amd64 cccc-linux-amd64 uname -m` |
+| Your own `nerdctl run` or `docker run` | Pass `--init`. Without it nothing reaps the children that a test kills, and the scripts that check for them, such as `build_bg_job.sh`, fail |
 | Not a perfect proxy for CI | The container is the only local way to reproduce Linux-specific behaviour, but its glibc may differ from the runners'. Treat green as "passes on one Linux/glibc combination" |
 
 ### Linux aarch64 (native)

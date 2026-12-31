@@ -20,7 +20,7 @@ if [ -z "$FILE_PATTERN" ]; then
     exit 1
 fi
 
-colima -p "$PROFILE" nerdctl -- run --rm --platform "$PLATFORM" "$IMAGE" sh -c "
+colima -p "$PROFILE" nerdctl -- run --rm --init --platform "$PLATFORM" "$IMAGE" sh -c "
     machine=\$(uname -m)
     echo \"Container machine: \$machine\"
     test \"\$machine\" = \"$UNAME_ARCH\"

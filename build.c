@@ -1585,7 +1585,7 @@ BuildTarget *build_cache_toolchain_smoke(Builder *ctx) {
 }
 
 // ---- Linux via Colima (Makefile:458-556) -----------------------------------
-// TODO(#387): the container runs need --init, or killed children are not reaped.
+// `--init` reaps the children that tests kill.
 // Orchestration around `colima -p <profile> nerdctl -- run ...`, run from
 // the host (these do not build anything themselves -- the container image
 // already has its own toolchain, built from the repo's own Dockerfile).
@@ -1646,7 +1646,8 @@ BuildTarget *linux_amd64_test(Builder *ctx) {
 BuildTarget *linux_aarch64_test(Builder *ctx) {
     BuildTarget *step = RunCustom(
         ctx, "linux-aarch64-test",
-        "colima -p cccc-linux-arm64 nerdctl -- run --rm --platform linux/arm64 "
+        "colima -p cccc-linux-arm64 nerdctl -- run --rm --init "
+        "--platform linux/arm64 "
         "cccc-linux-arm64 timeout 600 ./cccc build build.c "
         "--target=test -j8 -k");
     DependsOn(step, linux_aarch64_smoke(ctx));
