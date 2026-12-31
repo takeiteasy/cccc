@@ -177,9 +177,11 @@ const char *__builtin_ast_type_c_name(Type *ty);
 Type *__builtin_ast_make_pointer(Type *base);
 
 /*! @brief Build a fixed-length array type.
- * @param base The element type.
+ * @param base The element type: a complete object type whose size is a multiple
+ *        of its alignment.
  * @param length The element count.
- * @return A Type* representing "base[length]", or NULL on error.
+ * @return A Type* representing "base[length]". Any other element type and an
+ *         array over 2 GiB are errors.
  * @details Convenience wrapper: MakeArray(base, length).
  */
 Type *__builtin_ast_make_array(Type *base, int length);

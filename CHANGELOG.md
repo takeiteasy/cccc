@@ -42,6 +42,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `<assert.h>` no longer includes `<stdio.h>` and `<stdlib.h>`. Code that uses `printf` or `abort` has to include them itself.
 - A float converted to an integer type it does not fit becomes the nearest value of that type, and NaN becomes 0, in the VM, in native builds and in constants. C leaves this undefined. `(int)5e9` was 705032704 and `(unsigned char)-1.0` was 255; they are 2147483647 and 0. Conversions between vectors keep the host's result.
 - `-3` stops a program at such a conversion, through the new detector `float-cast`. `--safety=-float-cast` turns it off.
+- **Array builders:** `MakeArray` and `InitArray` refuse the element types that a written array refuses: functions, incomplete types, and types whose size is not a multiple of their alignment.
 
 ### Added
 

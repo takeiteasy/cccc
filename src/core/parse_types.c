@@ -1045,19 +1045,25 @@ static bool is_restrict_keyword(Token *tok) {
            equal(tok, "__restrict__");
 }
 
+const char *cc_element_type_error(Type *ty) {
+    if (ty->kind == TY_FUNC)
+        return "array of functions";
+    if (type_is_incomplete(ty))
+        return "array has incomplete element type";
+    if (ty->kind != TY_VLA && ty->align > 1 && ty->size % ty->align != 0)
+        return "size of array element is not a multiple of its alignment";
+    return NULL;
+}
+
 static void check_element_type(VirtualMachine *vm, Token *tok, Type *ty) {
     // A comptime global's forward declaration can come before its element
     // type is defined.
     if (vm->compiler.in_type_lookahead ||
         (tok->file && !strcmp(tok->file->name, "<inline-macro-gvar>")))
         return;
-    if (ty->kind == TY_FUNC)
-        error_tok(vm, tok, "array of functions");
-    if (type_is_incomplete(ty))
-        error_tok(vm, tok, "array has incomplete element type");
-    if (ty->kind != TY_VLA && ty->align > 1 && ty->size % ty->align != 0)
-        error_tok(vm, tok,
-                  "size of array element is not a multiple of its alignment");
+    const char *problem = cc_element_type_error(ty);
+    if (problem)
+        error_tok(vm, tok, "%s", problem);
 }
 
 static Type *type_suffix(VirtualMachine *vm, Token **rest, Token *tok,

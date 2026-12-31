@@ -545,6 +545,8 @@ void leave_scope(VirtualMachine *vm);
 void free_scope_maps(Scope *sc); // buckets only; the Scope is arena-owned
 Node *lvar_initializer(VirtualMachine *vm, Token **rest, Token *tok, Obj *var);
 void mark_addr_escapes(Node *node, Obj *fn);
+// Why no array can have elements of type `ty`, or NULL.
+const char *cc_element_type_error(Type *ty);
 void mark_nested_captures(Obj *fn, Node *node);
 void  reject_vector(VirtualMachine *vm, Node *node, Token *tok);
 Node *new_add(VirtualMachine *vm, Node *lhs, Node *rhs, Token *tok);

@@ -842,6 +842,19 @@ Type *__builtin_ast_make_pointer(Type *base) {
     return pointer_to(vm, base);
 }
 
+static Type *built_array(VirtualMachine *vm, const char *builder, Type *base,
+                         int len) {
+    const char *problem = cc_element_type_error(base);
+    if (!problem && base->size > 0 && len > INT_MAX / base->size)
+        problem = "array is larger than 2 GiB";
+    if (problem) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "%s: %s", builder, problem);
+        reflect_link_error(vm, msg);
+    }
+    return array_of(vm, base, len);
+}
+
 CC_BUILTIN(__builtin_ast_make_array, 2);
 Type *__builtin_ast_make_array(Type *base, int len) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -850,7 +863,7 @@ Type *__builtin_ast_make_array(Type *base, int len) {
     reflect_require(vm, base, "MakeArray: element type");
     if (len < 0)
         reflect_link_error(vm, "MakeArray: length is negative");
-    return array_of(vm, base, len);
+    return built_array(vm, "MakeArray", base, len);
 }
 
 // ============================================================================
@@ -3318,7 +3331,7 @@ Node *__builtin_ast_init_array(Type *elem_ty, Node **elems, int n) {
     reflect_require(vm, elem_ty, "InitArray: element type");
     if (n <= 0 || !elems)
         reflect_link_error(vm, "InitArray: needs at least one element");
-    Type *arr_ty = array_of(vm, elem_ty, n);
+    Type *arr_ty = built_array(vm, "InitArray", elem_ty, n);
     return __builtin_ast_compound_literal(arr_ty, elems, n);
 }
 

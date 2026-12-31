@@ -11,6 +11,9 @@ bad() {
 #pragma cccc comptime include <cccc/reflection.h>
 typedef struct { int x; } P;
 typedef enum { A, B } E;
+typedef int I16 __attribute__((aligned(16)));
+typedef int Fn(void);
+struct Inc;
 [[cccc::comptime]] int cv = 1;
 [[cccc::comptime]] struct { int w; } cs = { 2 };
 [[cccc::comptime]] void gen(void) {
@@ -35,6 +38,13 @@ EOF2
 bad 'MakePointer(NULL);' 'MakePointer: base type is NULL'
 bad 'MakeArray(NULL, 1);' 'MakeArray: element type is NULL'
 bad 'MakeArray(it, -1);' 'MakeArray: length is negative'
+multiple='size of array element is not a multiple of its alignment'
+bad 'MakeArray(GetType("I16"), 2);' "MakeArray: $multiple"
+bad 'InitArray(GetType("I16"), one, one);' "InitArray: $multiple"
+bad 'MakeArray(GetType("void"), 2);' 'MakeArray: array has incomplete element type'
+bad 'MakeArray(GetType("struct Inc"), 2);' 'MakeArray: array has incomplete element type'
+bad 'MakeArray(GetType("Fn"), 2);' 'MakeArray: array of functions'
+bad 'MakeArray(GetType("long"), 2000000000);' 'MakeArray: array is larger than 2 GiB'
 bad 'MakeConst(NULL);' 'MakeConst: type is NULL'
 bad 'TypeMethodSoFar(GetType("P"), NULL);' 'TypeMethodSoFar: no name'
 bad 'TypeStaticMethod(GetType("P"), NULL);' 'TypeStaticMethod: no name'
