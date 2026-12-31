@@ -1346,7 +1346,7 @@ typedef struct {
     int               base;
     unsigned char    *bits; // one bit per stored bit
     bool              names;   // instead mark what any member can name
-    bool              any_nan; // count a NaN whose payload is lost as kept
+    bool              any_nan; // count a NaN that loses its sign as kept
 } KeptBits;
 
 static void mark_kept(KeptBits *k, int start, int width) {
@@ -1355,13 +1355,11 @@ static void mark_kept(KeptBits *k, int start, int width) {
         k->bits[b / 8] |= 1 << b % 8;
 }
 
-// A NaN prints as the quiet or signaling one with no payload.
+// A NaN prints without its sign.
 static bool nan_prints_exactly(const char *p, int size) {
     uint64_t bits = 0;
     memcpy(&bits, p, size);
-    if (size == 4)
-        return bits == 0x7FC00000 || bits == 0x7FA00000;
-    return bits == 0x7FF8000000000000 || bits == 0x7FF4000000000000;
+    return size > 2 ? !(bits >> (size * 8 - 1)) : false;
 }
 
 static bool is_nan_image(const char *p, int size) {

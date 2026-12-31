@@ -2263,8 +2263,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
 
     if (ty->kind == TY_FLOAT) {
         if (snan) {
-            uint32_t bits = 0x7FA00000u;
-            memcpy(buf + offset, &bits, sizeof bits);
+            fp_signaling_nan(buf + offset, node_lit(lit)->fval, 4);
         } else {
             write_float(buf + offset, eval_double(vm, init->expr));
         }
@@ -2280,8 +2279,7 @@ static Relocation *write_gvar_data(VirtualMachine *vm, Obj *var,
         // zeroed (gvar_initializer memsets buf before this call) rather than
         // reading/writing past what any consumer looks at.
         if (snan) {
-            uint64_t bits = 0x7FF4000000000000ull;
-            memcpy(buf + offset, &bits, sizeof bits);
+            fp_signaling_nan(buf + offset, node_lit(lit)->fval, 8);
         } else {
             write_double(buf + offset, eval_double(vm, init->expr));
         }

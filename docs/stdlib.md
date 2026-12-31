@@ -41,9 +41,10 @@ do not link against host libc.
 | `__builtin_inf()` | `double` | Positive infinity |
 | `__builtin_inff()` | `float` | Positive infinity (float) |
 | `__builtin_infl()` | `long double` | Positive infinity (long double) |
-| `__builtin_nan(tag)` | `double` | NaN; `tag` is a string literal (ignored) |
+| `__builtin_nan(tag)` | `double` | NaN. `tag` is a string with a number that its low bits hold: `"0x123"`, or `""` for 0. Any other argument is passed to `nan()` at run time |
 | `__builtin_nanf(tag)` | `float` | NaN (float) |
 | `__builtin_nanl(tag)` | `long double` | NaN (long double) |
+| `__builtin_nans(tag)`, `__builtin_nansf(tag)`, `__builtin_nansl(tag)` | As above | Signaling NaN; `tag` has to be a string literal with a number |
 
 #### Math Predicates
 

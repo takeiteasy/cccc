@@ -456,16 +456,14 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                 check_data_capacity(vm, offset + lit_size);
                 bool snan = node_lit(node)->snan;
                 if (node->ty->kind == TY_FLOAT) {
-                    uint32_t bits = 0x7FA00000u;
                     if (snan)
-                        memcpy(vm->data_ptr, &bits, sizeof bits);
+                        fp_signaling_nan(vm->data_ptr, node_lit(node)->fval, 4);
                     else
                         *(float *)vm->data_ptr = (float)node_lit(node)->fval;
                     vm->data_ptr += sizeof(float);
                 } else {
-                    uint64_t bits = 0x7FF4000000000000ull;
                     if (snan)
-                        memcpy(vm->data_ptr, &bits, sizeof bits);
+                        fp_signaling_nan(vm->data_ptr, node_lit(node)->fval, 8);
                     else
                         *(double *)vm->data_ptr = node_lit(node)->fval;
                     vm->data_ptr += sizeof(double);

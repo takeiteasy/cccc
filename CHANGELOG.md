@@ -83,6 +83,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A nested function can use an array with several runtime sizes, `int v[n][m]`, or a pointer to one, in a native build.
 - A block or nested function in the body of a generated function can use that function's parameters. A block read 0 under `cccc run`, and native builds refused both.
 - `atomic_int_fast16_t`, `atomic_int_fast32_t` and their unsigned forms are `long` on Linux, like the types in `<stdint.h>`.
+- `__builtin_nan("0x123")` and its relatives keep the number, as in clang and gcc. A string that is not known while compiling goes to `nan()`; `__builtin_nans` refuses it.
 - Code that uses `<cccc/checked.h>` compiles to the same bytecode every time. Variables for a count that is written late could swap their places on the stack.
 
 ## [0.43.0] - 2026-12-29

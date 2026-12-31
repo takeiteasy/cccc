@@ -2171,7 +2171,12 @@ static bool expr_has_host_owned_layout(SerializeContext *ctx, Node *node,
 bool serialize_flonum_special(FILE *f, long double v, const char *suf,
                               bool snan) {
     if (isnan(v)) {
-        fprintf(f, "__builtin_nan%s%s(\"\")", snan ? "s" : "", suf);
+        uint64_t number  = fp_nan_number(v, *suf == 'f' ? 4 : 8);
+        uint64_t unnamed = *suf == 'f' ? 0x200000 : 0x4000000000000;
+        fprintf(f, "__builtin_nan%s%s(\"", snan ? "s" : "", suf);
+        if (number && !(snan && number == unnamed))
+            fprintf(f, "0x%llx", (unsigned long long)number);
+        fprintf(f, "\")");
         return true;
     }
     if (isinf(v)) {

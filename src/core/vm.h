@@ -604,6 +604,7 @@ typedef struct Compiler {
     Obj  *builtin_bfree;      // __builtin_free (forwarded to libc)
     Obj  *builtin_libm[CCCC_LIBM_BUILTINS]
                       [3];    // __builtin_fabs etc.: [row][d,f,l]
+    Obj  *builtin_nan[3]; // nan, nanf and nanl
     Obj  *builtin_setjmp;                 // Builtin setjmp function
     Obj  *builtin_longjmp;                // Builtin longjmp function
     Obj  *builtin__setjmp;   // Builtin _setjmp (POSIX alias, same semantics as

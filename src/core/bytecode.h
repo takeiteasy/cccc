@@ -286,6 +286,40 @@ static inline void cccc_freg_convert_f32(VirtualMachine *vm, int rd, int rs) {
     vm->fregs[rd].f64 = (double)(float)vm->fregs[rs].f64;
 }
 
+// A NaN's number is what its low bits hold, below the quiet bit. `size` is 4 for
+// float and 8 for double, which long double is stored as.
+static inline long double fp_quiet_nan(uint64_t number, int size) {
+    if (size == 4) {
+        uint32_t bits = 0x7FC00000u | (number & 0x3FFFFFu);
+        float    f;
+        memcpy(&f, &bits, sizeof f);
+        return f;
+    }
+    uint64_t bits = 0x7FF8000000000000u | (number & 0x7FFFFFFFFFFFFu);
+    double   d;
+    memcpy(&d, &bits, sizeof d);
+    return d;
+}
+
+static inline uint64_t fp_nan_number(long double nan, int size) {
+    float    f = (float)nan;
+    double   d = (double)nan;
+    uint32_t narrow;
+    uint64_t wide;
+    memcpy(&narrow, &f, sizeof f);
+    memcpy(&wide, &d, sizeof d);
+    return size == 4 ? narrow & 0x3FFFFFu : wide & 0x7FFFFFFFFFFFFu;
+}
+
+// Stores the signaling NaN with the number of `nan`. It can't be 0, which is
+// infinity, so it gets the number gcc and clang use.
+static inline void fp_signaling_nan(void *out, long double nan, int size) {
+    uint64_t number = fp_nan_number(nan, size);
+    uint32_t narrow = 0x7F800000u | (number ? number : 0x200000u);
+    uint64_t wide   = 0x7FF0000000000000u | (number ? number : 0x4000000000000u);
+    memcpy(out, size == 4 ? (void *)&narrow : (void *)&wide, size);
+}
+
 // Defined float->integer conversion for F2I3/F2I3_F32 and the
 // matching compile-time constant fold in parse.c's eval2(). A bare
 // "(long long)double_value" cast is undefined behavior in the *host* C

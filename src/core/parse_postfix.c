@@ -2549,6 +2549,58 @@ static Node *construction(VirtualMachine *vm, Token **rest, Token *tok,
     return literal_object(vm, rest, tok->next, ty, &attr, tok);
 }
 
+// The number in the argument of __builtin_nan, cut to 64 bits: decimal, 0 octal,
+// 0b binary or 0x hexadecimal. False if it is anything else.
+static bool nan_number(Token *arg, uint64_t *number) {
+    *number = 0;
+    while (equal(arg, "("))
+        arg = arg->next;
+    if (arg->kind != TK_STR || tok_lit(arg)->ty->base->size != 1 ||
+        !equal(arg->next, ")"))
+        return false;
+    const char *p = tok_lit(arg)->str;
+    int         n = tok_lit(arg)->ty->array_len - 1, base = 10;
+    if (n > 1 && *p == '0') {
+        char c = p[1] | 0x20;
+        base   = c == 'x' ? 16 : c == 'b' ? 2 : 8;
+        p += base == 8 ? 1 : 2;
+        n -= base == 8 ? 1 : 2;
+        if (!n)
+            return false;
+    }
+    for (; n > 0; n--, p++) {
+        char c     = *p >= '0' && *p <= '9' ? *p - '0' : (*p | 0x20) - 'a' + 10;
+        int  digit = isxdigit((unsigned char)*p) ? c : base;
+        if (digit >= base)
+            return false;
+        *number = *number * base + digit;
+    }
+    return true;
+}
+
+// `width` is 0 for double, 1 for float and 2 for long double.
+static Node *builtin_nan(VirtualMachine *vm, Token **rest, Token *tok,
+                         int width, bool signaling) {
+    Type *const types[] = {ty_double, ty_float, ty_ldouble};
+    Token      *start = tok, *args = skip(vm, tok->next, "(");
+    uint64_t    number;
+    if (!nan_number(args, &number)) {
+        if (signaling)
+            error_tok(vm, args, "%.*s needs a string literal with a number",
+                      (int)start->len, start->loc);
+        return funcall(vm, rest, args,
+                       new_var_node(vm, vm->compiler.builtin_nan[width], start),
+                       NULL);
+    }
+    assign(vm, &tok, args);
+    *rest                        = skip(vm, tok, ")");
+    Node *node                   = new_node(vm, ND_NUM, start);
+    node_lit_mut(vm, node)->fval = fp_quiet_nan(number, width == 1 ? 4 : 8);
+    node_lit_mut(vm, node)->snan = signaling;
+    node->ty                     = types[width];
+    return node;
+}
+
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
 
@@ -3224,43 +3276,13 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return node;
     }
 
-    // TODO(#664): the tag is the NaN's payload, and is ignored.
-    // __builtin_nan("tag") / __builtin_nanf("tag") / __builtin_nanl("tag") ->
-    // NaN
-    if (equal(tok, "__builtin_nan") || equal(tok, "__builtin_nanf") ||
-        equal(tok, "__builtin_nanl")) {
-        Type *ty = equal(tok, "__builtin_nanf")   ? ty_float
-                   : equal(tok, "__builtin_nanl") ? ty_ldouble
-                                                  : ty_double;
-        tok      = skip(vm, tok->next, "(");
-        // Parse and discard the string tag argument
-        Node *tag = assign(vm, &tok, tok);
-        (void)tag;
-        *rest      = skip(vm, tok, ")");
-        Node *node = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, node)->fval = NAN;
-        node->ty   = ty;
-        return node;
-    }
-
-    // __builtin_nans("tag") / __builtin_nansf("tag") / __builtin_nansl("tag")
-    // -> signaling NaN. A long double holds no float's pattern, so the node is
-    // flagged and codegen and the serializer write the pattern themselves.
-    if (equal(tok, "__builtin_nans") || equal(tok, "__builtin_nansf") ||
-        equal(tok, "__builtin_nansl")) {
-        Type *ty = equal(tok, "__builtin_nansf")   ? ty_float
-                   : equal(tok, "__builtin_nansl") ? ty_ldouble
-                                                   : ty_double;
-        tok      = skip(vm, tok->next, "(");
-        // Parse and discard the string tag argument
-        Node *tag = assign(vm, &tok, tok);
-        (void)tag;
-        *rest      = skip(vm, tok, ")");
-        Node *node = new_node(vm, ND_NUM, start);
-        node_lit_mut(vm, node)->fval = NAN;
-        node_lit_mut(vm, node)->snan = true;
-        node->ty                     = ty;
-        return node;
+    if (tok->len >= 13 && !strncmp(tok->loc, "__builtin_nan", 13)) {
+        static const char *const names[] = {
+            "__builtin_nan",  "__builtin_nanf",  "__builtin_nanl",
+            "__builtin_nans", "__builtin_nansf", "__builtin_nansl"};
+        for (int i = 0; i < 6; i++)
+            if (equal(tok, names[i]))
+                return builtin_nan(vm, rest, tok, i % 3, i >= 3);
     }
 
     static const struct {

@@ -2213,6 +2213,16 @@ static void declare_builtin_functions(VirtualMachine *vm) {
             vm->compiler.builtin_libm[i][v] = stub;
         }
     }
+    for (int v = 0; v < 3; v++) {
+        Type *fty                 = func_type(vm, floats[v]);
+        fty->params               = pointer_to(vm, copy_type(vm, ty_char));
+        fty->params->base->is_const = true;
+        Obj *stub                 = new_private_func_obj(
+            vm, arena_format(vm, "nan%.*s", v ? 1 : 0, &suffix[v]), fty);
+        obj_attr_mut(vm, stub)->builtin_spelling =
+            arena_format(vm, "__builtin_nan%.*s", v ? 1 : 0, &suffix[v]);
+        vm->compiler.builtin_nan[v] = stub;
+    }
 
     // __cccc_pc_to_name(void *pc) -> const char*
     // Private stub for __builtin_pc_function_name — maps a VM bytecode offset
