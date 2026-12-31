@@ -22,6 +22,7 @@
 // (including the REPL/splice entry points used by comptime).
 
 #include "./parse_internal.h"
+#include "ast_walk.h"
 #include "vm_runtime.h"
 
 // Whether the newest typedef record for `name` was declared in a system
@@ -925,6 +926,43 @@ static void apply_gcc_options(VirtualMachine *vm, Obj *fn, Token *name) {
         cc_opaque_merge(vm, region, obj_attr(fn)->opaque);
 }
 
+typedef struct {
+    VirtualMachine *vm;
+    Obj            *fn; // the outermost one
+    HashMap         own;
+} OwnLocals;
+
+static void check_own_locals(OwnLocals *w, Obj *fn);
+
+static void check_own_local(Node *n, void *walk) {
+    OwnLocals *w = walk;
+    if (n->kind == ND_BLOCK_LITERAL)
+        check_own_locals(w, node_misc(n)->block_fn);
+    if (n->kind != ND_VAR || !n->var->is_local ||
+        hashmap_get_int(&w->own, (long long)(intptr_t)n->var))
+        return;
+    hashmap_deinit(&w->own);
+    error_tok(w->vm, n->tok,
+              "nested function '%s' uses %s%s%s of the function around it, "
+              "which is not known here; wrap the call in WithFn(fn) { "
+              "FnSetBody(...); }",
+              w->fn->name, *n->var->name ? "'" : "a size",
+              n->var->name, *n->var->name ? "'" : "");
+}
+
+static void add_own_locals(OwnLocals *w, Obj *locals) {
+    for (Obj *var = locals; var; var = var->next)
+        hashmap_put_int(&w->own, (long long)(intptr_t)var, var);
+}
+
+static void check_own_locals(OwnLocals *w, Obj *fn) {
+    add_own_locals(w, obj_fn(fn)->locals);
+    serialize_ast_walk(obj_fn(fn)->body, check_own_local, w);
+    for (Obj *c = obj_fn(fn)->nested_children; c;
+         c      = obj_fn(c)->next_nested_sibling)
+        check_own_locals(w, c);
+}
+
 Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     if (attr->is_constexpr)
         error_tok(vm, tok,
@@ -1489,6 +1527,15 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
         // see a complete picture of which locals a nested function mutates.
         if (is_nested)
             mark_nested_captures(fn, obj_fn(fn)->body);
+        // A quote can be parsed without the function it is for, or in another.
+        if (vm->compiler.scope->next) {
+            OwnLocals own = {vm, fn};
+            add_own_locals(&own, saved_locals);
+            for (Obj *f = parent_fn; f; f = obj_fn(f)->parent_fn)
+                add_own_locals(&own, obj_blk(f)->block_outer_locals);
+            check_own_locals(&own, fn);
+            hashmap_deinit(&own.own);
+        }
         // check_nonnull_flow runs post-parse now -- see the loop
         // in parse() -- so a caller of a later-defined function still sees
         // that callee's may-return-null summary.

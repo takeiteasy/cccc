@@ -928,6 +928,7 @@ Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params);
 long cc_block_capture_offset(Obj *block_fn, int idx);
 long cc_block_desc_size(Obj *block_fn);
 void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var);
+void cc_block_capture_locals(VirtualMachine *vm, Node *lit, Obj *locals);
 Type *complex_type_for(VirtualMachine *vm, Type *base);
 void  complete_type_copies(VirtualMachine *vm, Type *ty);
 Type *bitint_type(VirtualMachine *vm, Token *tok, int width, bool is_unsigned);

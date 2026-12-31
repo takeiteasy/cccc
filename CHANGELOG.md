@@ -28,6 +28,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - `-3` no longer stops correct programs that recurse deeply.
 - A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
 - `_Alignas` on a parameter, a typedef, a function or a `register` variable is an error, as in clang and gcc. It was accepted, and on a parameter it did nothing. `__attribute__((aligned(N)))` may still stand there.
+- A nested function in a body quoted outside `WithFn(fn)` that uses variables of the body or of `fn` is an error. With parameters it read garbage, and native builds refused it.
 
 ### Added
 
@@ -83,6 +84,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A nested function can use an array with several runtime sizes, `int v[n][m]`, or a pointer to one, in a native build.
 - A block or nested function in the body of a generated function can use that function's parameters. A block read 0 under `cccc run`, and native builds refused both.
 - `atomic_int_fast16_t`, `atomic_int_fast32_t` and their unsigned forms are `long` on Linux, like the types in `<stdint.h>`.
+- A block in a body quoted outside `WithFn(fn)` can read `fn`'s parameters. It read garbage.
 - `__builtin_nan("0x123")` and its relatives keep the number, as in clang and gcc. A string that is not known while compiling goes to `nan()`; `__builtin_nans` refuses it.
 - Code that uses `<cccc/checked.h>` compiles to the same bytecode every time. Variables for a count that is written late could swap their places on the stack.
 

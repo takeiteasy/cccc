@@ -3787,7 +3787,6 @@ static void mark_nested_generated(VirtualMachine *vm, Obj *fn) {
 // belongs_to_outer_function()/calculate_chain_depth() (src/codegen.c) find a
 // captured outer variable through the static chain. Mirrors the traversal
 // shape of collect_node_types() (src/serialize_type.c).
-// TODO(#690): a parameter of fn the block names was not captured either.
 static void relink_orphan_block_parents(VirtualMachine *vm, Node *node,
                                         Obj *fn) {
     if (!node)
@@ -3889,6 +3888,8 @@ typedef struct {
     int     len, cap;
     HashMap seen;
     HashMap locals; // every local the tree declares or names
+    Node  **blocks; // every block literal
+    int     nblocks, blocks_cap;
 } LocalWalk;
 
 static void local_walk_push(void *ctx, Node *n) {
@@ -3930,8 +3931,15 @@ static void local_walk(LocalWalk *w, Node *root) {
             local_walk_obj(w, node_misc(n)->block_captures[i]);
         node_children(n, local_walk_push, w);
         local_walk_push(w, node_ctl(n)->init_tail);
-        if (node_misc(n)->block_fn)
-            local_walk_push(w, obj_fn(node_misc(n)->block_fn)->body);
+        if (!node_misc(n)->block_fn)
+            continue;
+        local_walk_push(w, obj_fn(node_misc(n)->block_fn)->body);
+        if (w->nblocks == w->blocks_cap) {
+            w->blocks_cap = w->blocks_cap ? w->blocks_cap * 2 : 8;
+            w->blocks =
+                realloc(w->blocks, (size_t)w->blocks_cap * sizeof(Node *));
+        }
+        w->blocks[w->nblocks++] = n;
     }
 }
 
@@ -3983,6 +3991,11 @@ static void adopt_body_locals(VirtualMachine *vm, Obj *fn) {
                      &own);
     *into = own;
 
+    // One quoted outside WithFn(fn) did not know fn's parameters.
+    for (int i = 0; i < w.nblocks; i++)
+        cc_block_capture_locals(vm, w.blocks[i], own);
+
+    free(w.blocks);
     free(w.stack);
     hashmap_deinit(&w.seen);
     hashmap_deinit(&w.locals);

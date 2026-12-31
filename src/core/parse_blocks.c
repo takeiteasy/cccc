@@ -245,6 +245,16 @@ void cc_block_add_capture(VirtualMachine *vm, Node *lit, Obj *var) {
     align_descriptor(node_misc(lit)->block_desc_var, fn);
 }
 
+// Captures what a finished block literal names of `locals`.
+void cc_block_capture_locals(VirtualMachine *vm, Node *lit, Obj *locals) {
+    Obj **found = NULL;
+    int   n = 0, cap = 0;
+    collect_captures_for_fn_body(vm, node_misc(lit)->block_fn, locals, &found,
+                                 &n, &cap);
+    for (int i = 0; i < n; i++)
+        cc_block_add_capture(vm, lit, found[i]);
+}
+
 // Parse a block literal: ^{ ... } or ^(params){ ... } or ^returntype(params){
 // ... }
 Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {

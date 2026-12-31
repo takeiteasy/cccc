@@ -20,6 +20,7 @@ generate_answer();
 |---|---|
 | Template produces a `return` | Needed, for the return-type cast |
 | Building a function from a file-scope call | Not needed for locals (`int x = 1;` in a template, `MakeLocalVar`, `MakeCompoundLiteral`): each function gets the ones its body uses, wherever they were quoted |
+| A nested function in the template that uses variables around it | Required, otherwise it is a compile error. A block needs no wrapper |
 | Comptime macro running inside another function's body, building a different function | Required: otherwise the locals cannot be told apart from the caller's, and `FnSetBody` reports a compile error naming the missing wrapper[^with] |
 
 ```c
