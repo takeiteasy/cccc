@@ -42,6 +42,12 @@ Type *ty_schar     = &(Type){TY_CHAR, 1, 1, .is_signed_char = true};
 Type *ty_ushort    = &(Type){TY_SHORT, 2, 2, true};
 Type *ty_uint      = &(Type){TY_INT, 4, 4, true};
 Type *ty_ulong     = &(Type){TY_LONG, 8, 8, true};
+// wchar_t, as in include/stddef.h.
+#if defined(__linux__) && defined(__aarch64__)
+Type *ty_wchar = &(Type){TY_INT, 4, 4, true};
+#else
+Type *ty_wchar = &(Type){TY_INT, 4, 4};
+#endif
 
 // Same size as ty_long/ty_ulong (TY_LONG, 8/8), distinct by is_long_long.
 Type *ty_llong = &(Type){TY_LONG, 8, 8, .is_long_long = true};

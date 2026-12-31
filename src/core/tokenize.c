@@ -2387,7 +2387,7 @@ Token *tokenize(VirtualMachine *vm, File *file) {
 
         // Wide string literal
         if (startswith(vm, p, "L\"")) {
-            cur = cur->next  = read_utf32_string_literal(vm, p, p + 1, ty_int);
+            cur = cur->next  = read_utf32_string_literal(vm, p, p + 1, ty_wchar);
             p               += cur->len;
             continue;
         }
@@ -2426,7 +2426,7 @@ Token *tokenize(VirtualMachine *vm, File *file) {
 
         // Wide character literal
         if (startswith(vm, p, "L'")) {
-            cur = cur->next  = read_char_literal(vm, p, p + 1, ty_int);
+            cur = cur->next  = read_char_literal(vm, p, p + 1, ty_wchar);
             p               += cur->len;
             continue;
         }

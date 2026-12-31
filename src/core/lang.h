@@ -450,6 +450,7 @@ extern Type *ty_uchar;
 extern Type *ty_schar;
 extern Type *ty_ushort;
 extern Type *ty_uint;
+extern Type *ty_wchar;
 extern Type *ty_ulong;
 
 // TY_LONG with is_long_long set: `long long`, same size as ty_long/ty_ulong

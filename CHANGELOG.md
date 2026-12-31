@@ -55,6 +55,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `L"a"` and `L'a'` have the type of `wchar_t` on Linux arm64, where it is unsigned.
 - `--safety=types` no longer reports reading one member of a union through a pointer after writing another through a pointer.
 - `-Wignored-features` no longer says that `_Atomic` is not atomic. Every access is atomic, in the VM and in native builds.
 - `-Wformat` read the bytes of a global `char *` as the format string. It checks string literals and `const` arrays.

@@ -3,6 +3,7 @@
 // Suite: a string literal is an array of char, not of const char.
 
 #include <cccc/testing.h>
+#include <stddef.h>
 #pragma cccc suite begin "string_literal_type"
 
 #define IS(type, value) _Generic((value), type: 1, default: 0)
@@ -10,7 +11,9 @@
 [[cccc::test]] void test_type(void) {
     AssertTrue(IS(char *, "a"));
     AssertTrue(IS(char *, "a" "b"));
-    AssertTrue(!IS(const int *, L"a") && !IS(const unsigned *, L"a"));
+    AssertTrue(IS(wchar_t *, L"a"));
+    AssertTrue(IS(wchar_t *, "a" L"b"));
+    AssertTrue(IS(wchar_t, L'a'));
     AssertTrue(IS(char (*)[2], &"a"));
     AssertTrue(IS(char *, 1 ? "a" : "b"));
     AssertTrue(IS(const char *, (const char *)"a"));
