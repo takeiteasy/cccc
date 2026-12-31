@@ -1,5 +1,6 @@
 // CCCC_NATIVE_SKIP: memory poisoning is VM-only
 // CCCC_FLAGS: --safety=poison
+// CCCC_LEAKS_KEEP_VM_HEAP
 // New blocks read back 0xCD, calloc still zeroes, freed blocks read back 0xDD,
 // and realloc growth poisons only the new bytes.
 #include <stdlib.h>

@@ -2,6 +2,7 @@
 // EXPECT_RUNTIME_ERROR CCCC_FLAGS: --safety=alignment
 // CCCC_EXPECT_STDOUT: ALIGNMENT ERROR
 // CCCC_EXPECT_STDOUT: Required alignment: 4 bytes
+// CCCC_LEAKS_KEEP_VM_HEAP
 #include <stdlib.h>
 
 int main(void) {
