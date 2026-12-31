@@ -74,6 +74,18 @@ gen_windows_helpers();
 #pragma cccc emit end
 ```
 
+Structs, typedefs and enums that a block names but does not define are printed just before it. They go before an `#if` around it, unless they need an `#include` or another block inside that `#if`:
+
+```c
+typedef struct { int x; } P;                  // printed too
+
+#pragma cccc emit begin
+int get(P *p) { return p->x; }
+#pragma cccc emit end
+```
+
+Types from an `#include` in the output are not printed again. If you compile the output together with your own copy of such a type, it is defined twice: put the type in a header and include that. Functions and variables from outside the block are not declared. <!-- TODO(#719) -->
+
 A block in a header reaches the output once. If the host compiler reads that header through an `#include` in the output, the block's own text is not printed again. A block it cannot see there, because the header puts it inside `#ifdef __CCCC__`, is printed:
 
 ```c

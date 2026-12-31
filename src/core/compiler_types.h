@@ -21,6 +21,7 @@ typedef struct IncludedFrom {
     struct IncludedFrom *next;
     const char          *file;    // the file with the #include
     bool                 guarded; // that file hides it from the host
+    struct EmitEvent    *after;   // the last event recorded before it
 } IncludedFrom;
 
 typedef struct CustomAttrUse CustomAttrUse;

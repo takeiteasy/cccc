@@ -614,7 +614,8 @@ static void record_included_from(VirtualMachine *vm, Token *start,
     IncludedFrom *in = arena_alloc(&vm->compiler.parser_arena, sizeof *in);
     const char   *key = cc_canonical_path_key(vm, path);
     *in = (IncludedFrom){hashmap_get(&vm->compiler.included_from, key),
-                         start->file->name, guarded_by_cccc(vm, start->file)};
+                         start->file->name, guarded_by_cccc(vm, start->file),
+                         vm->compiler.emit_events_tail};
     hashmap_put(&vm->compiler.included_from, key, in);
 }
 
@@ -637,6 +638,14 @@ static bool host_reads(VirtualMachine *vm, const char *name, HashMap *visited) {
         }
     }
     return false;
+}
+
+bool cc_include_is_printed(VirtualMachine *vm, const char *name) {
+    IncludedFrom *in = hashmap_get(&vm->compiler.included_from,
+                                   cc_canonical_path_key(vm, name));
+    while (in && in->next)
+        in = in->next;
+    return in && (!in->after || in->after->printed);
 }
 
 bool cc_host_reads_file(VirtualMachine *vm, const char *name) {
@@ -7607,6 +7616,7 @@ static void emit_block_line(VirtualMachine *vm, EmitBlock *b, Token *start,
         return;
     ev->in_body = in_body;
     ev->file    = start->file->name;
+    ev->range   = b->range;
     ev->guarded = guarded_by_cccc(vm, start->file);
 }
 
@@ -8359,6 +8369,10 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                                 mark_include_target_captured(
                                     vm, embedded_header_key(vm, resolved));
                             }
+                            if (brace_depth == 0)
+                                record_included_from(
+                                    vm, start,
+                                    embedded_header_key(vm, resolved));
                             if (is_cccc_supplied_only_header(resolved))
                                 cc_mark_cccc_only_file(
                                     vm, embedded_header_key(vm, resolved));
@@ -8426,6 +8440,9 @@ static Token *preprocess2(VirtualMachine *vm, Token *tok) {
                             mark_include_target_captured(
                                 vm, embedded_header_key(vm, filename));
                         }
+                        if (brace_depth == 0)
+                            record_included_from(
+                                vm, start, embedded_header_key(vm, filename));
                         // a header whose CCCC copy is the only
                         // implementation likely to exist on a typical host
                         // (see is_cccc_supplied_only_header's comment above)

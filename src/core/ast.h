@@ -457,6 +457,8 @@ typedef struct EmitEvent {
     bool              in_body; // a line inside braces: nothing goes before it
     bool              guarded; // its file hides it from the host
     const char       *file;    // where an emit block's line is written
+    struct EmitRange *range;   // the emit block of the line, or NULL
+    bool              printed; // --lowered output is past it
     char             *source;
     Obj              *obj;
 } EmitEvent;
@@ -466,6 +468,7 @@ typedef struct EmitRange {
     struct EmitRange *next;
     const char       *file;
     int               first, last;
+    bool              types_declared; // in --lowered output
 } EmitRange;
 
 // A directive read in a header that nothing had marked cccc-only yet. It is

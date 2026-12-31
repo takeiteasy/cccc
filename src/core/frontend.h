@@ -157,6 +157,8 @@ bool cc_file_is_cccc_only(VirtualMachine *vm, const char *filename);
 // Whether the host compiler reads a header through the #include lines that
 // --emit=lowered prints.
 bool cc_host_reads_file(VirtualMachine *vm, const char *name);
+// Whether --lowered output is past the first #include of `name`.
+bool cc_include_is_printed(VirtualMachine *vm, const char *name);
 bool cc_file_is_cccc_bundled(VirtualMachine *vm,
                              const char     *filename);
 bool cc_include_dir_is_cccc_bundled(VirtualMachine *vm,

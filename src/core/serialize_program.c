@@ -3711,6 +3711,75 @@ static EmitEvent *empty_conditional_span_end(EmitEvent *open) {
     return NULL; // unterminated -- leave the input untouched
 }
 
+// Declares the types that a line of an emit block names, except those that need
+// something in `later`. `comment` carries over from the line before.
+static void declare_line_types(FILE *f, SerializeContext *ctx, char *p,
+                               bool *comment, EmitLater later) {
+    if (line_is_include_directive(p))
+        return;
+    while (*p) {
+        if (*comment) {
+            char *end = strstr(p, "*/");
+            if (!end)
+                return;
+            *comment = false;
+            p        = end + 2;
+        } else if (!strncmp(p, "/*", 2)) {
+            *comment = true;
+            p += 2;
+        } else if (!strncmp(p, "//", 2)) {
+            return;
+        } else if (*p == '"' || *p == '\'') {
+            char quote = *p++;
+            while (*p && *p != quote)
+                p += *p == '\\' && p[1] ? 2 : 1;
+            p += *p != 0;
+        } else if (isalnum((unsigned char)*p) || *p == '_') {
+            char *start = p;
+            while (isalnum((unsigned char)*p) || *p == '_')
+                p++;
+            if (!isdigit((unsigned char)*start))
+                declare_type_named(f, ctx, start, (int)(p - start), later);
+        } else {
+            p++;
+        }
+    }
+}
+
+// Called ahead of each printed event. Declares what the emit block that starts
+// at `ev` names. For a conditional, also what the blocks up to its #endif name,
+// because a type declared inside it could be missing after it; a type that needs
+// an #include or a block in there waits until its own block.
+static void declare_block_types(FILE *f, SerializeContext *ctx, EmitEvent *ev) {
+    EmitRange *own = ev->range;
+    if (own ? own->types_declared
+            : ev->in_body || conditional_directive_kind(ev->source) != COND_OPEN)
+        return;
+    int       depth   = 0;
+    bool      comment = false, include = false;
+    EmitLater later   = {0};
+    if (own)
+        own->types_declared = true;
+    for (EmitEvent *prev = NULL; ev; prev = ev, ev = ev->next) {
+        if (prev && ev->range != prev->range) {
+            later.include = include;
+            later.block |= prev->range != NULL;
+        }
+        if (ev->range)
+            declare_line_types(f, ctx, ev->source, &comment, later);
+        include |= ev->source && line_is_include_directive(ev->source);
+        CondDirectiveKind kind = conditional_directive_kind(ev->source);
+        if (kind == COND_OPEN)
+            depth++;
+        else if (kind == COND_CLOSE && depth)
+            depth--;
+        bool block_goes_on =
+            ev->range && ev->next && ev->next->range == ev->range;
+        if (!depth && !block_goes_on)
+            return;
+    }
+}
+
 // true if `line` (a raw captured directive line, `#...`, from
 // copy_raw_directive_line() in preprocess.c) is
 // a #define or #undef whose macro NAME starts with a non-ASCII byte (UTF-8
@@ -5935,6 +6004,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
              ev && ev->kind == CCCC_EMIT_SOURCE &&
              (ev->in_body || !line_is_conditional_directive(ev->source));
              ev = ev->next) {
+            declare_block_types(f, &ctx, ev);
+            ev->printed = true;
             // the emit-event channel that feeds this --lowered
             // replay never deduped identical #include lines, unlike its
             // push_emit_directive sibling that feeds a native build/-m. A single
@@ -6071,6 +6142,8 @@ static void serialize_program_body(FILE *f, VirtualMachine *vm, Obj *prog,
         // this loop would otherwise need to see.
         for (EmitEvent *ev = replay_start; ev; ev = ev->next) {
             if (ev->kind == CCCC_EMIT_SOURCE) {
+                declare_block_types(f, &ctx, ev);
+                ev->printed = true;
                 // a captured `#if*`/`#endif` shell whose entire body
                 // was resolved away by CCCC's own preprocessor (an include
                 // guard whose only `#define` a command-line `-D` pre-empted)

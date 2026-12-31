@@ -32,7 +32,7 @@ typedef struct {
     // re-emitting a definition the consumer's own #include already provides.
     bool from_include;
     bool always_emit;
-    bool in_emit_block; // TypeNameRecord.in_emit_block
+    struct EmitRange *emit_range; // TypeNameRecord.emit_range
     // mirrors TypeNameRecord.file_path -- used in generated_only mode
     // to tell whether this type's declaring header was actually captured
     // into the output.
@@ -241,6 +241,7 @@ typedef struct {
     // typedef hoisted ahead of a replayed #include is not printed again).
     bool *file_typedef_done;
     int   file_typedef_done_len;
+    bool  block_types_begun; // --lowered: the ones text declares are marked
     // current break/continue target stack (innermost first) and the
     // innermost enclosing ND_SWITCH (for ND_CASE to test default_case
     // against) -- both NULL outside any loop/switch, pushed/popped around
@@ -412,6 +413,15 @@ typedef bool (*PreludeTypeVisible)(void *user, FILE *f, TypeName *tn);
 bool prelude_declare_types(FILE *f, SerializeContext *ctx, Type *ty,
                            bool by_value, PreludeTypeVisible visible,
                            void *user);
+// What --lowered output still has to print where a type is declared early.
+typedef struct {
+    bool include, block;
+} EmitLater;
+// Prints the file-scope types that `name`, a word in an emit block, stands for,
+// and what they need, unless the --lowered output has them already or one needs
+// something in `later`.
+void declare_type_named(FILE *f, SerializeContext *ctx, char *name, int len,
+                        EmitLater later);
 bool type_needs_anon_aggregate(SerializeContext *ctx, Type *ty);
 bool type_vec_contains(TypeVec *vec, Type *ty);
 void synthesize_anon_aggregate_tags(VirtualMachine *vm, SerializeContext *ctx);

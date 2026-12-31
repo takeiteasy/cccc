@@ -1932,6 +1932,14 @@ bool token_is_from_include(VirtualMachine *vm, Token *tok) {
 // this declaration came from an #include (see TypeNameRecord.from_include in
 // vm_types.h). NULL is treated as "not from an include" (the synthetic-token
 // callers, if any are added later, should prefer always_emit instead).
+EmitRange *cc_emit_range(VirtualMachine *vm, const Token *tok) {
+    for (EmitRange *r = vm->compiler.emit_ranges; r && tok->file; r = r->next)
+        if (r->file == tok->file->name && tok->line_no >= r->first &&
+            tok->line_no <= r->last)
+            return r;
+    return NULL;
+}
+
 void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
                       bool is_tag, Token *decl_tok) {
     if (!ty || !name || name_len <= 0)
@@ -1976,10 +1984,7 @@ void record_type_name(VirtualMachine *vm, Type *ty, char *name, int name_len,
     rec->file_path = decl_tok && decl_tok->file ? decl_tok->file->name : NULL;
     rec->in_system_header =
         decl_tok && decl_tok->file && decl_tok->file->is_system_header;
-    for (EmitRange *r = decl_tok ? vm->compiler.emit_ranges : NULL; r; r = r->next)
-        if (r->file == rec->file_path && decl_tok->line_no >= r->first &&
-            decl_tok->line_no <= r->last)
-            rec->in_emit_block = true;
+    rec->emit_range = decl_tok ? cc_emit_range(vm, decl_tok) : NULL;
     rec->next               = vm->compiler.type_names;
     vm->compiler.type_names = rec;
 }

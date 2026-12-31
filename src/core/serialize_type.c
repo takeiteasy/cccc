@@ -24,6 +24,8 @@
 #include "host.h"
 #include "codegen_internal.h"
 #include "lang.h"
+#include "parse_internal.h"
+#include "frontend.h"
 
 // Forward declaration
 // serialize_expr's actual switch-on-node->kind body, renamed so the
@@ -606,7 +608,7 @@ static TypeName *type_name_push(TypeName **items, int *len, int *cap, Type *ty,
     (*items)[*len].defines_type = defines_type;
     (*items)[*len].synth_tag    = false;
     (*items)[*len].body_ty      = NULL;
-    (*items)[*len].in_emit_block = false;
+    (*items)[*len].emit_range   = NULL;
     return &(*items)[(*len)++];
 }
 
@@ -624,7 +626,7 @@ void collect_scope_names(SerializeContext *ctx, VirtualMachine *vm) {
                            rec->name_len, rec->owner_fn, rec->from_include,
                            rec->always_emit, rec->file_path, rec->defines_type);
         if (name)
-            name->in_emit_block = rec->in_emit_block;
+            name->emit_range = rec->emit_range;
     }
 }
 
@@ -3841,7 +3843,8 @@ bool path_is_captured(SerializeContext *ctx, const char *path) {
     const char *key = cc_canonical_path_key(ctx->vm, path);
     for (int i = 0; i < ctx->captured_paths_len; i++)
         if (ctx->captured_paths[i] && strcmp(ctx->captured_paths[i], key) == 0)
-            return true;
+            // --lowered does not print the #include of a cccc-only file.
+            return !ctx->generated_only || !cc_file_is_cccc_only(ctx->vm, path);
     return false;
 }
 
@@ -3932,7 +3935,7 @@ static bool type_def_is_from_include_suppressed(SerializeContext *ctx,
         tag ? find_tag_name_for_provenance(ctx, ty) : alias;
     if (!provenance_source || provenance_source->always_emit)
         return false;
-    if (ctx->generated_only && provenance_source->in_emit_block)
+    if (ctx->generated_only && provenance_source->emit_range)
         return true;
     // a tagless aggregate's resolved provenance record may itself be
     // a non-header TU's own independently-declared typedef of the same name
@@ -5013,6 +5016,9 @@ typedef struct {
     SerializeContext  *ctx;
     PreludeTypeVisible visible;
     void              *user;
+    bool               for_block; // declares what an emit block names
+    EmitLater          later;
+    bool               waits; // needs something in `later`
     bool              *typedef_done;
     TypeVec            fwd; // tags already forward-declared
     int                depth;
@@ -5028,8 +5034,30 @@ static bool prelude_members(PreludeWalk *w, Type *ty) {
            prelude_walk(w, type_agg(ty)->enum_base_type, true);
 }
 
+// Whether --lowered output has the declaration already: in an emit block's own
+// text, or in a header the host reads.
+static bool lowered_text_declares(SerializeContext *ctx, TypeName *tn) {
+    if (tn->always_emit || tn->synth_tag)
+        return false;
+    return tn->emit_range || !tn->file_path ||
+           path_is_captured(ctx, tn->file_path) ||
+           cc_host_reads_file(ctx->vm, tn->file_path);
+}
+
+static bool block_walk_stops(PreludeWalk *w, TypeName *tn) {
+    if (!w->for_block || !tn || !lowered_text_declares(w->ctx, tn))
+        return false;
+    if (tn->emit_range)
+        w->waits |= w->later.block && !tn->emit_range->types_declared;
+    else if (w->later.include && tn->file_path)
+        w->waits |= !cc_include_is_printed(w->ctx->vm, tn->file_path);
+    return true;
+}
+
 static bool prelude_typedef(PreludeWalk *w, TypeName *td, bool by_value) {
     SerializeContext *ctx = w->ctx;
+    if (block_walk_stops(w, td))
+        return true;
     if (td->owner_fn)
         return false;
     if (typedef_alias_header_suppressed(ctx, td))
@@ -5056,6 +5084,9 @@ static bool prelude_aggregate(PreludeWalk *w, Type *ty, bool by_value) {
         return anon ? prelude_typedef(w, anon, by_value)
                     : prelude_members(w, ty);
     }
+    if (w->for_block &&
+        block_walk_stops(w, find_tag_name_for_provenance(ctx, ty)))
+        return true;
     // A pointer needs no definition, but an enum has no incomplete form.
     if (!by_value && ty->kind != TY_ENUM) {
         if (w->f && !type_vec_contains(&w->fwd, ty)) {
@@ -5085,7 +5116,8 @@ static bool prelude_walk_type(PreludeWalk *w, Type *ty, bool by_value) {
     SerializeContext *ctx = w->ctx;
     TypeName         *td  = find_typedef_name_exact(ctx, ty);
     if (td)
-        return !ctx->generated_only && prelude_typedef(w, td, by_value);
+        return (w->for_block || !ctx->generated_only) &&
+               prelude_typedef(w, td, by_value);
     switch (ty->kind) {
         case TY_VOID:
         case TY_BOOL:
@@ -5110,9 +5142,10 @@ static bool prelude_walk_type(PreludeWalk *w, Type *ty, bool by_value) {
         case TY_STRUCT:
         case TY_UNION:
         case TY_ENUM:
-            return !ctx->generated_only && prelude_aggregate(w, ty, by_value);
+            return (w->for_block || !ctx->generated_only) &&
+                   prelude_aggregate(w, ty, by_value);
         default:
-            return false;
+            return w->for_block;
     }
 }
 
@@ -5138,4 +5171,75 @@ bool prelude_declare_types(FILE *f, SerializeContext *ctx, Type *ty,
     bool        ok = prelude_walk(&w, ty, by_value);
     free(w.fwd.data);
     return ok;
+}
+
+// Whether `name` is `tn` or, for an enum, one of its constants.
+static bool names_type(const TypeName *tn, const char *name, int len) {
+    if (tn->owner_fn || !tn->ty)
+        return false;
+    if (tn->name_len == len && !memcmp(tn->name, name, len))
+        return true;
+    if (tn->ty->kind == TY_ENUM)
+        for (EnumConstant *ec = type_agg(tn->ty)->enum_constants; ec;
+             ec = ec->next)
+            if (!strncmp(ec->name, name, len) && !ec->name[len])
+                return true;
+    return false;
+}
+
+static void declare_block_type(PreludeWalk *w, FILE *f, TypeName *tn,
+                               bool is_tag) {
+    w->waits = false;
+    for (int pass = 0; pass < 2 && !w->waits; pass++) {
+        w->f = pass ? f : NULL;
+        if (is_tag)
+            prelude_aggregate(w, tn->ty, true);
+        else
+            prelude_typedef(w, tn, true);
+    }
+}
+
+static bool block_members(PreludeWalk *w, FILE *f, Type *ty) {
+    w->waits = false;
+    w->f     = NULL;
+    prelude_members(w, ty);
+    if (w->waits)
+        return false;
+    w->f = f;
+    return prelude_members(w, ty);
+}
+
+// Unnamed, so no TypeName leads to it.
+static void declare_unnamed_enum(PreludeWalk *w, FILE *f, char *name, int len) {
+    SerializeContext *ctx = w->ctx;
+    VirtualMachine   *vm  = ctx->vm;
+    VarScope         *vs  = scope_find_var(vm->compiler.scope, name, len);
+    if (!vs || !vs->enum_ty || !vs->tok || !vs->tok->file ||
+        find_tag_name(ctx, vs->enum_ty) ||
+        find_typedef_name(ctx, vs->enum_ty) ||
+        type_vec_contains_nominal(ctx, &ctx->emitted_defs, vs->enum_ty))
+        return;
+    TypeName at = {.file_path  = vs->tok->file->name,
+                   .emit_range = cc_emit_range(vm, vs->tok)};
+    if (lowered_text_declares(ctx, &at) || !block_members(w, f, vs->enum_ty))
+        return;
+    type_vec_push_nominal(ctx, &ctx->emitted_defs, vs->enum_ty);
+    serialize_enum_def(f, ctx, vs->enum_ty);
+}
+
+void declare_type_named(FILE *f, SerializeContext *ctx, char *name, int len,
+                        EmitLater later) {
+    PreludeWalk w  = {.ctx = ctx, .for_block = true, .later = later};
+    w.typedef_done = file_scope_typedef_done(ctx);
+    for (int i = 0; !ctx->block_types_begun && i < ctx->typedefs_len; i++)
+        w.typedef_done[i] |= lowered_text_declares(ctx, &ctx->typedefs[i]);
+    ctx->block_types_begun = true;
+    for (int i = 0; i < ctx->typedefs_len; i++)
+        if (names_type(&ctx->typedefs[i], name, len))
+            declare_block_type(&w, f, &ctx->typedefs[i], false);
+    for (int i = 0; i < ctx->tags_len; i++)
+        if (names_type(&ctx->tags[i], name, len))
+            declare_block_type(&w, f, &ctx->tags[i], true);
+    declare_unnamed_enum(&w, f, name, len);
+    free(w.fwd.data);
 }

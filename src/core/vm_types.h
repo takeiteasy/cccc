@@ -326,7 +326,7 @@ typedef struct TypeNameRecord {
     bool from_include;
     bool always_emit;
     bool in_system_header; // declared in a `<...>`-included header
-    bool in_emit_block;    // --lowered replays its text
+    struct EmitRange *emit_range; // the emit block it is in, or NULL
     // the declaring token's resolved file path (NULL when there is no
     // token, i.e. always_emit records). Lets cc_serialize_program's
     // generated_only path (--lowered) tell a from_include type whose
