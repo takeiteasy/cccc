@@ -109,6 +109,7 @@ struct CcKept {
     bool  shared;
     bool  wanted;   // something can use the range
     bool  outlives; // is there after the function returns
+    bool  late;     // its bounds are written after the last check
 };
 
 // How many things that can affect a run it is filed under.

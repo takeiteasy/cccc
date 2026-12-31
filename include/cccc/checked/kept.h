@@ -563,11 +563,13 @@
     for (int i = 0; i < f->nkept; i++)
         if (f->kept[i].shared && f->kept[i].wanted)
             cc_hold_shared(f, &f->kept[i]);
-    for (int i = 0; i <= f->late.mask && f->nlate; i++) {
-        if (!f->late.key[i])
-            continue;
-        struct CcKept *kept = &f->kept[f->late.value[i] - 1];
-        if (kept->due)
+    // The table is in address order, which differs from run to run.
+    for (int i = 0; i <= f->late.mask && f->nlate; i++)
+        if (f->late.key[i])
+            f->kept[f->late.value[i] - 1].late = true;
+    for (int i = 0; i < f->nkept; i++) {
+        struct CcKept *kept = &f->kept[i];
+        if (!kept->late)
             continue;
         kept->due = MakeLocalVarUnique(GetType("int"));
         if (NodeKind(kept->slot) == NK_MEMBER)
