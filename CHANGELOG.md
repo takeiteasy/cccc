@@ -53,6 +53,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `-Wconversion` no longer warns about a comparison, `!x`, `x && y`, or a `?:` between values that fit.
 - A native build gives a variable of an unnamed enum the size and sign of the enum. It was always an `int`.
 - `_Static_assert` and `__builtin_choose_expr` read a condition of more than 64 bits whole. `(__int128)1 << 64` was false.
 - An enumerator above `LLONG_MAX` is an `unsigned long`: `enum { A = 18446744073709551615ull };` made `A` -1. Comparing an enum of 64 bits with an `int` no longer cuts it to 32 bits.

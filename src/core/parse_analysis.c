@@ -1784,15 +1784,44 @@ void resolve_objsize_queries(VirtualMachine *vm, Node *body) {
     vm->compiler.objsize_queries = NULL;
 }
 
-// Returns true when `expr` is an integer constant expression whose value fits
-// within the range of `to` without truncation.  Used to suppress -Wconversion
-// false positives such as `char c = 0;` or `char c = 1 + 1;`.
+static bool is_truth_value(Node *expr) {
+    switch (expr->kind) {
+        case ND_CAST:
+            return is_integer(expr->ty) && expr->lhs->ty &&
+                   is_integer(expr->lhs->ty) && is_truth_value(expr->lhs);
+        case ND_COMMA:
+            return is_truth_value(expr->rhs);
+        case ND_EQ:
+        case ND_NE:
+        case ND_LT:
+        case ND_LE:
+            return !expr->ty->is_vector;
+        case ND_NOT:
+        case ND_LOGAND:
+        case ND_LOGOR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// True for a comparison, a constant in the range of `to`, and a `?:` between
+// such values: none warrants -Wconversion.
 bool node_int_const_fits(VirtualMachine *vm, Node *expr, Type *to) {
     if (!expr || !to || !is_integer(to))
         return false;
+    if (is_truth_value(expr))
+        return true;
     if (!is_const_expr(vm, expr))
-        return false;
-    int64_t val = eval(vm, expr);
+        return expr->kind == ND_COND &&
+               node_int_const_fits(vm, node_ctl(expr)->then, to) &&
+               node_int_const_fits(vm, node_ctl(expr)->els, to);
+    int64_t val;
+    bool    is_large;
+    if (!eval_int64(vm, expr, &val, &is_large))
+        return to->size > 8;
+    if (is_large)
+        return to->size > 8 || (to->size == 8 && to->is_unsigned);
     if (to->is_unsigned) {
         // Unsigned destination: value must be in [0, 2^bits-1].
         uint64_t max =

@@ -1784,17 +1784,9 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
             // Narrowing: integer -> smaller integer.
             warn_tok(
                 vm, tok, CCCC_WARN_CONVERSION,
-                "implicit conversion loses integer precision: %s%s to %s%s",
-                from->is_unsigned ? "unsigned " : "",
-                (from->kind == TY_LONG)    ? "long"
-                : (from->kind == TY_INT)   ? "int"
-                : (from->kind == TY_SHORT) ? "short"
-                                           : "char",
-                to->is_unsigned ? "unsigned " : "",
-                (to->kind == TY_LONG)    ? "long"
-                : (to->kind == TY_INT)   ? "int"
-                : (to->kind == TY_SHORT) ? "short"
-                                         : "char");
+                "implicit conversion loses integer precision: %s to %s",
+                cc_type_spelling(vm, unqualified(vm, from)),
+                cc_type_spelling(vm, unqualified(vm, to)));
         } else if (from->is_unsigned != to->is_unsigned) {
             // Same-size (or widening) but signedness change.
             warn_tok(vm, tok, CCCC_WARN_SIGN_CONVERSION,
