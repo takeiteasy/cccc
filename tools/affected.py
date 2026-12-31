@@ -67,6 +67,11 @@ def is_suite(file):
     return file.startswith("tests/suites/")
 
 
+def has_error_tests(file):
+    with open(os.path.join(ROOT, file), "rb") as f:
+        return re.search(rb"cccc::test\([^)]*error\s*=", f.read())
+
+
 def fingerprint(cccc, file, h, tmp):
     """Everything `cccc` makes of `file`, or None if that takes too long."""
     if h.drives_output:
@@ -79,6 +84,9 @@ def fingerprint(cccc, file, h, tmp):
         modes = ([code, code + ["-3"]] if is_suite(file)
                  else [["-c", *flags]])
         modes.append(["--emit=expanded", *flags])
+        # The bodies of tests that must not compile are compiled only to run.
+        if is_suite(file) and has_error_tests(file):
+            modes.append(["--testing", *flags])
     digest = hashlib.sha256()
     for mode in modes:
         fd, out = tempfile.mkstemp(dir=tmp)
@@ -92,6 +100,8 @@ def fingerprint(cccc, file, h, tmp):
         except subprocess.TimeoutExpired:
             return None
         text = r.stdout + r.stderr
+        if mode[0] == "--testing":
+            text = b"".join(re.findall(rb"^(?:not )?ok .*\n", text, re.M))
         for name in (cccc, out, tmp):
             text = text.replace(name.encode(), b"")
         text = re.sub(rb"cccc-native-\w+|0x[0-9a-f]{6,}", b"", text)

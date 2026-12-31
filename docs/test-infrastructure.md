@@ -98,7 +98,8 @@ python3 tools/affected.py tests/suites/test_suite_blocks.c   # just these, no co
 
 It compiles every test and example with `./cccc` and with the compiler of the base
 commit (`--base`), which it builds once into `build/affected/`. A test is affected if its
-file changed, or if its bytecode, printed C or messages differ. Run `make` first.
+file changed, or if its bytecode, printed C or messages differ, or the results of a suite
+with tests that must not compile. Run `make` first.
 
 | File | Runs |
 |---|---|
