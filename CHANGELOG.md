@@ -54,6 +54,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `-Wignored-features` no longer says that `_Atomic` is not atomic. Every access is atomic, in the VM and in native builds.
 - `-Wformat` read the bytes of a global `char *` as the format string. It checks string literals and `const` arrays.
 - `-Wconversion` no longer warns about a comparison, `!x`, `x && y`, or a `?:` between values that fit.
 - A native build gives a variable of an unnamed enum the size and sign of the enum. It was always an `int`.

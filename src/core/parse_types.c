@@ -489,10 +489,6 @@ Type *declspec(VirtualMachine *vm, Token **rest, Token *tok, VarAttr *attr) {
                 tok               = tok->next;
                 continue;
             case DK_ATOMIC:
-                // TODO(#644): this warning looks out of date
-                warn_tok(vm, tok, CCCC_WARN_IGNORED_FEATURES,
-                         "'_Atomic' is parsed but non-atomic — "
-                         "loads and stores are not atomic");
                 tok = tok->next;
                 if (equal(tok, "(")) {
                     ty      = typename(vm, &tok, tok->next);
