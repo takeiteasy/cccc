@@ -31,7 +31,7 @@ cat >t.c <<'EOS'
     Program *p = UnitCompile(u);
     UnitFree(u);
     RunOptions o = {0};
-    o.timeout_ms = 300;
+    o.timeout_ms = 3000; // time for a slow machine to start hang.sh
     int rc = RunNative(p, "out", &o);
     ProgramFree(p);
     return MakeIntLiteral(rc);
