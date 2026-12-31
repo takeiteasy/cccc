@@ -125,7 +125,7 @@ Group: **A** is in `-Wall`, **E** in `-Wextra`, **D** on by default, blank is st
 | `shift-negative-value` | A | Negative constant shift amount |
 | `shift-overflow` | A | Shift amount at or past the promoted type's width |
 | `div-by-zero` | A D | Integer `/` or `%` by a constant zero, where control can reach it[^div]. `division-by-zero`, Clang's name, is an alias |
-| `logical-op` | A | Constant operand of `&&` or `||` |
+| `logical-op` | A | A number other than 0 and 1 written as an operand of `&&` or `||` (`x && 4`). Macros, `sizeof` and enumerators are silent |
 | `tautological-compare` | A | Self-comparison or an always-true/false unsigned range check (neither fires inside `#if`/`#elif`) |
 | `sizeof-pointer-memaccess` | A | `sizeof(pointer)` as the size in `memset`/`memcpy`/`memmove`/`memcmp` |
 | `incompatible-pointer-types` | A D | Implicit pointer conversion, or `?:` arms, between incompatible pointee types (not `void *`), including a nested qualifier (`char **` to `const char **`), a function pointer whose parameters differ in a qualifier, and `_Atomic T *` to `T *`; an error by default |

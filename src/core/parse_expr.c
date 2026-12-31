@@ -807,6 +807,22 @@ Node *conditional(VirtualMachine *vm, Token **rest, Token *tok) {
 
 static Node *logand(VirtualMachine *vm, Token **rest, Token *tok);
 
+// Written as a number in user code, and not as a truth value.
+static bool is_written_number(Node *node) {
+    return node->kind == ND_NUM && node->tok->kind == TK_NUM && node->ty &&
+           is_integer(node->ty) && node->val != 0 && node->val != 1 &&
+           cc_diag_site_tok(node->tok) == node->tok;
+}
+
+static void warn_logical_operands(VirtualMachine *vm, Token *op, Node *lhs,
+                                  Node *rhs) {
+    if (!(vm->compiler.warnings & CCCC_WARN_LOGICAL_OP))
+        return;
+    if (is_written_number(lhs) || is_written_number(rhs))
+        warn_tok(vm, op, CCCC_WARN_LOGICAL_OP,
+                 "'%.*s' with a number as operand", op->len, op->loc);
+}
+
 // logor = logand ("||" logand)*
 static Node *logor(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node = logand_gap(vm, &tok, tok);
@@ -825,14 +841,7 @@ static Node *logor(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *rhs = logand_gap(vm, &tok, tok->next);
         if (rhs_dead)
             vm->compiler.dead_code_depth--;
-        if (vm->compiler.warnings & CCCC_WARN_LOGICAL_OP) {
-            if (is_const_expr(vm, node))
-                warn_tok(vm, start, CCCC_WARN_LOGICAL_OP,
-                         "left operand of '||' is a constant expression");
-            else if (is_const_expr(vm, rhs))
-                warn_tok(vm, start, CCCC_WARN_LOGICAL_OP,
-                         "right operand of '||' is a constant expression");
-        }
+        warn_logical_operands(vm, start, node, rhs);
         node = new_binary(vm, ND_LOGOR, node, rhs, start);
     }
     *rest = tok;
@@ -857,14 +866,7 @@ static Node *logand(VirtualMachine *vm, Token **rest, Token *tok) {
         Node *rhs = bitor_gap(vm, &tok, tok->next);
         if (rhs_dead)
             vm->compiler.dead_code_depth--;
-        if (vm->compiler.warnings & CCCC_WARN_LOGICAL_OP) {
-            if (is_const_expr(vm, node))
-                warn_tok(vm, start, CCCC_WARN_LOGICAL_OP,
-                         "left operand of '&&' is a constant expression");
-            else if (is_const_expr(vm, rhs))
-                warn_tok(vm, start, CCCC_WARN_LOGICAL_OP,
-                         "right operand of '&&' is a constant expression");
-        }
+        warn_logical_operands(vm, start, node, rhs);
         node = new_binary(vm, ND_LOGAND, node, rhs, start);
     }
     *rest = tok;

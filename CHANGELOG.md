@@ -37,6 +37,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A `u8"..."` literal is an array of `unsigned char`, as in C23, also when joined with a plain literal. With `--std=c17` and older it stays `char`.
 - A constant that does not fit where it is used is an error: an enumerator of more than 64 bits, and a bit-field width, array designator or alignment outside the range of `int`. The low bits were used.
 - An alignment that is not a power of two is an error in `_Alignas` and `aligned`, as in clang and gcc.
+- `-Wlogical-op` warns only about a number other than 0 and 1 that is written as an operand of `&&` or `||`, as in `x && 4`. Macros, `true`, `sizeof` and enumerators are silent.
 
 ### Added
 
