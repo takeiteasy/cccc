@@ -1,10 +1,12 @@
-// assert() with a ternary or comma operand round-trips under -c=native.
-#include <assert.h>
+// A `?:` with comma expressions as operands works in a native build.
+#include <stdio.h>
+#include <stdlib.h>
+#define CHECK(expr) ((expr) ? (void)0 : (puts("failed: " #expr), abort()))
 static int checked_add(int a, int b) {
-    assert(a >= 0);
-    assert(b >= 0);
+    CHECK(a >= 0);
+    CHECK(b >= 0);
     int s = a + b;
-    assert(s == a + b);
+    CHECK(s == a + b);
     return s;
 }
 int main(void) {

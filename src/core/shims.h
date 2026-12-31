@@ -43,6 +43,7 @@
     X(native_accessor, __cccc_fpclassify_d)                                    \
     X(native_accessor, __cccc_fpclassify_l)                                    \
     X(native_accessor, __cccc_flt_rounds)                                      \
+    X(native_accessor, __cccc_assert_fail)                                     \
     X(native_accessor, __cccc_issignaling_f)                                   \
     X(native_accessor, __cccc_issignaling_d)                                   \
     X(native_accessor, __cccc_iseqsig_f)                                       \

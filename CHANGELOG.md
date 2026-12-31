@@ -39,6 +39,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - An alignment that is not a power of two is an error in `_Alignas` and `aligned`, as in clang and gcc.
 - `-Wlogical-op` warns only about a number other than 0 and 1 that is written as an operand of `&&` or `||`, as in `x && 4`. Macros, `true`, `sizeof` and enumerators are silent.
 - A string literal is an array of `char` instead of `const char`, as in C: `auto p = "a"` is a `char *`. Writing to a literal directly is still an error. `__func__` is `const`.
+- `<assert.h>` no longer includes `<stdio.h>` and `<stdlib.h>`. Code that uses `printf` or `abort` has to include them itself.
 
 ### Added
 
@@ -55,6 +56,8 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Including `<assert.h>` again after defining or undefining `NDEBUG` switches `assert` off or on.
+- A failed `assert` prints the file, line, function and expression to stderr, as in `a.c:2: main: Assertion 'x == 1' failed.` It printed only the expression, to stdout.
 - `L"a"` and `L'a'` have the type of `wchar_t` on Linux arm64, where it is unsigned.
 - `--safety=types` no longer reports reading one member of a union through a pointer after writing another through a pointer.
 - `-Wignored-features` no longer says that `_Atomic` is not atomic. Every access is atomic, in the VM and in native builds.

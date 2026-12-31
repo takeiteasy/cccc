@@ -284,6 +284,7 @@ static const struct {
     {"__builtin_tok_quote", "s? r@3*=4? r@3*=8? -"},
     {"__builtin_tok_quote_groups", "s? r@4*=4? r@4*=8? r@4*=8? - r@7*=12? r@7*=8? -"},
     // The standard streams are host handles the guest never dereferences.
+    {"__cccc_assert_fail", "s s - s"},
     {"__cccc_stderr", "> h"},
     {"__cccc_stdin", "> h"},
     {"__cccc_stdout", "> h"},

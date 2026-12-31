@@ -100,6 +100,7 @@ static const struct {
     // guest compile time -- same asymmetry the __cccc_fpclassify_* shims
     // above already document for FP_*.
     {"__cccc_flt_rounds", CCCC_SHIM_native_accessor___cccc_flt_rounds},
+    {"__cccc_assert_fail", CCCC_SHIM_native_accessor___cccc_assert_fail},
     // Behind issignaling/iseqsig. Bit patterns, since arithmetic on a
     // signaling NaN quiets it.
     {"__cccc_issignaling_f", CCCC_SHIM_native_accessor___cccc_issignaling_f},

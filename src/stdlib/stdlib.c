@@ -326,6 +326,13 @@ static long long wrap_abort(void) {
     abort();
 }
 
+static long long wrap_assert_fail(const char *expr, const char *file,
+                                  long long line, const char *func) {
+    dprintf(2, "%s:%d: %s: Assertion '%s' failed.\n", file, (int)line, func,
+            expr);
+    return wrap_abort();
+}
+
 // Wrapper for realloc that matches C11 semantics
 static void *cccc_realloc(void *ptr, size_t size) {
     if (size == 0) {
@@ -584,6 +591,7 @@ void register_stdlib_functions(VirtualMachine *vm) {
 
     // Process control
     cc_register_cfunc(vm, "abort", (void *)wrap_abort, 0, 0);
+    cc_register_cfunc(vm, "__cccc_assert_fail", (void *)wrap_assert_fail, 4, 0);
     cc_register_cfunc(vm, "exit", (void *)wrap_exit, 1, 0);
     cc_register_cfunc(vm, "_Exit", (void *)wrap__Exit, 1, 0);
     cc_register_cfunc(vm, "atexit", (void *)wrap_atexit, 1, 0);

@@ -244,7 +244,7 @@ CCCC provides the C23 library headers, `<dlfcn.h>` and a set of POSIX headers ov
 
 | Header | Status | Notes |
 |---|---|---|
-| `<assert.h>` | ✓ | |
+| `<assert.h>` | ✓ | A failure prints `a.c:2: main: Assertion 'x == 1' failed.` to stderr and aborts |
 | `<ctype.h>` | ✓ | Character classification and conversion. |
 | `<errno.h>` | ✓ | `errno` aliases the host's real per-thread errno via an accessor function (`#define errno (*__cccc_errno_ptr())`, same pattern as `stdin`/`stdout`/`stderr` in `<stdio.h>`), so a failing host-backed call (`fopen`, `strtol`, etc.) is actually observable from guest code. `EDOM` and `ERANGE` are fixed; `EILSEQ` and the POSIX `E*` codes take the host's values. [^n9] |
 | `<float.h>` | ✓ | Correct single-precision (`FLT_*`) values distinct from `DBL_*`/`LDBL_*`, and `FLT16_*` for `_Float16` from C23. [^n10] |
