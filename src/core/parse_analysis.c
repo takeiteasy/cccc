@@ -1316,8 +1316,7 @@ static void objsize_poison_scan(VirtualMachine *vm, Node *node, int depth) {
         objsize_poison_scan(vm, node_ctl(node)->init, depth + 1);
         objsize_poison_scan(vm, node_ctl(node)->inc, depth + 1);
         objsize_poison_scan(vm, node->body, depth + 1);
-        for (Node *a = node->args; a; a = a->next)
-            objsize_poison_scan(vm, a, depth + 1);
+        objsize_poison_scan(vm, node->args, depth + 1);
     }
 }
 
@@ -1537,8 +1536,7 @@ void mark_addr_escapes(Node *node, Obj *fn) {
         mark_addr_escapes(node_ctl(node)->init, fn);
         mark_addr_escapes(node_ctl(node)->inc, fn);
         mark_addr_escapes(node->body, fn);
-        for (Node *a = node->args; a; a = a->next)
-            mark_addr_escapes(a, fn);
+        mark_addr_escapes(node->args, fn);
     }
 }
 
@@ -1583,8 +1581,7 @@ void mark_nested_captures(Obj *fn, Node *node) {
         mark_nested_captures(fn, node_atom(node)->cas_addr);
         mark_nested_captures(fn, node_atom(node)->cas_old);
         mark_nested_captures(fn, node_atom(node)->cas_new);
-        for (Node *a = node->args; a; a = a->next)
-            mark_nested_captures(fn, a);
+        mark_nested_captures(fn, node->args);
     }
 }
 
@@ -1675,8 +1672,7 @@ static void collect_body_labels(Node *node, HashMap *map) {
         collect_body_labels(node_misc(node)->va_ap, map);
         collect_body_labels(node_misc(node)->va_last, map);
         collect_body_labels(node_misc(node)->va_src, map);
-        for (Node *a = node->args; a; a = a->next)
-            collect_body_labels(a, map);
+        collect_body_labels(node->args, map);
         for (Node *c = node_ctl(node)->case_next; c; c = node_ctl(c)->case_next)
             collect_body_labels(c->body, map);
         if (node_ctl(node)->default_case)
@@ -1718,8 +1714,7 @@ static void bind_free_label_refs(VirtualMachine *vm, Node *node, HashMap *map) {
         bind_free_label_refs(vm, node_misc(node)->va_last, map);
         bind_free_label_refs(vm, node_misc(node)->va_src, map);
         bind_free_label_refs(vm, node_asm(node)->asm_labels, map);
-        for (Node *a = node->args; a; a = a->next)
-            bind_free_label_refs(vm, a, map);
+        bind_free_label_refs(vm, node->args, map);
         for (Node *c = node_ctl(node)->case_next; c; c = node_ctl(c)->case_next)
             bind_free_label_refs(vm, c->body, map);
         if (node_ctl(node)->default_case)
@@ -1987,8 +1982,7 @@ static void nn_collect_assigned(Node *node, NNEnv *env) {
         nn_collect_assigned(node_ctl(node)->init, env);
         nn_collect_assigned(node_ctl(node)->inc, env);
         nn_collect_assigned(node->body, env);
-        for (Node *a = node->args; a; a = a->next)
-            nn_collect_assigned(a, env);
+        nn_collect_assigned(node->args, env);
     }
 }
 
@@ -2287,9 +2281,8 @@ static bool nn_precise_ok(Node *node, bool in_switch) {
             return false;
         if (!nn_precise_ok(node->body, in_switch))
             return false;
-        for (Node *a = node->args; a; a = a->next)
-            if (!nn_precise_ok(a, in_switch))
-                return false;
+        if (!nn_precise_ok(node->args, in_switch))
+            return false;
     }
     return true;
 }
@@ -2711,8 +2704,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
                 continue;
 
             case ND_FUNCALL:
-                for (Node *a = node->args; a; a = a->next)
-                    nn_walk(ctx, a, env);
+                nn_walk(ctx, node->args, env);
                 nn_check_call_args(ctx, env, node);
                 continue;
 
@@ -2774,8 +2766,7 @@ static void nn_walk(NNCtx *ctx, Node *node, NNEnv *env) {
         nn_walk(ctx, node_ctl(node)->init, env);
         nn_walk(ctx, node_ctl(node)->inc, env);
         nn_walk(ctx, node->body, env);
-        for (Node *a = node->args; a; a = a->next)
-            nn_walk(ctx, a, env);
+        nn_walk(ctx, node->args, env);
     }
 }
 
@@ -2870,9 +2861,8 @@ static bool nn_returns_null_walk(VirtualMachine *vm, Node *node) {
             return true;
         if (nn_returns_null_walk(vm, node->body))
             return true;
-        for (Node *a = node->args; a; a = a->next)
-            if (nn_returns_null_walk(vm, a))
-                return true;
+        if (nn_returns_null_walk(vm, node->args))
+            return true;
     }
     return false;
 }
@@ -2948,9 +2938,8 @@ static bool nn_all_returns_null_walk(VirtualMachine *vm, Node *node) {
             return false;
         if (!nn_all_returns_null_walk(vm, node->body))
             return false;
-        for (Node *a = node->args; a; a = a->next)
-            if (!nn_all_returns_null_walk(vm, a))
-                return false;
+        if (!nn_all_returns_null_walk(vm, node->args))
+            return false;
     }
     return true;
 }

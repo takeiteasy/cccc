@@ -249,8 +249,7 @@ static void epoch_scan_walk(VirtualMachine *vm, EpochScan *s, Node *node,
         epoch_scan_walk(vm, s, node_atom(node)->atomic_expr, inner);
         epoch_scan_walk(vm, s, node_misc(node)->va_ap, inner);
         epoch_scan_walk(vm, s, node_misc(node)->va_src, inner);
-        for (Node *a = node->args; a; a = a->next)
-            epoch_scan_walk(vm, s, a, inner);
+        epoch_scan_walk(vm, s, node->args, inner);
     }
 }
 

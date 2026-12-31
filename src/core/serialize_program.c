@@ -2963,8 +2963,7 @@ static void collect_nested_refs(VirtualMachine *vm, SerializeContext *ctx,
         collect_nested_refs(vm, ctx, fn, node_atom(node)->cas_addr);
         collect_nested_refs(vm, ctx, fn, node_atom(node)->cas_old);
         collect_nested_refs(vm, ctx, fn, node_atom(node)->cas_new);
-        for (Node *a = node->args; a; a = a->next)
-            collect_nested_refs(vm, ctx, fn, a);
+        collect_nested_refs(vm, ctx, fn, node->args);
     }
 }
 

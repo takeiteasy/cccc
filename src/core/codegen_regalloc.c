@@ -811,8 +811,7 @@ static void promo_scan_node(PromoScan *s, Node *node, int loop_depth) {
         promo_scan_node(s, node_atom(node)->atomic_expr, d);
         promo_scan_node(s, node_misc(node)->va_ap, d);
         promo_scan_node(s, node_misc(node)->va_src, d);
-        for (Node *a = node->args; a; a = a->next)
-            promo_scan_node(s, a, d);
+        promo_scan_node(s, node->args, d);
     }
 }
 
