@@ -216,6 +216,7 @@ Pc emit_stktag(VirtualMachine *vm, long long offset, long long size,
                int align_log, int scope);
 void emit_frame_exit(VirtualMachine *vm);
 bool is_union_member_access(Node *node);
+void emit_union_share(VirtualMachine *vm, Node *node, int reg);
 void emit_chki(VirtualMachine *vm, long long offset);
 void emit_marki(VirtualMachine *vm, long long offset);
 void emit_mem_shadow(VirtualMachine *vm, int mode);

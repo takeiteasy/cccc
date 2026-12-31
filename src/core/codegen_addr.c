@@ -899,6 +899,25 @@ bool is_union_member_access(Node *node) {
            node->lhs->ty->kind == TY_UNION;
 }
 
+// The address of `node` is in `reg` and leaves the expression: a pointer to a
+// union member may read what a pointer to another member wrote.
+void emit_union_share(VirtualMachine *vm, Node *node, int reg) {
+    if (!(vm->flags & CCCC_TYPE_CHECKS) || addr_is_local_frame(vm, node))
+        return;
+    long long offset = 0, start = 0;
+    Type     *shared = NULL;
+    for (; node->kind == ND_MEMBER; node = node->lhs) {
+        offset += node->member->offset;
+        if (is_union_member_access(node)) {
+            shared = node->lhs->ty;
+            start  = offset;
+        }
+    }
+    if (shared && shared->size > 0)
+        emit_rri(vm, CHKT3, reg, CHKT3_MODE_SHARE,
+                 (long long)shared->size << 32 | start);
+}
+
 void emit_chki(VirtualMachine *vm, long long offset) {
     emit(vm, CHKI);
     emit_i64(vm, offset);

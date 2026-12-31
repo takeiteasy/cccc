@@ -18,6 +18,7 @@
 */
 
 #include "./codegen_internal.h"
+#include "./safety.h"
 
 // ========== FFI Helper ==========
 
@@ -238,6 +239,33 @@ GlobalLabelEntry *global_label_map  = NULL;
 int               num_global_labels = 0;
 int               global_labels_cap = 0;
 
+// The outermost union that holds byte `*at` of a `ty`; `*at` becomes the byte
+// within it.
+static Type *union_around(Type *ty, long long *at) {
+    while (*at >= 0 && *at < ty->size) {
+        if (ty->kind == TY_UNION)
+            return ty;
+        if (ty->kind == TY_ARRAY) {
+            ty = ty->base;
+            if (ty->size > 0)
+                *at %= ty->size;
+            continue;
+        }
+        if (ty->kind != TY_STRUCT)
+            break;
+        Member *in = NULL;
+        for (Member *m = type_agg(ty)->members; m; m = m->next)
+            if (!m->is_bitfield && *at >= m->offset &&
+                *at < m->offset + m->ty->size)
+                in = m;
+        if (!in)
+            break;
+        *at -= in->offset;
+        ty   = in->ty;
+    }
+    return NULL;
+}
+
 // `index` of `prog` is built on the first relocation.
 static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
                          GlobalIndex *index) {
@@ -377,8 +405,14 @@ static void relocate_var(VirtualMachine *vm, Obj *var, Obj *prog,
             segment       = 0;
             target_offset = target->offset;
             value = (long long)(vm->data_seg + target_offset + rel->addend);
-            if (cc_is_weak_undefined(vm, target))
+            if (cc_is_weak_undefined(vm, target)) {
                 value = rel->addend;
+            } else if (vm->flags & CCCC_TYPE_CHECKS) {
+                long long at     = rel->addend;
+                Type     *shared = union_around(target->ty, &at);
+                if (shared)
+                    cc_safety_share(vm, (char *)value - at, shared->size);
+            }
         }
 
         long long slot_offset = var->offset + rel->offset;

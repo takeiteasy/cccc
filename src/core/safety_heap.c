@@ -13,7 +13,7 @@
 // heap is full (cc_safety_reclaim).
 #define QUARANTINE_BYTES ((size_t)1 << 20)
 
-static void shadow_clear(VirtualMachine *vm, const void *p, size_t len);
+static void shadow_reset(VirtualMachine *vm, const void *p, size_t len);
 
 static void quarantine_push(VirtualMachine *vm, void *p) {
     typeof(vm->quarantine) *q = &vm->quarantine;
@@ -49,7 +49,7 @@ bool cc_safety_reclaim(VirtualMachine *vm) {
 
 // The program released a block: give it back, or hold it as freed.
 void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
-    shadow_clear(vm, info->base, info->size);
+    shadow_reset(vm, info->base, info->size);
     if (info->kind != ALLOC_KIND_USER ||
         !(vm->flags & CCCC_UAF_DETECTION)) {
         heap_alloc_free(vm->heap_alloc, info->base);
@@ -68,7 +68,7 @@ void cc_safety_release(VirtualMachine *vm, const HeapBlockInfo *info) {
 void cc_safety_release_frame(VirtualMachine *vm, void *p) {
     HeapBlockInfo info;
     if (vm->heap_shadow && heap_alloc_find(vm->heap_alloc, p, &info))
-        shadow_clear(vm, info.base, info.size);
+        shadow_reset(vm, info.base, info.size);
     heap_alloc_free(vm->heap_alloc, p);
 }
 
@@ -110,6 +110,10 @@ int cc_safety_chkp3_heap(VirtualMachine *vm, long long ptr) {
 
 // ---- types: one TypeKind byte per heap and global byte ----
 
+// The stamp of a union whose members are reached through pointers: any type
+// goes, until the block is freed.
+#define SHADOW_SHARED 0xFF
+
 // The shadow bytes of [p, p+len), or NULL when the range is not wholly inside
 // the heap or the globals (stack addresses are never tracked).
 static unsigned char *shadow_at(VirtualMachine *vm, const void *p, size_t len,
@@ -130,12 +134,35 @@ static unsigned char *shadow_at(VirtualMachine *vm, const void *p, size_t len,
     return NULL;
 }
 
-static void shadow_clear(VirtualMachine *vm, const void *p, size_t len) {
-    if (!vm->heap_shadow && !vm->data_shadow)
-        return;
+static void shadow_reset(VirtualMachine *vm, const void *p, size_t len) {
     unsigned char *s = shadow_at(vm, p, len, false);
     if (s)
         memset(s, 0, len);
+}
+
+static bool any_shared(const unsigned char *s, size_t len) {
+    return memchr(s, SHADOW_SHARED, len) != NULL;
+}
+
+static void shadow_fill(unsigned char *s, int stamp, size_t len) {
+    if (!any_shared(s, len)) {
+        memset(s, stamp, len);
+        return;
+    }
+    for (size_t i = 0; i < len; i++)
+        s[i] = s[i] == SHADOW_SHARED ? SHADOW_SHARED : (unsigned char)stamp;
+}
+
+static void shadow_clear(VirtualMachine *vm, const void *p, size_t len) {
+    unsigned char *s = shadow_at(vm, p, len, false);
+    if (s)
+        shadow_fill(s, 0, len);
+}
+
+void cc_safety_share(VirtualMachine *vm, const void *p, size_t len) {
+    unsigned char *s = shadow_at(vm, p, len, true);
+    if (s)
+        memset(s, SHADOW_SHARED, len);
 }
 
 // A host call may write through any pointer it is given.
@@ -156,16 +183,29 @@ static void shadow_copy(VirtualMachine *vm, void *dst, const void *src,
                         size_t len) {
     unsigned char *d = shadow_at(vm, dst, len, false);
     unsigned char *s = shadow_at(vm, src, len, false);
-    if (d && s)
+    if (d && !s)
+        shadow_fill(d, 0, len);
+    if (!d || !s)
+        return;
+    if (!any_shared(d, len) && !any_shared(s, len)) {
         memmove(d, s, len);
-    else if (d)
-        memset(d, 0, len);
+        return;
+    }
+    bool forward = d <= s;
+    for (size_t n = 0; n < len; n++) {
+        size_t i = forward ? n : len - 1 - n;
+        if (d[i] != SHADOW_SHARED)
+            d[i] = s[i] == SHADOW_SHARED ? 0 : s[i];
+    }
 }
 
 // A block that moved keeps its stamps.
 void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
                            size_t len) {
-    shadow_copy(vm, dst, src, len);
+    unsigned char *d = shadow_at(vm, dst, len, false);
+    unsigned char *s = shadow_at(vm, src, len, false);
+    if (d && s)
+        memmove(d, s, len);
 }
 
 static const char *const type_names[] = {
@@ -209,6 +249,11 @@ static int op_chkt3(VirtualMachine *vm) {
     long long ptr = vm->regs[rs];
     if (ptr == 0 || size == 0)
         return 0;
+    if (mode == CHKT3_MODE_SHARE) {
+        cc_safety_share(vm, (char *)ptr - (imm & 0xFFFFFFFF),
+                        (size_t)(imm >> 32));
+        return 0;
+    }
     if (mode == CHKT3_MODE_CLEAR) {
         shadow_clear(vm, (void *)ptr, size);
         return 0;
@@ -233,11 +278,11 @@ static int op_chkt3(VirtualMachine *vm) {
     if (!s)
         return 0;
     if (mode == CHKT3_MODE_STAMP) {
-        memset(s, kind, size);
+        shadow_fill(s, kind, size);
         return 0;
     }
     unsigned char actual = s[0];
-    if (actual == 0)
+    if (actual == 0 || actual == SHADOW_SHARED)
         return 0;
     for (size_t i = 1; i < size; i++)
         if (s[i] != actual)

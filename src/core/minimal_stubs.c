@@ -105,6 +105,10 @@ void cc_safety_clear_host_args(VirtualMachine *vm, const long long *args,
     (void)vm, (void)args, (void)n;
 }
 
+void cc_safety_share(VirtualMachine *vm, const void *p, size_t len) {
+    (void)vm, (void)p, (void)len;
+}
+
 void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
                            size_t len) {
     (void)vm, (void)dst, (void)src, (void)len;

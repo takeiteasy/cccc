@@ -642,6 +642,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
             if (node->lhs->kind == ND_DEREF && !node->is_rmw_temp_addr)
                 node->lhs->no_deref_access = true;
             gen_addr(vm, node->lhs, dest_reg);
+            if (!node->is_rmw_temp_addr)
+                emit_union_share(vm, node->lhs, dest_reg);
             // Track an explicit `&local` for --safety=arith.
             if (node->lhs->kind == ND_VAR && node->lhs->var->is_local &&
                 !node->lhs->var->is_block_var && !node->rmw_addr_feeds_temp &&
@@ -1576,6 +1578,8 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
                     node->ty->kind != TY_UNION) {
                     emit_lvalue_load(vm, node, node->ty, dest_reg, r_addr,
                                      !local_frame);
+                } else if (node->ty->kind == TY_ARRAY) {
+                    emit_union_share(vm, node, r_addr);
                 }
             }
             vm->compiler.in_union_member_access = saved_union_flag;

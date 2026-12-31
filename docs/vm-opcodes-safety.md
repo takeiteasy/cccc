@@ -16,9 +16,9 @@ Every safety opcode is declared `XS(...)` in `OPS_X` and shares one label, `op_s
 | `CHKBS` | A scaled offset against a compile-time array size | `bounds` |
 | `CHKA3` | Alignment of an address | `alignment` |
 | `MARKP`, `CHKPA` | Record the object a pointer points at; check arithmetic against it | `arith` |
-| `CHKT3` | Effective type: check, stamp, clear, copy or set a range | `types` |
+| `CHKT3` | Effective type: check, stamp, clear, copy, set or share a range | `types` |
 
-`CHKT3` carries a mode: check on a load, stamp on a store, clear for a union member store, and copy or clear after `MCPY` and `MSET`. The shadow is one byte per heap and global byte, allocated on first use.
+`CHKT3` carries a mode: check on a load, stamp on a store, clear for a union member store, copy or clear after `MCPY` and `MSET`, and share when the address of a union member is taken: shared bytes are not checked again until their memory is freed. The shadow is one byte per heap and global byte, allocated on first use.
 
 ## Race checks
 

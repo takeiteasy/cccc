@@ -31,5 +31,6 @@ bool cc_safety_reclaim(VirtualMachine *vm);
 void cc_safety_release_frame(VirtualMachine *vm, void *p);
 void cc_safety_heap_destroy(VirtualMachine *vm);
 void cc_safety_clear_host_args(VirtualMachine *vm, const long long *args, int n);
+void cc_safety_share(VirtualMachine *vm, const void *p, size_t len);
 void cc_safety_shadow_copy(VirtualMachine *vm, void *dst, const void *src,
                            size_t len);

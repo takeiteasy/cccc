@@ -14,7 +14,7 @@ float f = *(float *)p;    // TYPE MISMATCH DETECTED
 |---|---|
 | `char` and `void *` | Any object can be read through them; a `char` store clears the type of the bytes |
 | Pointers | Pointer reads and writes are not checked for pointee type |
-| Unions | Access through union members is never checked or stamped |
+| Unions | Access through union members is never checked or stamped. Taking the address of a member, or using an array member, ends the checks for that union until its memory is freed |
 | Copies | `memcpy`, `memmove` and `realloc` carry the types across; `memset` clears them |
 | Host calls | A call into a host library that receives a pointer clears the types it can reach, so the checks are conservative around libc |
 | Stack | Locals are not tracked |

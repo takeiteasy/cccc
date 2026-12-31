@@ -400,6 +400,7 @@ typedef enum {
     CHKT3_MODE_CLEAR = 2,
     CHKT3_MODE_MCPY  = 3, // after MCPY: copy the stamps
     CHKT3_MODE_MSET  = 4, // after MSET: forget the stamps
+    CHKT3_MODE_SHARE = 5, // a union whose member has its address taken
 } Chkt3Mode;
 
 typedef enum {
