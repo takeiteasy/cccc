@@ -10,7 +10,7 @@
     AssertEq("\377"[0], -1);
     AssertEq(u"\xffff"[0], 0xffff);
     AssertTrue(U"\xffffffff"[0] == 0xffffffff);
-    AssertEq(L'\xffffffff', -1);
+    AssertTrue(L'\xffffffff' == (typeof(L'a'))-1);
 }
 [[cccc::test]] void test_joined_with_wide(void) {
     AssertEq(("\x1ff" L"")[0], 0x1ff);
