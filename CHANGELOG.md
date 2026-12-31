@@ -29,6 +29,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A use after free has one report, `USE-AFTER-FREE DETECTED`, at every level.
 - `_Alignas` on a parameter, a typedef, a function or a `register` variable is an error, as in clang and gcc. It was accepted, and on a parameter it did nothing. `__attribute__((aligned(N)))` may still stand there.
 - A nested function in a body quoted outside `WithFn(fn)` that uses variables of the body or of `fn` is an error. With parameters it read garbage, and native builds refused it.
+- `auto` and `__auto_type` refuse a bit-field as the initializer. `s.b + 0` works.
 - A negative array length and an array over 2 GiB are errors. The length was treated as missing, or cut to 32 bits.
 
 ### Added

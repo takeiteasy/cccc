@@ -222,6 +222,9 @@ Node *declaration(VirtualMachine *vm, Token **rest, Token *tok, Type *basety,
             Token *eq_tok    = tok;
             Node  *init_expr = assign(vm, &tok, tok->next);
             add_type(vm, init_expr);
+            cc_reject_bitfield_operand(
+                vm, eq_tok->next, init_expr,
+                attr->is_gnu_auto_type ? "__auto_type" : "auto");
             cc_reject_dependent(vm, init_expr);
             Type *deduced =
                 auto_declared_type(vm, ty, auto_deduced_type(vm, init_expr->ty));

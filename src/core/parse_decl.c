@@ -1769,6 +1769,9 @@ Token *global_variable(VirtualMachine *vm, Token *tok, Type *basety,
             Token *probe_tok = tok->next;
             Node  *probe     = assign(vm, &probe_tok, probe_tok);
             add_type(vm, probe);
+            cc_reject_bitfield_operand(
+                vm, eq_tok->next, probe,
+                attr->is_gnu_auto_type ? "__auto_type" : "auto");
             cc_reject_dependent(vm, probe);
             Type *deduced =
                 auto_declared_type(vm, ty, auto_deduced_type(vm, probe->ty));
