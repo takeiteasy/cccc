@@ -9,13 +9,16 @@ bad() {
     n=$((n + 1))
     cat >"bad$n.c" <<EOF2
 #pragma cccc comptime include <cccc/reflection.h>
-typedef struct { int x; } P;
+typedef struct { int x; int bits : 3; } P;
+static P gp;
+static P mk(void) { return gp; }
 typedef enum { A, B } E;
 typedef int I16 __attribute__((aligned(16)));
 typedef int Fn(void);
 struct Inc;
 [[cccc::comptime]] int cv = 1;
 [[cccc::comptime]] struct { int w; } cs = { 2 };
+[[cccc::comptime]] Node *rv(void) { return MakeIntLiteral(1); }
 [[cccc::comptime]] void gen(void) {
     Obj *fn = MakeFunction("f", GetType("int"));
     FnAddParam(fn, "p", GetType("int"));
@@ -63,6 +66,16 @@ bad 'MakeSwitch(none);' 'MakeSwitch: condition is NULL'
 bad 'MakeLocalVar("v", NULL);' 'MakeLocalVar: type is NULL'
 bad 'MakeLocalVarUnique(NULL);' 'MakeLocalVarUnique: type is NULL'
 bad 'MakeAssign(none, one);' 'MakeAssign: target is NULL'
+rvalue='cannot take the address of an rvalue'
+bad 'MakeUnary(NK_ADDR, Quote("mk()"));' "MakeUnary: $rvalue"
+bad 'MakeUnary(NK_ADDR, MakeMember(Quote("mk()"), "x"));' "MakeUnary: $rvalue"
+bad 'MakeUnary(NK_ADDR, Quote("({ gp; })"));' "MakeUnary: $rvalue"
+bad 'MakeUnary(NK_ADDR, one);' "MakeUnary: $rvalue"
+bad 'MakeUnary(NK_ADDR, Quote("gp.bits"));' 'MakeUnary: cannot take address of bitfield'
+bad 'FnSetBody(fn, MakeReturn(MakeUnary(NK_ADDR, Quote("rv()"))));' "$rvalue"
+bad 'FnSetBody(fn, MakeReturn(MakeUnary(NK_ADDR, Quote("(1, rv())"))));' "$rvalue"
+bad 'MakeAssign(Quote("mk()"), one);' 'MakeAssign: expression is not assignable'
+bad 'FnSetBody(fn, MakeReturn(MakeAssign(Quote("rv()"), one)));' 'expression is not assignable'
 bad 'MakeAssign(one, none);' 'MakeAssign: value is NULL'
 bad 'MakeMember(none, "x");' 'MakeMember: object is NULL'
 bad 'MakeMember(MakeLocalVar("s", GetType("P")), "nope");' 'MakeMember: object is not a struct or union with that member'

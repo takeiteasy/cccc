@@ -121,9 +121,9 @@ that receives it.
 | `QuoteN(tmpl, nodes, count)` | Array-form `Quote`; validates the splice count; `nodes` may be NULL only when `count` is 0 |
 | `NodeList(arr, count)` | Build a `->next`-linked node chain from an array for use as a `$@k` splice argument; none of the `count` nodes may be NULL |
 | `MakeBinary(op, l, r)` | Binary expression |
-| `MakeUnary(op, operand)` | Unary expression |
+| `MakeUnary(op, operand)` | Unary expression. `NK_ADDR` takes only what `&` takes: for the result of a call, assign it to a `MakeLocalVarUnique(ty)` first |
 | `MakeCast(expr, ty)` | Cast expression |
-| `MakeAssign(target, value)` | Assignment expression |
+| `MakeAssign(target, value)` | Assignment expression; an error unless `target` can be assigned to |
 | `MakeMember(obj, name)` | Struct/union member expression, with its type |
 | `MakeSubscript(arr, idx)` | Array subscript expression (`arr[idx]`) |
 | `CompoundLiteral(ty, ...)` | Positional compound literal; stack-local in function scope, static global outside `WithFn` |

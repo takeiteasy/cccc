@@ -256,6 +256,8 @@ bool cc_expr_contains_macro_call(Node *node);
  @return The expanded node, or `node` unchanged if it has no macro call.
 */
 Node *cc_expand_const_macro_calls(VirtualMachine *vm, Node *node);
+// Whether `n`, or the object it is a member of, is an unexpanded macro call.
+bool cc_awaits_expansion(Node *n);
 
 /*!
  @brief Finalize global variable initializers that were deferred due to macro

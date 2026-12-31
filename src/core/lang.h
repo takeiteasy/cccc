@@ -912,6 +912,8 @@ void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg);
 void check_assignable(VirtualMachine *vm, Node *n);
 enum { LV_NO_BITFIELD = 1, LV_TEMP_COMMA = 2, LV_NO_ARRAY = 4 };
 bool node_is_lvalue(Node *n, int flags);
+// Why ND_ADDR or ND_ASSIGN (`kind`) cannot apply to `operand`, or NULL.
+const char *cc_lvalue_problem(NodeKind kind, Node *operand);
 Type *vla_of(VirtualMachine *vm, Type *base, Node *expr);
 // true if ty is TY_VLA, or a chain of TY_PTR/TY_ARRAY whose
 // eventual base is TY_VLA (e.g. `int (*)[n]`) -- used to detect a local

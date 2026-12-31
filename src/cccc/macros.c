@@ -4995,6 +4995,12 @@ Node *__builtin_macroexpand(Node *node) {
 static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
                             bool stmt_pos);
 
+bool cc_awaits_expansion(Node *n) {
+    while (n && (n->kind == ND_MEMBER || n->kind == ND_COMMA))
+        n = n->kind == ND_COMMA ? n->rhs : n->lhs;
+    return n && n->kind == ND_MACRO_CALL;
+}
+
 static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
                             bool stmt_pos) {
     if (!node)
@@ -5146,8 +5152,16 @@ static Node *transform_node(VirtualMachine *vm, Node *node, int depth,
     // statement-list position for a bare macro call (a macro call parsed as
     // a statement is always wrapped in ND_EXPR_STMT, handled above), so all
     // pass stmt_pos=false.
-    node->lhs  = transform_node(vm, node->lhs, depth, false);
-    node->rhs  = transform_node(vm, node->rhs, depth, false);
+    bool unchecked = (node->kind == ND_ADDR || node->kind == ND_ASSIGN) &&
+                     cc_awaits_expansion(node->lhs);
+    node->lhs      = transform_node(vm, node->lhs, depth, false);
+    if (unchecked) {
+        add_type(vm, node->lhs);
+        const char *problem = cc_lvalue_problem(node->kind, node->lhs);
+        if (problem)
+            error_tok(vm, node->lhs->tok, "%s", problem);
+    }
+    node->rhs = transform_node(vm, node->rhs, depth, false);
     node_ctl_mut(vm, node)->cond =
         transform_node(vm, node_ctl(node)->cond, depth, false);
     node_ctl_mut(vm, node)->then =

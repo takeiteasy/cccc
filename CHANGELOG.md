@@ -43,6 +43,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 - A float converted to an integer type it does not fit becomes the nearest value of that type, and NaN becomes 0, in the VM, in native builds and in constants. C leaves this undefined. `(int)5e9` was 705032704 and `(unsigned char)-1.0` was 255; they are 2147483647 and 0. Conversions between vectors keep the host's result.
 - `-3` stops a program at such a conversion, through the new detector `float-cast`. `--safety=-float-cast` turns it off.
 - **Array builders:** `MakeArray` and `InitArray` refuse the element types that a written array refuses: functions, incomplete types, and types whose size is not a multiple of their alignment.
+- **Address of a value in a macro:** `MakeUnary(NK_ADDR, x)` is an error when `x` is the result of a call, a member of one, a statement expression or a bit-field, as for a written `&x`. Some of these worked in the VM and gave C that no compiler accepts. `MakeAssign` refuses a target that cannot be assigned to.
 
 ### Added
 

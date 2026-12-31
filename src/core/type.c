@@ -1154,6 +1154,19 @@ bool node_is_lvalue(Node *n, int flags) {
     }
 }
 
+const char *cc_lvalue_problem(NodeKind kind, Node *operand) {
+    bool is_addr = kind == ND_ADDR;
+    // The address goes to the last operand, where C has none for `(a, b)`.
+    while (is_addr && operand->kind == ND_COMMA)
+        operand = operand->rhs;
+    if (!node_is_lvalue(operand, LV_TEMP_COMMA))
+        return is_addr ? "cannot take the address of an rvalue"
+                       : "expression is not assignable";
+    if (is_addr && !node_is_lvalue(operand, LV_TEMP_COMMA | LV_NO_BITFIELD))
+        return "cannot take address of bitfield";
+    return NULL;
+}
+
 void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg) {
     if (!node_is_lvalue(n, LV_TEMP_COMMA))
         error_tok(vm, n->tok, "%s", msg);

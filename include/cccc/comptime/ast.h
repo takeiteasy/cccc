@@ -541,7 +541,8 @@ Node *__builtin_ast_binary(NodeKind op, Node *left, Node *right);
  * @param op The operator kind (NK_NEG, NK_DEREF, ...).
  * @param operand The operand expression.
  * @return The unary expression node.
- * @details Convenience wrapper: MakeUnary(op, operand).
+ * @details NK_ADDR takes what `&` takes: the address of a call's result or of a
+ *          bit-field is an error. Convenience wrapper: MakeUnary(op, operand).
  */
 Node *__builtin_ast_unary(NodeKind op, Node *operand);
 

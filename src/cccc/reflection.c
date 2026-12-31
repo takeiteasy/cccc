@@ -2449,6 +2449,23 @@ Node *__builtin_ast_binary(NodeKind op, Node *left, Node *right) {
     return node;
 }
 
+// The operand of ND_ADDR and the target of ND_ASSIGN must be an lvalue. What a
+// macro call gives is checked when it is expanded (transform_node).
+static void require_lvalue(VirtualMachine *vm, NodeKind kind, Node *n) {
+    add_type(vm, n);
+    const char *problem =
+        cc_awaits_expansion(n) ? NULL : cc_lvalue_problem(kind, n);
+    if (!problem)
+        return;
+    char msg[160];
+    snprintf(msg, sizeof msg, "%s: %s%s",
+             kind == ND_ADDR ? "MakeUnary" : "MakeAssign", problem,
+             kind == ND_ADDR
+                 ? "; assign it to a variable from MakeLocalVarUnique first"
+                 : "");
+    reflect_link_error(vm, msg);
+}
+
 CC_BUILTIN(__builtin_ast_unary, 2);
 Node *__builtin_ast_unary(NodeKind op, Node *operand) {
     VirtualMachine *vm = __builtin_current_vm;
@@ -2459,6 +2476,8 @@ Node *__builtin_ast_unary(NodeKind op, Node *operand) {
     Node *lanes = vector_operation(vm, op, operand, NULL, operand->tok);
     if (lanes)
         return lanes;
+    if (op == ND_ADDR)
+        require_lvalue(vm, op, operand);
     Node *node = alloc_node(vm, op);
     node->lhs  = operand;
     if (op == ND_DEREF)
@@ -2871,6 +2890,7 @@ Node *__builtin_ast_assign(Node *target, Node *value) {
         return NULL;
     reflect_require(vm, target, "MakeAssign: target");
     reflect_require(vm, value, "MakeAssign: value");
+    require_lvalue(vm, ND_ASSIGN, target);
 
     Node *node = alloc_node(vm, ND_ASSIGN);
     node->lhs  = target;
