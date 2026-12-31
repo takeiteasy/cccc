@@ -1372,16 +1372,18 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
     // Not available before C99 — omitting it causes a natural undeclared-
     // identifier error if used in C89 mode.
     if (vm->compiler.c_std >= CCCC_STD_C99) {
-        char *fname                        = obj_display_name(fn);
-        push_scope(vm, "__func__", 8)->var = new_string_literal(
-            vm, fname, array_of(vm, ty_char, strlen(fname) + 1));
+        char *fname    = obj_display_name(fn);
+        Type *elem     = copy_type(vm, ty_char);
+        elem->is_const = true;
+        Type *ty       = array_of(vm, elem, strlen(fname) + 1);
+        push_scope(vm, "__func__", 8)->var = new_string_literal(vm, fname, ty);
 
         // [GNU] __FUNCTION__ and __PRETTY_FUNCTION__ (the same in C) are
         // yet other names of __func__.
-        push_scope(vm, "__FUNCTION__", 12)->var = new_string_literal(
-            vm, fname, array_of(vm, ty_char, strlen(fname) + 1));
-        push_scope(vm, "__PRETTY_FUNCTION__", 19)->var = new_string_literal(
-            vm, fname, array_of(vm, ty_char, strlen(fname) + 1));
+        push_scope(vm, "__FUNCTION__", 12)->var =
+            new_string_literal(vm, fname, ty);
+        push_scope(vm, "__PRETTY_FUNCTION__", 19)->var =
+            new_string_literal(vm, fname, ty);
     }
 
     Token *close_brace = NULL;

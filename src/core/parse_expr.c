@@ -267,7 +267,7 @@ static Node *overloaded_assign(VirtualMachine *vm, Node *call, bool yield_old) {
         reject_atomic_update(vm, tok);
     if (addr->kind == ND_COMMA) // addr_of_operand's copy of an rvalue
         error_tok(vm, tok, "expression is not assignable");
-    reject_rvalue(vm, lv, "expression is not assignable");
+    check_assignable(vm, lv);
     if (!is_compatible(unqualified(vm, call->ty), unqualified(vm, lv->ty)))
         error_tok(vm, tok,
                   "the operator returns a different type than the left "
@@ -545,7 +545,7 @@ Node *assign(VirtualMachine *vm, Token **rest, Token *tok) {
     Node *node = conditional(vm, &tok, tok);
 
     if (equal(tok, "=") || is_compound_assign(tok))
-        reject_rvalue(vm, node, "expression is not assignable");
+        check_assignable(vm, node);
 
     if (equal(tok, "=")) {
         Node *rhs = assign(vm, rest, tok->next);

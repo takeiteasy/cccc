@@ -375,10 +375,7 @@ Node *block_literal(VirtualMachine *vm, Token **rest, Token *tok) {
                 inferred = rets[i]->lhs->ty;
                 if ((inferred->kind == TY_ARRAY && !inferred->is_vector) ||
                     inferred->kind == TY_VLA)
-                    inferred = pointer_to(vm, rets[i]->lhs->kind == ND_VAR &&
-                                                  rets[i]->lhs->var->is_string_literal
-                                                  ? unqualified(vm, inferred->base)
-                                                  : inferred->base);
+                    inferred = pointer_to(vm, inferred->base);
                 else
                     inferred = atomic_value_type(vm, inferred);
                 // The bounds of what is returned may name the block's locals.

@@ -1514,7 +1514,6 @@ static Token *read_string_literal(VirtualMachine *vm, char *start,
     bool   is_utf8  = quote != start;
     Type  *elem     = copy_type(
         vm, is_utf8 && vm->compiler.c_std >= CCCC_STD_C23 ? ty_uchar : ty_char);
-    elem->is_const  = true;
     tok->bad_escape = marks.bad_escape;
     tok->big_escape = marks.big_escape;
     tok->bad_utf8   = is_utf8 && has_bad_utf8(quote + 1, end);

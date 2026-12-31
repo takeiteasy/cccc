@@ -407,7 +407,7 @@ Node *unary(VirtualMachine *vm, Token **rest, Token *tok) {
     if (equal(tok, "++") || equal(tok, "--")) {
         int   addend = equal(tok, "++") ? 1 : -1;
         Node *lhs    = unary(vm, rest, tok->next);
-        reject_rvalue(vm, lhs, "expression is not assignable");
+        check_assignable(vm, lhs);
         Node *one = new_num(vm, 1, tok);
         return to_assign(vm, addend == 1 ? new_add(vm, lhs, one, tok)
                                          : new_sub(vm, lhs, one, tok));
@@ -841,7 +841,7 @@ static Node *bitfield_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
 static Node *new_inc_dec(VirtualMachine *vm, Node *node, Token *tok,
                          int addend) {
     add_type(vm, node);
-    reject_rvalue(vm, node, "expression is not assignable");
+    check_assignable(vm, node);
     if (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION) {
         Node *one = new_num(vm, 1, tok);
         return to_assign_post(vm, addend > 0 ? new_add(vm, node, one, tok)

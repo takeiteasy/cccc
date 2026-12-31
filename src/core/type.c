@@ -1148,6 +1148,36 @@ void reject_rvalue(VirtualMachine *vm, Node *n, const char *msg) {
         error_tok(vm, n->tok, "%s", msg);
 }
 
+// Whether the lvalue `n` lies in a string literal, as `"a"[0]` does.
+static bool is_in_string_literal(Node *n) {
+    int depth = 0; // dereferences less address-of operators
+    for (;; n = n->kind == ND_COMMA ? n->rhs : n->lhs) {
+        switch (n->kind) {
+            case ND_DEREF:
+                depth++;
+                break;
+            case ND_ADDR:
+                depth--;
+                break;
+            case ND_ADD:
+            case ND_SUB:
+            case ND_CAST:
+            case ND_COMMA:
+                break;
+            case ND_VAR:
+                return depth == 1 && n->var->is_string_literal;
+            default:
+                return false;
+        }
+    }
+}
+
+void check_assignable(VirtualMachine *vm, Node *n) {
+    reject_rvalue(vm, n, "expression is not assignable");
+    if (is_in_string_literal(n))
+        error_tok(vm, n->tok, "cannot write to a string literal");
+}
+
 // Integer conversion rank (C23 6.3.1.1): by width, then a _BitInt below the
 // standard types and long long above long.
 static int get_integer_rank(Type *ty) {
@@ -1647,15 +1677,6 @@ static void warn_distinct_pointer_compare(VirtualMachine *vm, Node *node) {
              "comparison of distinct pointer types");
 }
 
-// The pointer an array operand converts to. A string literal is an array of
-// plain char, though its type here is const.
-static Type *decayed_array(VirtualMachine *vm, Node *arr) {
-    bool literal =
-        arr->kind == ND_VAR && arr->var && arr->var->is_string_literal;
-    return pointer_to(vm, literal ? unqualified(vm, arr->ty->base)
-                                  : arr->ty->base);
-}
-
 // Emit a -Wconversion / -Wsign-conversion / -Wfloat-conversion warning if the
 // implicit conversion from expr->ty to `to` is lossy.  Call this BEFORE
 // new_cast() so expr->ty is still the source type.
@@ -1686,7 +1707,7 @@ void warn_implicit_conversion(VirtualMachine *vm, Node *expr, Type *to,
     // An array or function operand converts to a pointer first.
     if ((to->kind == TY_PTR || (is_integer(to) && to->kind != TY_BOOL)) &&
         (from->kind == TY_ARRAY || from->kind == TY_VLA) && from->base) {
-        from = decayed_array(vm, expr);
+        from = pointer_to(vm, expr->ty->base);
     }
     else if ((to->kind == TY_PTR || to->kind == TY_BLOCK) &&
              from->kind == TY_FUNC)
@@ -2458,12 +2479,12 @@ void add_type(VirtualMachine *vm, Node *node) {
                 // integer-truncates a 64-bit pointer down to int.
                 Type *tp = !t_ptr ? NULL
                            : t->kind == TY_ARRAY
-                               ? decayed_array(vm, node_ctl(node)->then)
+                               ? pointer_to(vm, node_ctl(node)->then->ty->base)
                            : t->kind == TY_FUNC  ? pointer_to(vm, t)
                                                  : t;
                 Type *ep = !e_ptr ? NULL
                            : e->kind == TY_ARRAY
-                               ? decayed_array(vm, node_ctl(node)->els)
+                               ? pointer_to(vm, node_ctl(node)->els->ty->base)
                            : e->kind == TY_FUNC  ? pointer_to(vm, e)
                                                  : e;
                 Type *pty;
