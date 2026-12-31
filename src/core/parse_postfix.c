@@ -2604,6 +2604,212 @@ static Node *builtin_nan(VirtualMachine *vm, Token **rest, Token *tok,
     return node;
 }
 
+// A struct __cccc_va_list, which the VM's va_arg walks: the variadic arguments
+// left in registers were spilled below the frame pointer, the others are in
+// the caller's frame. src/stdlib/va_ffi_helper.h mirrors the first three
+// members. A native build folds sizeof(va_list) against this layout but uses
+// the host's, of at most 32 bytes; `__reserved` keeps the folded size larger.
+Type *cc_va_list_type(VirtualMachine *vm) {
+    Token *name = tokenize(vm, new_file(vm, "<built-in>", 1,
+                                        "reg_ptr stack_ptr reg_count "
+                                        "__reserved __cccc_va_list"));
+    Type  *bytes   = pointer_to(vm, ty_char);
+    Type  *types[] = {bytes, bytes, ty_int, array_of(vm, ty_char, 40)};
+    Type  *ty      = struct_type(vm);
+    Member **link  = &type_agg_mut(vm, ty)->members;
+    for (int i = 0; i < 4; i++, name = name->next) {
+        Member *m = arena_alloc(&vm->compiler.parser_arena, sizeof(Member));
+        memset(m, 0, sizeof(Member));
+        m->ty     = types[i];
+        m->tok    = name;
+        m->name   = name;
+        m->idx    = i;
+        m->align  = types[i]->align;
+        m->offset = ty->size;
+        ty->size += types[i]->size;
+        *link     = m;
+        link      = &m->next;
+    }
+    ty->align = 8;
+    ty->size  = align_to(ty->size, 8);
+    push_tag_scope(vm, name, ty);
+    return ty;
+}
+
+// By members: every pass and every reload makes the type anew.
+bool type_is_cccc_va_list(Type *ty) {
+    static const char *const names[] = {"reg_ptr", "stack_ptr", "reg_count",
+                                        "__reserved"};
+    static const TypeKind kinds[] = {TY_PTR, TY_PTR, TY_INT, TY_ARRAY};
+    if (!ty || ty->kind != TY_STRUCT)
+        return false;
+    Member *m = type_agg(ty)->members;
+    for (int i = 0; i < 4; i++, m = m->next)
+        if (!m || !m->name || !equal(m->name, (char *)names[i]) || !m->ty ||
+            m->ty->kind != kinds[i])
+            return false;
+    return !m;
+}
+
+// `list->member`, by the member's index.
+static Node *va_member(VirtualMachine *vm, Obj *list, int idx, Token *tok) {
+    Node *object = new_unary(vm, ND_DEREF, new_var_node(vm, list, tok), tok);
+    Node *node   = new_unary(vm, ND_MEMBER, object, tok);
+    node->member = type_agg(list->ty->base)->members;
+    while (idx--)
+        node->member = node->member->next;
+    return node;
+}
+
+static Node *va_set(VirtualMachine *vm, Obj *list, int idx, Node *value,
+                    Token *tok) {
+    return new_binary(vm, ND_ASSIGN, va_member(vm, list, idx, tok), value, tok);
+}
+
+static Node *va_frame(VirtualMachine *vm, int which, Token *tok) {
+    Node *node = new_node(vm, ND_VA_NAMED_COUNT, tok);
+    node->ty   = ty_int;
+    node->val  = which;
+    return node;
+}
+
+static void va_check(VirtualMachine *vm, Token *start, Node *ap) {
+    add_type(vm, ap);
+    if (ap->ty->kind != TY_ERROR && !type_is_cccc_va_list(ap->ty))
+        error_tok(vm, ap->tok, "'%.*s' needs a va_list", start->len,
+                  start->loc);
+}
+
+// `list = &ap`, so that `ap` is evaluated once.
+static Node *va_open(VirtualMachine *vm, Token *start, Token *tok, Obj **list) {
+    Node *ap = assign(vm, &tok, tok);
+    add_type(vm, ap);
+    *list = new_lvar(vm, "", 0, pointer_to(vm, unqualified(vm, ap->ty)));
+    return new_binary(vm, ND_ASSIGN, new_var_node(vm, *list, start),
+                      new_cast(vm, new_unary(vm, ND_ADDR, ap, start),
+                               (*list)->ty),
+                      start);
+}
+
+// The next argument's slot: `list->reg_count > 0 ? (list->reg_count -= 1,
+// list->reg_ptr -= 8, list->reg_ptr + 8) : (list->stack_ptr += 8,
+// list->stack_ptr - 8)`.
+static Node *va_slot(VirtualMachine *vm, Obj *list, Token *tok) {
+    enum { REG_PTR, STACK_PTR, REG_COUNT };
+#define STEP(member, n)                                                        \
+    va_set(vm, list, member,                                                   \
+           new_add(vm, va_member(vm, list, member, tok), new_num(vm, n, tok),  \
+                   tok),                                                       \
+           tok)
+#define AT(member, n)                                                          \
+    new_add(vm, va_member(vm, list, member, tok), new_num(vm, n, tok), tok)
+    Node *reg =
+        new_binary(vm, ND_COMMA, STEP(REG_PTR, -8), AT(REG_PTR, 8), tok);
+    reg = new_binary(vm, ND_COMMA, STEP(REG_COUNT, -1), reg, tok);
+    Node *stack =
+        new_binary(vm, ND_COMMA, STEP(STACK_PTR, 8), AT(STACK_PTR, -8), tok);
+#undef STEP
+#undef AT
+    Node *node = new_node(vm, ND_COND, tok);
+    node_ctl_mut(vm, node)->cond =
+        new_binary(vm, ND_LT, new_num(vm, 0, tok),
+                   va_member(vm, list, REG_COUNT, tok), tok);
+    node_ctl_mut(vm, node)->then = reg;
+    node_ctl_mut(vm, node)->els  = stack;
+    return node;
+}
+
+static Node *va_load(VirtualMachine *vm, Node *address, Type *ty, Token *tok) {
+    return new_unary(vm, ND_DEREF, new_cast(vm, address, pointer_to(vm, ty)),
+                     tok);
+}
+
+// __builtin_va_start(ap, last), __builtin_va_arg(ap, type),
+// __builtin_va_copy(dest, src) and __builtin_va_end(ap). The node returned is
+// what the VM runs; `va_form` and its operands are what a native build prints.
+// Those are parsed a second time, so that the two share no node.
+static Node *va_builtin(VirtualMachine *vm, Token **rest, Token *start) {
+    int form = equal(start, "__builtin_va_start")  ? VA_START
+               : equal(start, "__builtin_va_arg")  ? VA_ARG
+               : equal(start, "__builtin_va_copy") ? VA_COPY
+               : equal(start, "__builtin_va_end")  ? VA_END
+                                                   : VA_NONE;
+    if (form == VA_NONE)
+        return NULL;
+    Token *first = skip(vm, start->next, "("), *tok = first;
+    Node  *ap = assign(vm, &tok, tok), *last = NULL, *src = NULL, *impl;
+    Type  *type = NULL;
+    Obj   *list = NULL;
+    va_check(vm, start, ap);
+    if (form == VA_END) {
+        impl = new_cast(vm, new_num(vm, 0, start), ty_void);
+    } else if (form == VA_COPY) {
+        Token *second = skip(vm, tok, ",");
+        src           = assign(vm, &tok, second);
+        va_check(vm, start, src);
+        Node *dest = assign(vm, &first, first);
+        impl = new_binary(vm, ND_ASSIGN, dest, assign(vm, &second, second),
+                          start);
+        impl = new_cast(vm, impl, ty_void);
+    } else if (form == VA_START) {
+        if (equal(tok, ",")) {
+            last = assign(vm, &tok, tok->next);
+            add_type(vm, last);
+            // C23 ignores any further arguments.
+            for (int depth = 0; tok->kind != TK_EOF; tok = tok->next) {
+                if (equal(tok, "("))
+                    depth++;
+                else if (equal(tok, ")") && depth-- == 0)
+                    break;
+            }
+        } else if (vm->compiler.c_std < CCCC_STD_C23) {
+            error_tok(vm, start, "'va_start' needs the last named parameter "
+                                 "before C23");
+        }
+        Node *open  = va_open(vm, start, first, &list);
+        Node *frame = new_node(vm, ND_FRAME_ADDR, start);
+        frame->ty   = pointer_to(vm, ty_char);
+        Node *frame2 = new_node(vm, ND_FRAME_ADDR, start);
+        frame2->ty   = frame->ty;
+        impl = va_set(vm, list, 0,
+                      new_add(vm, frame, va_frame(vm, 0, start), start), start);
+        impl = new_binary(
+            vm, ND_COMMA, impl,
+            va_set(vm, list, 1,
+                   new_add(vm, frame2, va_frame(vm, 1, start), start), start),
+            start);
+        impl = new_binary(vm, ND_COMMA, impl,
+                          va_set(vm, list, 2, va_frame(vm, 2, start), start),
+                          start);
+        impl = new_cast(vm, new_binary(vm, ND_COMMA, open, impl, start),
+                        ty_void);
+    } else {
+        tok        = skip(vm, tok, ",");
+        type       = typename(vm, &tok, tok);
+        Node *open = va_open(vm, start, first, &list);
+        Node *slot = va_slot(vm, list, start);
+        if (type->kind == TY_FLOAT) // passed as a double
+            impl = va_load(vm, slot, ty_double, start);
+        else if (type->kind == TY_STRUCT || type->kind == TY_UNION ||
+                 is_complex(type)) // passed by address
+            impl = va_load(
+                vm, va_load(vm, slot, pointer_to(vm, ty_void), start), type,
+                start);
+        else
+            impl = va_load(vm, slot, type, start);
+        impl = new_binary(vm, ND_COMMA, open, impl, start);
+    }
+    *rest = skip(vm, tok, ")");
+    add_type(vm, impl);
+    NodeMisc *misc = node_misc_mut(vm, impl);
+    misc->va_form  = form;
+    misc->va_ap    = ap;
+    misc->va_last  = last;
+    misc->va_src   = src;
+    misc->va_type  = type;
+    return impl;
+}
+
 static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
     Token *start = tok;
 
@@ -2823,97 +3029,10 @@ static Node *primary(VirtualMachine *vm, Token **rest, Token *tok) {
         return cond ? e1 : e2;
     }
 
-    // __cccc_va_start(ap, last, impl) / __cccc_va_arg(ap, type, impl) /
-    // __cccc_va_copy(dest, src, impl) / __cccc_va_end(ap, impl) (ticket
-    //): internal-only builtins <stdarg.h>'s va_start/va_arg/va_copy/
-    // va_end macros desugar to, alongside their existing VM-ABI expansion
-    // (now passed as the trailing `impl` argument, unchanged from before
-    // this ticket -- still the sole thing VM codegen/comptime/reflection
-    // ever walk). `ap`/`last`/`type`/`src` are parsed a second,
-    // independent time here purely so the returned `impl` node can be
-    // stamped with enough annotation (Node.va_form et al, ast.h) for
-    // the serializer (src/core/serialize_stmt.c/src/serialize_expr.c) to
-    // print the real host <stdarg.h> form instead of walking `impl`'s
-    // VM-internal subtree under a native build. Never reached directly from
-    // user source -- only from these four macros' own expansion -- so no
-    // diagnostic-quality error text is needed for malformed input.
-    if (equal(tok, "__cccc_va_named_count") ||
-        equal(tok, "__cccc_va_canary_slots")) {
-        bool canary = equal(tok, "__cccc_va_canary_slots");
-        tok        = skip(vm, tok->next, "(");
-        *rest      = skip(vm, tok, ")");
-        Node *node = new_node(vm, ND_VA_NAMED_COUNT, start);
-        node->ty   = ty_int;
-        node->val  = canary; // 1: the slots FRMENT keeps for the stack canary
-        return node;
-    }
-
-    // `last` is absent in C23's one-argument va_start(ap): the form is then
-    // __cccc_va_start(ap, impl).
-    if (equal(tok, "__cccc_va_start")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ap   = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *last = assign(vm, &tok, tok);
-        Node *impl = NULL;
-        if (equal(tok, ",")) {
-            tok  = skip(vm, tok, ",");
-            impl = assign(vm, &tok, tok);
-        } else {
-            impl = last;
-            last = NULL;
-        }
-        *rest = skip(vm, tok, ")");
-        add_type(vm, ap);
-        if (last)
-            add_type(vm, last);
-        node_misc_mut(vm, impl)->va_form = VA_START;
-        node_misc_mut(vm, impl)->va_ap   = ap;
-        node_misc_mut(vm, impl)->va_last = last;
-        return impl;
-    }
-
-    if (equal(tok, "__cccc_va_arg")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ap   = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Type *type = typename(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *impl = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        add_type(vm, ap);
-        node_misc_mut(vm, impl)->va_form = VA_ARG;
-        node_misc_mut(vm, impl)->va_ap   = ap;
-        node_misc_mut(vm, impl)->va_type = type;
-        return impl;
-    }
-
-    if (equal(tok, "__cccc_va_copy")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *dest = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *src  = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *impl = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        add_type(vm, dest);
-        add_type(vm, src);
-        node_misc_mut(vm, impl)->va_form = VA_COPY;
-        node_misc_mut(vm, impl)->va_ap   = dest;
-        node_misc_mut(vm, impl)->va_src  = src;
-        return impl;
-    }
-
-    if (equal(tok, "__cccc_va_end")) {
-        tok        = skip(vm, tok->next, "(");
-        Node *ap   = assign(vm, &tok, tok);
-        tok        = skip(vm, tok, ",");
-        Node *impl = assign(vm, &tok, tok);
-        *rest      = skip(vm, tok, ")");
-        add_type(vm, ap);
-        node_misc_mut(vm, impl)->va_form = VA_END;
-        node_misc_mut(vm, impl)->va_ap   = ap;
-        return impl;
+    if (!strncmp(tok->loc, "__builtin_va_", 13)) {
+        Node *node = va_builtin(vm, rest, tok);
+        if (node)
+            return node;
     }
 
     if (equal(tok, "__builtin_compare_and_swap")) {

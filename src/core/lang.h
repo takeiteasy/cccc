@@ -925,6 +925,8 @@ Type *knr_param_passed_type(Obj *fn, Type *def_ty, Obj *param,
 bool type_has_unspecified_vla(Type *ty);
 Type *enum_type(VirtualMachine *vm);
 Type *struct_type(VirtualMachine *vm);
+Type *cc_va_list_type(VirtualMachine *vm);
+bool  type_is_cccc_va_list(Type *ty);
 Type *union_type(VirtualMachine *vm);
 Type *block_type(VirtualMachine *vm, Type *return_ty, Type *params);
 // size-aware block descriptor layout. A capture's slot is 8 bytes

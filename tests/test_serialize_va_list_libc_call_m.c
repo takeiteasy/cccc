@@ -1,5 +1,5 @@
 // CCCC_FLAGS: --emit=expanded
-// CCCC_EXPECT_STDOUT: __extension__ \(\{ va_list __cccc_va_fwd
+// CCCC_EXPECT_STDOUT: __extension__ \(\{ __builtin_va_list __cccc_va_fwd
 // CCCC_REJECT_STDOUT: reg_ptr
 // CCCC_REJECT_STDOUT: reg_count
 // CCCC_REJECT_STDOUT: stack_ptr

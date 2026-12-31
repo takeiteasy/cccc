@@ -56,6 +56,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- `__builtin_va_list`, `__builtin_va_start`, `__builtin_va_arg`, `__builtin_va_copy` and `__builtin_va_end` work without `<stdarg.h>`, and in quoted code. A list that is not a `va_list` is a clear error.
 - Including `<assert.h>` again after defining or undefining `NDEBUG` switches `assert` off or on.
 - A failed `assert` prints the file, line, function and expression to stderr, as in `a.c:2: main: Assertion 'x == 1' failed.` It printed only the expression, to stdout.
 - `L"a"` and `L'a'` have the type of `wchar_t` on Linux arm64, where it is unsigned.

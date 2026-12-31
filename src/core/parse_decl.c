@@ -2171,6 +2171,7 @@ bool libm_builtin_fold(int row, int variant, const double *a,
 }
 
 static void declare_builtin_functions(VirtualMachine *vm) {
+    cc_va_list_type(vm);
     Obj *prior_globals = vm->compiler.globals;
     // __builtin_alloca(size) -> void*, also what VLAs lower to
     Type *ty         = func_type(vm, pointer_to(vm, ty_void));

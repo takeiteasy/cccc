@@ -49,37 +49,6 @@
 // mutually recursive with serialize_stmt -- see the comment on its
 // definition, near ND_BLOCK below.
 
-// does `ty` name CCCC's own struct va_list (include/stdarg.h
-// reg_ptr/stack_ptr/reg_count/__reserved)? Matched structurally (member
-// names/kinds), not by typedef spelling -- a user's own `typedef va_list
-// mylist;` still forwards through this the same way a bare `va_list`
-// parameter does, where a name-based match would silently miss it.
-static bool member_named(Member *m, const char *name) {
-    if (!m || !m->name)
-        return false;
-    size_t len = strlen(name);
-    return m->name->len == (int)len && strncmp(m->name->loc, name, len) == 0;
-}
-
-bool type_is_cccc_va_list(Type *ty) {
-    if (!ty || ty->kind != TY_STRUCT || !type_agg(ty)->members)
-        return false;
-    Member *m = type_agg(ty)->members;
-    if (!member_named(m, "reg_ptr") || !m->ty || m->ty->kind != TY_PTR)
-        return false;
-    m = m->next;
-    if (!m || !member_named(m, "stack_ptr") || !m->ty || m->ty->kind != TY_PTR)
-        return false;
-    m = m->next;
-    if (!m || !member_named(m, "reg_count") || !m->ty || m->ty->kind != TY_INT)
-        return false;
-    m = m->next;
-    if (!m || !member_named(m, "__reserved") || !m->ty ||
-        m->ty->kind != TY_ARRAY)
-        return false;
-    return m->next == NULL;
-}
-
 // CCCC's own va_list (a plain struct, always genuinely by-value
 // since) is forwarded verbatim as a function parameter's *type* under
 // a native build -- the type name resolves correctly (the user's own `#include
@@ -737,8 +706,8 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 continue;
             char shimbuf[64];
             va_list_shim_param_name(shimbuf, sizeof shimbuf, param->name);
-            fprintf(f, "    va_list %s; va_copy(%s, %s);\n", param->name,
-                    param->name, shimbuf);
+            fprintf(f, "    __builtin_va_list %s; __builtin_va_copy(%s, %s);\n",
+                    param->name, param->name, shimbuf);
         }
 
         // A K&R parameter taken at its promoted type (see

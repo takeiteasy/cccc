@@ -804,10 +804,11 @@ typedef enum {
                    // for the thread fence; ty = void. No opcode -- see
                    // codegen_expr.c's ND_FENCE case for why.
     ND_VA_NAMED_COUNT =
-        62, // __cccc_va_named_count() (<stdarg.h>'s va_start): int leaf that
-            // codegen replaces with the length of the enclosing function's
-            // parameter list -- resolved there, not at parse time, so it is
-            // right under quote templates and reflection-built bodies.
+        62, // An int that va_start takes from the frame: val = 0 for the
+            // offset of the first variadic argument spilled from a register,
+            // 1 for that of the first one on the stack, 2 for the number of
+            // spilled ones. Codegen fills it in from the enclosing function's
+            // parameters, so it is right in quoted and built bodies.
     ND_VECTOR_OP = 63, // Lane-wise vector operation, native output only; val =
                        // the scalar operation's kind (ND_ADD, ND_LT, ...) or
                        // ND_CAST to keep the bits, rhs = NULL when unary; or

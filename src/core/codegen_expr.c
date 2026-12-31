@@ -2865,21 +2865,20 @@ static void gen_expr_value(VirtualMachine *vm, Node *node, int dest_reg) {
         }
 
         case ND_VA_NAMED_COUNT: {
-            // <stdarg.h>'s va_start: count of named parameters, the same list
-            // ENT3 spills. An unprototyped definition is flagged variadic too.
+            // An unprototyped definition is flagged variadic too.
             Obj *cur = vm->compiler.current_fn;
             if (!cur || !cur->ty || !cur->ty->is_variadic ||
                 cur->ty->is_unprototyped)
                 error_tok(vm, node->tok,
                           "'va_start' used in function with fixed arguments");
             int named = 0;
-            if (node->val) {
-                emit_li3(vm, dest_reg, frame_canary_bias(vm));
-                return;
-            }
             for (Obj *p = obj_fn(cur)->params; p; p = p->next)
                 named++;
-            emit_li3(vm, dest_reg, named);
+            int in_regs = named < 8 ? named : 8;
+            emit_li3(vm, dest_reg,
+                     node->val == 0   ? -8 * (named + 1 + frame_canary_bias(vm))
+                     : node->val == 1 ? 8 * (2 + named - in_regs)
+                                      : 8 - in_regs);
             return;
         }
 

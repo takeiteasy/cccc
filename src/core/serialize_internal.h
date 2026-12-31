@@ -398,7 +398,6 @@ bool serialize_layout_const(FILE *f, SerializeContext *ctx, Type *layout_ty,
 bool serialize_signed_layout_const(FILE *f, SerializeContext *ctx,
                                    Type *layout_ty);
 bool type_has_tag_for_owner(SerializeContext *ctx, Type *ty, Obj *owner_fn);
-bool type_is_cccc_va_list(Type *ty);
 bool type_is_complete_tagged(Type *ty);
 bool type_layout_is_host_owned(SerializeContext *ctx, Type *ty, int depth);
 
