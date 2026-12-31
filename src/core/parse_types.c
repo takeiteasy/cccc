@@ -986,6 +986,8 @@ Type *func_params(VirtualMachine *vm, Token **rest, Token *tok, Type *ty) {
         }
 
         cur = cur->next = copy_type(vm, ty2);
+        cur->param_align    = attr.gnu_align > dn.align ? attr.gnu_align
+                                                        : dn.align;
         cur->param_name     = dn.tok;
         cur->param_name_pos = dn.pos;
         if (param_uses)

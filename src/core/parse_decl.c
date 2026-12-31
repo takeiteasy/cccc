@@ -269,6 +269,10 @@ void create_param_lvars(VirtualMachine *vm, Type *param, bool unnamed) {
         drop_cleanup_attr(vm, param, NULL, param->param_name);
         Obj *var      = new_lvar_at(vm, param->param_name, param);
         var->is_param = true;
+        if (param->param_align) {
+            var->align     = param->param_align;
+            var->align_set = true;
+        }
     }
 }
 
@@ -1278,6 +1282,9 @@ Token *function(VirtualMachine *vm, Token *tok, Type *basety, VarAttr *attr) {
                         p->param_name     = saved_name;
                         p->param_name_pos = saved_pos;
                         p->next           = saved_next;
+                        p->param_align = knr_attr.gnu_align > knr_dn.align
+                                             ? knr_attr.gnu_align
+                                             : knr_dn.align;
                         break;
                     }
                 }

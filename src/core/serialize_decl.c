@@ -150,8 +150,21 @@ static const char *aligned_param_shim_name(char *buf, size_t bufsz,
     return buf;
 }
 
+// An aligned(N) parameter next to one whose type names a parameter, as in
+// `int (*a)[n]`, keeps its name, and so the attribute. gcc refuses that.
+static bool param_keeps_aligned(const Obj *fn, const Obj *param) {
+    if (!obj_fn(fn)->body || !param->align_set || !fn->ty)
+        return false;
+    for (Type *p = fn->ty->params; p; p = p->next)
+        if (type_has_proto_vla(p))
+            return true;
+    return false;
+}
+
 static bool param_needs_aligned_copy(const Obj *fn, const Obj *param) {
-    return obj_fn(fn)->body && param->name && param->ty->align > 16 &&
+    return obj_fn(fn)->body && param->name &&
+           (param->ty->align > 16 || param->align_set) &&
+           !param_keeps_aligned(fn, param) &&
            !param->vla_extent_impure && !type_is_cccc_va_list(param->ty);
 }
 
@@ -326,6 +339,8 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                 ctx->name_proto_params = obj_fn(fn)->body && !with_asm_label;
                 serialize_type_decl(df, ctx, proto_param, param->name);
                 ctx->name_proto_params = false;
+                if (param_keeps_aligned(fn, param))
+                    fprintf(df, " __attribute__((aligned(%d)))", param->align);
                 continue;
             }
             // only when this signature is for a body-having
@@ -345,6 +360,8 @@ void serialize_function_signature(FILE *f, SerializeContext *ctx, Obj *fn,
                                         shimbuf, sizeof shimbuf, param->name));
             } else {
                 serialize_type_decl(df, ctx, param->ty, param->name);
+                if (param_keeps_aligned(fn, param))
+                    fprintf(df, " __attribute__((aligned(%d)))", param->align);
             }
         }
     } else if (fn->ty) {
@@ -735,16 +752,21 @@ void serialize_function(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 continue;
             char shimbuf[64];
             fprintf(f, "    ");
+            serialize_alignas_if_needed(f, param);
             serialize_type_decl(f, ctx, param->ty, param->name);
             fprintf(f, " = %s;\n",
                     knr_param_shim_name(shimbuf, sizeof shimbuf, param->name));
         }
 
-        for (Obj *param = obj_fn(fn)->params; param; param = param->next) {
-            if (!param_needs_aligned_copy(fn, param))
+        call_param = fn->ty ? fn->ty->params : NULL;
+        for (Obj *param = obj_fn(fn)->params; param; param = param->next,
+                 call_param = call_param ? call_param->next : NULL) {
+            if (!param_needs_aligned_copy(fn, param) ||
+                knr_param_passed_type(fn, def_ty, param, call_param))
                 continue;
             char shimbuf[64];
             fprintf(f, "    ");
+            serialize_alignas_if_needed(f, param);
             serialize_type_decl(f, ctx, param->ty, param->name);
             fprintf(f, " = %s;\n",
                     aligned_param_shim_name(shimbuf, sizeof shimbuf,

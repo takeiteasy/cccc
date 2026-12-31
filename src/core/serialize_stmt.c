@@ -399,6 +399,7 @@ void serialize_stmt(FILE *f, VirtualMachine *vm, SerializeContext *ctx,
                 serialize_discard_expr(f, vm, ctx, node->lhs, 0);
                 fprintf(f, ";\n");
                 print_indent_level(f, indent);
+                serialize_alignas_if_needed(f, node->var);
                 serialize_type_decl(f, ctx, node->var->ty, node->var->name);
                 fprintf(f, " = __cccc_p_%s;\n", node->var->name);
                 break;

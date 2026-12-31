@@ -634,6 +634,7 @@ struct Type {
     // Set only on function parameter Types, which are owned copies.
     Token       *param_name;
     Token       *param_name_pos;
+    int          param_align; // aligned(N) on the parameter, 0 for none
     struct Type *return_ty;
     struct Type *params;
     struct Type *next;
