@@ -473,6 +473,7 @@ int64_t eval(VirtualMachine *vm, Node *node);
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label);
 void eval_decimal(VirtualMachine *vm, Node *node, int w, void *out);
 double eval_double(VirtualMachine *vm, Node *node);
+double round_to_real_type(Type *ty, double value);
 // Compile-time fold of a _Complex constant expression. *re / *im
 // receive the two parts as host doubles (a `long double _Complex` element
 // carries only 8 meaningful bytes everywhere in this compiler, matching

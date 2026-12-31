@@ -45,6 +45,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- Floating constants in static initializers and `_Static_assert` compare as floating values: `0.1 == 0.2` was true. `float` constants there are rounded to `float`.
 - Two definitions of one function in the same later source of a host's program are an error. The second one won.
 - `--emit=decls` crashed on a struct that points to itself. A struct or union behind a pointer is printed by its name, without its members.
 - `cc_compile_file` and `cc_compile_string` keep a fatal error, such as a syntax error, with the other errors. Its text was lost.

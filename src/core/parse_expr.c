@@ -39,7 +39,7 @@ Node *expr(VirtualMachine *vm, Token **rest, Token *tok) {
     return node;
 }
 
-double eval_double(VirtualMachine *vm, Node *node) {
+static double fold_real(VirtualMachine *vm, Node *node) {
     cc_stack_check(vm, node->tok);
     add_type(vm, node);
 
@@ -80,9 +80,6 @@ double eval_double(VirtualMachine *vm, Node *node) {
             // correct unsigned widening (unsigned long long, not a bare
             // "eval()" whose int64_t return implicitly sign-converts to
             // double and loses the operand's unsignedness for values >= 2^63).
-            if (is_float16(node->ty))
-                return cccc_f16_to_double(
-                    cccc_f16_from_double(eval_double(vm, node->lhs)));
             return eval_double(vm, node->lhs);
         case ND_VAR:
         case ND_MEMBER: {
@@ -109,6 +106,19 @@ double eval_double(VirtualMachine *vm, Node *node) {
             error_tok(vm, node->tok, "not a compile-time constant");
             return 0;
     }
+}
+
+// `value` as an object of the real type `ty` holds it.
+double round_to_real_type(Type *ty, double value) {
+    return ty->kind == TY_FLOAT ? (double)(float)value
+           : is_float16(ty)
+               ? cccc_f16_to_double(cccc_f16_from_double(value))
+               : value;
+}
+
+double eval_double(VirtualMachine *vm, Node *node) {
+    double value = fold_real(vm, node);
+    return round_to_real_type(node->ty, value);
 }
 
 // compile-time fold of a _Complex constant expression. Mirrors

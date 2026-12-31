@@ -425,6 +425,25 @@ static int64_t wrap_to_int_type(Type *ty, int64_t v) {
     return v;
 }
 
+static bool compares_reals(const Node *node) {
+    if (node->kind != ND_EQ && node->kind != ND_NE && node->kind != ND_LT &&
+        node->kind != ND_LE)
+        return false;
+    Type *ty = node->lhs->ty;
+    return is_flonum(ty) || is_float16(ty) || is_complex(ty);
+}
+
+static bool eval_real_comparison(VirtualMachine *vm, Node *node) {
+    double lhs, lhs_imag, rhs, rhs_imag;
+    eval_complex(vm, node->lhs, &lhs, &lhs_imag);
+    eval_complex(vm, node->rhs, &rhs, &rhs_imag);
+    bool equal = lhs == rhs && lhs_imag == rhs_imag;
+    return node->kind == ND_EQ   ? equal
+           : node->kind == ND_NE ? !equal
+           : node->kind == ND_LT ? lhs < rhs
+                                 : lhs <= rhs;
+}
+
 int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
     cc_stack_check(vm, node->tok);
     add_type(vm, node);
@@ -459,6 +478,9 @@ int64_t eval2(VirtualMachine *vm, Node *node, char ***label) {
         WideVal v = eval_wide_operand(vm, node);
         return __cccc_bitint_to_i64(v.buf, v.words, v.width, !v.is_unsigned);
     }
+
+    if (compares_reals(node))
+        return eval_real_comparison(vm, node);
 
     switch (node->kind) {
         case ND_ADD:
