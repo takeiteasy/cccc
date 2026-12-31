@@ -706,10 +706,14 @@ static Node *substatement(VirtualMachine *vm, Token **rest, Token *tok) {
     return stmt(vm, rest, tok);
 }
 
+static bool is_label(Token *tok) {
+    return tok->kind == TK_IDENT && equal(tok->next, ":");
+}
+
 // What follows a label, `case` or `default`.
 static Node *stmt_or_decl(VirtualMachine *vm, Token **rest, Token *tok,
                           bool in_substatement) {
-    if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
+    if (is_decl_start(vm, tok) && !is_label(tok)) {
         if (vm->compiler.c_std < CCCC_STD_C23)
             error_tok(vm, tok,
                       "a declaration may not appear directly after a label "
@@ -1350,7 +1354,7 @@ Node *stmt(VirtualMachine *vm, Token **rest, Token *tok) {
         return new_node(vm, ND_BLOCK, tok);
     }
 
-    if (tok->kind == TK_IDENT && equal(tok->next, ":")) {
+    if (is_label(tok)) {
         Node *node         = new_node(vm, ND_LABEL, tok);
         node_ctl_mut(vm, node)->label = arena_strndup(vm, tok->loc, tok->len);
         node_ctl_mut(vm, node)->unique_label = new_unique_name(vm);
@@ -1396,7 +1400,7 @@ Node *compound_stmt(VirtualMachine *vm, Token **rest, Token *tok,
             cur = cur->next        = new_node(vm, ND_BLOCK, tok);
             node_ctl_mut(vm, cur)->pragma_text = arena_strdup(vm, p->text);
         }
-        if (is_decl_start(vm, tok) && !equal(tok->next, ":")) {
+        if (is_decl_start(vm, tok) && !is_label(tok)) {
             if (seen_stmt && vm->compiler.c_std < CCCC_STD_C99)
                 warn_tok(vm, tok, CCCC_WARN_PEDANTIC,
                          "mixing declarations and code is a C99 extension");

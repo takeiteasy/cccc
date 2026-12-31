@@ -50,6 +50,7 @@ before the 0.1.0 reset is not relisted here — see the ticket tracker and
 
 ### Fixed
 
+- An unnamed `enum : type { ... }` can be declared inside a function.
 - Compile time no longer doubles with each call nested in a later argument, as in `f(1, f(1, f(1, x)))`.
 - `enum E : bool` is accepted.
 - `__attribute__((aligned(N)))` on a parameter aligns it. It did nothing.
