@@ -14,8 +14,8 @@ Work is tracked in [GitHub issues](https://github.com/takeiteasy/cccc/issues).
 | In a milestone | Ask in the ticket first. The next release is made from these, and one may be half done already |
 | Assigned to somebody | Taken |
 
-1. Comment that you want the ticket, and wait for it to be assigned to you. Without
-   write access you cannot assign yourself.
+1. Leave a comment that you are taking the ticket, and start. You don't need to wait
+   for a reply.
 2. One ticket per person at a time. If you stop, say so, and it goes back.
 3. For a feature or a change in behaviour, settle the design in the ticket before you
    write it: the options, and what speaks for and against each. A bug fix needs none of
